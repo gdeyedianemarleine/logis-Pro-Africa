@@ -60,7 +60,7 @@ Name: "freellmapi"; Description: "freeLLMAPI serveur IA local (optionnel)"; Type
 Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; GroupDescription: "Raccourcis :"; Flags: checkedonce
 Name: "startmenuicon"; Description: "Créer les raccourcis dans le Menu Démarrer"; GroupDescription: "Raccourcis :"; Flags: checkedonce
 Name: "autostart"; Description: "Lancer LOGIS PRO AFRICA au démarrage de Windows"; GroupDescription: "Options de démarrage :"; Flags: unchecked
-Name: "freellmapi-autostart"; Description: "Démarrer freeLLMAPI au démarrage de Windows"; GroupDescription: "Options freeLLMAPI :"; Flags: unchecked; Components: freellmapi
+Name: "freellmapi_autostart"; Description: "Démarrer freeLLMAPI au démarrage de Windows"; GroupDescription: "Options freeLLMAPI :"; Flags: unchecked; Components: freellmapi
 
 [Dirs]
 ; Données utilisateur STRICTEMENT hors de Program Files (%LOCALAPPDATA%\LogisProAfrica)
@@ -72,16 +72,16 @@ Name: "{localappdata}\LogisProAfrica\config"; Flags: uninsneveruninstall
 
 [Files]
 ; Fichiers programme copiés dans {app} (Program Files\LogisProAfrica)
-Source: "dist\windows\LogisProAfrica\*"; DestDir: "{app}"; Excludes: "runtime\*"; Components: core; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "dist\windows\LogisProAfrica\runtime\*"; DestDir: "{app}\runtime"; Components: runtime; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "dist\windows\freeLLMAPI\*"; DestDir: "{app}\freeLLMAPI"; Components: freellmapi; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\..\dist\windows\LogisProAfrica\*"; DestDir: "{app}"; Excludes: "runtime\*"; Components: core; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\windows\LogisProAfrica\runtime\*"; DestDir: "{app}\runtime"; Components: runtime; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\..\dist\windows\freeLLMAPI\*"; DestDir: "{app}\freeLLMAPI"; Components: freellmapi; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Lancer LOGIS PRO AFRICA V3.0"; Tasks: startmenuicon
 Name: "{group}\Diagnostic système {#MyAppName}"; Filename: "{app}\{#MyAppDiagName}"; WorkingDir: "{app}"; Comment: "Vérifier l'état de LOGIS PRO AFRICA"; Tasks: startmenuicon
 Name: "{group}\Dossier des données utilisateur"; Filename: "{localappdata}\LogisProAfrica"; Tasks: startmenuicon
 Name: "{group}\Désinstaller {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenuicon
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Lancer LOGIS PRO AFRICA V3.0"; Tasks: desktopicon,userstartup
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Lancer LOGIS PRO AFRICA V3.0"; Tasks: desktopicon
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Lancer LOGIS PRO AFRICA V3.0"; Tasks: autostart
 
 [Run]
@@ -122,20 +122,17 @@ end;
 procedure GenerateKeys(var MfaKey, VaultKey: String);
 var
   MfaKeyFile, VaultKeyFile, CmdLine: String;
+  RawVal: AnsiString;
   ResultCode: Integer;
 begin
   // Generate MFA_KEY using Windows CryptoAPI via PowerShell
   MfaKeyFile := ExpandConstant('{tmp}\mfa_key.txt');
-  CmdLine := '-Command "$b = [byte[]]::new(32); [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $b | ForEach-Object {\"{0:x2}\" -f $_} -join \'\' | Out-File -FilePath ''' + MfaKeyFile + ''' -NoNewline -Encoding ASCII"';
+  CmdLine := '-NoProfile -ExecutionPolicy Bypass -Command "$b=[byte[]]::new(32);[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);[System.IO.File]::WriteAllText(''' + MfaKeyFile + ''',([BitConverter]::ToString($b)-replace''-'','''').ToLowerInvariant())"';
 
-  if Exec('powershell.exe', CmdLine, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and FileExists(MfaKeyFile) then
+  if Exec('powershell.exe', CmdLine, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and FileExists(MfaKeyFile) and LoadStringFromFile(MfaKeyFile, RawVal) then
   begin
-    try
-      MfaKey := StringFromFile(MfaKeyFile);
-      DeleteFile(MfaKeyFile);
-    except
-      MfaKey := '';
-    end;
+    MfaKey := Trim(String(RawVal));
+    DeleteFile(MfaKeyFile);
   end
   else
   begin
@@ -144,16 +141,12 @@ begin
 
   // Generate VAULT_KEY
   VaultKeyFile := ExpandConstant('{tmp}\vault_key.txt');
-  CmdLine := '-Command "$b = [byte[]]::new(32); [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $b | ForEach-Object {\"{0:x2}\" -f $_} -join \'\' | Out-File -FilePath ''' + VaultKeyFile + ''' -NoNewline -Encoding ASCII"';
+  CmdLine := '-NoProfile -ExecutionPolicy Bypass -Command "$b=[byte[]]::new(32);[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b);[System.IO.File]::WriteAllText(''' + VaultKeyFile + ''',([BitConverter]::ToString($b)-replace''-'','''').ToLowerInvariant())"';
 
-  if Exec('powershell.exe', CmdLine, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and FileExists(VaultKeyFile) then
+  if Exec('powershell.exe', CmdLine, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and FileExists(VaultKeyFile) and LoadStringFromFile(VaultKeyFile, RawVal) then
   begin
-    try
-      VaultKey := StringFromFile(VaultKeyFile);
-      DeleteFile(VaultKeyFile);
-    except
-      VaultKey := '';
-    end;
+    VaultKey := Trim(String(RawVal));
+    DeleteFile(VaultKeyFile);
   end
   else
   begin
@@ -202,7 +195,7 @@ begin
       SaveStringToFile(EnvFile, EnvLines, False);
 
       // Register freeLLMAPI auto-start task if the user selected it
-      if IsTaskSelected('freellmapi-autostart') then
+      if IsTaskSelected('freellmapi_autostart') then
       begin
         FreeLLMAPIPath := ExpandConstant('{app}\freeLLMAPI');
         TaskName := 'LogisProAfrica-freeLLMAPI';
