@@ -7,7 +7,6 @@
   const optional = f => ({...f,optional:true})
   const geoField = () => ({key:'city',label:'Commune ou ville',type:'geo',autocomplete:true})
   const address = field('address','Adresse')
-  const address = field('address','Adresse')
   const ownerField = relation('ownerId',owner,'contacts',owner)
   const property = relation('propertyId','Bien','properties')
   const dates = [field('start','Date de début','date'), field('end','Date de fin','date')]
@@ -223,6 +222,10 @@
         <select name="town" data-town="${f.key}" disabled><option value="">Ville…</option></select>
         <select name="commune" data-commune="${f.key}" disabled><option value="">Commune…</option></select>
         <input type="hidden" name="${f.key}" value="${initial}">
+        <button type="button" class="geo-btn" data-geo-btn="${f.key}">
+          ${navigator.geolocation ? '📍 Géolocaliser' : 'Géolocalisation non supportée'}
+        </button>
+        <div class="geo-status" data-geo-status="${f.key}"></div>
       </div>`
     }
     if(f.type==='textarea') return `<textarea ${attrs} rows="3">${initial}</textarea>`
@@ -253,6 +256,130 @@
     if(contract(r)) {
       form.elements.start.onchange=()=>{form.elements.end.min=form.elements.start.value}
       form.elements.start.onchange()
+    }
+    if(r==='properties'||r==='developments') {
+      form.querySelectorAll('[data-region]').forEach(el=>{
+        el.onchange=e=>{
+          const key=e.target.dataset.region;
+          const region = e.target.value;
+          const town = form.querySelector('[data-town="'+key+'"]');
+          const commune = form.querySelector('[data-commune="'+key+'"]');
+          const towns = region ? (window.ciGeo?.regions?.[region] || {}) : {};
+          const townList = Object.keys(towns);
+          town.innerHTML = `<option value="">Ville…</option>${townList.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
+          town.disabled = townList.length===0;
+          commune.innerHTML = '<option value="">Commune…</option>';
+          commune.disabled = true;
+          form.querySelector('[name="'+key+'"]').value = '';
+        };
+        el.onchange();
+      });
+      form.querySelectorAll('[data-town]').forEach(el=>{
+        el.onchange=e=>{
+          const key=e.target.dataset.town; const commune = form.querySelector('[data-commune="'+key+'"]');
+          const selected = el.value;
+          const region = form.querySelector('[data-region="'+key+'"]').value;
+          const quartiers = window.ciGeo?.regions?.[region]?.[selected]?.quartiers;
+          const commList = quartiers ? Object.keys(quartiers) : [];
+          commune.innerHTML = `<option value="">Commune…</option>${commList.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
+          commune.disabled = commList.length===0;
+          form.querySelector('[name="'+key+'"]').value = commune.value = '';
+        };
+      });
+      form.querySelectorAll('[data-commune]').forEach(el=>{
+        el.onchange=e=>{
+          const key=e.target.dataset.commune;
+          const comm = el.value;
+          const region = form.querySelector('[data-region="'+key+'"]').value;
+          const town = form.querySelector('[data-town="'+key+'"]').value;
+          const quartiers = window.ciGeo?.regions?.[region]?.[town]?.quartiers?.[comm] || [];
+          const input = form.querySelector('[name="'+key+'"]');
+          input.value = comm;
+        };
+      });
+      form.querySelectorAll('[data-geo-btn]').forEach(btn=>{
+        btn.onclick=()=>{
+          const key = btn.dataset.geoBtn;
+          const statusEl = form.querySelector('[data-geo-status="'+key+'"]');
+          const region = form.querySelector('[data-region="'+key+'"]');
+          const town = form.querySelector('[data-town="'+key+'"]');
+          const commune = form.querySelector('[data-commune="'+key+'"]');
+          btn.disabled = true;
+          btn.innerHTML = '<span class="spinner"></span> Géolocalisation...';
+          statusEl.textContent = 'Recherche de la position...';
+          statusEl.style.color = '';
+          window.getGeolocation((result) => {
+            if(result.error){
+              btn.disabled = false;
+              btn.innerHTML = '📍 Géolocaliser';
+              statusEl.textContent = result.error;
+              statusEl.style.color = 'red';
+              return;
+            }
+            const { latitude, longitude } = result.coordinates;
+            statusEl.textContent = 'Position trouvée. Sélectionnez la région.';
+            statusEl.style.color = '#064E3B';
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressformat=fr`)
+              .then(r => r.json())
+              .then(data => {
+                const addr = data.address;
+                if(addr){
+                  const regionName = addr.swp_barrage || addr.admin1 || '';
+                  const townName = addr.city || addr.town || addr.village || '';
+                  const commName = addr.suburb || addr.neighbourhood || '';
+                  if(regionName){
+                    const regionOpt = Array.from(region.options).find(o => o.text.toLowerCase().includes(regionName.toLowerCase()));
+                    if(regionOpt){
+                      region.value = regionOpt.value;
+                      region.dispatchEvent(new Event('change'));
+                      setTimeout(()=>{
+                        town.disabled = false;
+                        if(townName){
+                          const townOpt = Array.from(town.options).find(o => o.text.toLowerCase().includes(townName.toLowerCase()));
+                          if(townOpt){
+                            town.value = townOpt.value;
+                            town.dispatchEvent(new Event('change'));
+                            setTimeout(()=>{
+                              commune.disabled = false;
+                              if(commName){
+                                const commOpt = Array.from(commune.options).find(o => o.text.toLowerCase().includes(commName.toLowerCase()));
+                                if(commOpt){
+                                  commune.value = commOpt.value;
+                                  const input = form.querySelector('[name="'+key+'"]');
+                                  input.value = commOpt.value;
+                                  statusEl.textContent = 'Emplacement localisé !';
+                                  statusEl.style.color = '#064E3B';
+                                } else {
+                                  const input = form.querySelector('[name="'+key+'"]');
+                                  input.value = commune.value;
+                                  statusEl.textContent = 'Emplacement localisé (commune sélectionnée)';
+                                  statusEl.style.color = '#064E3B';
+                                }
+                              } else {
+                                const input = form.querySelector('[name="'+key+'"]');
+                                input.value = town.value;
+                                statusEl.textContent = 'Emplacement localisé';
+                                statusEl.style.color = '#064E3B';
+                              }
+                              btn.disabled = false;
+                              btn.innerHTML = '📍 Géolocaliser';
+                            }, 300);
+                          }
+                        }
+                      }, 300);
+                    }
+                  }
+                }
+              })
+              .catch(() => {
+                btn.disabled = false;
+                btn.innerHTML = '📍 Géolocaliser';
+                statusEl.textContent = 'Impossible de géocoder la position.';
+                statusEl.style.color = 'orange';
+              });
+          });
+        };
+      });
     }
     form.onsubmit=async e=>{
       e.preventDefault()
