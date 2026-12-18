@@ -22,9 +22,22 @@
         optional(field('identity','Pièce d’identité (type et n°)'))]
     },
     properties:{
-      title:'Bien immobilier',columns:['name','type','rooms','ownerId','rent','occupancy'],filter:'occupancy',
-      fields:[field('name','Nom ou désignation'),choice('type','Type','Appartement','Villa','Studio','Commerce','Maison','Immeuble'),
-        geoField(),address,number('rooms','Pièces',1),optional(area),rent,ownerField]
+      title:'Bien immobilier',columns:['name','type','rooms','unitCount','ownerId','rent','occupancy'],filter:'occupancy',
+      fields:[
+        field('name','Nom ou désignation'),
+        choice('type','Type','Appartement','Villa','Studio','Commerce','Maison','Immeuble'),
+        geoField(),address,
+        number('unitCount','Nombre de ce bien (unités)',1,500),
+        number('rooms','Nombre de pièces',1),
+        optional(number('salons','Nombre de salons',0,20)),
+        optional(number('bedrooms','Chambres',0,30)),
+        optional(number('kitchens','Cuisines',0,10)),
+        optional(number('bathrooms','Douches / Salles d’eau',0,20)),
+        optional(number('terraces','Terrasses',0,10)),
+        optional(area),rent,ownerField,
+        optional(number('latitude','Latitude GPS',-90,90,0.000001)),
+        optional(number('longitude','Longitude GPS',-180,180,0.000001))
+      ]
     },
     leases:{
       title:'Bail',columns:['tenantId','propertyId','end','rent','term'],filter:'term',
@@ -32,8 +45,8 @@
         number('deposit','Dépôt de garantie (FCFA)'),number('advance','Avance (FCFA)'),notes]
     },
     mandates:{
-      title:'Mandat de gestion',columns:['propertyId','landlord','end','commission','term'],filter:'term',
-      fields:[property,number('commission','Commission (%)',0,100,0.01),...dates,notes]
+      title:'Mandat de gestion',columns:['landlord','propertyId','end','commission','term'],filter:'term',
+      fields:[ownerField,optional(property),number('commission','Commission globale (%)',0,100,0.01),...dates,notes]
     },
     developments:{
       title:'Lotissement',columns:['name','ownerId','area','lots','available'],filter:'city',
@@ -57,7 +70,15 @@
     switch(k) {
       case 'term':return active(x)?'En cours':x.start>today()?'À venir':'Échu'
       case 'occupancy':return state.leases.some(b=>b.propertyId===x.id && active(b))?'Loué':'Libre'
-      case 'landlord':return find('contacts',find('properties',x.propertyId)?.ownerId)?.name || '—'
+      case 'landlord':return find('contacts',x.ownerId||find('properties',x.propertyId)?.ownerId)?.name || '—'
+      case 'propertyId':
+        if(r==='mandates' && (!x.propertyId || x.scope==='owner_all')){
+          const oid=x.ownerId||find('properties',x.propertyId)?.ownerId
+          const nb=state.properties.filter(p=>p.ownerId===oid).length
+          return `Tous les biens du propriétaire (${nb})`
+        }
+        return find('properties',x.propertyId)?.name || '—'
+      case 'unitCount':return (x.unitCount||1)+' unité'+(Number(x.unitCount||1)>1?'s':'')
       case 'lots':case 'available':return state.lots.filter(l=>l.developmentId===x.id && (k==='lots'||l.status==='Disponible')).length
       case 'deposit':case 'advance':case 'rent':case 'price':return money(raw)
       case 'commission':return raw+' %'
@@ -91,6 +112,7 @@
         <input type="search" aria-label="Rechercher" placeholder="Rechercher…" value="${esc(view.query)}">
         <select aria-label="${label(r,filter)}"><option value="">${label(r,filter)} · Tous</option>
         ${options.map(o=>`<option ${view.filter===o?'selected':''}>${esc(o)}</option>`).join('')}</select>
+        ${r==='leases'&&canWrite()?action('customize','Personnaliser contrat','settings'):''}
         ${action('csv','Exporter', 'download','g-push')}
       </div><div class="g-results"></div></section>`
     const results=panel.querySelector('.g-results')
@@ -118,6 +140,8 @@
     }
     panel.querySelector('input').oninput=e=>{view.query=e.target.value;view.offset=0;draw()}
     panel.querySelector('select').onchange=e=>{view.filter=e.target.value;view.offset=0;draw()}
+    const customBtn=panel.querySelector('[data-action=customize]')
+    if(customBtn) customBtn.onclick=()=>typeof window.openDocumentCustomizerModal==='function'&&window.openDocumentCustomizerModal('lease')
     panel.querySelector('[data-action=csv]').onclick=()=>{
       const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
       const table=[fields.map(f=>f.label),...rows.map(x=>fields.map(f=>f.type==='number'?x[f.key]??'':value(r,x,f.key)))]
@@ -338,93 +362,49 @@
           const region = form.querySelector('[data-region="'+key+'"]');
           const town = form.querySelector('[data-town="'+key+'"]');
           const commune = form.querySelector('[data-commune="'+key+'"]');
+          const hiddenInput = form.querySelector('[name="'+key+'"]');
           btn.disabled = true;
-          btn.innerHTML = '<span class="spinner"></span> Géolocalisation...';
-          statusEl.textContent = 'Recherche de la position...';
-          statusEl.style.color = '';
+          btn.innerHTML = '📡 Recherche GPS…';
+          if(statusEl){ statusEl.textContent = 'Acquisition GPS en temps réel…'; statusEl.style.color = '#064E3B'; }
           window.getGeolocation((result) => {
+            btn.disabled = false;
+            btn.innerHTML = '📍 Géolocaliser';
             if(result.error){
-              btn.disabled = false;
-              btn.innerHTML = '📍 Géolocaliser';
-              statusEl.textContent = result.error;
-              statusEl.style.color = 'red';
+              if(statusEl){ statusEl.textContent = result.error; statusEl.style.color = '#dc2626'; }
+              toast(result.error, 'error');
               return;
             }
-            const { latitude, longitude } = result.coordinates;
-            statusEl.textContent = 'Position trouvée. Sélectionnez la région.';
-            statusEl.style.color = '#064E3B';
-            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressformat=fr`)
-              .then(r => r.json())
-              .then(data => {
-                const addr = data.address;
-                if(addr){
-                  const rawRegion = addr.admin1 || addr.swp_barrage || '';
-                  const regionName = window.ciGeo?.regionFromNominatim?.(rawRegion) || rawRegion || '';
-                  const townName = addr.city || addr.town || addr.village || addr.county || '';
-                  const commName = addr.suburb || addr.neighbourhood || addr.state || '';
-                  if(regionName){
-                    const regionOpt = Array.from(region.options).find(o => o.text.toLowerCase().includes(regionName.toLowerCase()));
-                    if(regionOpt){
-                      region.value = regionOpt.value;
-                      region.dispatchEvent(new Event('change'));
-                      setTimeout(()=>{
-                        town.disabled = false;
-                        if(townName){
-                          const townOpt = Array.from(town.options).find(o => o.text.toLowerCase().includes(townName.toLowerCase()));
-                          if(townOpt){
-                            town.value = townOpt.value;
-                            town.dispatchEvent(new Event('change'));
-                            setTimeout(()=>{
-                              commune.disabled = false;
-                              if(commName){
-                                const commOpt = Array.from(commune.options).find(o => o.text.toLowerCase().includes(commName.toLowerCase()));
-                                if(commOpt){
-                                  commune.value = commOpt.value;
-                                  const input = form.querySelector('[name="'+key+'"]');
-                                  input.value = commOpt.value;
-                                  statusEl.textContent = 'Emplacement localisé !';
-                                  statusEl.style.color = '#064E3B';
-                                } else {
-                                  const input = form.querySelector('[name="'+key+'"]');
-                                  input.value = commune.value;
-                                  statusEl.textContent = 'Emplacement localisé (commune sélectionnée)';
-                                  statusEl.style.color = '#064E3B';
-                                }
-                              } else {
-                                const input = form.querySelector('[name="'+key+'"]');
-                                input.value = town.value;
-                                statusEl.textContent = 'Emplacement localisé';
-                                statusEl.style.color = '#064E3B';
-                              }
-                              btn.disabled = false;
-                              btn.innerHTML = '📍 Géolocaliser';
-                            }, 300);
-                          } else {
-                            btn.disabled = false;
-                            btn.innerHTML = '📍 Géolocaliser';
-                            statusEl.textContent = 'Ville non trouvée dans la liste.';
-                            statusEl.style.color = 'orange';
-                          }
-                        } else {
-                          town.disabled = false;
-                        }
-                      }, 300);
-                    } else {
-                      btn.disabled = false;
-                      btn.innerHTML = '📍 Géolocaliser';
-                      statusEl.textContent = 'Région non trouvée dans la liste.';
-                      statusEl.style.color = 'orange';
-                    }
-                    region.disabled = false;
+            const { latitude, longitude, accuracy } = result.coordinates;
+            if(form.elements.latitude) form.elements.latitude.value = latitude;
+            if(form.elements.longitude) form.elements.longitude.value = longitude;
+            const resolvedCity = result.commune || result.city || result.quartier || `${latitude}, ${longitude}`;
+            if(hiddenInput) hiddenInput.value = resolvedCity;
+            if(form.elements.address && !form.elements.address.value.trim() && result.address){
+              form.elements.address.value = result.address.slice(0, 220);
+            }
+            const normStr = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+            const targetCity = normStr(result.city || '');
+            const targetComm = normStr(result.commune || '');
+            if(region && window.ciGeo?.regions){
+              outer: for(const [regName, townsObj] of Object.entries(window.ciGeo.regions)){
+                for(const [townName, townData] of Object.entries(townsObj || {})){
+                  const commList = townData?.quartiers ? Object.keys(townData.quartiers) : (townData?.communes || []);
+                  const matchedComm = commList.find(c => targetComm && normStr(c).includes(targetComm));
+                  if(matchedComm || (targetCity && normStr(townName).includes(targetCity))){
+                    region.value = regName;
+                    region.dispatchEvent(new Event('change'));
+                    if(town){ town.value = townName; town.dispatchEvent(new Event('change')); }
+                    if(commune && matchedComm){ commune.value = matchedComm; commune.dispatchEvent(new Event('change')); }
+                    break outer;
                   }
                 }
-              })
-              .catch(() => {
-                btn.disabled = false;
-                btn.innerHTML = '📍 Géolocaliser';
-                statusEl.textContent = 'Impossible de géocoder la position.';
-                statusEl.style.color = 'orange';
-              });
+              }
+            }
+            if(statusEl){
+              statusEl.textContent = `Position GPS capturée : ${resolvedCity} (${latitude}, ${longitude}${accuracy ? ' · ±'+accuracy+'m' : ''})`;
+              statusEl.style.color = '#064E3B';
+            }
+            toast(`Position détectée : ${resolvedCity}`);
           });
         };
       });

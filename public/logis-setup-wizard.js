@@ -1229,4 +1229,107 @@
 
     paint()
   }
+
+  // =========================================================================
+  // 3. PERSONNALISATION LIBRE DES CONTRATS DE BAIL & REÇUS DE LOYER
+  // =========================================================================
+  window.getDocumentTemplates = () => {
+    const def = {
+      leaseTitle: 'CONTRAT DE BAIL À USAGE D’HABITATION',
+      leaseHeader: '',
+      leaseClauses: '',
+      leaseFooter: 'Fait en deux exemplaires originaux pour valoir ce que de droit.',
+      receiptTitle: 'QUITTANCE & REÇU DE LOYER',
+      receiptHeader: '',
+      receiptFooter: 'Cette quittance annule tous les reçus provisoires délivrés antérieurement pour la même période.',
+      receiptAccentColor: '#064E3B',
+      showLogo: true,
+      showStamp: true,
+      showQrCode: true
+    }
+    return { ...def, ...(cachedConfig?.documentTemplates || window.__logisDocTemplates || {}) }
+  }
+
+  window.openDocumentCustomizerModal = async (focus = 'lease') => {
+    const data = cachedConfig ? { config: cachedConfig } : await loadServerData()
+    const cfg = deepClone(data.config || FALLBACK_CONFIG)
+    const tpl = { ...window.getDocumentTemplates(), ...(cfg.documentTemplates || {}) }
+    const isLease = focus === 'lease'
+    const box = modal(isLease ? 'Personnaliser les Contrats de bail' : 'Personnaliser les Reçus & Quittances de loyer', `
+      <form id="docCustomForm" class="stack" style="gap:14px">
+        <div class="lp-tabs">
+          <button type="button" class="lp-tab ${isLease ? 'active' : ''}" id="dcTabLease">Contrats de bail</button>
+          <button type="button" class="lp-tab ${!isLease ? 'active' : ''}" id="dcTabReceipt">Reçus &amp; Quittances</button>
+        </div>
+        <div class="lp-grid-2">
+          <label>Titre du contrat de bail
+            <input name="leaseTitle" maxlength="160" value="${esc(tpl.leaseTitle)}">
+          </label>
+          <label>Titre du reçu / quittance de loyer
+            <input name="receiptTitle" maxlength="160" value="${esc(tpl.receiptTitle)}">
+          </label>
+        </div>
+        <div class="lp-grid-2">
+          <label>En-tête personnalisé (Contrats)
+            <textarea name="leaseHeader" rows="2" maxlength="600" placeholder="Ex : Agrément ministériel n° …, RCCM …, mentions d’en-tête">${esc(tpl.leaseHeader)}</textarea>
+          </label>
+          <label>En-tête personnalisé (Reçus de loyer)
+            <textarea name="receiptHeader" rows="2" maxlength="600" placeholder="Ex : Agence immobilière agréée — Horaires d’ouverture">${esc(tpl.receiptHeader)}</textarea>
+          </label>
+        </div>
+        <label>Clauses personnalisées ajoutées automatiquement aux contrats de bail
+          <textarea name="leaseClauses" rows="4" maxlength="6000" placeholder="Saisissez vos clauses spécifiques (pénalités, entretien, règlement intérieur…)">${esc(tpl.leaseClauses)}</textarea>
+        </label>
+        <div class="lp-grid-2">
+          <label>Pied de page des contrats
+            <textarea name="leaseFooter" rows="2" maxlength="600">${esc(tpl.leaseFooter)}</textarea>
+          </label>
+          <label>Pied de page des reçus de loyer
+            <textarea name="receiptFooter" rows="2" maxlength="600">${esc(tpl.receiptFooter)}</textarea>
+          </label>
+        </div>
+        <div class="lp-grid-2" style="align-items:center">
+          <label>Couleur d’accentuation des documents
+            <input type="color" name="receiptAccentColor" value="${esc(tpl.receiptAccentColor || '#064E3B')}" style="height:40px;padding:3px">
+          </label>
+          <div class="stack" style="gap:6px">
+            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showLogo" ${tpl.showLogo ? 'checked' : ''} style="width:auto"> Afficher le logo sur les documents</label>
+            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showStamp" ${tpl.showStamp ? 'checked' : ''} style="width:auto"> Afficher le cachet / signature</label>
+            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showQrCode" ${tpl.showQrCode ? 'checked' : ''} style="width:auto"> Afficher le code de vérification</label>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="btn" onclick="closeModal()">Annuler</button>
+          <button type="submit" class="btn primary">${icon('check', 16)} Enregistrer mes modèles</button>
+        </div>
+      </form>
+    `, 740)
+
+    const form = box.querySelector('#docCustomForm')
+    form.onsubmit = async e => {
+      e.preventDefault()
+      const fd = new FormData(form)
+      cfg.documentTemplates = {
+        leaseTitle: String(fd.get('leaseTitle') || '').trim(),
+        leaseHeader: String(fd.get('leaseHeader') || '').trim(),
+        leaseClauses: String(fd.get('leaseClauses') || '').trim(),
+        leaseFooter: String(fd.get('leaseFooter') || '').trim(),
+        receiptTitle: String(fd.get('receiptTitle') || '').trim(),
+        receiptHeader: String(fd.get('receiptHeader') || '').trim(),
+        receiptFooter: String(fd.get('receiptFooter') || '').trim(),
+        receiptAccentColor: String(fd.get('receiptAccentColor') || '#064E3B'),
+        showLogo: form.elements.showLogo.checked,
+        showStamp: form.elements.showStamp.checked,
+        showQrCode: form.elements.showQrCode.checked
+      }
+      try {
+        await persistConfig(cfg)
+        window.__logisDocTemplates = cfg.documentTemplates
+        toast('Modèles de contrats et reçus personnalisés enregistrés !')
+        closeModal()
+      } catch (err) {
+        toast(err.message, 'error')
+      }
+    }
+  }
 })()

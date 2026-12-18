@@ -4,7 +4,7 @@ import {logisSchema,logisNumericFields,logisDateFields,logisChoices,validateLogi
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
-import {sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion} from './updater-service.mjs'
+import {sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion,resolvePackageForPlatform,sanitizeUpdateForClient} from './updater-service.mjs'
 import {createConformite} from './conformite.mjs'
 import {validateTarifs} from './tarifs.mjs'
 import {verifyPaystack} from './paystack.mjs'
@@ -32,7 +32,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='backup' ? 8*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : 128
+  const maxKb = kind==='backup' ? 8*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='contacts' ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -71,10 +71,10 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
-  contacts:'name role phone email? address? identity?',
-  properties:'name type address city rooms area? rent ownerId',
+  contacts:'name role phone email? address? identity? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
+  properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes?',
-  mandates:'propertyId start end commission notes?',
+  mandates:'propertyId? ownerId? scope? start end commission notes?',
   developments:'name city reference? area ownerId',
   lots:'developmentId number area price status clientId? reference?',
   payments:'leaseId month amount date method reference? agent',
@@ -256,7 +256,7 @@ const choices = {
   ...prospectChoices
 }
 const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['paymentId','area','rooms','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
+const numeric = ['paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   const row = {id}
   for (const spec of schema[kind].split(' ')) {
@@ -272,12 +272,22 @@ function fields(kind,id,source) {
     } else if (numeric.includes(field)) {
       check(typeof v === 'number' || typeof v === 'string', 'Nombre attendu.')
       v = Number(v)
-      check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-        (['area','commission'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+      if (field === 'latitude') {
+        check(Number.isFinite(v) && v >= -90 && v <= 90, 'Latitude invalide (-90 à 90).')
+      } else if (field === 'longitude') {
+        check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
+      } else {
+        check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
+          (['area','commission'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+      }
       if (refs[field]) get(refs[field],v)
-      if (['rent','rooms','area'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
+      if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
     } else {
-      check(typeof v === 'string' && v.length <= (field === 'notes' ? 8000 : 500), 'Texte invalide ou trop long.')
+      const maxLen = (field === 'idFrontImage' || field === 'idBackImage') ? 500000 : (field === 'notes' ? 8000 : 500)
+      check(typeof v === 'string' && v.length <= maxLen, 'Texte invalide ou trop long.')
+      if (field === 'idFrontImage' || field === 'idBackImage') {
+        check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v), 'Format d’image de pièce d’identité non supporté.')
+      }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
       if (['start','end','date',...logisDateFields].includes(field)) {
@@ -304,10 +314,24 @@ function validate(kind,r,old) {
     for (const k of ['properties','developments','leases'])
       check(!list(k).some(x=>x.ownerId===r.id || x.tenantId===r.id),'Ce contact est déjà lié à un dossier.')
   }
-  if (kind === 'leases' || kind === 'mandates') {
+  if (kind === 'leases') {
     check(r.start < r.end,'La fin doit suivre la date de début.')
     check(!list(kind).some(x=>x.id !== r.id && x.propertyId === r.propertyId &&
       x.start <= r.end && x.end >= r.start),'Un contrat existe déjà sur cette période pour ce bien.')
+  }
+  if (kind === 'mandates') {
+    check(r.start < r.end,'La fin doit suivre la date de début.')
+    check(r.ownerId || r.propertyId,'Sélectionnez un propriétaire ou un bien immobilier.')
+    if (r.propertyId && !r.ownerId) r.ownerId = get('properties', r.propertyId).ownerId
+    if (!r.scope) r.scope = r.propertyId ? 'property' : 'owner_all'
+    if (r.scope === 'owner_all' || !r.propertyId) {
+      r.scope = 'owner_all'
+      check(!list('mandates').some(x=>x.id !== r.id && (x.scope === 'owner_all' || !x.propertyId) && x.ownerId === r.ownerId &&
+        x.start <= r.end && x.end >= r.start),'Un mandat global existe déjà sur cette période pour ce propriétaire.')
+    } else {
+      check(!list('mandates').some(x=>x.id !== r.id && x.propertyId === r.propertyId &&
+        x.start <= r.end && x.end >= r.start),'Un contrat existe déjà sur cette période pour ce bien.')
+    }
   }
   if (kind === 'leases') {
     if (old && (old.tenantId!==r.tenantId || old.propertyId!==r.propertyId)) {
@@ -362,7 +386,7 @@ function receive(r,token,payload) {
   const paid = list('payments').filter(p=>p.leaseId===r.leaseId && p.month===r.month).reduce((s,p)=>s+p.amount,0)
   const balance = lease.rent - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
-  const mandate = list("mandates").find(m=>m.propertyId===property.id && m.start<=r.date && m.end>=r.date) ?? null
+  const mandate = list("mandates").find(m=>(m.propertyId===property.id || (m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))) && m.start<=r.date && m.end>=r.date) ?? null
   r.snapshot = {lease,property,mandate,balance,agency:get('agency',1),owner:get('contacts',property.ownerId),tenant:get('contacts',lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
   r.receipt = 'RL-' + r.date.slice(0,4) + '-' + String(seq).padStart(6,'0')
@@ -1018,11 +1042,62 @@ async function respond(req,res){
     check(false,'Route entreprise introuvable.',404)
   }
 
+  if(kind==='subscription' && id==='receipt' && method==='GET' && !rest.length){
+    const receipt=auth.subscriptionReceipt(user.agencyId)
+    check(receipt,'Agence introuvable.',404)
+    return json(receipt)
+  }
+
+  if(kind==='downloads' && method==='GET' && !rest.length && (id==='resolve' || id==='package')){
+    const os=url.searchParams.get('os')||''
+    const arch=url.searchParams.get('arch')||''
+    const cfg=store.getUpdaterConfig()
+    try{
+      const rel=await checkGithubUpdates(cfg)
+      const pkg=resolvePackageForPlatform(rel,{os,arch})
+      if(id==='resolve'){
+        return json({
+          ok:true,
+          available:pkg.available,
+          installerType:pkg.installerType,
+          os:pkg.os,
+          arch:pkg.arch,
+          version:pkg.version,
+          fileName:pkg.fileName||null,
+          size:pkg.size||0,
+          sha256:pkg.sha256||null,
+          downloadPath:pkg.available?`/api/downloads/package?os=${encodeURIComponent(os)}&arch=${encodeURIComponent(arch)}`:null
+        })
+      }
+      check(pkg.available && pkg.downloadUrl,'Aucun installateur natif disponible pour ce système. Utilisez l’installation PWA.',404)
+      const headers={'User-Agent':'LOGIS-PRO-AFRICA-Distribution/3.0'}
+      if(process.env.GITHUB_TOKEN) headers.Authorization=`Bearer ${process.env.GITHUB_TOKEN}`
+      const upstream=await fetch(pkg.downloadUrl,{headers,redirect:'follow'})
+      check(upstream.ok,`Téléchargement temporairement indisponible (${upstream.status}).`,502)
+      const safeName=String(pkg.fileName||'LogisProAfrica_Installer').replace(/[^\w.-]/g,'_')
+      res.setHeader('Content-Type','application/octet-stream')
+      res.setHeader('Content-Disposition',`attachment; filename="${safeName}"`)
+      res.setHeader('Cache-Control','private, no-store')
+      if(pkg.size>0) res.setHeader('Content-Length',String(pkg.size))
+      const buf=Buffer.from(await upstream.arrayBuffer())
+      return res.end(buf)
+    }catch(err){
+      if(err.status) throw err
+      check(false,'Service de distribution temporairement indisponible.',502)
+    }
+  }
+
   if(kind==='updates'){
     if(id==='config' && !rest.length){
-      if(method==='GET') return json({...store.getUpdaterConfig(),currentVersion:getCurrentAppVersion()})
+      if(method==='GET'){
+        const cfg=store.getUpdaterConfig()
+        if(user.role!=='superadmin'){
+          return json({enabled:cfg.enabled,channel:cfg.channel,autoCheck:cfg.autoCheck,notifyUsers:cfg.notifyUsers,currentVersion:getCurrentAppVersion()})
+        }
+        return json({...cfg,currentVersion:getCurrentAppVersion()})
+      }
       if(method==='PUT'){
-        check(can('agency','write',user),'Configuration des mises à jour réservée aux responsables.',403)
+        check(user.role==='superadmin','Configuration des mises à jour réservée au Super Admin.',403)
         const data=await body(req,'agency')
         check(auth.session(req)?.id===user.id,'Session expirée.',401)
         return json({...store.setUpdaterConfig(data),currentVersion:getCurrentAppVersion()})
@@ -1036,9 +1111,9 @@ async function respond(req,res){
         if(result.updateAvailable && cfg.notifyUsers){
           broadcast(user.agencyId,{kind:'updates',method:'AVAILABLE',latestVersion:result.latestVersion})
         }
-        return json(result)
+        return json(user.role==='superadmin'?result:sanitizeUpdateForClient(result))
       }catch(e){
-        return json({ok:false,currentVersion:getCurrentAppVersion(),updateAvailable:false,error:e.message})
+        return json({ok:false,currentVersion:getCurrentAppVersion(),updateAvailable:false,error:'Vérification des mises à jour indisponible.'})
       }
     }
     if(id==='download' && method==='POST' && !rest.length){

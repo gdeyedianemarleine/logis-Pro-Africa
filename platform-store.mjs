@@ -379,9 +379,34 @@ export function platformStore(db,{write,log,agency,production,day}){
    requireValue(method==='PUT','Méthode non autorisée.',405)
    return write(()=>record(actor,id,data))
  }
+ const getSubscriptionReceipt=(agencyId)=>{
+  const ag=agency(agencyId)
+  if(!ag)return null
+  const sub=current(agencyId)
+  if(!sub)return {agency:ag,subscription:null,receipt:null,history:[]}
+  const history=db.prepare('SELECT * FROM subscription_history WHERE agencyId=? ORDER BY revision DESC LIMIT 12').all(agencyId)
+   .map(r=>({...JSON.parse(r.details),at:r.at,actor:r.actor}))
+  const latestAt=history[0]?.at || new Date().toISOString()
+  return {
+   agency:ag,
+   subscription:sub,
+   receipt:{
+    reference:`SUB-${String(agencyId).padStart(4,'0')}-R${String(sub.revision||1).padStart(3,'0')}`,
+    issuedAt:latestAt,
+    plan:sub.plan,
+    amount:sub.amount,
+    currency:'FCFA',
+    status:sub.status,
+    renewal:sub.renewal,
+    period:'Mensuel'
+   },
+   history
+  }
+ }
  return {
    route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,
    listActivations,createActivation,revokeActivation,
-   registerWorkstation,getWorkstationStatus,listWorkstations,generateWorkstationCode,activateWorkstation,revokeWorkstation
+   registerWorkstation,getWorkstationStatus,listWorkstations,generateWorkstationCode,activateWorkstation,revokeWorkstation,
+   getSubscriptionReceipt
  }
 }

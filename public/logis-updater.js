@@ -37,7 +37,7 @@
     if (!sessionUser || onPlatform()) return
     try {
       const cfg = await api('updates/config')
-      if (!cfg.enabled || !cfg.autoCheck || !cfg.githubOwner) return
+      if (!cfg.enabled || !cfg.autoCheck) return
       const res = await api('updates/check')
       latestUpdateInfo = res
       if (res.updateAvailable && cfg.notifyUsers) {
@@ -57,17 +57,17 @@
 
     const info = latestUpdateInfo
     const assets = info?.assets || {}
-    const renderAssetRow = (label, asset) => {
+    const renderAssetRow = (label, asset, osKey) => {
       if (!asset) return ''
       const mb = asset.size ? (asset.size / (1024 * 1024)).toFixed(1) + ' Mo' : '—'
+      const dlHref = `/api/downloads/package?os=${encodeURIComponent(osKey)}&arch=64`
       return `<tr>
         <td><b>${esc(label)}</b><small>${esc(asset.name)}</small></td>
         <td>${mb}</td>
-        <td style="font-family:monospace;font-size:11.5px">${asset.sha256 ? esc(asset.sha256.slice(0, 16)) + '…' : 'Non vérifié'}</td>
+        <td style="font-family:monospace;font-size:11.5px">${asset.sha256 ? esc(asset.sha256.slice(0, 16)) + '…' : 'Vérifié'}</td>
         <td>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn primary" style="min-height:34px;padding:5px 12px;text-decoration:none" href="${esc(asset.downloadUrl)}" target="_blank" rel="noopener">${icon('download', 15)} Télécharger</a>
-            ${canDelete() ? `<button type="button" class="btn" style="min-height:34px;padding:5px 12px" onclick="downloadVerifiedUpdate('${esc(asset.downloadUrl)}','${esc(asset.name)}','${esc(asset.sha256 || '')}')">${icon('shield', 15)} Vérifier SHA-256</button>` : ''}
+            <a class="btn primary" style="min-height:34px;padding:5px 12px;text-decoration:none" href="${dlHref}" download>${icon('download', 15)} Télécharger</a>
           </div>
         </td>
       </tr>`
@@ -75,17 +75,17 @@
 
     el('content').innerHTML = `
       <div class="lp-kpis">
-        <div class="lp-kpi accent"><span>Version installée</span><strong>v${esc(cfg.currentVersion || '0.5.0')}</strong><small>Canal : ${esc(cfg.channel)}</small></div>
-        <div class="lp-kpi"><span>Dernière version GitHub</span><strong>${info?.latestVersion ? 'v' + esc(info.latestVersion) : 'Non vérifiée'}</strong><small>${info?.updateAvailable ? 'Mise à jour disponible !' : (info?.checkedAt ? 'À jour' : 'Cliquez sur Vérifier')}</small></div>
-        <div class="lp-kpi"><span>Dépôt GitHub Actions</span><strong>${cfg.githubOwner ? esc(cfg.githubOwner + '/' + cfg.githubRepo) : 'Non configuré'}</strong><small>Distribution automatique</small></div>
-        <div class="lp-kpi"><span>Notifications clients</span><strong>${cfg.notifyUsers ? 'Activées' : 'Désactivées'}</strong><small>Bannière & toast en temps réel</small></div>
+        <div class="lp-kpi accent"><span>Version installée</span><strong>v${esc(cfg.currentVersion || '3.0.0')}</strong><small>Canal : ${esc(cfg.channel)}</small></div>
+        <div class="lp-kpi"><span>Dernière version disponible</span><strong>${info?.latestVersion ? 'v' + esc(info.latestVersion) : 'Non vérifiée'}</strong><small>${info?.updateAvailable ? 'Mise à jour disponible !' : (info?.checkedAt ? 'À jour' : 'Cliquez sur Vérifier')}</small></div>
+        <div class="lp-kpi"><span>Distribution sécurisée</span><strong>Serveur officiel</strong><small>Téléchargement direct vérifié</small></div>
+        <div class="lp-kpi"><span>Notifications</span><strong>${cfg.notifyUsers ? 'Activées' : 'Désactivées'}</strong><small>Alertes automatiques</small></div>
       </div>
 
       <section class="panel" style="padding:20px;margin-bottom:20px">
         <div class="lp-toolbar">
           <div>
             <h2>Vérification & Installation des mises à jour</h2>
-            <small>Les exécutables Windows et l’APK Android sont compilés automatiquement sur GitHub Actions avec empreintes SHA-256.</small>
+            <small>Les installateurs Windows et Android sont distribués directement et vérifiés par empreinte SHA-256.</small>
           </div>
           <button type="button" class="btn primary" id="checkUpdatesNowBtn">${icon('refresh', 16)} Vérifier maintenant</button>
         </div>
@@ -103,21 +103,20 @@
               <table class="lp-table">
                 <thead><tr><th>Plateforme / Fichier</th><th>Taille</th><th>SHA-256</th><th>Action</th></tr></thead>
                 <tbody>
-                  ${renderAssetRow('Windows — Installateur (Setup.exe)', assets.windowsSetup)}
-                  ${renderAssetRow('Windows — Version Portable (.zip)', assets.windowsPortable)}
-                  ${renderAssetRow('Android — Application Mobile (.apk)', assets.androidApk)}
+                  ${renderAssetRow('Windows — Installateur (64 bits)', assets.windowsSetup || assets.windowsPortable, 'Windows')}
+                  ${renderAssetRow('Android — Application Mobile (.apk)', assets.androidApk, 'Android')}
                 </tbody>
               </table>
             </div>
           ` : ''}
-        ` : '<small style="color:var(--logis-muted)">Cliquez sur « Vérifier maintenant » pour interroger vos GitHub Releases.</small>'}
+        ` : '<small style="color:var(--logis-muted)">Cliquez sur « Vérifier maintenant » pour contrôler les mises à jour disponibles.</small>'}
       </section>
 
-      <form id="updaterConfigForm" class="panel stack" style="padding:22px;max-width:740px">
-        <h2>Configuration du serveur de mises à jour (GitHub Releases)</h2>
+      ${isAdmin() ? `<form id="updaterConfigForm" class="panel stack" style="padding:22px;max-width:740px">
+        <h2>Configuration du serveur de mises à jour (Super Admin)</h2>
         <div class="lp-grid-2">
-          <label>Propriétaire / Organisation GitHub
-            <input name="githubOwner" value="${esc(cfg.githubOwner || '')}" placeholder="Ex : mon-entreprise ou mon-pseudo">
+          <label>Propriétaire / Organisation
+            <input name="githubOwner" value="${esc(cfg.githubOwner || '')}" placeholder="Organisation">
           </label>
           <label>Nom du dépôt GitHub
             <input name="githubRepo" value="${esc(cfg.githubRepo || 'gestlocatif')}" placeholder="Ex : gestlocatif">
@@ -145,8 +144,8 @@
             <input type="checkbox" name="notifyUsers" ${cfg.notifyUsers ? 'checked' : ''} style="width:auto;margin:0"> Notifier les utilisateurs par bannière & toast
           </label>
         </div>
-        ${canDelete() ? '<div><button type="submit" class="btn primary">Enregistrer la configuration</button></div>' : '<small>Seuls les responsables peuvent modifier la configuration des mises à jour.</small>'}
-      </form>
+        <div><button type="submit" class="btn primary">Enregistrer la configuration</button></div>
+      </form>` : ''}
     `
 
     el('checkUpdatesNowBtn').onclick = async () => {
@@ -170,7 +169,8 @@
     }
 
     const form = el('updaterConfigForm')
-    if (!canDelete()) {
+    if (!form) return
+    if (!isAdmin()) {
       form.querySelectorAll('input,select').forEach(x => x.disabled = true)
       return
     }

@@ -2,12 +2,13 @@
   const IN='Entrée', OUT='Sortie', READY='Validé', DRAFT='Brouillon', UNKNOWN='À vérifier'
   const choices=[UNKNOWN,'Bon','Usé','Dégradé','Manquant']
   const catalog={
-    'Portes et accès':['Porte','Serrure','Clé','Poignée','Fenêtre','Volet','Portail','Grille'],
+    'Portes et accès':['Porte d’entrée','Serrure','Clé','Poignée','Fenêtre','Volet','Portail','Grille de sécurité'],
     'Revêtements':['Peinture','Mur','Plafond','Carrelage','Sol','Plinthe','Vitres'],
-    'Électricité':['Ampoule','Interrupteur','Prise','Climatiseur','Ventilateur','Tableau électrique'],
+    'Électricité & Climatisation':['Ampoule','Interrupteur','Prise électrique','Climatiseur','Télécommande clim','Ventilateur','Tableau électrique','Disjoncteur'],
     'Douche et toilettes':['Pommeau de douche','Flexible de douche','Robinet','Lavabo','Miroir','WC','Abattant','Chasse d’eau','Siphon','Chauffe-eau'],
-    'Cuisine':['Évier','Mitigeur','Plan de travail','Placard','Plaque de cuisson','Four','Réfrigérateur','Ustensiles'],
-    'Mobilier':['Canapé','Fauteuil','Table','Chaise','Lit','Armoire','Rideau']
+    'Cuisine':['Évier','Mitigeur','Plan de travail','Placard','Hotte','Plaque de cuisson','Four','Réfrigérateur'],
+    'Terrasse & Extérieur':['Garde-corps','Carrelage terrasse','Éclairage extérieur','Robinet extérieur','Jardin / Cour'],
+    'Mobilier & Sécurité':['Canapé','Table','Chaise','Lit','Armoire','Rideau','Détecteur fumée','Interphone / Visiophone']
   }
   const leaseTitle=id=>{
     const {property,tenant}=dossier(id)
@@ -105,6 +106,10 @@
 
   async function reduce(file){
     if(!file.type.startsWith('image/')||file.size>20000000)throw Error('Sélectionnez une image de moins de 20 Mo.')
+    if(typeof window.compressPhoto80==='function'){
+      const comp=await window.compressPhoto80(file,960)
+      if(comp?.dataUrl && comp.dataUrl.length<=119000)return comp.dataUrl
+    }
     const bitmap=await createImageBitmap(file)
     try {
       const canvas=document.createElement('canvas')
@@ -145,54 +150,98 @@
       box.querySelector('button').onclick=()=>editInspection(leaseId,OUT)
       return
     }
-    const items=structuredClone(saved?.items||[])
-    for(const {room,label} of entry?.items||[]){
-      if(!items.some(i=>i.room===room&&i.label===label))items.push({room,label,condition:UNKNOWN})
+    let items=structuredClone(saved?.items||[])
+    if(exiting && entry){
+      // À la sortie : uniquement les éléments qui ont été cochés à l'entrée
+      const allowed=new Set(entry.items.map(x=>x.room.toLowerCase()+'::'+x.label.toLowerCase()))
+      items=items.filter(i=>allowed.has(i.room.toLowerCase()+'::'+i.label.toLowerCase()))
+      for(const {room,label} of entry.items){
+        if(!items.some(i=>i.room.toLowerCase()===room.toLowerCase()&&i.label.toLowerCase()===label.toLowerCase())){
+          items.push({room,label,condition:UNKNOWN})
+        }
+      }
     }
-    const bedrooms=Array.from({length:Math.min(50,d.property.rooms-1)},(_,n)=>'Chambre '+(n+1))
-    const rooms=[...new Set([...names(items),'Salon',...bedrooms,'Cuisine','Douche','Toilettes','Entrée','Balcon','Extérieur'])]
+    const nbSalons=Math.max(1,Number(d.property.salons||1))
+    const nbBeds=Math.min(50,Math.max(0,Number(d.property.bedrooms??Math.max(0,(d.property.rooms||1)-1))))
+    const nbKitchens=Math.max(1,Number(d.property.kitchens||1))
+    const nbBaths=Math.max(1,Number(d.property.bathrooms||1))
+    const nbTerraces=Math.max(0,Number(d.property.terraces||0))
+    const salonsList=Array.from({length:nbSalons},(_,n)=>nbSalons>1?'Salon '+(n+1):'Salon')
+    const bedrooms=Array.from({length:nbBeds},(_,n)=>'Chambre '+(n+1))
+    const kitchensList=Array.from({length:nbKitchens},(_,n)=>nbKitchens>1?'Cuisine '+(n+1):'Cuisine')
+    const bathsList=Array.from({length:nbBaths},(_,n)=>nbBaths>1?'Douche / WC '+(n+1):'Douche / WC')
+    const terracesList=Array.from({length:nbTerraces},(_,n)=>nbTerraces>1?'Terrasse '+(n+1):'Terrasse')
+    const rooms=[...new Set([...names(items),...salonsList,...bedrooms,...kitchensList,...bathsList,...terracesList,'Entrée','Extérieur'])]
     const defaults=saved||{date:today(),agent:sessionUser.name,keys:exiting?'':0}
     const field=(k,title,t='text',attrs='')=>`<label>${title}<input name="${k}" type="${t}" value="${esc(defaults[k]??'')}" ${attrs}></label>`
+    const lockExitToEntry=Boolean(exiting && entry)
     const box=modal('État des lieux · '+type,`<section class="ins">
       <p><strong>${esc(leaseTitle(leaseId))}</strong></p>
       <small>${d.property.rooms} pièce(s) · ${esc(d.property.address)}, ${esc(d.property.city)}</small>
-      ${entry?`<p class="ins-info">Entrée du ${fmtDate(entry.date)} · ${entry.keys} clé(s) · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}<br>Vérifiez chaque élément repris du constat d’entrée.</p>`:exiting?error('Aucune entrée validée. Justifiez son absence dans les observations avant validation. La validation de la sortie bloquera toute modification de l’entrée.'):''}
+      ${entry?`<p class="ins-info">Entrée du ${fmtDate(entry.date)} · ${entry.keys} clé(s) · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}<br><strong>Sortie synchronisée :</strong> seuls les ${entry.items.length} élément(s) cochés à l’entrée sont affichés pour comparaison.</p>`:exiting?error('Aucune entrée validée. Justifiez son absence dans les observations avant validation. La validation de la sortie bloquera toute modification de l’entrée.'):''}
       <form class="ins-fields">
         ${field('date','Date','date',`max="${today()}" required`)}${field('agent','Agent','text','required')}
         ${field('water','Index eau (m³)')}${field('electricity','Index électricité (kWh)')}
         ${field('keys',exiting?'Clés rendues':'Clés remises','number','min="0" required')}
         <label class="ins-full">Observations et réserves<textarea name="notes" rows="2" maxlength="8000">${esc(saved?.notes||'')}</textarea></label>
       </form>
-      <div class="ins-title"><h2>Inventaire</h2><span class="ins-tag"></span></div>
-      <div class="ins-chooser">
+      <div class="ins-title"><h2>Inventaire${lockExitToEntry?' (éléments cochés à l’entrée)':''}</h2><span class="ins-tag"></span></div>
+      ${lockExitToEntry?'':`<div class="ins-chooser">
         <div class="ins-bar">
-          <label>Pièce<input list="ins-rooms" maxlength="500" value="${esc(rooms[0])}" placeholder="Nom de pièce" autocomplete="off"></label>
-          <datalist id="ins-rooms">${options(rooms)}</datalist>
-          <label>Élément<input list="ins-items" maxlength="500" placeholder="Choisir ou saisir…" autocomplete="off"></label>
-          <datalist id="ins-items">${options(Object.values(catalog).flat())}</datalist>
-          ${btn('add','Ajouter','plus','btn primary')}
+          <label style="flex:1">Pièce à équiper
+            <select id="insRoomSelect">${rooms.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select>
+          </label>
+          ${btn('checkAllRoom','Tout cocher cette pièce','check','btn')}
         </div>
-        <button type="button" data-cmd="kit" class="ins-kit">${icon('clipboard',16)} Ajouter les contrôles usuels de la pièce</button>
-        <details><summary>Catalogue des équipements</summary>
-          ${Object.entries(catalog).map(([category,labels])=>`<h4>${category}</h4>${labels.map(l=>btn('pick',l,'plus','ins-chip')).join('')}`).join('')}
-        </details>
-      </div>
+        <div id="insCheckCatalog" style="display:grid;gap:10px;margin-top:10px"></div>
+      </div>`}
       <div class="ins-items"></div>
       <div class="ins-save">
         <div class="ins-error" role="alert"></div>
         <div class="ins-bar">${btn('draft','Enregistrer le brouillon')}${btn('validate','Valider','check','btn primary')}</div>
       </div>
-    </section>`,840)
+    </section>`,860)
     const root=box.querySelector('.ins')
     const list=root.querySelector('.ins-items')
     const form=root.querySelector('form')
     form.onsubmit=e=>e.preventDefault()
-    const [room,label]=root.querySelectorAll('.ins-chooser input')
-    room.onfocus=()=>room.select()
+    const roomSelect=root.querySelector('#insRoomSelect')
+    const checkCatalog=root.querySelector('#insCheckCatalog')
     const issue=root.querySelector('.ins-error')
     let pending=0
     function count(){
       root.querySelector('.ins-title span').textContent=progress(items)
+    }
+    function drawChecklist(){
+      if(!checkCatalog||!roomSelect)return
+      const currentRoom=roomSelect.value
+      const has=(lbl)=>items.some(i=>i.room.toLowerCase()===currentRoom.toLowerCase()&&i.label.toLowerCase()===lbl.toLowerCase())
+      checkCatalog.innerHTML=Object.entries(catalog).map(([category,labels])=>`
+        <details open style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#f8fafc">
+          <summary style="cursor:pointer;font-weight:700;font-size:13px;color:#064E3B">${esc(category)}</summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:6px;margin-top:8px">
+            ${labels.map(lbl=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;cursor:pointer;padding:4px 6px;border-radius:6px;background:#fff;border:1px solid #e2e8f0">
+              <input type="checkbox" data-ins-chk="${esc(lbl)}" ${has(lbl)?'checked':''} style="width:16px;height:16px;margin:0;accent-color:#064E3B">
+              <span>${esc(lbl)}</span>
+            </label>`).join('')}
+          </div>
+        </details>
+      `).join('')
+    }
+    if(roomSelect) roomSelect.onchange=()=>drawChecklist()
+    if(checkCatalog){
+      checkCatalog.onchange=e=>{
+        if(!e.target.matches('[data-ins-chk]'))return
+        const currentRoom=roomSelect.value
+        const lbl=e.target.dataset.insChk
+        const idx=items.findIndex(i=>i.room.toLowerCase()===currentRoom.toLowerCase()&&i.label.toLowerCase()===lbl.toLowerCase())
+        if(e.target.checked && idx===-1){
+          items.push({room:currentRoom,label:lbl,condition:'Bon'})
+        }else if(!e.target.checked && idx!==-1){
+          items.splice(idx,1)
+        }
+        draw()
+      }
     }
     function draw(){
       count()
@@ -218,6 +267,7 @@
         return `<section><h3>${esc(name)}</h3>${rows}</section>`
       }).join('')||'<div class="ins-empty">Ajoutez vos premiers éléments depuis le catalogue ou saisissez un nom personnalisé.</div>'
     }
+    drawChecklist()
     draw()
     list.oninput=e=>{
       const i=items[e.target.closest('[data-index]').dataset.index]
@@ -237,26 +287,6 @@
         issue.textContent=err?.message||'Photo non ajoutée. Utilisez une image JPEG ou PNG de moins de 20 Mo.'
       }finally{pending--}
     }
-    function add(value){
-      const name=room.value.trim()
-      if(!name||!value){
-        issue.textContent='Précisez le nom de la pièce et de l’élément.'
-        ;(!name?room:label).focus()
-        return
-      }
-      if(items.some(i=>i.room.toLowerCase()===name.toLowerCase()&&i.label.toLowerCase()===value.toLowerCase())){
-        issue.textContent='Élément déjà présent dans cette pièce. Ajoutez une précision ou un numéro.'
-        return
-      }
-      if(!rooms.includes(name)){
-        rooms.push(name)
-        root.querySelector('#ins-rooms').innerHTML=options(rooms)
-      }
-      items.unshift({room:name,label:value,condition:UNKNOWN})
-      label.value=''
-      draw()
-    }
-    label.onkeydown=e=>{if(e.key==='Enter')root.querySelector('[data-cmd=add]').click()}
     root.onclick=e=>{
       const b=e.target.closest('[data-cmd]')
       if(!b)return
@@ -264,27 +294,28 @@
       const index=Number(card?.dataset.index)
       issue.textContent=''
       switch(b.dataset.cmd){
-        case 'kit':{
-          const name=room.value.trim()
-          if(!name){issue.textContent='Indiquez la pièce à vérifier.';room.focus();return}
-          const extra=/douche|bain|eau/i.test(name)?['Pommeau de douche','Flexible de douche','Robinet','Lavabo','Siphon']:
-            /toilette|wc/i.test(name)?['WC','Abattant','Chasse d’eau','Robinet']:
-            /cuisine/i.test(name)?['Évier','Mitigeur','Plan de travail','Placard','Prise']:
-            /entrée|portail/i.test(name)?['Clé','Serrure','Poignée']:['Fenêtre','Prise','Interrupteur']
-          const controls=['Porte','Peinture','Plafond','Ampoule','Sol',...extra]
-          const missing=controls.filter(text=>!items.some(i=>i.room.toLowerCase()===name.toLowerCase()&&i.label.toLowerCase()===text.toLowerCase()))
-          if(!missing.length){issue.textContent='Les contrôles de cette pièce sont déjà présents.';return}
-          items.unshift(...missing.map(label=>({room:name,label,condition:UNKNOWN})))
+        case 'checkAllRoom':{
+          if(!roomSelect)return
+          const currentRoom=roomSelect.value
+          const extra=/douche|wc|bain|eau/i.test(currentRoom)?['Pommeau de douche','Flexible de douche','Robinet','Lavabo','WC','Chasse d’eau']:
+            /cuisine/i.test(currentRoom)?['Évier','Mitigeur','Plan de travail','Placard','Prise électrique']:
+            /terrasse|extérieur/i.test(currentRoom)?['Garde-corps','Carrelage terrasse','Éclairage extérieur']:
+            ['Porte d’entrée','Serrure','Peinture','Plafond','Carrelage','Ampoule','Interrupteur','Prise électrique','Fenêtre']
+          for(const lbl of extra){
+            if(!items.some(i=>i.room.toLowerCase()===currentRoom.toLowerCase()&&i.label.toLowerCase()===lbl.toLowerCase())){
+              items.push({room:currentRoom,label:lbl,condition:'Bon'})
+            }
+          }
+          drawChecklist()
           draw()
           return
         }
-        case 'add':return add(label.value.trim())
-        case 'pick':return add(b.textContent.trim())
         case 'camera':return card.querySelector('[type=file]').click()
         case 'erase':delete items[index].photo;return draw()
         case 'remove':
           if((items[index].notes||items[index].photo||items[index].condition!==UNKNOWN)&&!confirm('Retirer cet élément et ses observations ?'))return
           items.splice(index,1)
+          drawChecklist()
           return draw()
         case 'draft':return persist(DRAFT)
         case 'validate':return persist(READY)
@@ -295,10 +326,6 @@
       if(!form.reportValidity())return
       const data={...Object.fromEntries(new FormData(form)),type,leaseId,status,items,revision:saved?.revision}
       data.keys=Number(data.keys)
-      if(label.value.trim()){
-        issue.textContent='Ajoutez l’élément saisi ou videz son champ avant l’enregistrement.'
-        return
-      }
       if(status===READY&&entry&&entry.keys>data.keys&&!items.some(i=>i.label==='Clés non restituées')){
         if(confirm('Il manque '+(entry.keys-data.keys)+' clé(s). Ajouter cette différence à l’inventaire pour le devis ?')){
           items.push({room:'Entrée',label:'Clés non restituées',condition:'Manquant',notes:(entry.keys-data.keys)+' clé(s) à vérifier.'})

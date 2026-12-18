@@ -237,9 +237,16 @@
   function renderWorkstationStep(user, branding, env, ws) {
     return new Promise(resolve => {
       let currentWs = ws
-      const repo = branding.githubRepo || 'gdeyedianemarleine/logis-Pro-Africa'
-      const releasesUrl = `https://github.com/${repo}/releases/latest`
       const isDemo = user.login === 'agence'
+      const triggerSilentDownload = (url) => {
+        const a = document.createElement('a')
+        a.href = url
+        a.setAttribute('download', '')
+        a.style.display = 'none'
+        document.body.appendChild(a)
+        a.click()
+        setTimeout(() => a.remove(), 1500)
+      }
 
       function draw() {
         const overlay = ensureOverlay()
@@ -296,9 +303,22 @@
         if (skipBtn) skipBtn.onclick = () => { removeOverlay(); resolve(true) }
 
         overlay.querySelector('#obInstallPkgBtn').onclick = async () => {
+          const btn = overlay.querySelector('#obInstallPkgBtn')
           if (env.installerType === 'windows-exe' || env.installerType === 'android-apk') {
-            window.open(releasesUrl, '_blank', 'noopener,noreferrer')
-            toast(`Téléchargement ${env.os} ouvert depuis GitHub Releases.`)
+            btn.disabled = true
+            try {
+              const info = await api(`downloads/resolve?os=${encodeURIComponent(env.os)}&arch=${encodeURIComponent(env.arch)}`)
+              if (info.available && info.downloadPath) {
+                triggerSilentDownload(info.downloadPath)
+                toast(`Téléchargement silencieux démarré : ${info.fileName || env.packageLabel}`)
+              } else {
+                toast('Aucun binaire natif publié pour le moment. Utilisez la version Web/PWA installable.', 'error')
+              }
+            } catch (err) {
+              toast(err.message || 'Téléchargement indisponible pour le moment.', 'error')
+            } finally {
+              btn.disabled = false
+            }
             return
           }
           if (window.deferredInstallPrompt) {

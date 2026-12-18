@@ -183,6 +183,10 @@
       // Step 4
       idType: prefill.idType || 'CNI',
       idNumber: prefill.idNumber || '',
+      idExpiry: prefill.expiryDate || prefill.idExpiry || '',
+      nationality: prefill.nationality || '',
+      idFrontImage: prefill.idFrontImage || '',
+      idBackImage: prefill.idBackImage || '',
       // Step 5 (Garant / Compte reversement / Critères prospect)
       guarantorName: prefill.guarantorName || '',
       guarantorPhone: prefill.guarantorPhone || '',
@@ -258,6 +262,13 @@
     if (email) payload.email = clip500(email)
     if (address) payload.address = address
     if (identity) payload.identity = identity
+    if (w.idType) payload.idType = String(w.idType).slice(0, 60)
+    if (String(w.idNumber || '').trim()) payload.idNumber = String(w.idNumber).trim().slice(0, 100)
+    if (String(w.idExpiry || '').trim()) payload.idExpiry = String(w.idExpiry).trim().slice(0, 40)
+    if (String(w.birthDate || '').trim()) payload.birthDate = String(w.birthDate).trim().slice(0, 40)
+    if (String(w.nationality || '').trim()) payload.nationality = String(w.nationality).trim().slice(0, 80)
+    if (w.idFrontImage && String(w.idFrontImage).startsWith('data:image/')) payload.idFrontImage = w.idFrontImage
+    if (w.idBackImage && String(w.idBackImage).startsWith('data:image/')) payload.idBackImage = w.idBackImage
     return payload
   }
 
@@ -632,7 +643,7 @@
           openIdScannerModal({
             category: 'id_card',
             title: 'Scanner une carte d’identité — Pré-remplissage client',
-            onExtracted: (fields) => {
+            onExtracted: (fields, frontImg, backImg) => {
               wiz = {
                 ...savedState,
                 civilite: fields.civilite || savedState.civilite,
@@ -641,12 +652,16 @@
                 birthDate: fields.birthDate || savedState.birthDate,
                 idType: fields.idType || savedState.idType,
                 idNumber: fields.idNumber || savedState.idNumber,
+                idExpiry: fields.expiryDate || fields.idExpiry || savedState.idExpiry,
+                nationality: fields.nationality || savedState.nationality,
+                idFrontImage: fields.idFrontImage || frontImg || savedState.idFrontImage,
+                idBackImage: fields.idBackImage || backImg || savedState.idBackImage,
                 address: fields.address || savedState.address,
                 profession: fields.profession || savedState.profession,
                 phone: fields.phone || savedState.phone,
                 email: fields.email || savedState.email
               }
-              toast('Informations de la pièce d’identité pré-remplies !')
+              toast('Informations de la pièce d’identité (Recto/Verso) pré-remplies !')
               renderWizardModal()
             }
           })

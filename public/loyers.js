@@ -676,8 +676,22 @@
         </div>
       </article>`
 
+    const customTpl = typeof window.getDocumentTemplates === 'function' ? window.getDocumentTemplates() : null
+    let finalPaperHtml = paperHtml
+    if (customTpl) {
+      if (customTpl.receiptAccentColor) {
+        finalPaperHtml = finalPaperHtml.replace('<article ', `<article style="--logis-primary:${esc(customTpl.receiptAccentColor)};border-color:${esc(customTpl.receiptAccentColor)}" `)
+      }
+      if (customTpl.receiptHeader) {
+        finalPaperHtml = finalPaperHtml.replace('<div class="lp-paper-body">', `<div class="lp-paper-body"><div style="font-size:11.5px;color:#475569;border-bottom:1px dashed #cbd5e1;padding-bottom:6px">${esc(customTpl.receiptHeader)}</div>`)
+      }
+      if (customTpl.receiptFooter) {
+        finalPaperHtml = finalPaperHtml.replace('<footer class="lp-paper-foot">', `<div style="font-size:11px;color:#475569;font-style:italic">${esc(customTpl.receiptFooter)}</div><footer class="lp-paper-foot">`)
+      }
+    }
+
     let currentFormat = 'a5'
-    const box = modal(isFull ? 'Quittance de loyer' : 'Reçu de paiement partiel', `
+    const box = modal(isFull ? (customTpl?.receiptTitle || 'Quittance de loyer') : 'Reçu de paiement partiel', `
       <div class="lp-rcpt-bar">
         <span class="lp-rcpt-bar-label">Format d’impression</span>
         <div class="lp-tabs" role="tablist" aria-label="Format du reçu">
@@ -686,11 +700,15 @@
           <button type="button" class="lp-tab" data-format="thermal80">Ticket Thermique 80mm</button>
         </div>
       </div>
-      <div class="lp-rcpt-stage">${paperHtml}</div>
+      <div class="lp-rcpt-stage">${finalPaperHtml}</div>
       <div class="lr-actions">
         <button type="button" class="btn" data-close>Fermer</button>
+        ${canWrite() ? `<button type="button" class="btn" data-custom>${icon('settings', 16)} Personnaliser le reçu</button>` : ''}
         <button type="button" class="btn primary" data-print>${icon('print')} Imprimer / PDF</button>
       </div>`, 820)
+
+    const customBtn = box.querySelector('[data-custom]')
+    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal('receipt')
 
     const paperEl = box.querySelector('[data-receipt-paper]')
     box.querySelectorAll('[data-format]').forEach(btn => {

@@ -391,5 +391,48 @@ const renderPriorities=(()=>{
    }
   }
   draw()
+  injectSubscriptionReceiptBanner()
+ }
+
+ async function injectSubscriptionReceiptBanner(){
+  const content=el('content')
+  if(!content || isAdmin()) return
+  try{
+    const data=await api('subscription/receipt')
+    if(!data?.receipt) return
+    const r=data.receipt, ag=data.agency
+    let slot=document.getElementById('dashSubReceiptBanner')
+    if(!slot){
+      slot=document.createElement('section')
+      slot.id='dashSubReceiptBanner'
+      slot.className='panel'
+      slot.style.cssText='margin-bottom:16px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:4px solid #064E3B;background:linear-gradient(135deg,#ecfdf5 0%,#ffffff 100%)'
+      content.prepend(slot)
+    }
+    const statusColor=r.status==='Actif'?'#059669':r.status==='Essai'?'#2563eb':'#d97706'
+    slot.innerHTML=`
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span style="padding:4px 10px;border-radius:999px;background:${statusColor}1a;color:${statusColor};font-weight:700;font-size:12px">Abonnement ${esc(r.plan)} · ${esc(r.status)}</span>
+        <span style="font-size:13.5px;color:#0f172a"><strong>${money(r.amount)}</strong> / mois · Échéance : <strong>${fmtDate(r.renewal)}</strong> · Réf. <code>${esc(r.reference)}</code></span>
+      </div>
+      <button type="button" class="btn primary" id="openSubReceiptBtn">${icon('receipt',16)} Mon reçu d’abonnement</button>`
+    slot.querySelector('#openSubReceiptBtn').onclick=()=>{
+      const brand=window.SAAS_BRANDING||{name:'LOGIS AFRICA PRO',email:'',phone:'',address:''}
+      const html=`<div style="border:2px solid #064E3B;border-radius:12px;padding:20px;background:#fff;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:2px solid #064E3B;padding-bottom:12px;margin-bottom:16px">
+          <div><h2 style="margin:0;color:#064E3B">${esc(brand.name||'LOGIS AFRICA PRO')}</h2><small>${esc(brand.address||'')} · ${esc(brand.phone||'')} · ${esc(brand.email||'')}</small></div>
+          <div style="text-align:right"><strong>REÇU D’ABONNEMENT SAAS</strong><br><code>${esc(r.reference)}</code></div>
+        </div>
+        <p><strong>Client / Agence :</strong> ${esc(ag?.name||'Mon agence')} (Agence n° ${ag?.id||sessionUser.agencyId})<br><strong>Date d’émission :</strong> ${fmtDate(String(r.issuedAt).slice(0,10))}<br><strong>Statut :</strong> ${esc(r.status)}</p>
+        <table style="width:100%;border-collapse:collapse;margin:14px 0">
+          <thead><tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Formule souscrite</th><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Périodicité</th><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Prochaine échéance</th><th style="text-align:right;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Montant</th></tr></thead>
+          <tbody><tr><td style="padding:8px;border:1px solid #cbd5e1"><strong>${esc(r.plan)}</strong></td><td style="padding:8px;border:1px solid #cbd5e1">${esc(r.period)}</td><td style="padding:8px;border:1px solid #cbd5e1">${fmtDate(r.renewal)}</td><td style="padding:8px;border:1px solid #cbd5e1;text-align:right;font-weight:800;color:#064E3B">${money(r.amount)}</td></tr></tbody>
+        </table>
+        <p style="font-size:12px;color:#475569">Ce reçu officiel atteste de la souscription active de votre espace sur ${esc(brand.name||'LOGIS AFRICA PRO')}.</p>
+      </div>`
+      const box=modal('Reçu d’abonnement · '+r.reference,`<div class="stack">${html}<div style="display:flex;justify-content:flex-end;gap:10px"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn primary" id="printSubRecBtn">${icon('print',16)} Imprimer / PDF</button></div></div>`,700)
+      box.querySelector('#printSubRecBtn').onclick=()=>printSheet('Recu-Abonnement-'+r.reference,html)
+    }
+  }catch{}
  }
 })()

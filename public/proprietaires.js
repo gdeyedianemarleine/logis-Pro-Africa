@@ -14,14 +14,52 @@
   }
   function mandatesOf(ownerId){
     const props = propertyOf(ownerId).map(p=>p.id)
-    return state.mandates.filter(m=>props.includes(m.propertyId))
+    return state.mandates.filter(m=>m.ownerId===ownerId || (m.propertyId && props.includes(m.propertyId)))
   }
   function paymentsOf(ownerId){
     const ids = new Set(state.properties.filter(pr=>pr.ownerId===ownerId).map(pr=>pr.id))
-    return state.payments.filter(p=>p.snapshot?.property && ids.has(p.snapshot.property.id))
+    return state.payments.filter(p=>{
+      const pid = p.snapshot?.property?.id ?? state.leases.find(l=>l.id===p.leaseId)?.propertyId
+      return ids.has(pid)
+    })
+  }
+  function computeOwnerRentStatus(ownerId){
+    const props = propertyOf(ownerId)
+    const propIds = new Set(props.map(p=>p.id))
+    const leases = (state.leases || []).filter(l=>propIds.has(l.propertyId))
+    const curMonth = todayStr().slice(0,7)
+    let expectedTotal = 0, collectedTotal = 0, unpaidTotal = 0
+    const unpaidRows = []
+    for(const l of leases){
+      const prop = props.find(p=>p.id===l.propertyId)
+      const ten = state.contacts.find(c=>c.id===l.tenantId)
+      const startYM = l.start.slice(0,7)
+      const endYM = l.end.slice(0,7) < curMonth ? l.end.slice(0,7) : curMonth
+      if(startYM > endYM) continue
+      let [y,m] = startYM.split('-').map(Number)
+      const [ey,em] = endYM.split('-').map(Number)
+      let guard = 0
+      while((y < ey || (y === ey && m <= em)) && guard < 120){
+        guard++
+        const ym = `${y}-${String(m).padStart(2,'0')}`
+        const paid = state.payments.filter(p=>p.leaseId===l.id && p.month===ym).reduce((s,p)=>s+p.amount,0)
+        expectedTotal += l.rent
+        collectedTotal += Math.min(paid, l.rent)
+        const rem = Math.max(0, l.rent - paid)
+        if(rem > 0){
+          unpaidTotal += rem
+          unpaidRows.push({ property: prop?.name || '—', tenant: ten?.name || '—', month: ym, rent: l.rent, paid, remaining: rem })
+        }
+        m++; if(m > 12){ m = 1; y++ }
+      }
+    }
+    return { expectedTotal, collectedTotal, unpaidTotal, unpaidRows }
   }
   function summarizePayments(ownerId){
     const payments = paymentsOf(ownerId)
+    const mandates = mandatesOf(ownerId)
+    const activeMandate = mandates.find(m=>m.start <= todayStr() && todayStr() <= m.end) || mandates[0] || null
+    const globalRate = activeMandate ? Number(activeMandate.commission) : 10
     const reconciledSet = new Set((state.reconciliations || []).map(r=>r.paymentId))
     const transferredByPayment = new Map()
     for(const r of (state.payouts || [])){
@@ -30,31 +68,21 @@
     const stats = {
       total:0,
       commissions:0,
+      commissionRate:globalRate,
       toReverse:0,
       reversed:0,
       pendingMandat:0
     }
     for(const p of payments){
-      const amount = p.amount
-      stats.total += amount
-      const mandate = p.snapshot?.mandate
-      if(mandate){
-        const fee = Math.round(amount * mandate.commission / 100)
-        const net = amount - fee
-        stats.commissions += fee
-        const transferred = transferredByPayment.get(p.id) || 0
-        if(reconciledSet.has(p.id)){
-          stats.reversed += transferred
-          stats.toReverse += Math.max(0, net - transferred)
-        } else {
-          stats.toReverse += net
-        }
-      } else {
-        stats.pendingMandat += amount
-      }
+      stats.total += p.amount
+      const transferred = transferredByPayment.get(p.id) || 0
+      if(reconciledSet.has(p.id)) stats.reversed += transferred
     }
+    // Commission 10% (ou taux du mandat global) calculée sur la masse globale de TOUS les biens du propriétaire
+    stats.commissions = Math.round(stats.total * globalRate / 100)
     const ownerExpenses = (state.expenses || []).filter(e=>e.imputer==='Propriétaire' && e.ownerId===ownerId).reduce((s,e)=>s+e.amount,0)
-    stats.toReverse = Math.max(0, stats.toReverse - ownerExpenses)
+    stats.toReverse = Math.max(0, stats.total - stats.commissions - stats.reversed - ownerExpenses)
+    if(!activeMandate && stats.total > 0) stats.pendingMandat = stats.total
     return stats
   }
 
@@ -81,21 +109,20 @@
       }
       results.innerHTML = filtered.map(o=>{
         const props = propertyOf(o.id)
-        const mandates = mandatesOf(o.id)
-        const payments = paymentsOf(o.id)
         const stats = summarizePayments(o.id)
-        const activeMandats = mandates.filter(m=>m.start <= todayStr() && todayStr() <= m.end)
+        const rentStatus = computeOwnerRentStatus(o.id)
         return `<button class="pr-owner" data-owner="${o.id}">
-          <div style="display:flex;align-items:center;gap:12px;width:100%">
-            <div style="flex:1">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap">
+            <div style="flex:1;min-width:180px">
               <strong>${esc(o.name)}</strong>
-              <small style="color:#68788b">${esc(o.phone||(o.email?'• '+o.email:''))}</small>
-              ${o.address?`<div style="font-size:13px;color:#68788b">${esc(o.address)}${o.city?esc(', '+o.city):''}</div>`:''}
+              <small style="color:#68788b;display:block">${esc(o.phone||(o.email?'• '+o.email:''))}</small>
+              ${o.address?`<div style="font-size:12.5px;color:#68788b">${esc(o.address)}${o.city?esc(', '+o.city):''}</div>`:''}
             </div>
-            <div style="text-align:right">
-              <div style="font-size:14px;color:#16293c"><strong>${props.length}</strong> biens</div>
-              <div style="font-size:14px;color:#168765"><strong>${money(stats.total)}</strong> reçus</div>
-              <div style="font-size:14px;color:#b03636">${stats.pendingMandat>0?`Mandat absent<br>`:''}${stats.toReverse>0?`À reverser<br>${money(stats.toReverse)}`:''}</div>
+            <div style="text-align:right;font-size:13px;line-height:1.5">
+              <div style="color:#0f172a"><strong>${props.length}</strong> bien(s) · Com. globale <strong>${stats.commissionRate}%</strong></div>
+              <div style="color:#059669">Encaissés : <strong>${money(stats.total)}</strong></div>
+              <div style="color:${rentStatus.unpaidTotal>0?'#dc2626':'#64748b'}">Non encaissés : <strong>${money(rentStatus.unpaidTotal)}</strong></div>
+              ${stats.toReverse>0?`<div style="color:#064E3B">Net à reverser : <strong>${money(stats.toReverse)}</strong></div>`:''}
             </div>
           </div>
         </button>`
@@ -123,19 +150,30 @@
     const mandates = mandatesOf(id)
     const payments = paymentsOf(id).sort((a,b)=>b.date.localeCompare(a.date))
     const stats = summarizePayments(id)
+    const rentStatus = computeOwnerRentStatus(id)
     const reconciledSet = new Set((state.reconciliations || []).map(r=>r.paymentId))
 
     const mandatsList = mandates.map(m=>{
-      const prop = state.properties.find(p=>p.id===m.propertyId)
+      const prop = m.propertyId ? state.properties.find(p=>p.id===m.propertyId) : null
+      const scopeLabel = (!m.propertyId || m.scope==='owner_all') ? `Tous les biens (${properties.length})` : (prop?.name||'—')
       const status = m.start <= todayStr() && todayStr() <= m.end ? 'En cours' : m.start > todayStr() ? 'À venir' : 'Échu'
       const cls = status === 'En cours' ? 'good' : 'wait'
       return `<tr>
-        <td>${esc(prop?.name||'—')}</td>
+        <td>${esc(scopeLabel)}</td>
         <td>${esc(m.commission)} %</td>
         <td>${m.start.slice(0,10)} à ${m.end.slice(0,10)}</td>
         <td><span class="g-status ${cls}">${esc(status)}</span></td>
       </tr>`
     }).join('') || '<tr><td colspan="4" style="text-align:center;color:#8394a5">Aucun mandat</td></tr>'
+
+    const unpaidList = rentStatus.unpaidRows.slice(0, 30).map(u=>`<tr>
+      <td>${esc(u.property)}</td>
+      <td>${esc(u.tenant)}</td>
+      <td>${esc(u.month)}</td>
+      <td>${money(u.rent)}</td>
+      <td>${money(u.paid)}</td>
+      <td style="color:#dc2626;font-weight:700">${money(u.remaining)}</td>
+    </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:#059669">Aucun loyer impayé sur les biens de ce propriétaire.</td></tr>'
 
     const paymentsList = payments.map(p=>{
       const prop = p.snapshot?.property
@@ -162,49 +200,54 @@
 
     modal('Propriétaire · '+ownerRecord.name,`
       <div class="stack">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+          <div style="padding:12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0"><small style="color:#065f46">Loyers encaissés</small><div style="font-size:17px;font-weight:800;color:#064E3B">${money(stats.total)}</div></div>
+          <div style="padding:12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca"><small style="color:#991b1b">Loyers non encaissés</small><div style="font-size:17px;font-weight:800;color:#dc2626">${money(rentStatus.unpaidTotal)}</div></div>
+          <div style="padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0"><small style="color:#475569">Commission globale (${stats.commissionRate}%)</small><div style="font-size:17px;font-weight:800;color:#0f172a">${money(stats.commissions)}</div></div>
+          <div style="padding:12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe"><small style="color:#1e40af">Net à reverser</small><div style="font-size:17px;font-weight:800;color:#1d4ed8">${money(stats.toReverse)}</div></div>
+        </div>
         <div style="display:flex;gap:20px;flex-wrap:wrap">
-          <div style="flex:1">
+          <div style="flex:1;min-width:220px">
             <h3>Informations</h3>
             ${ownerRecord.email?`<div><strong>E-mail</strong><br><a href="mailto:${esc(ownerRecord.email)}">${esc(ownerRecord.email)}</a></div>`:''}
             ${ownerRecord.phone?`<div><strong>Téléphone</strong><br>${esc(ownerRecord.phone)}</div>`:''}
             ${ownerRecord.address?`<div><strong>Adresse</strong><br>${esc(ownerRecord.address)}${ownerRecord.city?esc(', '+ownerRecord.city):''}</div>`:''}
-            <div><strong>Nombre de biens</strong><br>${properties.length}</div>
-            <div><strong>Total encaissé</strong><br>${money(stats.total)}</div>
-            <div><strong>Net à reverser</strong><br>${stats.toReverse>0?money(stats.toReverse):'<span style="color:#8394a5">—</span>'}</div>
+            <div><strong>Nombre de biens</strong><br>${properties.length} bien(s) · Répartition commission ${stats.commissionRate}% sur l’ensemble du parc</div>
           </div>
-          <div style="flex:1">
+          <div style="flex:1;min-width:220px">
             <h3>Biens immobiliers</h3>
             ${properties.length ? properties.map(pr=>{
         const st = propertyStatus(pr)
+        const details=[pr.unitCount>1?pr.unitCount+' unités':'',pr.salons?pr.salons+' salon(s)':'',pr.bedrooms?pr.bedrooms+' ch.':'',pr.kitchens?pr.kitchens+' cuis.':'',pr.bathrooms?pr.bathrooms+' douche(s)':'',pr.terraces?pr.terraces+' terr.':''].filter(Boolean).join(' · ')
         return `<div style="margin-bottom:8px;padding:8px;background:#f7f9fc;border-radius:6px">
-          <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+          <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px">
             <div style="flex:1">
               <strong>${esc(pr.name)}</strong>
+              ${details?`<div style="font-size:11.5px;color:#064E3B">${esc(details)}</div>`:''}
               ${pr.address?`<div style="font-size:12px;color:#68788b">${esc(pr.address)}${pr.city?esc(', '+pr.city):''}</div>`:''}
             </div>
-            <span style="font-size:12px;color:${st.cls==='good'?'#168765':'#b03636'}">${esc(st.text)}</span>
-        ${st.cls==='good'?'<div style="margin-top:4px;font-size:10px;color:#16a34a">Disponible</div>':'<div style="margin-top:4px;font-size:10px;color:#dc2626">Loué</div>'}
+            <span style="font-size:12px;font-weight:700;color:${st.cls==='good'?'#168765':'#b03636'}">${esc(st.text)}</span>
           </div>
-          ${canWrite()?`<div style="margin-top:6px;text-align:right">
-            ${canDelete()?`<button class="g-btn g-danger" onclick="deleteProperty(${pr.id})" style="font-size:12px">${icon('trash',12)} Supprimer</button>`:''}
-            ${state.mandates.filter(m=>m.propertyId===pr.id && m.start <= todayStr() && todayStr() <= m.end).length===0 ?
-              `<button class="g-btn" onclick="addMandateForProperty(${pr.id})" style="font-size:12px">${icon('plus',12)} Mandat</button>` : ''}
-          </div>`:''}
         </div>`
       }).join('') : '<p style="color:#8394a5">Aucun bien</p>'}
           </div>
         </div>
         ${identity}
+        <h3>Loyers non encaissés / Impayés (${rentStatus.unpaidRows.length})</h3>
+        <div style="overflow-x:auto"><table class="pr-grid" style="margin-bottom:0">
+          <thead><tr><th>Bien</th><th>Locataire</th><th>Mois</th><th>Loyer</th><th>Versé</th><th>Reste dû</th></tr></thead>
+          <tbody>${unpaidList}</tbody>
+        </table></div>
         <h3>Mandats de gestion (${mandates.length})</h3>
-        <table class="pr-grid" style="margin-bottom:0">
-          <thead><tr><th>Bien</th><th>Commission</th><th>Période</th><th>Statut</th></tr></thead>
+        <div style="overflow-x:auto"><table class="pr-grid" style="margin-bottom:0">
+          <thead><tr><th>Périmètre</th><th>Commission</th><th>Période</th><th>Statut</th></tr></thead>
           <tbody>${mandatsList}</tbody>
-        </table>
-        <h3>Paiements (${payments.length})</h3>
-        <table class="pr-grid" style="margin-bottom:0">
+        </table></div>
+        <h3>Loyers encaissés (${payments.length})</h3>
+        <div style="overflow-x:auto"><table class="pr-grid" style="margin-bottom:0">
           <thead><tr><th>Reçu</th><th>Bien</th><th>Date</th><th>Montant</th><th>Méthode</th><th>Commission</th><th>Net</th><th>Statut</th></tr></thead>
           <tbody>${paymentsList}</tbody>
-        </table>
+        </table></div>
       </div>
       <div class="pr-actions">
         <button class="btn" onclick="closeModal()">Fermer</button>

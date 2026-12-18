@@ -459,7 +459,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     generateCode:platform.generateWorkstationCode,
     revoke:platform.revokeWorkstation
   }
-  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations}
+  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

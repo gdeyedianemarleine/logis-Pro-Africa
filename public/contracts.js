@@ -656,19 +656,27 @@
       ? (isCommercial ? `Bail Professionnel OHADA · ${ref}` : `Bail d’Habitation · ${ref}`)
       : `Mandat de Gestion · ${ref}`
 
-    const body = modal(
+      const customTpl = typeof window.getDocumentTemplates === 'function' ? window.getDocumentTemplates() : null
+      const effectiveTitle = isLease && customTpl?.leaseTitle ? customTpl.leaseTitle : docTitle
+      const customHeaderHtml = isLease && customTpl?.leaseHeader ? `<p style="font-size:12px;color:#475569;margin:4px 0 8px">${esc(customTpl.leaseHeader)}</p>` : ''
+      const customClausesHtml = isLease && customTpl?.leaseClauses ? `<section class="ct-clause"><h3>Clauses personnalisées de l’agence</h3><p style="white-space:pre-wrap">${esc(customTpl.leaseClauses)}</p></section>` : ''
+      const customFooterNote = isLease && customTpl?.leaseFooter ? customTpl.leaseFooter : ''
+      const body = modal(
       modalTitle,
       `<div class="contract-tools">
-         <div class="contract-tools-actions">
+         <div class="contract-tools-actions" style="display:flex;gap:8px;flex-wrap:wrap">
            <button type="button" class="btn primary" data-ct-print disabled>${icon('print')} Imprimer / PDF A4</button>
+           ${canWrite() ? `<button type="button" class="btn" data-ct-custom>${icon('settings', 16)} Personnaliser le modèle</button>` : ''}
          </div>
          <p>Tous les champs ont été pré-remplis automatiquement depuis vos fiches. Cliquez sur les zones surlignées pour ajuster une mention optionnelle avant impression.</p>
          ${complianceBanner}
        </div>
-       ${draft}
+       ${draft.replace(`<h1>${esc(docTitle)}</h1>`, `<h1>${esc(effectiveTitle)}</h1>${customHeaderHtml}`).replace(`${specialClauseHtml}`, `${specialClauseHtml}${customClausesHtml}`).replace(`<span>Code d’authenticité :`, `${customFooterNote ? `<span>${esc(customFooterNote)}</span>` : ''}<span>Code d’authenticité :`)}
        <iframe hidden title="Impression du contrat ${esc(ref)}"></iframe>`,
       900
     )
+    const customBtn = body.querySelector('[data-ct-custom]')
+    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal('lease')
 
     const frame = body.querySelector('iframe')
     const printBtn = body.querySelector('[data-ct-print]')

@@ -149,6 +149,67 @@ export function normalizeGithubRelease(release, currentVersion, shaMap = {}) {
 }
 
 /**
+ * Sélectionne le binaire exact correspondant à l'OS et à l'architecture du poste client.
+ */
+export function resolvePackageForPlatform(release, { os = '', arch = '' } = {}) {
+  const osNorm = String(os || '').toLowerCase()
+  const archNorm = String(arch || '').toLowerCase()
+  const assets = release?.assets || {}
+  let selected = null
+  let installerType = 'pwa'
+  if (osNorm.includes('win')) {
+    selected = assets.windowsSetup || assets.windowsExe || assets.windowsPortable || null
+    installerType = 'windows-exe'
+  } else if (osNorm.includes('android')) {
+    selected = assets.androidApk || null
+    installerType = 'android-apk'
+  }
+  if (!selected) {
+    return { available: false, installerType, os: os || 'Inconnu', arch: arch || 'Standard', version: release?.latestVersion || getCurrentAppVersion() }
+  }
+  return {
+    available: true,
+    installerType,
+    os: os || 'Inconnu',
+    arch: archNorm || '64 bits',
+    version: release?.latestVersion || getCurrentAppVersion(),
+    fileName: selected.name,
+    size: selected.size || 0,
+    sha256: selected.sha256 || null,
+    downloadUrl: selected.downloadUrl
+  }
+}
+
+/**
+ * Supprime toute référence directe au dépôt GitHub avant de répondre au navigateur client.
+ */
+export function sanitizeUpdateForClient(result) {
+  if (!result || typeof result !== 'object') return result
+  const copy = { ...result }
+  delete copy.releaseUrl
+  delete copy.githubOwner
+  delete copy.githubRepo
+  if (copy.assets && typeof copy.assets === 'object') {
+    const cleanAssets = {}
+    for (const [k, v] of Object.entries(copy.assets)) {
+      if (!v) { cleanAssets[k] = null; continue }
+      cleanAssets[k] = {
+        name: v.name,
+        size: v.size || 0,
+        sha256: v.sha256 || null,
+        proxyUrl: k.startsWith('android')
+          ? '/api/downloads/package?os=Android'
+          : k.startsWith('windows')
+            ? '/api/downloads/package?os=Windows&arch=64'
+            : null
+      }
+    }
+    copy.assets = cleanAssets
+  }
+  return copy
+}
+
+/**
  * Interroge GitHub Releases pour vérifier les nouvelles versions disponibles.
  */
 export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch) {

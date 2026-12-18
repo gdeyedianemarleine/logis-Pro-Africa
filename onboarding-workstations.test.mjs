@@ -188,3 +188,104 @@ test('Script configure-saas.mjs : configuration contacts, email, téléphone et 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('Nouvelles fonctionnalités : biens détaillés, CNI recto-verso, mandat global 10%, reçu abonnement et sécurité téléchargement', async () => {
+  const { resolvePackageForPlatform, sanitizeUpdateForClient } = await import('./updater-service.mjs')
+
+  // 1. Vérification resolvePackageForPlatform & sanitizeUpdateForClient (aucune URL GitHub exposée)
+  const fakeRelease = {
+    latestVersion: '3.1.0',
+    releaseUrl: 'https://github.com/secret/repo/releases/tag/v3.1.0',
+    assets: {
+      windowsSetup: { name: 'LogisProAfrica_Setup.exe', size: 12000000, downloadUrl: 'https://github.com/secret/repo/releases/download/v3.1.0/LogisProAfrica_Setup.exe', sha256: 'a'.repeat(64) },
+      androidApk: { name: 'LogisProAfrica_Release.apk', size: 8000000, downloadUrl: 'https://github.com/secret/repo/releases/download/v3.1.0/LogisProAfrica_Release.apk', sha256: 'b'.repeat(64) }
+    }
+  }
+  const winPkg = resolvePackageForPlatform(fakeRelease, { os: 'Windows', arch: '64 bits' })
+  assert.equal(winPkg.available, true)
+  assert.equal(winPkg.fileName, 'LogisProAfrica_Setup.exe')
+  const andPkg = resolvePackageForPlatform(fakeRelease, { os: 'Android', arch: 'ARM64' })
+  assert.equal(andPkg.available, true)
+  assert.equal(andPkg.fileName, 'LogisProAfrica_Release.apk')
+  const sanitized = sanitizeUpdateForClient(fakeRelease)
+  assert.equal(sanitized.releaseUrl, undefined)
+  assert.equal(sanitized.assets.windowsSetup.downloadUrl, undefined)
+  assert.ok(sanitized.assets.windowsSetup.proxyUrl.startsWith('/api/downloads/package'))
+
+  // 2. API : Contact CNI recto-verso, bien détaillé + unitCount + GPS, mandat global propriétaire, reçu abonnement
+  const app = await application(':memory:')
+  try {
+    const loginRes = await callApp(app, 'POST', '/api/auth/login', {
+      body: { login: 'agence', password: 'EssaiAgence!2026' }
+    })
+    assert.equal(loginRes.status, 200)
+    const cookie = extractCookie(loginRes.headers)
+
+    // Reçu automatique d'abonnement
+    const subRec = await callApp(app, 'GET', '/api/subscription/receipt', { cookie })
+    assert.equal(subRec.status, 200)
+    assert.ok(subRec.json.receipt.reference.startsWith('SUB-'))
+    assert.equal(subRec.json.receipt.currency, 'FCFA')
+
+    // Contact propriétaire avec pièce d'identité recto-verso compressée
+    const tinyJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='
+    const ownerRes = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body: {
+        name: 'Konan Yao',
+        role: 'Propriétaire',
+        phone: '+2250701020304',
+        idType: 'CNI',
+        idNumber: 'CI00998877',
+        idFrontImage: tinyJpeg,
+        idBackImage: tinyJpeg
+      }
+    })
+    assert.equal(ownerRes.status, 201)
+    assert.equal(ownerRes.json.idNumber, 'CI00998877')
+    assert.ok(ownerRes.json.idFrontImage.startsWith('data:image/jpeg;base64,'))
+
+    // Bien immobilier détaillé avec salons, chambres, cuisine, douche, terrasse, unitCount et GPS
+    const propRes = await callApp(app, 'POST', '/api/properties', {
+      cookie,
+      body: {
+        name: 'Résidence Grand-Lahou',
+        type: 'Appartement',
+        address: 'Quartier Résidentiel',
+        city: 'Grand-Lahou',
+        rooms: 4,
+        salons: 1,
+        bedrooms: 3,
+        kitchens: 1,
+        bathrooms: 2,
+        terraces: 1,
+        unitCount: 6,
+        latitude: 5.2506,
+        longitude: -5.0033,
+        rent: 150000,
+        ownerId: ownerRes.json.id
+      }
+    })
+    assert.equal(propRes.status, 201)
+    assert.equal(propRes.json.salons, 1)
+    assert.equal(propRes.json.bedrooms, 3)
+    assert.equal(propRes.json.unitCount, 6)
+    assert.equal(propRes.json.latitude, 5.2506)
+
+    // Mandat global 10 % sur TOUS les biens du propriétaire
+    const mandateRes = await callApp(app, 'POST', '/api/mandates', {
+      cookie,
+      body: {
+        ownerId: ownerRes.json.id,
+        commission: 10,
+        start: '2026-01-01',
+        end: '2027-12-31'
+      }
+    })
+    assert.equal(mandateRes.status, 201)
+    assert.equal(mandateRes.json.scope, 'owner_all')
+    assert.equal(mandateRes.json.commission, 10)
+  } finally {
+    app.close()
+  }
+})

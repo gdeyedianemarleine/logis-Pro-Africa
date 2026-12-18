@@ -174,6 +174,19 @@ export const DEFAULT_ENTERPRISE_CONFIG = Object.freeze({
     documentHeaderNote: '',
     documentFooterNote: 'Document généré par LOGIS PRO AFRICA · Conforme SYSCOHADA & Loi n°2019-576'
   }),
+  documentTemplates: Object.freeze({
+    leaseTitle: 'CONTRAT DE BAIL À USAGE D’HABITATION',
+    leaseHeader: '',
+    leaseClauses: '',
+    leaseFooter: 'Fait en deux exemplaires originaux pour valoir ce que de droit.',
+    receiptTitle: 'QUITTANCE & REÇU DE LOYER',
+    receiptHeader: '',
+    receiptFooter: 'Cette quittance annule tous les reçus provisoires délivrés antérieurement pour la même période.',
+    receiptAccentColor: '#064E3B',
+    showLogo: true,
+    showStamp: true,
+    showQrCode: true
+  }),
   financial: Object.freeze({
     currency: 'XOF',
     currencySymbol: 'FCFA',
@@ -654,6 +667,23 @@ export function sanitizeEnterpriseConfig(input = {}, current = DEFAULT_ENTERPRIS
       documentHeaderNote: cleanStr(iBrd.documentHeaderNote, cBrd.documentHeaderNote, 240),
       documentFooterNote: cleanStr(iBrd.documentFooterNote, cBrd.documentFooterNote, 240)
     },
+    documentTemplates: (() => {
+      const iTpl = (input && typeof input.documentTemplates === 'object' && input.documentTemplates) || {}
+      const cTpl = (current && typeof current.documentTemplates === 'object' && current.documentTemplates) || DEFAULT_ENTERPRISE_CONFIG.documentTemplates
+      return {
+        leaseTitle: cleanStr(iTpl.leaseTitle, cTpl.leaseTitle ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.leaseTitle, 160),
+        leaseHeader: cleanStr(iTpl.leaseHeader, cTpl.leaseHeader ?? '', 600),
+        leaseClauses: cleanStr(iTpl.leaseClauses, cTpl.leaseClauses ?? '', 6000),
+        leaseFooter: cleanStr(iTpl.leaseFooter, cTpl.leaseFooter ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.leaseFooter, 600),
+        receiptTitle: cleanStr(iTpl.receiptTitle, cTpl.receiptTitle ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.receiptTitle, 160),
+        receiptHeader: cleanStr(iTpl.receiptHeader, cTpl.receiptHeader ?? '', 600),
+        receiptFooter: cleanStr(iTpl.receiptFooter, cTpl.receiptFooter ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.receiptFooter, 600),
+        receiptAccentColor: cleanHexColor(iTpl.receiptAccentColor, cTpl.receiptAccentColor ?? '#064E3B'),
+        showLogo: cleanBool(iTpl.showLogo, cTpl.showLogo ?? true),
+        showStamp: cleanBool(iTpl.showStamp, cTpl.showStamp ?? true),
+        showQrCode: cleanBool(iTpl.showQrCode, cTpl.showQrCode ?? true)
+      }
+    })(),
     financial: {
       currency: VALID_CURRENCIES.has(currency) ? currency : cFin.currency,
       currencySymbol: cleanStr(iFin.currencySymbol, cFin.currencySymbol, 12),

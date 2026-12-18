@@ -63,10 +63,27 @@ window.openDeposit=(id=null)=>{
 }
 function depositView(d){
  const a=d.deposit
- const html=`<h2>Enregistrement du dépôt de garantie</h2><p>${esc(d.agency.name)} · Bail n° ${d.lease.id}</p><p>${esc(d.tenant.name)} · ${esc(d.property.name)}</p><p>${fmtDate(a.date)} · ${esc(a.method)} · ${esc(a.reference)}</p><h2>${money(a.amount)}</h2><p>Agent · ${esc(a.agent)}</p><footer>Signature de l’agent et du locataire</footer>`
- const box=modal('Dépôt de garantie',`<div class="dpBox">${html}<div class="dpActions"><button class="btn" id="dpBack">Retour</button>${d.settlement||!canWrite()?'':'<button id="dpEdit" class="btn">Modifier</button>'}<button class="btn primary" id="dpPrint">Imprimer / PDF</button></div></div>`)
+ const advance=Number(d.lease?.advance||0)
+ const totalEntry=Number(a.amount||0)+advance
+ const html=`<div style="border:2px solid #064E3B;border-radius:12px;padding:18px;background:#fff">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px">
+    <div><h2 style="margin:0;color:#064E3B">Reçu de Caution &amp; Avance sur Loyers</h2><small>${esc(d.agency.name)} · ${esc(d.agency.phone||'')}</small></div>
+    <div style="text-align:right"><strong>Bail n° ${d.lease.id}</strong><br><small>Réf. ${esc(a.reference)} · ${fmtDate(a.date)}</small></div>
+  </div>
+  <p style="margin:0 0 12px"><strong>Locataire :</strong> ${esc(d.tenant.name)}<br><strong>Bien loué :</strong> ${esc(d.property.name)} (${esc(d.property.address||'')})<br><strong>Mode de règlement :</strong> ${esc(a.method)}</p>
+  <table style="width:100%;border-collapse:collapse;margin:12px 0">
+    <tbody>
+      <tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Dépôt de garantie (Caution)</th><td style="text-align:right;padding:8px;border:1px solid #cbd5e1;font-weight:700">${money(a.amount)}</td></tr>
+      <tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Montant d’avance sur loyers</th><td style="text-align:right;padding:8px;border:1px solid #cbd5e1;font-weight:700">${money(advance)}</td></tr>
+      <tr><th style="text-align:left;padding:10px;border:1px solid #064E3B;background:#ecfdf5;color:#064E3B">Total encaissé à l’entrée (Caution + Avance)</th><td style="text-align:right;padding:10px;border:1px solid #064E3B;background:#ecfdf5;color:#064E3B;font-size:16px;font-weight:800">${money(totalEntry)}</td></tr>
+    </tbody>
+  </table>
+  <p style="font-size:12.5px;color:#475569">Agent encaisseur : <strong>${esc(a.agent)}</strong> · Conforme à la Loi n° 2019-576 (plafond 2 mois de caution et 2 mois d’avance).</p>
+  <footer style="margin-top:20px;display:flex;justify-content:space-between;font-size:12.5px;border-top:1px dashed #cbd5e1;padding-top:10px"><span>Signature de l’agence / bailleur</span><span>Signature du locataire</span></footer>
+ </div>`
+ const box=modal('Reçu de Caution & Avance',`<div class="dpBox">${html}<div class="dpActions"><button class="btn" id="dpBack">Retour</button>${d.settlement||!canWrite()?'':'<button id="dpEdit" class="btn">Modifier</button>'}<button class="btn primary" id="dpPrint">${icon('print',16)} Imprimer / PDF</button></div></div>`,680)
  el('dpBack').onclick=()=>openDeposit(d.lease.id)
- el('dpPrint').onclick=()=>printSheet('Dépôt de garantie',html)
+ el('dpPrint').onclick=()=>printSheet('Reçu de Caution et Avance - Bail '+d.lease.id,html)
  if(!d.settlement&&canWrite())box.querySelector('#dpEdit').onclick=()=>edit(d,'deposits')
 }
 function numbers(amount,deposit){

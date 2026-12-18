@@ -989,22 +989,55 @@
 
   window.getGeolocation = function(callback) {
     if (!navigator.geolocation) {
-      callback({ error: 'La géolocalisation n\'est pas supportée par ce navigateur' });
+      callback({ error: 'La géolocalisation n’est pas supportée par ce navigateur.' });
       return;
     }
+    const resolvePosition = async (position) => {
+      const coords = {
+        latitude: Number(position.coords.latitude.toFixed(6)),
+        longitude: Number(position.coords.longitude.toFixed(6)),
+        accuracy: Math.round(position.coords.accuracy || 0)
+      };
+      let place = {};
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.latitude}&lon=${coords.longitude}&accept-language=fr`,
+          { headers: { Accept: 'application/json' } }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const a = data.address || {};
+          place = {
+            city: a.city || a.town || a.village || a.state || '',
+            commune: a.suburb || a.city_district || a.municipality || a.county || '',
+            quartier: a.neighbourhood || a.quarter || a.hamlet || '',
+            address: data.display_name || [a.road, a.suburb, a.city || a.town].filter(Boolean).join(', ')
+          };
+        }
+      } catch {}
+      callback({ coordinates: coords, ...place });
+    };
+    const formatError = (err) => {
+      if (err.code === 1) return 'Accès GPS refusé. Autorisez la géolocalisation dans votre navigateur.';
+      if (err.code === 2) return 'Position GPS indisponible. Vérifiez que la localisation de l’appareil est activée.';
+      if (err.code === 3) return 'Délai GPS dépassé. Réessayez près d’une fenêtre ou activez le GPS.';
+      return err.message || 'Erreur de géolocalisation.';
+    };
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const coords = {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy
-        };
-        callback({ coordinates: coords });
+      resolvePosition,
+      (err) => {
+        // Fallback basse précision si la haute précision échoue ou expire
+        if (err.code === 2 || err.code === 3) {
+          navigator.geolocation.getCurrentPosition(
+            resolvePosition,
+            (err2) => callback({ error: formatError(err2) }),
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+          );
+        } else {
+          callback({ error: formatError(err) });
+        }
       },
-      (error) => {
-        callback({ error: error.message });
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   };
 

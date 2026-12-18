@@ -10,7 +10,7 @@
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   }
 
-  function compressImageFile(file, quality = 0.85, maxDim = 1600) {
+  function compressPhoto80(file, maxDim = 1280) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
       reader.onerror = () => reject(Error('Impossible de lire le fichier image.'))
@@ -18,17 +18,53 @@
         const img = new Image()
         img.onerror = () => reject(Error('Image invalide.'))
         img.onload = () => {
-          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight))
-          const c = document.createElement('canvas')
-          c.width = Math.max(1, Math.round(img.naturalWidth * scale))
-          c.height = Math.max(1, Math.round(img.naturalHeight * scale))
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-          resolve(c.toDataURL('image/jpeg', quality))
+          const originalBytes = file.size || Math.round((reader.result.length * 3) / 4)
+          const targetBytes = Math.max(24 * 1024, Math.round(originalBytes * 0.20)) // Compression ~80 %
+          const dims = [maxDim, 1024, 820, 640]
+          const qualities = [0.58, 0.46, 0.36, 0.28]
+          let best = ''
+          for (const d of dims) {
+            const scale = Math.min(1, d / Math.max(img.naturalWidth, img.naturalHeight))
+            const c = document.createElement('canvas')
+            c.width = Math.max(1, Math.round(img.naturalWidth * scale))
+            c.height = Math.max(1, Math.round(img.naturalHeight * scale))
+            const ctx = c.getContext('2d')
+            ctx.fillStyle = '#ffffff'
+            ctx.fillRect(0, 0, c.width, c.height)
+            ctx.drawImage(img, 0, 0, c.width, c.height)
+            for (const q of qualities) {
+              const out = c.toDataURL('image/jpeg', q)
+              best = out
+              const outBytes = Math.round((out.length * 3) / 4)
+              if (outBytes <= targetBytes && outBytes <= 280 * 1024) {
+                const savedPercent = Math.max(0, Math.min(99, Math.round((1 - outBytes / Math.max(1, originalBytes)) * 100)))
+                return resolve({
+                  dataUrl: out,
+                  originalKb: Math.max(1, Math.round(originalBytes / 1024)),
+                  compressedKb: Math.max(1, Math.round(outBytes / 1024)),
+                  savedPercent
+                })
+              }
+            }
+          }
+          const finalBytes = Math.round((best.length * 3) / 4)
+          resolve({
+            dataUrl: best,
+            originalKb: Math.max(1, Math.round(originalBytes / 1024)),
+            compressedKb: Math.max(1, Math.round(finalBytes / 1024)),
+            savedPercent: Math.max(0, Math.min(99, Math.round((1 - finalBytes / Math.max(1, originalBytes)) * 100)))
+          })
         }
         img.src = reader.result
       }
       reader.readAsDataURL(file)
     })
+  }
+  window.compressPhoto80 = compressPhoto80
+
+  async function compressImageFile(file) {
+    const res = await compressPhoto80(file)
+    return res.dataUrl
   }
 
   function renderExtractedSummary(extracted, imageDataUrl) {
@@ -62,10 +98,12 @@
   // =========================================================================
   window.openIdScannerModal = ({ onExtracted = null, category = 'id_card', title = 'Scanner & Extraire une pièce d’identité' } = {}) => {
     stopPolling()
-    let mode = 'mobile' // 'mobile' | 'local' | 'mrz'
+    let mode = 'local' // 'local' | 'mobile' | 'mrz'
     let activeSession = null
     let lastExtracted = null
     let lastImage = ''
+    let lastBackImage = ''
+    let compressionNote = ''
 
     function drawModal() {
       const box = modal(title, `
@@ -92,9 +130,13 @@
       if (applyBtn) {
         applyBtn.onclick = () => {
           stopPolling()
-          const fields = lastExtracted?.fields || {}
+          const fields = {
+            ...(lastExtracted?.fields || {}),
+            ...(lastImage ? { idFrontImage: lastImage } : {}),
+            ...(lastBackImage ? { idBackImage: lastBackImage } : {})
+          }
           closeModal()
-          if (typeof onExtracted === 'function') onExtracted(fields, lastImage)
+          if (typeof onExtracted === 'function') onExtracted(fields, lastImage, lastBackImage)
           else if (typeof openClientWizard === 'function') openClientWizard(fields)
         }
       }
@@ -155,40 +197,80 @@
       } else if (mode === 'local') {
         bodySlot.innerHTML = `
           <div class="lp-card stack" style="gap:12px">
-            <p style="font-size:13px;color:var(--logis-muted)">Sélectionnez une photo de la carte d’identité ou prenez-la directement avec la caméra de cet appareil.</p>
-            <input id="localScanFile" type="file" accept="image/*" capture="environment">
+            <p style="font-size:13px;color:var(--logis-muted)">Scannez le <strong>Recto</strong> et le <strong>Verso</strong> de la pièce d’identité (CNI, Passeport, Carte de séjour). Les photos sont compressées automatiquement de ~80 % avant analyse OCR/MRZ et pré-remplissage.</p>
+            <div class="lp-grid-2">
+              <label>Face Recto (obligatoire)
+                <input id="localScanFront" type="file" accept="image/*" capture="environment">
+                ${lastImage ? `<img src="${lastImage}" alt="Recto" style="max-height:90px;border-radius:8px;margin-top:6px;object-fit:contain;background:#0f172a">` : ''}
+              </label>
+              <label>Face Verso (zone MRZ / dos)
+                <input id="localScanBack" type="file" accept="image/*" capture="environment">
+                ${lastBackImage ? `<img src="${lastBackImage}" alt="Verso" style="max-height:90px;border-radius:8px;margin-top:6px;object-fit:contain;background:#0f172a">` : ''}
+              </label>
+            </div>
+            ${compressionNote ? `<small style="color:var(--logis-primary);font-weight:600">${esc(compressionNote)}</small>` : ''}
             <label>Libellé (optionnel)
-              <input id="localScanLabel" placeholder="Ex : CNI M. Kouassi">
+              <input id="localScanLabel" placeholder="Ex : CNI Recto-Verso M. Kouassi">
             </label>
-            <button type="button" class="btn primary" id="runLocalScanBtn">${icon('spark', 16)} Analyser & Extraire les informations</button>
+            <button type="button" class="btn primary" id="runLocalScanBtn">${icon('spark', 16)} Compresser (-80 %), Analyser & Extraire</button>
           </div>
         `
         bodySlot.querySelector('#runLocalScanBtn').onclick = async () => {
-          const f = bodySlot.querySelector('#localScanFile').files?.[0]
-          if (!f) return toast('Choisissez ou capturez d’abord une image.', 'error')
+          const frontFile = bodySlot.querySelector('#localScanFront').files?.[0]
+          const backFile = bodySlot.querySelector('#localScanBack').files?.[0]
+          if (!frontFile && !backFile) return toast('Choisissez ou capturez au moins le Recto ou le Verso.', 'error')
           const btn = bodySlot.querySelector('#runLocalScanBtn')
           btn.disabled = true
-          btn.textContent = 'Extraction en cours…'
+          btn.textContent = 'Compression (-80 %) & Extraction OCR en cours…'
           try {
-            const dataUrl = await compressImageFile(f)
-            const res = await api('scanner/extract', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                category,
-                label: bodySlot.querySelector('#localScanLabel').value.trim(),
-                imageDataUrl: dataUrl,
-                saveScan: true
+            const labelBase = bodySlot.querySelector('#localScanLabel').value.trim()
+            const notes = []
+            let mergedFields = {}
+            let bestSource = 'local'
+            let bestConf = 0
+            let warnings = []
+            if (frontFile) {
+              const compFront = await compressPhoto80(frontFile)
+              lastImage = compFront.dataUrl
+              notes.push(`Recto : ${compFront.originalKb} Ko → ${compFront.compressedKb} Ko (-${compFront.savedPercent} %)`)
+              const resF = await api('scanner/extract', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ category, label: labelBase ? `${labelBase} (Recto)` : 'Pièce ID (Recto)', imageDataUrl: compFront.dataUrl, saveScan: true })
               })
-            })
-            lastImage = dataUrl
-            lastExtracted = res.extracted
-            toast('Document analysé.')
+              if (resF.extracted?.fields) mergedFields = { ...mergedFields, ...resF.extracted.fields }
+              bestSource = resF.extracted?.source || bestSource
+              bestConf = Math.max(bestConf, resF.extracted?.confidence || 0)
+              warnings.push(...(resF.extracted?.warnings || []))
+            }
+            if (backFile) {
+              const compBack = await compressPhoto80(backFile)
+              lastBackImage = compBack.dataUrl
+              notes.push(`Verso : ${compBack.originalKb} Ko → ${compBack.compressedKb} Ko (-${compBack.savedPercent} %)`)
+              const resB = await api('scanner/extract', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ category, label: labelBase ? `${labelBase} (Verso)` : 'Pièce ID (Verso)', imageDataUrl: compBack.dataUrl, saveScan: true })
+              })
+              if (resB.extracted?.fields) {
+                for (const [k, v] of Object.entries(resB.extracted.fields)) {
+                  if (v && (!mergedFields[k] || String(v).length > String(mergedFields[k]).length)) mergedFields[k] = v
+                }
+              }
+              if ((resB.extracted?.confidence || 0) >= bestConf) {
+                bestConf = resB.extracted?.confidence || bestConf
+                bestSource = resB.extracted?.source || bestSource
+              }
+              warnings.push(...(resB.extracted?.warnings || []))
+            }
+            compressionNote = notes.join(' · ')
+            lastExtracted = { fields: mergedFields, source: bestSource, confidence: bestConf, warnings: [...new Set(warnings)] }
+            toast('Pièce d’identité compressée et analysée avec succès.')
             drawModal()
           } catch (err) {
             toast(err.message, 'error')
             btn.disabled = false
-            btn.textContent = 'Analyser & Extraire les informations'
+            btn.textContent = 'Compresser (-80 %), Analyser & Extraire'
           }
         }
       } else if (mode === 'mrz') {

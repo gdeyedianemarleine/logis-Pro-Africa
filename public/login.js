@@ -28,7 +28,7 @@ const canFinance=()=>['superadmin','manager','comptable'].includes(sessionUser?.
 const canAccounting=()=>['superadmin','manager','comptable'].includes(sessionUser?.role)
 const isAdmin=()=>sessionUser?.role==='superadmin'
 const roleTitle=()=>({superadmin:'Super Admin',agent:'Agent immobilier',manager:'Responsable',viewer:'Lecteur',comptable:'Comptable',caisse:'Caisse',juriste:'Juriste',foncier:'Foncier',inspecteur:'Inspecteur'})[sessionUser?.role]
-const allows=k=>platformRoutes.includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():['audit','conformite','backup','enterprise-setup'].includes(k)?canDelete():true
+const allows=k=>platformRoutes.includes(k)||['updates','sync-cloud','backup','audit','conformite'].includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():k==='enterprise-setup'||k==='settings'?canDelete():true
 function endSession(){
  sessionStream?.close()
  if(signingOut||!sessionUser)return
@@ -55,8 +55,8 @@ function profile(){
  modal('Mon compte',`<div class="stack"><div class="myAccount"><b>${initial(sessionUser.name)}</b><div><h2>${esc(sessionUser.name)}</h2><small>${esc(sessionUser.login)} · ${roleTitle()}</small></div></div>
  <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId}</small></div>
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
- ${canDelete()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
- <button class="btn" onclick="go('settings')">${icon('settings')} Paramètres de l’agence</button>
+ ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
+ ${canDelete()?'<button class="btn" onclick="go(\'settings\')">'+icon('settings')+' Paramètres de l’agence</button>':''}
  <button class="btn" onclick="mfaProfile()">${icon('shield')} Double authentification</button>
  <button id="signOut"  class="btn" onclick="signOut()">${icon('off')} Se déconnecter</button></div>`,430)
 }
