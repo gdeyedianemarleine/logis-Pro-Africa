@@ -47,7 +47,9 @@ export async function dispatch(req,res,storage={get,put,head}){
    try{prior=await storage.head(path)}
    catch(e){if(!(e instanceof BlobNotFoundError))throw e}
   }
-  const saved=await storage.get(path,{access:'private',useCache:false})
+  let saved=null
+  try{saved=await storage.get(path,{access:'private',useCache:false})}
+  catch(e){if(!(e instanceof BlobNotFoundError)&&e?.name!=='BlobNotFoundError')throw e}
   if(prior&&!saved)return fail(409,'État indisponible. Réessayez.')
   if(saved&&!saved.blob?.etag)throw Error('Missing ETag')
   if(!saved&&req.method==='GET'&&url.pathname==='/api/auth/me')return res.end(JSON.stringify({user:null,demo:false}))
