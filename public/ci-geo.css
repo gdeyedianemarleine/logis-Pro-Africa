@@ -1,0 +1,56 @@
+.g-geo {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+.g-geo select {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 0.9rem;
+}
+.g-geo select:disabled {
+  background: #f5f5f5;
+  cursor: not-allowed;
+}
+.g-geo input[type="hidden"] {
+  display: none;
+}
+.g-geo .geo-btn {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: #064E3B;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.g-geo .geo-btn:hover {
+  background: #086045;
+}
+.g-geo .geo-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+.g-geo .geo-btn .spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.g-geo .geo-status {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+  color: #666;
+}
