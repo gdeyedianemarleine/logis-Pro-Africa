@@ -61,33 +61,61 @@ function profile(){
  <button id="signOut"  class="btn" onclick="signOut()">${icon('off')} Se déconnecter</button></div>`,430)
 }
 function loginHelp(){
- modal('Aide à la connexion',`<div class="stack"><h3>Première connexion</h3><p>Saisissez l’identifiant, le code d’accès personnel et le mot de passe transmis par le Super Admin. Respectez les majuscules et les minuscules du code et du mot de passe.</p>
- <h3>Accès perdu ou bloqué</h3><p>Contactez le Super Admin de votre plateforme. Il peut réactiver le compte, renouveler le code ou définir un nouveau mot de passe. Ne communiquez jamais votre mot de passe actuel.</p>
- <button class="btn primary" onclick="closeModal()">Retour à la connexion</button></div>`,475)
+ const b=window.SAAS_BRANDING||{name:'LOGIS PRO AFRICA',email:'contact@logisproafrica.ci',supportEmail:'support@logisproafrica.ci',phone:'+225 07 00 00 00 00'}
+ modal('Aide à la connexion',`<div class="stack"><h3>Première connexion</h3><p>Connectez-vous avec votre <strong>identifiant (login)</strong> et le <strong>mot de passe temporaire</strong> généré par le Super Admin. Dès votre première connexion, vous serez guidé pour :</p>
+ <ul style="margin:0 0 8px 18px;font-size:13.5px;line-height:1.6">
+  <li>Définir votre mot de passe personnel sécurisé ;</li>
+  <li>Configurer obligatoirement votre entreprise, contacts, adresses, reçus et contrats de bail ;</li>
+  <li>Installer le progiciel adapté à votre système et activer votre poste avec le code unique du Super Admin.</li>
+ </ul>
+ <h3>Assistance ${esc(b.name)}</h3><p>Contactez le support : <strong>${esc(b.supportEmail||b.email)}</strong> · ${esc(b.phone)}</p>
+ <button class="btn primary" onclick="closeModal()">Retour à la connexion</button></div>`,500)
 }
-function loginPage(demo){
- document.title='Connexion · LOGIS PRO AFRICA'
- const input=(name,label,placeholder,symbol,hidden=true)=>`<div class="loginField"><label for="login-${name}">${label}</label>
- <div>${icon(symbol,19)}<input id="login-${name}" type="${hidden?'password':'text'}" placeholder="${placeholder}" autocomplete="${name==='login'?'username':name==='password'?'current-password':'off'}" autocapitalize="none" spellcheck="false" name="${name}" maxlength="${hidden?256:100}" required>
+async function loginPage(demo){
+ const b=typeof window.loadSaasBranding==='function'?await window.loadSaasBranding():{name:'LOGIS PRO AFRICA',tagline:'Votre patrimoine. Notre intelligence.',logo:'/mark.svg',email:'contact@logisproafrica.ci',phone:'+225 07 00 00 00 00',address:'Abidjan, Côte d’Ivoire'}
+ const env=typeof window.detectClientEnvironment==='function'?window.detectClientEnvironment():{os:'Web',arch:'',browser:''}
+ document.title='Connexion · '+b.name
+ const input=(name,label,placeholder,symbol,hidden=true,req=true)=>`<div class="loginField"><label for="login-${name}">${label}</label>
+ <div>${icon(symbol,19)}<input id="login-${name}" type="${hidden?'password':'text'}" placeholder="${placeholder}" autocomplete="${name==='login'?'username':name==='password'?'current-password':'off'}" autocapitalize="none" spellcheck="false" name="${name}" maxlength="${hidden?256:100}" ${req?'required':''}>
  ${hidden?`<button class="reveal" type="button" aria-label="Afficher · ${label}" aria-pressed="false">${icon('eye',19)}</button>`:''}</div></div>`
  el('login').innerHTML=`<section class="loginPanel">
- <div class="loginTop"><div class="brand"><img src="/mark.svg" width="40" alt="">LOGIS PRO <span>AFRICA</span></div><button type="button" onclick="loginHelp()">${icon('help',17)} Besoin d’aide ?</button></div>
+ <div class="loginTop"><div class="brand"><img src="${esc(b.logo||'/mark.svg')}" width="40" alt=""><span>${esc(b.name)}</span></div><button type="button" onclick="loginHelp()">${icon('help',17)} Besoin d’aide ?</button></div>
  <form id="signIn">
+ <div class="loginBadge">${icon('shield',14)} Espace sécurisé · ${esc(env.os)}${env.arch?' '+esc(env.arch):''}</div>
  <h1>Connexion</h1>
- <p>Accédez à votre espace de gestion immobilière.</p>
- ${input('login','Identifiant','Votre identifiant','user',false)}
- ${input('code','Code d’accès','Votre code d’accès unique','key')}
- ${input('password','Mot de passe','Votre mot de passe','lock')}
- <details class="mfa-login"><summary>Double authentification</summary>
- <label>Code temporaire ou de secours<input name="otp" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="Code à 6 chiffres ou code de secours" maxlength="32"></label>
- <small>Si vous avez activé cette option, utilisez un nouveau code à chaque connexion. Un code de secours valide désactive cette option.</small></details>
- <div role="alert" id="loginError"  hidden></div>
+ <p>${esc(b.tagline||'Accédez à votre espace de gestion immobilière.')}</p>
+ ${input('login','Identifiant (Login)','Ex. : agence.abidjan','user',false,true)}
+ ${input('password','Mot de passe','Mot de passe généré par le Super Admin','lock',true,true)}
+ <details class="mfa-login"><summary>Options avancées (Code personnel / Double authentification)</summary>
+ <label>Code d’accès personnel (facultatif)<input name="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Uniquement si exigé par votre administrateur" maxlength="256"></label>
+ <label>Code temporaire MFA ou de secours<input name="otp" type="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="Code à 6 chiffres ou code de secours" maxlength="32"></label>
+ <small>Après votre première connexion, vous devrez changer votre mot de passe, configurer votre entreprise et activer votre poste.</small></details>
+ <div role="alert" id="loginError" hidden></div>
  <button type="submit" class="btn primary loginSubmit">Se connecter ${icon('arrow',20)}</button>
  ${demo?`<div class="loginOr">Explorer la démo</div><div class="demoTypes"><button type="button" id="demoAgency" class="btn">${icon('building',18)} Agence</button><button type="button" id="demoButton" class="btn">${icon('admin',18)} Super Admin</button></div>`:''}
  </form>
- <div class="loginFoot">${icon('shield',16)} Accès réservé aux utilisateurs autorisés</div>
+ <div class="loginContactBar">
+  <span>${icon('mail',14)} ${esc(b.email||'')}</span>
+  <span>${icon('phone',14)} ${esc(b.phone||'')}</span>
+ </div>
+ <div class="loginFoot">${icon('shield',15)} ${esc(b.copyright||b.name)}</div>
  <div class="loginLegal"><a href="/tarifs_saas.html">Tarifs</a> · <a href="/inscription.html">Essai gratuit</a> · <a href="/cgu.html">CGU</a> · <a href="/politique_confidentialite.html">Confidentialité</a> · <a href="/mentions_legales.html">Mentions</a> · <a href="/contact.html">Contact</a></div></section>
- <div class="loginArt"><img src="/abidjan.webp" alt="Illustration d’une résidence face à la lagune à Abidjan" fetchpriority="high"><span>${icon('pin',17)} Abidjan, Côte d’Ivoire</span></div>`
+ <div class="loginArt">
+  <img src="/abidjan.webp" alt="Architecture immobilière à Abidjan" fetchpriority="high">
+  <div class="loginArtOverlay">
+   <div class="loginArtHero">
+    <span class="loginArtTag">Progiciel Immobilier · SYSCOHADA & Loi n° 2019-576</span>
+    <h2>${esc(b.name)}</h2>
+    <p>${esc(b.tagline||'Votre patrimoine. Notre intelligence.')}</p>
+    <ul>
+     <li>✓ Configuration guidée : entreprise, reçus, quittances & contrats de bail</li>
+     <li>✓ Installation automatique détectée (${esc(env.os)}) & activation unique par poste</li>
+     <li>✓ Fonctionnement Desktop hors ligne, Android APK & Web PWA</li>
+    </ul>
+   </div>
+   <span class="loginArtPin">${icon('pin',16)} ${esc(b.address||'Abidjan, Côte d’Ivoire')}</span>
+  </div>
+ </div>`
  const form=el('signIn')
  for(const btn of form.querySelectorAll('.reveal')){
  btn.onclick=()=>{
@@ -105,7 +133,10 @@ function loginPage(demo){
  const buttons=form.querySelectorAll('button')
  buttons.forEach(b=>b.disabled=true)
  try{
- const result=await api('auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)})
+ const payload={login:values.login,password:values.password}
+ if(values.code&&values.code.trim())payload.code=values.code.trim()
+ if(values.otp&&values.otp.trim())payload.otp=values.otp.trim()
+ const result=await api('auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
  form.reset()
  await openApp(result.user)
  }catch(error){
@@ -120,9 +151,10 @@ function loginPage(demo){
 }
 async function boot(){
  try{
+ if(typeof window.loadSaasBranding==='function')await window.loadSaasBranding()
  const {user,demo}=await api('auth/me')
  if(user)await openApp(user)
- else loginPage(demo)
+ else await loginPage(demo)
  }catch(err){
  console.error('Boot error:',err)
  el('login').innerHTML='<div class="stack loginRetry">Impossible de charger votre espace.<button class="btn" onclick="location.reload()">Réessayer</button></div>'
@@ -136,6 +168,9 @@ async function openApp(user){
  el('login').replaceChildren()
  document.body.classList.remove('locked')
  if(page==='dashboard')drawGraph()
+ if(typeof window.runMandatoryOnboarding==='function'){
+  await window.runMandatoryOnboarding(user)
+ }
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 

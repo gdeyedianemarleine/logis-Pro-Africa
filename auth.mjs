@@ -1,5 +1,6 @@
 import {platformStore} from './platform-store.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import { existsSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 
@@ -9,7 +10,7 @@ const lifetime=8*60*60
 const digest=value=>createHash('sha256').update(value).digest('hex')
 const random=n=>randomBytes(n).toString('base64url')
 const same=(a,b)=>timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))
-const publicUser=u=>u ? {id:u.id,name:u.name,login:u.login,role:u.role,agencyId:u.agencyId,active:!!u.active} : null
+const publicUser=u=>u ? {id:u.id,name:u.name,login:u.login,role:u.role,agencyId:u.agencyId,active:!!u.active,mustChangePassword:!!u.mustChangePassword} : null
 const publicAgency=a=>a ? {id:a.id,name:a.name,active:!!a.active} : null
 const deny='Accès refusé. Vérifiez vos identifiants et, si activée, la double authentification. Utilisez un code temporaire neuf.'
 function check(ok,message,status=422) {
@@ -67,6 +68,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     CREATE TABLE IF NOT EXISTS limits(bucket TEXT PRIMARY KEY,attempts INTEGER NOT NULL,until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,date TEXT NOT NULL,actor TEXT,action TEXT,target TEXT);
   `)
+  if (!db.prepare("PRAGMA table_info(users)").all().some(c => c.name === 'mustChangePassword')) {
+    db.exec('ALTER TABLE users ADD COLUMN mustChangePassword INTEGER NOT NULL DEFAULT 0')
+  }
   function write(fn) {
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -239,14 +243,15 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const u=byLogin(id)
     const pwd=typeof data.password==='string'?data.password:''
     const valid=pwd.trim().length>=12 && pwd.length<=256
-    const input=typeof data.code==='string' && data.code.length<=256 ? data.code.trim() : ''
+    const hasCode=typeof data.code==='string' && data.code.trim().length>0
+    const input=hasCode && data.code.length<=256 ? data.code.trim() : ''
     const candidate=u??user(1)
     let derived
     running++
     try {derived=await hashPassword(valid?pwd:'invalid-entry',candidate.salt)}
     finally {running--}
     const passwordOK=same(derived.hash,candidate.hash)
-    const codeOK=same(digest(input),candidate.code)
+    const codeOK=hasCode ? same(digest(input),candidate.code) : true
     const secret=random(32)
     const authenticated=write(()=>{
       const current=u && user(u.id)
@@ -282,8 +287,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const nextRole=role(data.role)
     check(nextRole!=='superadmin','Un seul compte superadmin est autorisé.',409)
     const code=registerCode()
-    const result=db.prepare('INSERT INTO users(agencyId,login,name,role,salt,hash,code) VALUES(?,?,?,?,?,?,?)')
-      .run(data.agencyId,id,name(data.name),nextRole,credentials.salt,credentials.hash,digest(code))
+    const mustChange=actor==='Démonstration'?0:1
+    const result=db.prepare('INSERT INTO users(agencyId,login,name,role,salt,hash,code,mustChangePassword) VALUES(?,?,?,?,?,?,?,?)')
+      .run(data.agencyId,id,name(data.name),nextRole,credentials.salt,credentials.hash,digest(code),mustChange)
     log(actor,'Création du compte',id)
     return {user:publicUser(user(result.lastInsertRowid)),code}
   }
@@ -336,6 +342,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     }
     if (credentials) {
       Object.assign(u,credentials)
+      if (actor!==u.login) u.mustChangePassword=1
       changes.push('Jeton renouvelé')
       db.prepare('UPDATE users SET version = version + 1 WHERE id = ?').run(id)
     }
@@ -347,17 +354,45 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     }
     if (Object.hasOwn(data,'revoke') && bool(data.revoke)) changes.push('Sessions révoquées')
     check(changes.length,'Aucun changement demandé.')
-    db.prepare('UPDATE users SET name=?,role=?,active=?,salt=?,hash=?,code=?,version=version+1 WHERE id=?')
-      .run(u.name,u.role,u.active,u.salt,u.hash,u.code,id)
+    db.prepare('UPDATE users SET name=?,role=?,active=?,salt=?,hash=?,code=?,mustChangePassword=?,version=version+1 WHERE id=?')
+      .run(u.name,u.role,u.active,u.salt,u.hash,u.code,u.mustChangePassword?1:0,id)
     db.prepare('DELETE FROM sessions WHERE userId=?').run(id)
     log(actor,changes.join(' · '),u.login)
     return {user:publicUser(u),...(code?{code}:{})}
+  }
+  async function changePassword(req,res,data) {
+    const u=session(req)
+    check(u,'Authentification requise.',401)
+    check(!req.headers['x-user-id'] || String(u.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
+    const curPwd=typeof data?.currentPassword==='string'?data.currentPassword:''
+    const newPwd=typeof data?.newPassword==='string'?data.newPassword:''
+    check(curPwd.length>=1,'Mot de passe actuel requis.')
+    check(newPwd.trim().length>=12 && newPwd.length<=256,'Le nouveau mot de passe doit contenir entre 12 et 256 caractères.')
+    check(newPwd!==curPwd,'Le nouveau mot de passe doit être différent de l’ancien.')
+    const account=user(u.id)
+    check(account && account.active,'Compte inactif ou introuvable.',403)
+    const derivedCur=await hashPassword(curPwd.trim().length>=12?curPwd:'invalid-entry-0000',account.salt)
+    check(curPwd.trim().length>=12 && same(derivedCur.hash,account.hash),'Mot de passe actuel incorrect.',403)
+    const nextCreds=await hashPassword(newPwd)
+    const freshSecret=random(32)
+    const updated=write(()=>{
+      check(session(req)?.id===u.id,'Session expirée.',401)
+      db.prepare('UPDATE users SET salt=?,hash=?,mustChangePassword=0,version=version+1 WHERE id=?')
+        .run(nextCreds.salt,nextCreds.hash,u.id)
+      db.prepare('DELETE FROM sessions WHERE userId=?').run(u.id)
+      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(freshSecret),u.id,Date.now()+lifetime*1000)
+      log(u.login,'Changement de mot de passe',u.login)
+      return publicUser(user(u.id))
+    })
+    cookie(res,freshSecret)
+    return {user:updated,ok:true}
   }
   async function handle(req,res,pathname,data={}) {
     const method=req.method
     if (pathname.startsWith('/api/auth/mfa/')) return mfa(req,pathname.slice('/api/auth/mfa/'.length),data)
     if (pathname==='/api/auth/me' && method==='GET') return {user:session(req),demo:!production}
     if (pathname==='/api/auth/login' && method==='POST') return signIn(req,res,data)
+    if (pathname==='/api/auth/change-password' && method==='POST') return changePassword(req,res,data)
     if (pathname==='/api/auth/logout' && method==='POST') {
       const u=session(req)
       db.prepare('DELETE FROM sessions WHERE token=?').run(token(req))
@@ -367,7 +402,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     }
     check(pathname.startsWith('/api/admin/'),'Ressource introuvable.',404)
     const actor=requireAdmin(req)
-    if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname))
+    if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname)||/^\/api\/admin\/workstations(\/[1-9]\d*\/(generate-code|revoke))?$/.test(pathname))
       return platform.route(pathname,method,actor,data)
     if (pathname==='/api/admin/overview' && method==='GET') return {
       users:db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser),
@@ -416,7 +451,126 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   }
   const unbound=()=>db.prepare('SELECT agencyId FROM agency_keys WHERE initialized=-1').all()
   const unused=id=>db.prepare('UPDATE agency_keys SET initialized=0 WHERE agencyId=? AND initialized=-1').run(id)
-  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment}
+  const workstations={
+    register:platform.registerWorkstation,
+    status:platform.getWorkstationStatus,
+    activate:platform.activateWorkstation,
+    list:platform.listWorkstations,
+    generateCode:platform.generateWorkstationCode,
+    revoke:platform.revokeWorkstation
+  }
+  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations}
+}
+
+// Cette fonction ne fait partie d’aucune route HTTP.
+export async function provisionSuperAdmin({
+  path,
+  production = false,
+  agencyName = 'Mon agence',
+  login: rawLogin,
+  password,
+  code: rawCode,
+  name: rawName = 'Administrateur',
+  updateExisting = false,
+  cloud = false
+}) {
+  check(typeof path === 'string' && path.trim().length > 0 && path !== ':memory:', 'Chemin de base SQLite valide requis.')
+  const id = login(rawLogin)
+  const displayName = name(rawName)
+  const code = codeHash(rawCode)
+  check(rawCode.trim() !== password, 'Le code d’accès et le mot de passe doivent être distincts.')
+  if (production) {
+    check(password !== 'ImmoVia!2026' && rawCode.trim() !== 'IMMO-DEMO-2026', 'Remplacez les secrets de démonstration en production.')
+  }
+  const { salt, hash } = await hashPassword(password)
+
+  let hadMode = 0
+  if (existsSync(path)) {
+    const probe = new DatabaseSync(path, { readOnly: true })
+    try {
+      hadMode = probe.prepare('PRAGMA application_id').get().application_id
+    } finally {
+      probe.close()
+    }
+  }
+
+  const expectedMode = production ? 2 : 1
+  if (!hadMode) {
+    const savedEnv = {
+      ADMIN_LOGIN: process.env.ADMIN_LOGIN,
+      ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+      ADMIN_CODE: process.env.ADMIN_CODE
+    }
+    try {
+      if (production) {
+        process.env.ADMIN_LOGIN = id
+        process.env.ADMIN_PASSWORD = password
+        process.env.ADMIN_CODE = rawCode.trim()
+      }
+      const auth = await createAuth({ path, production, agencyName, cloud })
+      auth.close()
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+    if (production) {
+      const db = new DatabaseSync(path)
+      try {
+        const admin = db.prepare("SELECT id, agencyId, login, name, role, active FROM users WHERE role='superadmin'").get()
+        if (admin && admin.name !== displayName) {
+          db.prepare('UPDATE users SET name=? WHERE id=?').run(displayName, admin.id)
+          admin.name = displayName
+        }
+        return { created: true, updated: false, mode: 'production', path, user: publicUser(admin) }
+      } finally {
+        db.close()
+      }
+    }
+  } else {
+    check(hadMode === expectedMode, 'Base d’authentification incompatible avec ce mode de lancement.', 409)
+  }
+
+  const store = new DatabaseSync(path)
+  try {
+    store.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE')
+    const admin = store.prepare("SELECT * FROM users WHERE role='superadmin'").get()
+    check(admin, 'Compte Super Admin introuvable dans la base.', 404)
+    if (hadMode && !updateExisting) {
+      check(false, `Un compte Super Admin existe déjà (${admin.login}). Ajoutez --update pour le mettre à jour.`, 409)
+    }
+    const collision = store.prepare('SELECT id FROM users WHERE login=? AND id!=?').get(id, admin.id)
+    check(!collision, 'Cet identifiant est déjà utilisé par un autre compte.', 409)
+    const reusedCode = store.prepare('SELECT 1 FROM used_codes WHERE hash=?').get(code)
+    check(!reusedCode, 'Utilisez un nouveau code d’accès personnel.', 409)
+
+    store.prepare('INSERT INTO used_codes VALUES(?)').run(code)
+    store.prepare('UPDATE users SET login=?, name=?, active=1, salt=?, hash=?, code=?, version=version+1 WHERE id=?')
+      .run(id, displayName, salt, hash, code, admin.id)
+    if (store.prepare("SELECT 1 FROM sqlite_master WHERE name='factors'").get()) {
+      store.prepare('DELETE FROM factors WHERE userId=?').run(admin.id)
+    }
+    store.prepare('DELETE FROM sessions WHERE userId=?').run(admin.id)
+    store.prepare('DELETE FROM limits WHERE bucket IN (?, ?)').run('login:' + digest(admin.login), 'login:' + digest(id))
+    store.prepare('INSERT INTO events(date,actor,action,target) VALUES(?,?,?,?)')
+      .run(new Date().toISOString(), 'Système', hadMode ? 'Mise à jour du Super Admin SaaS' : 'Création du Super Admin SaaS', id)
+    store.exec('COMMIT')
+
+    const updated = store.prepare('SELECT * FROM users WHERE id=?').get(admin.id)
+    return {
+      created: !hadMode,
+      updated: Boolean(hadMode),
+      mode: production ? 'production' : 'demo',
+      path,
+      user: publicUser(updated)
+    }
+  } catch (err) {
+    try { store.exec('ROLLBACK') } catch {}
+    throw err
+  } finally {
+    store.close()
+  }
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

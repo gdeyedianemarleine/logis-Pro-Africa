@@ -36,7 +36,7 @@ function frame(){
  el('content').innerHTML=attrToData('<p role="status">Chargement…</p>')
  el('side').querySelector('nav').scrollTop=navTop
 }
-function overview({agencies:rows,events,failures,sessions,demo}){
+function overview({agencies:rows,events,failures,sessions,demo,workstations=[],pendingWorkstations=0}){
  const count=rows.filter(a=>a.active).length
  const clients=rows.filter(active)
  const mrr=clients.reduce((n,a)=>n+a.subscription.amount,0)
@@ -54,11 +54,28 @@ function overview({agencies:rows,events,failures,sessions,demo}){
    arc=end
    legend+=`<button data-onclick="saList('${status}')"><i style="background:${color}"></i>${status}<b>${n}</b></button>`
  }
+ const wsBadge=s=>s==='activated'?'<span class="saBadge" style="--tint:#07ae7e">Activé</span>':s==='revoked'?'<span class="saBadge" style="--tint:#e06e68">Révoqué</span>':'<span class="saBadge" style="--tint:#f0a239">En attente</span>'
+ const wsRows=workstations.slice(0,8).map(w=>`<tr>
+   <td><strong>${esc(w.agencyName||'Agence #'+w.agencyId)}</strong><small style="display:block;color:#64748b">${esc(w.userName)} (${esc(w.userLogin)})</small></td>
+   <td><strong>${esc(w.os)}</strong><small style="display:block;color:#64748b">${esc(w.deviceLabel)}</small></td>
+   <td><code>${esc(w.fingerprint)}</code></td>
+   <td>${wsBadge(w.status)}</td>
+   <td>${w.activationCode?`<code style="font-weight:700;color:#064E3B">${esc(w.activationCode)}</code>`:'<small style="color:#64748b">Non généré</small>'}</td>
+   <td style="white-space:nowrap">
+     ${w.status!=='revoked'?`<button type="button" class="btn primary" data-ws-gen="${w.id}">${icon('key',14)} ${w.activationCode?'Régénérer':'Générer code'}</button>`:''}
+     ${w.activationCode?`<button type="button" class="btn" data-ws-copy="${esc(w.activationCode)}">${icon('clipboard',14)} Copier</button>`:''}
+     ${w.status!=='revoked'?`<button type="button" class="btn" data-ws-revoke="${w.id}" style="color:#b91c1c">Révoquer</button>`:''}
+   </td>
+ </tr>`).join('')
  el('content').innerHTML=`<section class="kpis saKpis">
  ${kpi('wallet','Revenu mensuel prévu',mrr.toLocaleString('fr-FR')+' <em>FCFA</em>',clients.length+' abonnements actifs',"saList('Actif')")}
  ${kpi('building','Agences actives',count,'Sur '+rows.length+' agences inscrites',"go('agencies')")}
  ${kpi('users','Comptes actifs',users,sessions+' avec session en cours',"go('admin')")}
- ${kpi('clock','Échéances à suivre',urgent.length,'Échues ou sous '+rangeDays+' jours',"saList('urgent')")}
+ ${kpi('key','Postes clients',workstations.length,pendingWorkstations+' en attente de code',"go('posts')")}
+ </section>
+ <section class="panel saPanel" style="margin-top:16px">
+  ${title('Postes clients détectés & Codes uniques d’activation','Tous les postes',"go('posts')")}
+  ${workstations.length?`<div style="overflow-x:auto"><table class="lp-table" id="saWorkstationsTable"><thead><tr><th>Agence / Utilisateur</th><th>Système détecté</th><th>ID Poste</th><th>Statut</th><th>Code unique</th><th>Actions</th></tr></thead><tbody>${wsRows}</tbody></table></div>`:'<p style="color:#64748b;margin:8px 0">Aucun poste client enregistré pour le moment. Dès qu’un utilisateur se connecte, son système (Windows, Android, iOS, macOS, Linux) apparaît automatiquement ici.</p>'}
  </section>
  <section class="saGraphs">
  <div class="panel saPanel">${title('Comptes actifs par agence','Toutes les agences',"go('agencies')")}
@@ -76,6 +93,37 @@ function overview({agencies:rows,events,failures,sessions,demo}){
  ${events.slice(0,4).map(activity).join('')||'<p>Aucun événement.</p>'}
  <button class="saSummary" data-onclick="go('security')">${icon('shield',17)} ${failures} échec(s) de connexion en 24 h</button>
  </div></section>`
+ const wsTable=el('saWorkstationsTable')
+ if(wsTable){
+   wsTable.onclick=async e=>{
+     const genBtn=e.target.closest('[data-ws-gen]')
+     if(genBtn){
+       genBtn.disabled=true
+       try{
+         const res=await api('admin/workstations/'+genBtn.dataset.wsGen+'/generate-code',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+         toast('Code unique généré : '+res.activationCode)
+         renderPlatform()
+       }catch(err){toast(err.message,'error');genBtn.disabled=false}
+       return
+     }
+     const copyBtn=e.target.closest('[data-ws-copy]')
+     if(copyBtn){
+       try{await navigator.clipboard.writeText(copyBtn.dataset.wsCopy);toast('Code copié : '+copyBtn.dataset.wsCopy)}
+       catch{toast('Code : '+copyBtn.dataset.wsCopy)}
+       return
+     }
+     const revBtn=e.target.closest('[data-ws-revoke]')
+     if(revBtn){
+       if(!confirm('Révoquer définitivement ce poste client ?'))return
+       revBtn.disabled=true
+       try{
+         await api('admin/workstations/'+revBtn.dataset.wsRevoke+'/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+         toast('Poste révoqué.')
+         renderPlatform()
+       }catch(err){toast(err.message,'error');revBtn.disabled=false}
+     }
+   }
+ }
  const box=el('saDue')
  box.innerHTML=urgent.sort((a,b)=>a.days-b.days).slice(0,5).map(a=>`<button class="saDueRow" data-id="${a.id}">${badge(a)}${chip(a)}<span>${fmtDate(a.subscription.renewal)}<small>${a.days<0?'Dépassée de '+(-a.days)+' j':a.days?'Dans '+a.days+' j':'Aujourd’hui'}</small></span>${icon('right',16)}</button>`).join('')||'<p>Aucune échéance sur cette période.</p>'
  box.onclick=e=>{const id=e.target.closest('[data-id]')?.dataset.id;if(id)edit(rows.find(a=>a.id===+id))}

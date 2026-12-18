@@ -40,14 +40,14 @@
     const area=document.getElementById('content')
     area.innerHTML='<section class="adm"><p>Chargement de l’administration…</p></section>'
     const root=area.firstElementChild
-    let users,agencies,events,byId,activations,tab=firstTab,offset=0,scope=intent.scope||'',loading=false
+    let users,agencies,events,byId,activations,workstations=[],tab=firstTab,offset=0,scope=intent.scope||'',loading=false
     const limit=15
     function draw(){
       root.innerHTML=`<div class="adm-top">
         <div class="adm-tabs">${Object.entries(tabs).map(([key,[name,symbol]])=>`
           <button type="button" data-tab="${key}" aria-pressed="${key===tab}">
             ${icon(symbol,18)} ${name}
-            <span>${({users,agencies,events,posts:activations})[key].length}</span>
+            <span>${key==='posts'?(workstations.length+activations.length):({users,agencies,events})[key].length}</span>
           </button>`).join('')}</div>
         <div class="adm-actions">
           ${tab==='posts'?action('newkey','Nouvelle clé','plus','btn primary'):action('agency','Nouvelle agence','building')+action('new','Nouvel utilisateur','plus','btn primary')}
@@ -111,7 +111,23 @@
         }
         return `<tr data-id="${row.id||''}">${cells.map((v,i)=>`<td data-label="${headings[i]}">${v}</td>`).join('')}</tr>`
       }).join('')
-      root.querySelector('.adm-body').innerHTML=(body?`<table><thead><tr>${headings.map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table>`:'<div class="adm-empty">Aucun résultat.</div>')+
+      const wsSection=isPost?`<div style="margin-bottom:20px;padding:14px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc">
+        <h3 style="margin:0 0 10px;font-size:15px">Postes clients détectés automatiquement (${workstations.length})</h3>
+        ${workstations.length?`<table><thead><tr><th>Agence / Utilisateur</th><th>Système détecté</th><th>ID Poste</th><th>Statut</th><th>Code unique</th><th>Actions</th></tr></thead><tbody>
+        ${workstations.map(w=>`<tr data-ws-id="${w.id}">
+          <td data-label="Agence"><strong>${esc(w.agencyName||'Agence #'+w.agencyId)}</strong><small style="display:block">${esc(w.userName)} (${esc(w.userLogin)})</small></td>
+          <td data-label="Système"><strong>${esc(w.os)}</strong><small style="display:block">${esc(w.deviceLabel)}</small></td>
+          <td data-label="ID Poste"><code>${esc(w.fingerprint)}</code></td>
+          <td data-label="Statut"><span class="adm-badge ${w.status==='activated'?'on':''}">${w.status==='activated'?'Activé':w.status==='revoked'?'Révoqué':'En attente'}</span></td>
+          <td data-label="Code unique">${w.activationCode?`<code style="font-weight:700">${esc(w.activationCode)}</code>`:'<small>Non généré</small>'}</td>
+          <td data-label="Actions" style="white-space:nowrap">
+            ${w.status!=='revoked'?`<button type="button" class="btn primary" data-adm="wsgen">${icon('key',14)} ${w.activationCode?'Régénérer':'Générer code'}</button>`:''}
+            ${w.activationCode?`<button type="button" class="btn" data-adm="wscopy" data-code="${esc(w.activationCode)}">${icon('clipboard',14)} Copier</button>`:''}
+            ${w.status!=='revoked'?`<button type="button" class="btn adm-red" data-adm="wsrevoke">Révoquer</button>`:''}
+          </td>
+        </tr>`).join('')}</tbody></table>`:'<p style="margin:0;color:#64748b">Aucun poste client encore connecté.</p>'}
+      </div><h3 style="margin:0 0 8px;font-size:15px">Clés de licence hors-ligne (adresse MAC)</h3>`:''
+      root.querySelector('.adm-body').innerHTML=wsSection+(body?`<table><thead><tr>${headings.map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table>`:'<div class="adm-empty">Aucun résultat.</div>')+
         `<div class="adm-page"><small aria-live="polite">${counter(matches.length?offset+1+' – '+Math.min(matches.length,offset+limit):0,matches.length)}</small>
           ${matches.length>limit?action('prev','Précédent')+action('next','Suivant'):''}</div>`
       if(matches.length>limit){
@@ -123,10 +139,11 @@
       if(!root.isConnected||loading)return
       loading=true
       try{
-        const [result,actData]=await Promise.all([api('admin/overview'),api('admin/activations')])
+        const [result,actData,wsData]=await Promise.all([api('admin/overview'),api('admin/activations'),api('admin/workstations')])
         if(!root.isConnected)return
         ;({users,agencies,events}=result)
         activations=actData.activations||[]
+        workstations=wsData.workstations||[]
         byId=new Map(agencies.map(a=>[a.id,a]))
         tab=next;scope=agency;offset=0
         draw()
@@ -151,6 +168,26 @@
         case 'manage':return userForm(users.find(u=>u.id===id))
         case 'newkey':return postForm()
         case 'revoke':return revokePost(activations.find(x=>x.id===id))
+        case 'wsgen':{
+          const wsId=Number(b.closest('tr')?.dataset.wsId)
+          if(!wsId)return
+          b.disabled=true
+          return api('admin/workstations/'+wsId+'/generate-code',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+            .then(r=>{toast('Code unique généré : '+r.activationCode);return reload('posts')})
+            .catch(err=>{toast(err.message,'error');b.disabled=false})
+        }
+        case 'wscopy':{
+          const code=b.dataset.code||''
+          return navigator.clipboard?.writeText(code).then(()=>toast('Code copié : '+code)).catch(()=>toast('Code : '+code))
+        }
+        case 'wsrevoke':{
+          const wsId=Number(b.closest('tr')?.dataset.wsId)
+          if(!wsId||!confirm('Révoquer définitivement ce poste client ?'))return
+          b.disabled=true
+          return api('admin/workstations/'+wsId+'/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+            .then(()=>{toast('Poste révoqué.');return reload('posts')})
+            .catch(err=>{toast(err.message,'error');b.disabled=false})
+        }
       }
     }
 

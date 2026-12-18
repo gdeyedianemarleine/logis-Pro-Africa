@@ -1,4 +1,4 @@
-import {randomUUID,randomBytes} from 'node:crypto'
+import {randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
 import {signLicensePayload,EDITION_NAMES} from './licensing.mjs'
 
 function requireValue(ok,message,status=422){
@@ -37,6 +37,26 @@ export function platformStore(db,{write,log,agency,production,day}){
   revoked INTEGER NOT NULL DEFAULT 0,
   revokedAt TEXT,
   createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE TABLE IF NOT EXISTS workstations(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agencyId INTEGER NOT NULL REFERENCES agencies(id),
+  userId INTEGER NOT NULL REFERENCES users(id),
+  userName TEXT NOT NULL,
+  userLogin TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  os TEXT NOT NULL,
+  arch TEXT NOT NULL DEFAULT '',
+  browser TEXT NOT NULL DEFAULT '',
+  deviceLabel TEXT NOT NULL DEFAULT '',
+  installerType TEXT NOT NULL DEFAULT 'pwa',
+  status TEXT NOT NULL DEFAULT 'pending',
+  activationCode TEXT UNIQUE,
+  activatedAt TEXT,
+  revokedAt TEXT,
+  createdAt TEXT NOT NULL,
+  lastSeenAt TEXT NOT NULL,
+  UNIQUE(agencyId, fingerprint)
  );
  `)
  const key=id=>db.prepare('SELECT * FROM agency_keys WHERE agencyId=?').get(id)
@@ -178,6 +198,122 @@ export function platformStore(db,{write,log,agency,production,day}){
   log(actor,'Clé d’activation révoquée',row.postName+' · '+row.macAddress)
   return {id,revoked:true}
  }
+
+ const CODE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+ const makeUniqueCode=()=>{
+  const block=()=>{
+   const bytes=randomBytes(4)
+   let out=''
+   for(let i=0;i<4;i++)out+=CODE_ALPHABET[bytes[i]%CODE_ALPHABET.length]
+   return out
+  }
+  for(let tries=0;tries<10;tries++){
+   const candidate=`LPA-${block()}-${block()}-${block()}`
+   if(!db.prepare('SELECT 1 FROM workstations WHERE activationCode=?').get(candidate))return candidate
+  }
+  return `LPA-${randomBytes(6).toString('hex').toUpperCase()}`
+ }
+ const mapWorkstation=(r,includeCode=false)=>r?{
+  id:r.id,
+  agencyId:r.agencyId,
+  agencyName:r.agencyName||agency(r.agencyId)?.name||'',
+  userId:r.userId,
+  userName:r.userName,
+  userLogin:r.userLogin,
+  fingerprint:r.fingerprint,
+  os:r.os,
+  arch:r.arch,
+  browser:r.browser,
+  deviceLabel:r.deviceLabel,
+  installerType:r.installerType,
+  status:r.status,
+  hasActivationCode:!!r.activationCode,
+  ...(includeCode?{activationCode:r.activationCode||null}:{}),
+  activatedAt:r.activatedAt||null,
+  revokedAt:r.revokedAt||null,
+  createdAt:r.createdAt,
+  lastSeenAt:r.lastSeenAt
+ }:null
+ const registerWorkstation=(user,data={})=>{
+  const fp=String(data?.fingerprint||'').trim().slice(0,120)
+  requireValue(fp.length>=6,'Empreinte de poste invalide (6 caractères minimum).')
+  const os=String(data?.os||'Inconnu').trim().slice(0,60)||'Inconnu'
+  const arch=String(data?.arch||'').trim().slice(0,40)
+  const browser=String(data?.browser||'').trim().slice(0,80)
+  const deviceLabel=String(data?.deviceLabel||`${os}${browser?' · '+browser:''}`).trim().slice(0,120)
+  const installerType=['windows-exe','android-apk','macos-pwa','linux-pwa','ios-pwa','pwa'].includes(data?.installerType)?data.installerType:'pwa'
+  const now=new Date().toISOString()
+  return write(()=>{
+   const existing=db.prepare('SELECT * FROM workstations WHERE agencyId=? AND fingerprint=?').get(user.agencyId,fp)
+   if(existing){
+    db.prepare('UPDATE workstations SET userId=?,userName=?,userLogin=?,os=?,arch=?,browser=?,deviceLabel=?,installerType=?,lastSeenAt=? WHERE id=?')
+     .run(user.id,user.name,user.login,os,arch,browser,deviceLabel,installerType,now,existing.id)
+    const updated=db.prepare('SELECT * FROM workstations WHERE id=?').get(existing.id)
+    return {workstation:mapWorkstation(updated,false),created:false}
+   }
+   const res=db.prepare(`INSERT INTO workstations(agencyId,userId,userName,userLogin,fingerprint,os,arch,browser,deviceLabel,installerType,status,createdAt,lastSeenAt)
+    VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?)`)
+    .run(user.agencyId,user.id,user.name,user.login,fp,os,arch,browser,deviceLabel,installerType,now,now)
+   log(user.login,'Poste enregistré',`${deviceLabel} (${os})`)
+   const created=db.prepare('SELECT * FROM workstations WHERE id=?').get(res.lastInsertRowid)
+   return {workstation:mapWorkstation(created,false),created:true}
+  })
+ }
+ const getWorkstationStatus=(user,fingerprint)=>{
+  const fp=String(fingerprint||'').trim().slice(0,120)
+  if(!fp)return {workstation:null}
+  const row=db.prepare('SELECT * FROM workstations WHERE agencyId=? AND fingerprint=?').get(user.agencyId,fp)
+  return {workstation:mapWorkstation(row,false)}
+ }
+ const listWorkstations=()=>{
+  const rows=db.prepare(`
+   SELECT w.*, a.name AS agencyName
+   FROM workstations w
+   LEFT JOIN agencies a ON w.agencyId=a.id
+   ORDER BY CASE w.status WHEN 'pending' THEN 0 WHEN 'activated' THEN 1 ELSE 2 END, w.lastSeenAt DESC
+  `).all()
+  return rows.map(r=>mapWorkstation(r,true))
+ }
+ const generateWorkstationCode=(actor,id)=>{
+  const row=db.prepare('SELECT * FROM workstations WHERE id=?').get(id)
+  requireValue(row,'Poste introuvable.',404)
+  requireValue(row.status!=='revoked','Ce poste a été révoqué. Réactivez-le ou enregistrez un nouveau poste.',409)
+  const code=makeUniqueCode()
+  db.prepare('UPDATE workstations SET activationCode=? WHERE id=?').run(code,id)
+  log(actor,'Code d’activation poste généré',`${row.deviceLabel} · ${row.userLogin}`)
+  const updated=db.prepare('SELECT w.*, a.name AS agencyName FROM workstations w LEFT JOIN agencies a ON w.agencyId=a.id WHERE w.id=?').get(id)
+  return {workstation:mapWorkstation(updated,true),activationCode:code}
+ }
+ const activateWorkstation=(user,data={})=>{
+  const fp=String(data?.fingerprint||'').trim().slice(0,120)
+  const code=String(data?.code||'').trim().toUpperCase()
+  requireValue(fp.length>=6,'Empreinte de poste requise.')
+  requireValue(code.length>=8&&code.length<=64,'Code d’activation invalide.')
+  return write(()=>{
+   const row=db.prepare('SELECT * FROM workstations WHERE agencyId=? AND fingerprint=?').get(user.agencyId,fp)
+   requireValue(row,'Poste non enregistré. Actualisez la page pour l’enregistrer.',404)
+   requireValue(row.status!=='revoked','Ce poste a été révoqué par le Super Admin.',403)
+   requireValue(row.activationCode,'Aucun code d’activation n’a encore été généré par le Super Admin pour ce poste.',409)
+   const a=Buffer.from(row.activationCode,'utf8')
+   const b=Buffer.from(code,'utf8')
+   const match=a.length===b.length && timingSafeEqual(a,b)
+   requireValue(match,'Code d’activation incorrect pour ce poste.',403)
+   const now=new Date().toISOString()
+   db.prepare("UPDATE workstations SET status='activated',activatedAt=?,lastSeenAt=? WHERE id=?").run(now,now,row.id)
+   log(user.login,'Poste activé',`${row.deviceLabel} (${row.os})`)
+   const updated=db.prepare('SELECT * FROM workstations WHERE id=?').get(row.id)
+   return {ok:true,workstation:mapWorkstation(updated,false)}
+  })
+ }
+ const revokeWorkstation=(actor,id)=>{
+  const row=db.prepare('SELECT * FROM workstations WHERE id=?').get(id)
+  requireValue(row,'Poste introuvable.',404)
+  requireValue(row.status!=='revoked','Ce poste est déjà révoqué.',409)
+  const now=new Date().toISOString()
+  db.prepare("UPDATE workstations SET status='revoked',revokedAt=? WHERE id=?").run(now,id)
+  log(actor,'Poste révoqué',`${row.deviceLabel} · ${row.userLogin}`)
+  return {ok:true,id,status:'revoked',revokedAt:now}
+ }
  function overview(){
    const rows=db.prepare(`SELECT a.id,a.name,a.active,count(u.id) AS members,
      coalesce(sum(u.active),0) AS enabled,coalesce(sum(u.active AND u.role IN ('manager','superadmin')),0) AS managers
@@ -186,7 +322,10 @@ export function platformStore(db,{write,log,agency,production,day}){
    const since=new Date(Date.now()-86400000).toISOString()
    const failures=db.prepare("SELECT count(*) AS n FROM events WHERE action='Connexion refusée' AND date>=?").get(since).n
    const sessions=db.prepare('SELECT count(DISTINCT userId) AS n FROM sessions WHERE expires>?').get(Date.now()).n
+   const workstations=listWorkstations()
    return {demo:!production,asOf:day(Date.now()),failures,sessions,
+     workstations,
+     pendingWorkstations:workstations.filter(w=>w.status==='pending').length,
      agencies:rows.map(a=>({...a,active:!!a.active,subscription:subscriptions.get(a.id)||null})),
      events:db.prepare('SELECT date,actor,action,target FROM events ORDER BY seq DESC LIMIT 6').all()}
  }
@@ -214,6 +353,24 @@ export function platformStore(db,{write,log,agency,production,day}){
     requireValue(Number.isSafeInteger(id),'Activation introuvable.',404)
     return write(()=>revokeActivation(actor,id))
    }
+   if(path==='/api/admin/workstations'){
+    requireValue(method==='GET','Méthode non autorisée.',405)
+    return {workstations:listWorkstations()}
+   }
+   const wsGenMatch=path.match(/^\/api\/admin\/workstations\/([1-9]\d*)\/generate-code$/)
+   if(wsGenMatch){
+    requireValue(method==='POST','Méthode non autorisée.',405)
+    const id=Number(wsGenMatch[1])
+    requireValue(Number.isSafeInteger(id),'Poste introuvable.',404)
+    return write(()=>generateWorkstationCode(actor,id))
+   }
+   const wsRevokeMatch=path.match(/^\/api\/admin\/workstations\/([1-9]\d*)\/revoke$/)
+   if(wsRevokeMatch){
+    requireValue(method==='POST','Méthode non autorisée.',405)
+    const id=Number(wsRevokeMatch[1])
+    requireValue(Number.isSafeInteger(id),'Poste introuvable.',404)
+    return write(()=>revokeWorkstation(actor,id))
+   }
    const match=path.match(/^\/api\/admin\/subscriptions\/([1-9]\d*)$/)
    requireValue(match,'Ressource introuvable.',404)
    const id=Number(match[1])
@@ -222,5 +379,9 @@ export function platformStore(db,{write,log,agency,production,day}){
    requireValue(method==='PUT','Méthode non autorisée.',405)
    return write(()=>record(actor,id,data))
  }
- return {route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,listActivations,createActivation,revokeActivation}
+ return {
+   route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,
+   listActivations,createActivation,revokeActivation,
+   registerWorkstation,getWorkstationStatus,listWorkstations,generateWorkstationCode,activateWorkstation,revokeWorkstation
+ }
 }

@@ -500,7 +500,8 @@
   // =========================================================================
   // 1. ASSISTANT INTERACTIF MULTI-ÉTAPES (MODAL 6 ÉTAPES + AUTO-SAVE)
   // =========================================================================
-  window.openEnterpriseSetupWizard = async (initialStep = null) => {
+  window.openEnterpriseSetupWizard = async (initialStep = null, options = {}) => {
+    const { onComplete = null, mandatory = false } = options || {}
     const data = cachedConfig ? { config: cachedConfig, licenseInfo: cachedLicenseInfo, editions: cachedEditions } : await loadServerData()
     const draft = loadDraft()
     let working = draft ? mergeConfig(data.config, draft.config) : deepClone(data.config)
@@ -960,6 +961,16 @@
       if (finishBtn) {
         finishBtn.onclick = async () => {
           readCurrentStepIntoWorking(root)
+          if (mandatory) {
+            if (!working.legal?.companyName?.trim()) {
+              if (typeof toast === 'function') toast('Veuillez renseigner la raison sociale de l’entreprise (Étape 2).', 'error')
+              step = 2; drawWizard(); return
+            }
+            if (!working.location?.phone?.trim() || !working.location?.address?.trim()) {
+              if (typeof toast === 'function') toast('Veuillez renseigner le téléphone et l’adresse (Étape 3).', 'error')
+              step = 3; drawWizard(); return
+            }
+          }
           working.wizard.completed = true
           working.wizard.completedAt = new Date().toISOString()
           working.wizard.lastStep = 6
@@ -969,6 +980,7 @@
             if (typeof toast === 'function') toast('Configuration entreprise finalisée et sauvegardée.')
             if (typeof closeModal === 'function') closeModal()
             if (el('enterpriseConfigPage')) window.renderEnterpriseConfig()
+            if (typeof onComplete === 'function') onComplete(working)
           } catch (err) {
             if (typeof toast === 'function') toast(err.message, 'error')
           }

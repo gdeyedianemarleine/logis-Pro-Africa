@@ -852,6 +852,29 @@ async function respond(req,res){
   const user=auth.session(req)
   check(user,'Authentification requise.',401)
   check(!req.headers['x-user-id'] || req.headers['x-user-id']===String(user.id),'Compte de session modifié.',401)
+
+  if(kind==='workstations'){
+    if(id==='register' && method==='POST' && !rest.length){
+      const data=await body(req,'agency')
+      check(auth.session(req)?.id===user.id,'Session expirée.',401)
+      const result=auth.workstations.register(user,data)
+      if(result.created) broadcast()
+      return json(result)
+    }
+    if(id==='status' && method==='GET' && !rest.length){
+      const fp=url.searchParams.get('fingerprint')||''
+      return json(auth.workstations.status(user,fp))
+    }
+    if(id==='activate' && method==='POST' && !rest.length){
+      const data=await body(req,'agency')
+      check(auth.session(req)?.id===user.id,'Session expirée.',401)
+      const result=auth.workstations.activate(user,data)
+      broadcast()
+      return json(result)
+    }
+    check(false,'Route poste client introuvable.',404)
+  }
+
   const store=storeFor(user)
 
   if(kind==='scanner'){
