@@ -3,7 +3,8 @@
     Installs and verifies LOGIS PRO AFRICA V3.0 on Windows.
 .DESCRIPTION
     Checks Node.js >= 24, creates application data/backups/logs directories in
-    %LOCALAPPDATA%\LogisProAfrica, installs npm dependencies, and runs verification tests.
+    %LOCALAPPDATA%\LogisProAfrica, installs npm dependencies, optionally installs
+    freeLLMAPI for local AI functionality, and runs verification tests.
 .PARAMETER Silent
     Suppresses interactive prompts and runs non-interactively.
 .PARAMETER DryRun
@@ -14,6 +15,10 @@
     Override for the user data root directory (default: %LOCALAPPDATA%\LogisProAfrica).
 .PARAMETER SkipTests
     Skip running the verification test suite after installation.
+.PARAMETER InstallFreellmapi
+    Install freeLLMAPI for local AI functionality.
+.PARAMETER FreellmapiModel
+    LLM model to pre-download for freeLLMAPI (default: 'llava:latest', options: 'phi:2.7b', 'llama3:8b', 'mistral:7b', 'qwen2:7b', 'llava:latest').
 #>
 [CmdletBinding()]
 param(
@@ -22,7 +27,10 @@ param(
     [ValidateSet('dev', 'prod')]
     [string]$Mode = 'prod',
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'LogisProAfrica'),
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$InstallFreellmapi,
+    [ValidateSet('phi:2.7b', 'llama3:8b', 'mistral:7b', 'qwen2:7b', 'llava:latest')]
+    [string]$FreellmapiModel = 'llava:latest'
 )
 
 Set-StrictMode -Version Latest
@@ -137,6 +145,39 @@ function Install-Dependencies {
     }
 }
 
+function Invoke-FreellmapiInstallation {
+    if ($DryRun) {
+        Write-Info "[DryRun] Installation freeLLMAPI (mode: $FreellmapiModel)"
+        return
+    }
+
+    $FreellmapiScript = Join-Path $ScriptDir 'install-freellmapi.ps1'
+    if (-not (Test-Path -LiteralPath $FreellmapiScript)) {
+        Write-Warn "Script install-freellmapi.ps1 introuvable à $FreellmapiScript"
+        Write-Warn "L'installation de freeLLMAPI sera ignorée."
+        return
+    }
+
+    Write-Info "Installation de freeLLMAPI (mode: $FreellmapiModel)..."
+    & powershell.exe -ExecutionPolicy Bypass -File $FreellmapiScript -Silent -AutoStart -Model $FreellmapiModel -Port 9090
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "L'installation de freeLLMAPI a échoué (code $LASTEXITCODE)."
+        Write-Warn "L'IA locale ne sera pas disponible."
+    } else {
+        Write-Ok "freeLLMAPI installé avec succès sur le port 9090."
+    }
+
+    Write-Info "Configuration de l'environnement pour l'IA locale..."
+    $userEnvPath = Join-Path $DataRoot '.env'
+    & powershell.exe -ExecutionPolicy Bypass -File "$ScriptDir\configure.ps1" -EnableLocalAI -FreellmapiPort 9090 -Force -EnvPath $userEnvPath
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "La configuration de l'environnement a échoué (code $LASTEXITCODE)."
+        Write-Warn "L'IA locale peut ne pas fonctionner correctement."
+    } else {
+        Write-Ok "Environnement configuré pour l'IA locale."
+    }
+}
+
 function Invoke-VerificationTests {
     if ($SkipTests) {
         Write-Warn "Tests de verification ignores (-SkipTests)."
@@ -170,14 +211,25 @@ try {
     Test-NodeVersion
     Ensure-Directories
     Install-Dependencies
+
+    if ($InstallFreellmapi) {
+        Invoke-FreellmapiInstallation
+    }
+
     Invoke-VerificationTests
 
     Write-Ok "Installation terminee avec succes."
     if (-not $Silent) {
         Write-Host "Prochaines etapes:" -ForegroundColor Cyan
-        Write-Host "  1. Configurer l'environnement : .\scripts\configure.ps1"
-        Write-Host "  2. Demarrer le serveur        : .\scripts\start.ps1"
-        Write-Host "  3. Executer le diagnostic     : .\scripts\diagnostics.ps1"
+        if ($InstallFreellmapi) {
+            Write-Host "  1. Demarrer le serveur        : .\scripts\start.ps1"
+            Write-Host "  2. Verifier freeLLMAPI         : http://127.0.0.1:9090"
+            Write-Host "  3. Executer le diagnostic     : .\scripts\diagnostics.ps1"
+        } else {
+            Write-Host "  1. Configurer l'environnement : .\scripts\configure.ps1"
+            Write-Host "  2. Demarrer le serveur        : .\scripts\start.ps1"
+            Write-Host "  3. Executer le diagnostic     : .\scripts\diagnostics.ps1"
+        }
     }
     exit 0
 } catch {

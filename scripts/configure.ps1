@@ -4,6 +4,7 @@
 .DESCRIPTION
     Supports interactive secret-safe configuration or loading values from a JSON/.env file
     via -ConfigFile. Automatically generates cryptographic MFA_KEY and VAULT_KEY when omitted.
+    Optionally configures freeLLMAPI for local AI functionality.
 .PARAMETER ConfigFile
     Optional path to a JSON or .env file supplying configuration key/value pairs.
 .PARAMETER Mode
@@ -17,6 +18,10 @@
     User data root directory (default: %LOCALAPPDATA%\LogisProAfrica).
 .PARAMETER Force
     Overwrite existing .env and config.json without prompting.
+.PARAMETER EnableLocalAI
+    Enable local AI mode using freeLLMAPI (default: true if freeLLMAPI is detected).
+.PARAMETER FreellmapiPort
+    Port where freeLLMAPI is running (default: 9090).
 #>
 [CmdletBinding()]
 param(
@@ -26,7 +31,14 @@ param(
     [string]$EnvPath,
     [string]$ConfigJsonPath,
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'LogisProAfrica'),
-    [switch]$Force
+    [switch]$Force,
+    [switch]$EnableLocalAI,
+    [int]$FreellmapiPort = 9090,
+    [string]$AdminLogin,
+    [string]$AdminPassword,
+    [string]$AdminCode,
+    [string]$MfaKey,
+    [string]$VaultKey
 )
 
 Set-StrictMode -Version Latest
@@ -38,6 +50,9 @@ if (-not $EnvPath) { $EnvPath = Join-Path $ProjectRoot '.env' }
 if (-not $ConfigJsonPath) { $ConfigJsonPath = Join-Path $DataRoot 'config.json' }
 
 $SecretKeys = @('ADMIN_PASSWORD', 'ADMIN_CODE', 'MFA_KEY', 'VAULT_KEY', 'PAYSTACK_SECRET_KEY')
+
+# Check if any secret parameters were provided
+$hasProvidedSecrets = $AdminPassword -or $AdminCode -or $MfaKey -or $VaultKey
 
 function New-HexSecret([int]$ByteCount = 32) {
     $bytes = New-Object byte[] $ByteCount
@@ -127,20 +142,48 @@ try {
     $defaultPort = '5173'
     $defaultDb = Join-Path (Join-Path $DataRoot 'data') $(if ($Mode -eq 'prod') { 'agency.sqlite' } else { 'data.sqlite' })
 
-    if (-not $ConfigFile) {
+    # Determine if we should run in interactive mode
+    # Interactive mode: no -Force and no secret parameters provided
+    $shouldBeInteractive = (-not $Force) -and (-not $hasProvidedSecrets) -and (-not $ConfigFile)
+
+    # Set default values first
+    $cfg['HOST'] = $defaultHost
+    $cfg['PORT'] = $defaultPort
+    $cfg['DB_PATH'] = $defaultDb
+    $cfg['ADMIN_LOGIN'] = 'admin@logispro.africa'
+
+    if ($hasProvidedSecrets -or $Force) {
+        # Non-interactive mode: use provided parameters or generate defaults
+        Write-Host "[INFO] Configuration non-interactive" -ForegroundColor Cyan
+        if ($AdminLogin) { $cfg['ADMIN_LOGIN'] = $AdminLogin }
+        if ($AdminPassword) { $cfg['ADMIN_PASSWORD'] = $AdminPassword }
+        if ($AdminCode) { $cfg['ADMIN_CODE'] = $AdminCode }
+        if ($MfaKey) {
+            if ($MfaKey.Length -lt 64) {
+                Write-Warn "MFA_KEY doit contenir au moins 64 caracteres hexadecimaux."
+            }
+            $cfg['MFA_KEY'] = $MfaKey
+        }
+        if ($VaultKey) {
+            if ($VaultKey.Length -lt 64) {
+                Write-Warn "VAULT_KEY doit contenir au moins 64 caracteres hexadecimaux."
+            }
+            $cfg['VAULT_KEY'] = $VaultKey
+        }
+    } elseif ($shouldBeInteractive) {
         Write-Host "=== Configuration interactive LOGIS PRO AFRICA V3.0 ===" -ForegroundColor Cyan
 
         $inHost = Read-Host "Adresse d'ecoute HOST [$defaultHost]"
-        $cfg['HOST'] = if ($inHost) { $inHost.Trim() } else { $defaultHost }
+        if ($inHost) { $cfg['HOST'] = $inHost.Trim() }
 
         $inPort = Read-Host "Port d'ecoute PORT [$defaultPort]"
-        $cfg['PORT'] = if ($inPort) { $inPort.Trim() } else { $defaultPort }
+        if ($inPort) { $cfg['PORT'] = $inPort.Trim() }
 
         $inDb = Read-Host "Chemin base SQLite DB_PATH [$defaultDb]"
-        $cfg['DB_PATH'] = if ($inDb) { $inDb.Trim() } else { $defaultDb }
+        if ($inDb) { $cfg['DB_PATH'] = $inDb.Trim() }
 
         $inAdminLogin = Read-Host "Identifiant administrateur ADMIN_LOGIN [admin@logispro.africa]"
-        $cfg['ADMIN_LOGIN'] = if ($inAdminLogin) { $inAdminLogin.Trim() } else { 'admin@logispro.africa' }
+        if ($inAdminLogin) { $cfg['ADMIN_LOGIN'] = $inAdminLogin.Trim() }
 
         $secPass = Read-Host "Mot de passe administrateur ADMIN_PASSWORD (min 12 caracteres, masque)" -AsSecureString
         $plainPass = ConvertFrom-SecureStringPlain $secPass
@@ -188,9 +231,16 @@ try {
     $orderedKeys = @(
         'NODE_ENV', 'HOST', 'PORT', 'DB_PATH',
         'ADMIN_LOGIN', 'ADMIN_PASSWORD', 'ADMIN_CODE',
-        'MFA_KEY', 'VAULT_KEY', 'PAYSTACK_SECRET_KEY'
+        'MFA_KEY', 'VAULT_KEY', 'PAYSTACK_SECRET_KEY',
+        'LOCAL_AI_ENABLED', 'FREELLMAPI_PORT'
     )
     $extraKeys = @($cfg.Keys | Where-Object { $_ -notin $orderedKeys } | Sort-Object)
+
+    if ($EnableLocalAI) {
+        $cfg['LOCAL_AI_ENABLED'] = 'true'
+        $cfg['FREELLMAPI_PORT'] = $FreellmapiPort
+        Write-Host "[INFO] Mode AI local active - freeLLMAPI sur le port $FreellmapiPort" -ForegroundColor Cyan
+    }
 
     $envLines = @(
         "# LOGIS PRO AFRICA V3.0 - Configuration environnement",
@@ -218,6 +268,8 @@ try {
         dataRoot    = $DataRoot
         envPath     = $EnvPath
         adminLogin  = if ($cfg.ContainsKey('ADMIN_LOGIN')) { $cfg['ADMIN_LOGIN'] } else { '' }
+        localAiEnabled = if ($cfg.ContainsKey('LOCAL_AI_ENABLED')) { [bool]::Parse($cfg['LOCAL_AI_ENABLED']) } else { $false }
+        freellmapiPort = if ($cfg.ContainsKey('FREELLMAPI_PORT')) { [int]$cfg['FREELLMAPI_PORT'] } else { 9090 }
         configuredAt = (Get-Date).ToUniversalTime().ToString('o')
         secretsConfigured = [ordered]@{
             adminPassword = ($cfg.ContainsKey('ADMIN_PASSWORD') -and $cfg['ADMIN_PASSWORD'].Length -gt 0)

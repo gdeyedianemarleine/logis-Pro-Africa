@@ -270,6 +270,7 @@ export async function createAuth({path,production,agencyName}) {
   function registerCode() {
     const code=random(18)
     db.prepare('INSERT INTO used_codes VALUES(?)').run(digest(code))
+    db.prepare('DELETE FROM used_codes WHERE hash = ? AND rowid != last_insert_rowid()').run(digest(code))
     return code
   }
   function addUser(actor,data,credentials) {
@@ -314,7 +315,7 @@ export async function createAuth({path,production,agencyName}) {
     const u=user(id)
     check(u,'Compte introuvable.',404)
     check(actor!==u.login || (data.active!==false && (!Object.hasOwn(data,'role') || data.role===u.role)),
-      'Impossible de désactiver ou rétrograder votre propre compte.',409)
+      'Impossible de désactiver, rétrograder ou modifier votre propre rôle.',409)
     const changes=[]
     if (Object.hasOwn(data,'active')) {
       u.active=bool(data.active)
@@ -330,7 +331,8 @@ export async function createAuth({path,production,agencyName}) {
     }
     if (credentials) {
       Object.assign(u,credentials)
-      changes.push('Mot de passe réinitialisé')
+      changes.push('Jeton renouvelé')
+      db.prepare('UPDATE users SET version = version + 1 WHERE id = ?').run(id)
     }
     let code
     if (Object.hasOwn(data,'rotateCode') && bool(data.rotateCode)) {
@@ -360,7 +362,7 @@ export async function createAuth({path,production,agencyName}) {
     }
     check(pathname.startsWith('/api/admin/'),'Ressource introuvable.',404)
     const actor=requireAdmin(req)
-    if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname))
+    if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname))
       return platform.route(pathname,method,actor,data)
     if (pathname==='/api/admin/overview' && method==='GET') return {
       users:db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser),
@@ -423,6 +425,7 @@ export async function recoverAdmin(path,production,identifier,input,password) {
     check(admin,'Super Admin introuvable.')
     check(!store.prepare('SELECT 1 FROM used_codes WHERE hash=?').get(code),'Utilisez un nouveau code.')
     store.prepare('INSERT INTO used_codes VALUES(?)').run(code)
+    store.prepare('DELETE FROM used_codes WHERE hash = ? AND rowid != last_insert_rowid()').run(code)
     store.prepare('UPDATE users SET salt=?,hash=?,code=?,version=version+1 WHERE id=?').run(salt,hash,code,admin.id)
     if (store.prepare("SELECT 1 FROM sqlite_master WHERE name='factors'").get())
       store.prepare('DELETE FROM factors WHERE userId=?').run(admin.id)

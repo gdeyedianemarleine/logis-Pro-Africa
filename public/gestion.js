@@ -249,9 +249,21 @@
     const form=node.querySelector('form')
     form.querySelector('[data-action=cancel]').onclick=()=>closeModal()
     if(!id)bindTarifs(form,r,tarifs)
-    if(r==='leases') form.elements.propertyId.onchange=e=>{
-      form.elements.rent.value=find('properties',+e.target.value)?.rent??''
-      form.elements.rent.dispatchEvent(new Event('input'))
+    if(r==='leases') {
+      form.elements.propertyId.onchange=e=>{
+        const prop=find('properties',+e.target.value)
+        form.elements.rent.value=prop?.rent??''
+        form.elements.deposit.value=""
+        form.elements.advance.value=""
+        form.elements.rent.dispatchEvent(new Event('input'))
+      }
+      form.elements.rent.oninput=e=>{
+        const rent=Number(e.target.value)
+        if(rent>0){
+          if(!form.elements.deposit.value) form.elements.deposit.value=Math.round(rent*2)
+          if(!form.elements.advance.value) form.elements.advance.value=Math.round(rent*2)
+        }
+      }
     }
     if(contract(r)) {
       form.elements.start.onchange=()=>{form.elements.end.min=form.elements.start.value}
@@ -324,9 +336,10 @@
               .then(data => {
                 const addr = data.address;
                 if(addr){
-                  const regionName = addr.swp_barrage || addr.admin1 || '';
-                  const townName = addr.city || addr.town || addr.village || '';
-                  const commName = addr.suburb || addr.neighbourhood || '';
+                  const rawRegion = addr.admin1 || addr.swp_barrage || '';
+                  const regionName = window.ciGeo?.regionFromNominatim?.(rawRegion) || rawRegion || '';
+                  const townName = addr.city || addr.town || addr.village || addr.county || '';
+                  const commName = addr.suburb || addr.neighbourhood || addr.state || '';
                   if(regionName){
                     const regionOpt = Array.from(region.options).find(o => o.text.toLowerCase().includes(regionName.toLowerCase()));
                     if(regionOpt){
@@ -364,10 +377,23 @@
                               btn.disabled = false;
                               btn.innerHTML = '📍 Géolocaliser';
                             }, 300);
+                          } else {
+                            btn.disabled = false;
+                            btn.innerHTML = '📍 Géolocaliser';
+                            statusEl.textContent = 'Ville non trouvée dans la liste.';
+                            statusEl.style.color = 'orange';
                           }
+                        } else {
+                          town.disabled = false;
                         }
                       }, 300);
+                    } else {
+                      btn.disabled = false;
+                      btn.innerHTML = '📍 Géolocaliser';
+                      statusEl.textContent = 'Région non trouvée dans la liste.';
+                      statusEl.style.color = 'orange';
                     }
+                    region.disabled = false;
                   }
                 }
               })

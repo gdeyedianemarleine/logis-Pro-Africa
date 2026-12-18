@@ -1,4 +1,5 @@
-import {randomUUID} from 'node:crypto'
+import {randomUUID,randomBytes} from 'node:crypto'
+import {signLicensePayload,EDITION_NAMES} from './licensing.mjs'
 
 function requireValue(ok,message,status=422){
  if(!ok)throw Object.assign(Error(message),{status})
@@ -25,6 +26,18 @@ export function platformStore(db,{write,log,agency,production,day}){
   agencyId INTEGER NOT NULL,revision INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT DEFAULT CURRENT_TIMESTAMP,
   details TEXT NOT NULL,PRIMARY KEY(agencyId,revision));
  CREATE INDEX IF NOT EXISTS events_activity ON events(action,date);
+ CREATE TABLE IF NOT EXISTS enterprise_activations(
+  id INTEGER PRIMARY KEY,
+  licenseId TEXT NOT NULL,
+  postName TEXT NOT NULL,
+  macAddress TEXT UNIQUE NOT NULL,
+  edition TEXT NOT NULL,
+  agencyId INTEGER REFERENCES agencies(id),
+  license TEXT NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  revokedAt TEXT,
+  createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+ );
  `)
  const key=id=>db.prepare('SELECT * FROM agency_keys WHERE agencyId=?').get(id)
  const register=(id,legacy=false)=>db.prepare('INSERT INTO agency_keys VALUES(?,?,?)').run(id,randomUUID(),legacy?-1:0)
@@ -92,6 +105,56 @@ export function platformStore(db,{write,log,agency,production,day}){
    })
    return {agencyId: id, agencyName: ag.name}
  }
+ function listActivations(){
+  const rows=db.prepare(`
+   SELECT ea.*, a.name AS agencyName
+   FROM enterprise_activations ea
+   LEFT JOIN agencies a ON ea.agencyId=a.id
+   ORDER BY ea.revoked ASC, ea.createdAt DESC
+  `).all()
+  return rows.map(r=>({
+   id:r.id, licenseId:r.licenseId, postName:r.postName,
+   macAddress:r.macAddress, edition:r.edition,
+   agencyId:r.agencyId, agencyName:r.agencyName,
+   license:r.license,
+   active:!r.revoked,
+   createdAt:r.createdAt, revokedAt:r.revokedAt||null
+  }))
+ }
+ const MAC_RE=/^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/
+ const createActivation=(actor,data)=>{
+  requireValue(typeof data?.postName==='string'&&data.postName.trim().length>=2&&data.postName.trim().length<=120,
+   "Le nom du poste doit contenir 2 à 120 caractères.")
+  const mac=String(data?.macAddress||'').toUpperCase().trim()
+  requireValue(MAC_RE.test(mac),'Adresse MAC invalide. Format attendu : AA:BB:CC:DD:EE:FF')
+  const edition=String(data?.edition||'').trim()
+  requireValue(EDITION_NAMES.includes(edition),'Édition invalide. Éditions valides : '+EDITION_NAMES.join(', '))
+  const agencyId=data?.agencyId?Number(data.agencyId):null
+  if(agencyId!==null)requireValue(agency(agencyId),'Agence introuvable.',404)
+  requireValue(!db.prepare('SELECT 1 FROM enterprise_activations WHERE macAddress=? AND revoked=0').get(mac),
+   'Un poste actif utilise déjà cette adresse MAC.',409)
+  const organization=agencyId?agency(agencyId).name:'Poste indépendant'
+  const license=signLicensePayload({
+   edition,
+   organization,
+   macAddress:mac,
+   expiresAt:null,
+   licenseId:`LPA-${edition.toUpperCase()}-${Date.now()}`
+  },process.env.LICENSE_SECRET||process.env.VAULT_KEY||'logis-pro-local-eval-key')
+  const postName=data.postName.trim()
+  db.prepare('INSERT INTO enterprise_activations(licenseId,postName,macAddress,edition,agencyId,license,revoked,createdAt) VALUES(?,?,?,?,?,?,0,?)')
+   .run(license.licenseId,postName,mac,edition,agencyId,JSON.stringify(license),day(Date.now()))
+  log(actor,'Clé d’activation générée',postName+' · '+mac)
+  return {license}
+}
+ const revokeActivation=(actor,id)=>{
+  const row=db.prepare('SELECT * FROM enterprise_activations WHERE id=?').get(id)
+  requireValue(row,'Activation introuvable.',404)
+  requireValue(!row.revoked,'Cette clé a déjà été révoquée.',409)
+  db.prepare('UPDATE enterprise_activations SET revoked=1,revokedAt=? WHERE id=?').run(day(Date.now()),id)
+  log(actor,'Clé d’activation révoquée',row.postName+' · '+row.macAddress)
+  return {id,revoked:true}
+ }
  function overview(){
    const rows=db.prepare(`SELECT a.id,a.name,a.active,count(u.id) AS members,
      coalesce(sum(u.active),0) AS enabled,coalesce(sum(u.active AND u.role IN ('manager','superadmin')),0) AS managers
@@ -115,6 +178,19 @@ export function platformStore(db,{write,log,agency,production,day}){
      requireValue(Number.isSafeInteger(aid)&&agency(aid),'Agence introuvable.',404)
      return unsuspendAgency(actor,aid)
    }
+   const listMatch=path.match(/^\/api\/admin\/activations$/)
+   if(listMatch){
+    if(method==='GET')return {activations:listActivations()}
+    requireValue(method==='POST','Méthode non autorisée.',405)
+    return write(()=>createActivation(actor,data))
+   }
+   const revokeMatch=path.match(/^\/api\/admin\/activations\/([1-9]\d*)\/revoke$/)
+   if(revokeMatch){
+    requireValue(method==='POST','Méthode non autorisée.',405)
+    const id=Number(revokeMatch[1])
+    requireValue(Number.isSafeInteger(id),'Activation introuvable.',404)
+    return write(()=>revokeActivation(actor,id))
+   }
    const match=path.match(/^\/api\/admin\/subscriptions\/([1-9]\d*)$/)
    requireValue(match,'Ressource introuvable.',404)
    const id=Number(match[1])
@@ -123,5 +199,5 @@ export function platformStore(db,{write,log,agency,production,day}){
    requireValue(method==='PUT','Méthode non autorisée.',405)
    return write(()=>record(actor,id,data))
  }
- return {route,key,mark,register,record,current,syncOverdue,unsuspendAgency}
+ return {route,key,mark,register,record,current,syncOverdue,unsuspendAgency,listActivations,createActivation,revokeActivation}
 }

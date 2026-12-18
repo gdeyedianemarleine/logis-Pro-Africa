@@ -9,7 +9,7 @@
    ========================================================================== */
 ;(() => {
   let activeTab = 'all'
-  let reportYear = today().slice(0, 4)
+  let reportYear = new Date().toISOString().slice(0, 4)
 
   // =========================================================================
   // 1. Utilitaires de données, dates, montants en lettres & CSV sécurisé

@@ -17,6 +17,9 @@ nul
 # Build output (generated)
 out/
 dist/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.gradle/
 *.keystore
 *.jks
 keystore.properties

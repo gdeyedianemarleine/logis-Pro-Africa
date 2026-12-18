@@ -272,6 +272,10 @@ function fields(kind,id,source) {
 function covers(lease,month) {
   return month >= lease.start.slice(0,7) && month <= lease.end.slice(0,7)
 }
+const today = () => new Date().toISOString().slice(0,10)
+function active(lease) {
+  return lease.start <= today() && today() <= lease.end
+}
 function validate(kind,r,old) {
   if (r.ownerId) check(get('contacts',r.ownerId).role === 'Propriétaire','Propriétaire requis.')
   if (r.tenantId) check(get('contacts',r.tenantId).role === 'Locataire','Locataire requis.')
@@ -299,12 +303,37 @@ function validate(kind,r,old) {
     if (old) for (const p of list('payments')) if (p.leaseId === r.id)
       check(old.tenantId === r.tenantId && old.rent === r.rent && old.propertyId === r.propertyId && covers(r,p.month),
         'Modification incompatible avec les reçus déjà émis.')
+    check(!list('leases').some(l => l.tenantId === r.tenantId && l.id !== r.id && l.start <= r.end && l.end >= r.start),
+      'Ce locataire a déjà un bail qui se chevauche avec les dates sélectionnées.')
+    const prop = get('properties', r.propertyId)
+    if (!old || old.propertyId !== r.propertyId) {
+      const otherLeases = list('leases').filter(l => l.propertyId === r.propertyId && l.id !== r.id)
+      const hasActiveOtherLease = otherLeases.some(l => active(l))
+      check(!hasActiveOtherLease, 'Ce bien est déjà occupé par un bail en cours.')
+    }
+  }
+  const propertyId = kind === 'properties' ? r.id : r.propertyId
+  if (kind === 'properties') {
+    const property = get('properties', r.id)
+    if (r.ownerId && property && property.ownerId !== r.ownerId) {
+      const hasActiveLease = list('leases').some(l => l.propertyId === r.id && active(l))
+      check(!hasActiveLease, 'Impossible de changer de propriétaire : ce bien a un bail en cours.',409)
+    }
+    if (r.ownerId !== undefined) {
+      const otherOwners = list('properties').filter(p => p.ownerId === r.ownerId && p.id !== r.id)
+      const overlapping = otherOwners.some(p => {
+        const le1 = list('leases').find(l => l.propertyId === p.id)
+        const le2 = list('leases').find(l => l.propertyId === r.id)
+        return le1 && le2 && le1.start <= le2.end && le2.start <= le1.end
+      })
+      check(!overlapping, 'Ce propriétaire a déjà un bien avec lequel il aurait un chevauchement de baux.',409)
+    }
+    if (old && old.ownerId !== r.ownerId) {
+      check(!['leases','mandates'].some(k=>list(k).some(x=>x.propertyId===r.id)),
+        'Changement de propriétaire impossible tant qu\'un bail ou un mandat reste associé, même échu.',409)
+    }
   }
   if (kind==='mandates') check(r.commission<=100,'Commission supérieure à 100 %.')
-  if(kind==='properties'&&old&&old.ownerId!==r.ownerId){
-    check(!['leases','mandates'].some(k=>list(k).some(x=>x.propertyId===r.id)),
-      'Changement de propriétaire impossible tant qu’un bail ou un mandat reste associé, même échu.',409)
-  }
   if (kind==='lots') {
     if(r.status==='Vendu')check(r.price>0&&r.clientId&&r.reference,'Une vente exige un acheteur, un prix positif et une référence foncière.')
 
@@ -351,6 +380,8 @@ function mutate(kind,id,data,key,actor) {
     const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
     row = fields(kind,nextId,{...old,...data})
     validate(kind,row,old)
+    if (kind === 'leases' && row.rent && !row.deposit) row.deposit = Math.round(row.rent * 2)
+    if (kind === 'leases' && row.rent && !row.advance) row.advance = Math.round(row.rent * 2)
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor})
@@ -753,7 +784,7 @@ async function respond(req,res){
         ok:true, pin:sess.pin, category:sess.category, status:sess.status,
         expiresAt:sess.expiresAt,
         agencyName:pairStore.get('agency',1)?.name||'LOGIS PRO AFRICA',
-        config:{defaultDocumentQuality:cfg.defaultDocumentQuality,maxPhotoKb:cfg.maxPhotoKb,ocrMode:cfg.ocrMode}
+        config:{defaultDocumentQuality:cfg.defaultDocumentQuality,maxPhotoKb:cfg.maxPhotoKb,ocrMode:cfg.ocrMode,freellmapiPort:cfg.freellmapiPort}
       })
     }
     if(method==='POST' && rest.length===2 && rest[1]==='upload'){

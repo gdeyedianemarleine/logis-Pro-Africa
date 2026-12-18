@@ -44,6 +44,56 @@ const DEFAULT_PORT = 5173
 const MAX_AUTO_BACKUPS = 20
 
 /**
+ * Resolve the user data directory for env file lookup.
+ */
+function resolveUserDataDir() {
+  if (platform() === 'win32') {
+    const base = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+    return join(base, APP_NAME)
+  }
+  const base = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
+  return join(base, APP_NAME)
+}
+
+/**
+ * Load .env file into process.env (minimal dotenv implementation, no external deps).
+ * Searches user data directory first (installed), then APP_ROOT (dev mode).
+ */
+function loadDotEnv() {
+  // In installed mode, .env is in user data directory (LOCALAPPDATA/LogisProAfrica)
+  // Check user data directory first
+  const userDataDir = resolveUserDataDir()
+  let envPath = join(userDataDir, '.env')
+
+  if (!existsSync(envPath)) {
+    // Fall back to APP_ROOT for development mode
+    envPath = join(APP_ROOT, '.env')
+    if (!existsSync(envPath)) return
+  }
+
+  const content = readFileSync(envPath, 'utf8')
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx <= 0) continue
+    const key = trimmed.slice(0, eqIdx).trim()
+    const value = trimmed.slice(eqIdx + 1).trim()
+    let unquoted = value
+    if (value.startsWith('"') && value.endsWith('"')) {
+      unquoted = value.slice(1, -1)
+    } else if (value.startsWith("'") && value.endsWith("'")) {
+      unquoted = value.slice(1, -1)
+    }
+    if (!Object.hasOwn(process.env, key)) {
+      process.env[key] = unquoted
+    }
+  }
+}
+
+loadDotEnv()
+
+/**
  * Parse CLI arguments without external dependencies.
  */
 export function parseArgs(argv = process.argv.slice(2)) {

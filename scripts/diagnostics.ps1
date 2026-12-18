@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
 $PidFile = Join-Path $DataRoot 'server.pid'
-$EnvPath = Join-Path $ProjectRoot '.env'
+$EnvPath = Join-Path $DataRoot '.env'
 
 function Get-HealthUrl {
     if ($HealthUrl) { return $HealthUrl }

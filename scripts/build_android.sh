@@ -163,21 +163,38 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
   exit 0
 fi
 
-# 4. Installation des dependances Capacitor & synchronisation
+# 4. Installation des dependances Capacitor et synchronisation
 cd "${MOBILE_DIR}"
 
 if [[ "${SKIP_INSTALL}" -eq 0 && ! -d "${MOBILE_DIR}/node_modules" ]]; then
   log_info "Installation des dependances Capacitor dans mobile/..."
   npm install
+  if [[ $? -ne 0 ]]; then
+    log_miss "Échec de l'installation npm"
+    exit 1
+  fi
 fi
 
+# Vérifier si le projet Android existe, sinon l'initialiser
 if [[ ! -d "${ANDROID_DIR}" ]]; then
   log_info "Initialisation de la plateforme Android (npx cap add android)..."
   npx cap add android
+  if [[ $? -ne 0 ]]; then
+    log_miss "Échec de l'initialisation de la plateforme Android"
+    exit 1
+  fi
+  # Vérifier que android/ a bien été créé
+  if [[ ! -d "${ANDROID_DIR}" ]]; then
+    log_miss "Le répertoire Android n'a pas été créé après npx cap add"
+    exit 1
+  fi
 fi
 
 log_info "Synchronisation des ressources web et plugins (npx cap sync android)..."
 npx cap sync android
+if [[ $? -ne 0 ]]; then
+  log_warn "La synchronisation a échoué, continuons quand même..."
+fi
 
 # 5. Compilation Gradle
 GRADLEW="${ANDROID_DIR}/gradlew"

@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto'
 
 export const DEFAULT_SCANNER_CONFIG = Object.freeze({
   enabled: true,
-  ocrMode: 'auto', // 'auto' | 'local' | 'cloud_ai'
+  ocrMode: 'auto', // 'auto' | 'local' | 'cloud_ai' | 'freellmapi'
   maxPhotoKb: 1500,
   autoPrefill: true,
   allowMobileTerminal: true,
@@ -17,10 +17,11 @@ export const DEFAULT_SCANNER_CONFIG = Object.freeze({
   defaultDocumentQuality: 0.85,
   keepOriginalImage: true,
   aiModel: 'gemini-2.5-flash',
-  hasCustomApiKey: false
+  hasCustomApiKey: false,
+  freellmapiPort: 9090
 })
 
-const OCR_MODES = ['auto', 'local', 'cloud_ai']
+const OCR_MODES = ['auto', 'local', 'cloud_ai', 'freellmapi']
 const DOC_CATEGORIES = ['id_card', 'photo', 'document']
 
 const COUNTRY_MAP = {
@@ -31,9 +32,12 @@ const COUNTRY_MAP = {
 
 export function sanitizeScannerConfig(input = {}, current = {}) {
   const base = { ...DEFAULT_SCANNER_CONFIG, ...current }
+  const defaultFreellmapiPort = process.env.FREELLMAPI_PORT ? Number(process.env.FREELLMAPI_PORT) : 9090
+  const localAiEnabled = process.env.LOCAL_AI_ENABLED === 'true'
+  const defaultOcrMode = localAiEnabled ? 'freellmapi' : 'auto'
   const out = {
     enabled: input.enabled !== undefined ? Boolean(input.enabled) : Boolean(base.enabled),
-    ocrMode: OCR_MODES.includes(input.ocrMode) ? input.ocrMode : base.ocrMode,
+    ocrMode: OCR_MODES.includes(input.ocrMode) ? input.ocrMode : defaultOcrMode,
     maxPhotoKb: Math.min(4096, Math.max(256, Math.round(Number(input.maxPhotoKb ?? base.maxPhotoKb) || 1500))),
     autoPrefill: input.autoPrefill !== undefined ? Boolean(input.autoPrefill) : Boolean(base.autoPrefill),
     allowMobileTerminal: input.allowMobileTerminal !== undefined ? Boolean(input.allowMobileTerminal) : Boolean(base.allowMobileTerminal),
@@ -42,8 +46,9 @@ export function sanitizeScannerConfig(input = {}, current = {}) {
     keepOriginalImage: input.keepOriginalImage !== undefined ? Boolean(input.keepOriginalImage) : Boolean(base.keepOriginalImage),
     aiModel: typeof input.aiModel === 'string' && /^[a-z0-9._-]{3,60}$/i.test(input.aiModel.trim())
       ? input.aiModel.trim()
-      : (base.aiModel || 'gemini-2.5-flash'),
-    customApiKey: current.customApiKey || ''
+      : (localAiEnabled ? 'llava:latest' : (base.aiModel || 'gemini-2.5-flash')),
+    customApiKey: current.customApiKey || '',
+    freellmapiPort: Math.max(1, Math.min(65535, Math.round(Number(input.freellmapiPort ?? base.freellmapiPort ?? defaultFreellmapiPort) || defaultFreellmapiPort)))
   }
   if (typeof input.customApiKey === 'string') {
     const trimmed = input.customApiKey.trim()
@@ -54,7 +59,7 @@ export function sanitizeScannerConfig(input = {}, current = {}) {
 }
 
 export function publicScannerConfig(cfg = {}) {
-  const clean = sanitizeScannerConfig({}, cfg)
+  const clean = sanitizeScannerConfig(cfg, {})
   const hasEnvKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim())
   const hasCustomApiKey = Boolean(clean.customApiKey)
   return {
@@ -68,7 +73,8 @@ export function publicScannerConfig(cfg = {}) {
     keepOriginalImage: clean.keepOriginalImage,
     aiModel: clean.aiModel,
     hasCustomApiKey,
-    hasServerAiKey: hasEnvKey || hasCustomApiKey
+    hasServerAiKey: hasEnvKey || hasCustomApiKey,
+    freellmapiPort: clean.freellmapiPort
   }
 }
 
@@ -317,6 +323,51 @@ Extrais uniquement les informations visibles sur l'image et réponds UNIQUEMENT 
 }
 
 /**
+ * Extraction IA Vision locale via freeLLMAPI (Ollama/Mistral/Mixtral, sans clé API).
+ */
+export async function extractWithFreellmapi({ imageDataUrl, port, model = 'llava:latest' }) {
+  if (!imageDataUrl) return null
+  const match = String(imageDataUrl).match(/^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/)
+  if (!match) return null
+  const base64Data = match[1]
+
+  const prompt = `Tu es un extracteur OCR strict pour pièces d'identité (CNI Côte d'Ivoire ONI, Passeport, Carte de séjour, Permis de conduite).
+Extrais uniquement les informations visibles sur l'image et réponds UNIQUEMENT par un objet JSON valide sans markdown avec les clés exactes :
+{
+  "idType": "CNI" | "Passeport" | "Carte de séjour" | "Permis",
+  "idNumber": "",
+  "civilite": "M." | "Mme",
+  "lastName": "",
+  "firstName": "",
+  "birthDate": "YYYY-MM-DD ou vide",
+  "expiryDate": "YYYY-MM-DD ou vide",
+  "nationality": "",
+  "profession": "",
+  "address": "",
+  "mrz": "lignes MRZ si visibles sinon vide",
+  "confidence": 0.0
+}`
+
+  const endpoint = `http://127.0.0.1:${port || 9090}/api/chat/completions`
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({
+      model: model,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image', image: base64Data }] }],
+      max_tokens: 1024,
+      temperature: 0.1
+    })
+  })
+  if (!resp.ok) throw Error(`freeLLMAPI API error (${resp.status}).`)
+  const data = await resp.json()
+  const rawJson = data?.choices?.[0]?.message?.content || ''
+  const parsed = JSON.parse(rawJson.replace(/^```json\s*|\s*```$/g, '').trim())
+  return parsed && typeof parsed === 'object' ? parsed : null
+}
+
+/**
  * Orchestrateur principal d'extraction d'identité :
  * Combine Vision IA (si activée et clé présente) + MRZ ICAO 9303 + Parseur texte local.
  */
@@ -348,7 +399,7 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
   }
 
   // 3. Extraction OCR open source locale (Tesseract.js, sans clé API ni licence commerciale)
-  if (imageDataUrl && cfg.ocrMode !== 'cloud_ai' && (!fields.lastName || !fields.idNumber)) {
+  if (imageDataUrl && cfg.ocrMode !== 'cloud_ai' && cfg.ocrMode !== 'freellmapi' && (!fields.lastName || !fields.idNumber)) {
     try {
       const tess = await extractWithTesseract(imageDataUrl)
       if (tess && tess.text) {
@@ -399,6 +450,34 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
       }
     } else {
       warnings.push('Mode cloud_ai sélectionné sans clé API : passez en mode « Automatique (Open Source) » pour utiliser Tesseract.js gratuitement sans clé.')
+    }
+  }
+
+  // 5. Extraction IA Vision locale via freeLLMAPI (mode freellmapi)
+  if (imageDataUrl && cfg.ocrMode === 'freellmapi' && (!fields.lastName || !fields.idNumber)) {
+    const freellmapiPort = cfg.freellmapiPort || 9090
+    try {
+      const ai = await extractWithFreellmapi({ imageDataUrl, port: freellmapiPort, model: cfg.aiModel })
+      if (ai) {
+        const aiMrz = ai.mrz ? parseMrz(ai.mrz) : null
+        const merged = {
+          idType: aiMrz?.idType || ai.idType || fields.idType || 'CNI',
+          idNumber: aiMrz?.idNumber || ai.idNumber || fields.idNumber || '',
+          civilite: aiMrz?.civilite || ai.civilite || fields.civilite || 'M.',
+          lastName: (aiMrz?.lastName || ai.lastName || fields.lastName || '').toUpperCase(),
+          firstName: titleCase(aiMrz?.firstName || ai.firstName || fields.firstName || ''),
+          birthDate: aiMrz?.birthDate || normalizeFrDate(ai.birthDate) || fields.birthDate || '',
+          expiryDate: aiMrz?.expiryDate || normalizeFrDate(ai.expiryDate) || fields.expiryDate || '',
+          nationality: aiMrz?.nationality || ai.nationality || fields.nationality || '',
+          profession: ai.profession || fields.profession || '',
+          address: ai.address || fields.address || ''
+        }
+        fields = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== '' && v != null))
+        source = aiMrz ? 'freellmapi+mrz' : 'freellmapi'
+        confidence = Math.min(0.98, Math.max(0.7, Number(ai.confidence) || 0.85))
+      }
+    } catch (err) {
+      warnings.push('Extraction IA locale freeLLMAPI indisponible : ' + err.message + '. Vérifiez que freeLLMAPI est lancé sur le port ' + freellmapiPort + '.')
     }
   }
 

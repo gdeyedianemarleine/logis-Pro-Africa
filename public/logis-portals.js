@@ -18,10 +18,10 @@
   let selectedOwnerId = null
   let selectedTenantId = null
   let selectedLeaseId = null
-  let selectedYear = Number(today().slice(0, 4))
+  let selectedYear = Number(new Date().toISOString().slice(0, 4))
 
   const safeDate = s => (s ? fmtDate(s) : '—')
-  const isLeaseActive = (l, refDate = today()) => Boolean(l && l.start <= refDate && l.end >= refDate)
+  const isLeaseActive = (l, refDate = new Date().toISOString().slice(0, 10)) => Boolean(l && l.start <= refDate && l.end >= refDate)
 
   function getOwnerPayments(ownerId, ownerPropIds, ownerLeaseIds) {
     return (state.payments || []).filter(p => {

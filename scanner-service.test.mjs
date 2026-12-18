@@ -79,7 +79,7 @@ test('Configuration scanner : sanitize et masquage de la clé API privée', () =
   assert.equal('customApiKey' in pub, false)
 })
 
-test('Intégration API Scanner : config, appairage smartphone Android/iOS, upload OCR & historique', async () => {
+test('Intégration API Scanner : config, appairage smartphone Android/iOS, upload OCR & historique (Desktop)', async () => {
   const app = await application(':memory:')
   let cookie = ''
 
@@ -131,7 +131,7 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
       ocrMode: 'local', maxPhotoKb: 1800, sessionTtlMinutes: 25
     })
     assert.equal(cfg1.status, 200)
-    assert.equal(cfg1.data.ocrMode, 'local')
+    assert.equal(cfg1.data.ocrMode, 'local') // sanitizeScannerConfig accepte 'local' comme mode valide
     assert.equal(cfg1.data.maxPhotoKb, 1800)
 
     // 4. Création d'une session d'appairage smartphone (Desktop)

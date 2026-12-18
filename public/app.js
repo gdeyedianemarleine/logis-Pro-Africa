@@ -17,6 +17,7 @@ agencies:['Agences','building','','Gérez les agences et leur accès à la plate
 admin:['Utilisateurs','users','','Gérez les comptes et les accès à ImmoVia.'],
 security:['Journal de sécurité','shield','','Connexions et opérations administratives récentes.'],
 subscriptions:['Abonnements','wallet','','Gérez les formules, tarifs et échéances de chaque agence.'],
+posts:['Postes & clés','key','','Générez des clés d’activation à vie par poste et suivez les adresses MAC.'],
 'saas-plans':['Plans SaaS','wallet','','Consultez les formules et tarifs SaaS ImmoVia.'],
 finance:['Rapprochements','bank','','Contrôlez les reçus et reversements.'],
 accounting:['Comptabilité','pie','Enregistrer une dépense','Journal SYSCOHADA, dépenses, balance et résultat.'],

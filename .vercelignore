@@ -1,0 +1,48 @@
+# Secrets et fichiers d'environnement
+.env
+*.env
+.env.*
+
+# Logs et données utilisateur
+logs/
+data/
+backups/
+*.log
+
+# Tests
+*.test.mjs
+__tests__/
+test/
+*.spec.js
+
+# Développement
+.git/
+.github/
+*.md
+LICENSE
+README
+CHANGELOG.md
+
+# Scripts de build Windows
+scripts/*.ps1
+scripts/*.sh
+scripts/*.mjs
+
+# Android
+android/
+
+# Configuration CI/CD
+.github/workflows/
+
+# Fichiers temporaires
+*.tmp
+*.temp
+dist/
+
+# Cache
+.cache/
+node_modules/.cache/
+
+# Fichiers système
+.DS_Store
+Thumbs.db

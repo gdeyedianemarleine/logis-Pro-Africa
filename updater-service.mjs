@@ -13,7 +13,7 @@ import { join } from 'node:path'
 export const DEFAULT_UPDATER_CONFIG = Object.freeze({
   enabled: true,
   githubOwner: 'gdeyedianemarleine',
-  githubRepo: 'immovia',
+  githubRepo: 'logis-Pro-Africa',
   channel: 'stable', // 'stable' | 'beta'
   autoCheck: true,
   autoDownload: false,
@@ -139,6 +139,7 @@ export function normalizeGithubRelease(release, currentVersion, shaMap = {}) {
       windowsSetup: pickAsset(n => /Setup\.exe$/i.test(n)),
       windowsPortable: pickAsset(n => /Portable\.zip$/i.test(n)),
       windowsExe: pickAsset(n => /^LogisProAfrica\.exe$/i.test(n)),
+      windowsLauncher: pickAsset(n => /^LogisProAfrica\.cmd$/i.test(n)),
       androidApk: pickAsset(n => /\.apk$/i.test(n)),
       androidAab: pickAsset(n => /\.aab$/i.test(n)),
       checksums: pickAsset(n => /SHA256SUMS\.txt$/i.test(n)),

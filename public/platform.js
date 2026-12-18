@@ -1,4 +1,4 @@
-const platformRoutes=['platform','admin','agencies','security','subscriptions','saas-plans']
+const platformRoutes=['platform','admin','agencies','security','subscriptions','saas-plans','posts']
 const onPlatform=()=>isAdmin()&&platformRoutes.includes(page)
 ;(()=>{
 let rangeDays=14,filter='',query='',nextAction=null,sequence=0
@@ -24,7 +24,7 @@ function frame(){
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('platform')"><img src="/mark.svg" width="37" alt="">Immo<span>Via</span></button>
  <div class="saMode">${icon('admin',18)} Super Admin</div>
- <nav><h4>Plateforme</h4>${link('platform','Vue d’ensemble')}${link('agencies')}${link('admin','Utilisateurs')}${link('subscriptions')}${link('saas-plans','Plans SaaS')}
+ <nav><h4>Plateforme</h4>${link('platform','Vue d’ensemble')}${link('agencies')}${link('admin','Utilisateurs')}${link('subscriptions')}${link('saas-plans','Plans SaaS')}${link('posts','Postes & clés')}
  <h4>Suivi</h4>${link('security')}<h4>Gestion locative</h4>${link('dashboard','Espace agence')}</nav>
  <div class="sideFoot"><button class="navItem" onclick="profile()">${icon('account',19)} Mon compte</button><button class="navItem" onclick="signOut()">${icon('off',19)} Déconnexion</button></div>`
  el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" onclick="toggleMenu()">${icon('menu',22)}</button><button class="searchBar" onclick="saSearch()">${icon('search',19)}<span>Rechercher une agence, un compte…</span><kbd>Ctrl K</kbd></button>
@@ -138,10 +138,10 @@ window.saSearch=async()=>{
 window.renderPlatform=async()=>{
  const n=++sequence
  frame()
- if(['admin','agencies','security'].includes(page)){
+ if(['admin','agencies','security','posts'].includes(page)){
  const intent=nextAction||{}
  nextAction=null
- return renderAdmin(({admin:'users',agencies:'agencies',security:'events'})[page],intent)
+ return renderAdmin(({admin:'users',agencies:'agencies',security:'events',posts:'posts'})[page],intent)
  }
  try{
  const data=decorate(await api('admin/dashboard'))

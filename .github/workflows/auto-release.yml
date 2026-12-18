@@ -1,0 +1,326 @@
+name: Automated Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+    types: [closed]
+    paths:
+      - 'package.json'
+      - 'public/**'
+      - 'src/**'
+      - 'desktop/**'
+      - 'mobile/**'
+      - 'scripts/**'
+      - '.github/workflows/auto-release.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., 3.0.0). Used for PR-based auto-release.'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  determine-version:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.set-version.outputs.version }}
+      is-prerelease: ${{ steps.set-version.outputs.isPrerelease }}
+      is-tag: ${{ steps.set-version.outputs.isTag }}
+      release-title: ${{ steps.set-title.outputs.title }}
+      release-notes: ${{ steps.set-notes.outputs.notes }}
+    steps:
+      - name: Set version from tag or input
+        id: set-version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+            IS_PRERELEASE="false"
+            IS_TAG="true"
+          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            if [[ -n "${{ inputs.version }}" ]]; then
+              VERSION="${{ inputs.version }}"
+              IS_TAG="false"
+              if [[ "${{ inputs.prerelease }}" == "true" ]]; then
+                IS_PRERELEASE="true"
+              else
+                IS_PRERELEASE="false"
+              fi
+            else
+              echo "version=" >> $GITHUB_OUTPUT
+              exit 1
+            fi
+          else
+            echo "version=" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "isPrerelease=${IS_PRERELEASE}" >> $GITHUB_OUTPUT
+          echo "isTag=${IS_TAG}" >> $GITHUB_OUTPUT
+
+      - name: Set release title
+        id: set-title
+        run: |
+          TITLE="LOGIS PRO AFRICA v${{ steps.set-version.outputs.version }}"
+          echo "title=${TITLE}" >> $GITHUB_OUTPUT
+
+      - name: Set release notes from changelog
+        id: set-notes
+        run: |
+          VERSION="${{ steps.set-version.outputs.version }}"
+          CHANGELOG="CHANGELOG.md"
+          NOTES=""
+
+          if [[ -f "$CHANGELOG" ]]; then
+            NOTES=$(awk -v ver="## v${VERSION}" '
+              $0 == ver { found=1; next }
+              /^## / && $0 != ver { exit }
+              found && !/^## / { print }
+            ' "$CHANGELOG" | sed 's/^/- /' | head -50 || true)
+          fi
+
+          if [[ -z "$NOTES" ]]; then
+            NOTES="Automated release v${VERSION} for LOGIS PRO AFRICA.
+            - Windows portable bundle (ZIP)
+            - Android APK/AAB files
+            - SHA256 checksums verified"
+          fi
+
+          echo "notes=${NOTES}" >> $GITHUB_OUTPUT
+
+  verify:
+    name: Verify Tests & Syntax
+    needs: determine-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate version format
+        run: |
+          VERSION="${{ needs.determine-version.outputs.version }}"
+          if ! echo "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "Invalid semver version: ${VERSION}" >&2
+            exit 1
+          fi
+          echo "Version validated: ${VERSION}"
+
+      - name: Run test suite
+        run: npm test
+
+  build-windows:
+    name: Build Windows Artifacts
+    needs: [verify]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows bundle & installer
+        run: |
+          if (Test-Path '.\scripts\build_windows.ps1') {
+            .\scripts\build_windows.ps1
+          }
+          if (Test-Path '.\scripts\build_installer.ps1') {
+            choco install innosetup -y --no-progress
+            $isccDir = 'C:\Program Files (x86)\Inno Setup 6'
+            if (Test-Path $isccDir) {
+              Add-Content -Path $env:GITHUB_PATH -Value $isccDir
+            }
+            .\scripts\build_installer.ps1
+          }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/windows/*
+          if-no-files-found: warn
+
+  build-android:
+    name: Build Android Artifacts
+    needs: [verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Android APK / AAB
+        env:
+          VERSION: ${{ needs.determine-version.outputs.version }}
+        run: |
+          if [ -f scripts/build_android.sh ]; then
+            chmod +x scripts/build_android.sh
+            bash scripts/build_android.sh release bundle
+          fi
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: |
+            dist/android/**/*.apk
+            dist/android/**/*.aab
+            android/app/build/outputs/**/*.apk
+            android/app/build/outputs/**/*.aab
+          if-no-files-found: warn
+
+  create-release:
+    name: Create & Publish Release
+    needs: [determine-version, verify, build-windows, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist/windows
+          if-no-files-found: warn
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: dist/android
+
+      - name: Generate SHA256SUMS.txt and BUILD_MANIFEST.json
+        run: |
+          mkdir -p dist/reports
+          node scripts/generate_checksums.mjs dist/windows dist/android --out-dir dist/reports --version "${{ needs.determine-version.outputs.version }}"
+
+      - name: Collect all release files
+        id: collect-files
+        run: |
+          FILES=()
+          if [ -d "dist/windows" ]; then
+            while IFS= read -r -d '' f; do
+              FILES+=("$f")
+            done < <(find dist/windows -type f -print0)
+          fi
+          if [ -d "dist/android" ]; then
+            while IFS= read -r -d '' f; do
+              FILES+=("$f")
+            done < <(find dist/android -type f -print0)
+          fi
+
+          REPORTS=()
+          if [ -d "dist/reports" ]; then
+            while IFS= read -r -d '' f; do
+              REPORTS+=("$f")
+            done < <(find dist/reports -type f -print0)
+          fi
+
+          echo "files=$(IFS='|'; echo "${FILES[*]}")" >> $GITHUB_OUTPUT
+          echo "reports=$(IFS='|'; echo "${REPORTS[*]}")" >> $GITHUB_OUTPUT
+
+      - name: Create and publish GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ needs.determine-version.outputs.version }}"
+          NOTES="${{ needs.determine-version.outputs.release-notes }}"
+          IS_PRERELEASE="${{ needs.determine-version.outputs.is-prerelease }}"
+
+          RELEASE_FILES=()
+          IFS='|' read -ra FILE_ARR <<< "${{ steps.collect-files.outputs.files }}"
+          IFS='|' read -ra REPORT_ARR <<< "${{ steps.collect-files.outputs.reports }}"
+          RELEASE_FILES=("${FILE_ARR[@]}" "${REPORT_ARR[@]}")
+
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          echo "Creating release ${TAG}"
+          echo "Files: ${RELEASE_FILES[*]:-none}"
+
+          gh release create "$TAG" \
+            $PRERELEASE_FLAG \
+            --title "${{ needs.determine-version.outputs.release-title }}" \
+            --notes "$NOTES" \
+            "${RELEASE_FILES[@]}"
+
+          echo "Release ${TAG} created and published successfully"
+
+  notify-clients:
+    name: Notify Clients (Update Check)
+    needs: [create-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update client notification record
+        run: |
+          VERSION="${{ needs.determine-version.outputs.version }}"
+          echo "Release v${VERSION} published and clients will be notified on next update check"
+          # The updater-service.mjs on client machines will detect this new release
+          # via their periodic checks against GitHub Releases API

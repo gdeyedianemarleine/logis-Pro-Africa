@@ -1,5 +1,6 @@
 ;(() => {
-  const tabs={users:['Utilisateurs','users'],agencies:['Agences','building'],events:['Journal de sécurité','shield']}
+  const tabs={users:['Utilisateurs','users'],agencies:['Agences','building'],events:['Journal de sécurité','shield'],posts:['Postes & clés','key']}
+  const editions=['Standard','Pro','Business','Enterprise']
   const roles={superadmin:'Super Admin',manager:'Responsable',agent:'Agent immobilier',viewer:'Lecteur',comptable:'Comptable',caisse:'Caisse',juriste:'Juriste',foncier:'Foncier',inspecteur:'Inspecteur'}
   const scopes={
     manager:'Gère les dossiers et les paramètres de son agence. Peut supprimer des fiches et consulter le journal de l’agence.',
@@ -39,31 +40,31 @@
     const area=document.getElementById('content')
     area.innerHTML='<section class="adm"><p>Chargement de l’administration…</p></section>'
     const root=area.firstElementChild
-    let users,agencies,events,byId,tab=firstTab,offset=0,scope=intent.scope||'',loading=false
+    let users,agencies,events,byId,activations,tab=firstTab,offset=0,scope=intent.scope||'',loading=false
     const limit=15
     function draw(){
       root.innerHTML=`<div class="adm-top">
         <div class="adm-tabs">${Object.entries(tabs).map(([key,[name,symbol]])=>`
           <button type="button" data-tab="${key}" aria-pressed="${key===tab}">
             ${icon(symbol,18)} ${name}
-            <span>${({users,agencies,events})[key].length}</span>
+            <span>${({users,agencies,events,posts:activations})[key].length}</span>
           </button>`).join('')}</div>
         <div class="adm-actions">
-          ${action('agency','Nouvelle agence','building')}${action('new','Nouvel utilisateur','plus','btn primary')}
+          ${tab==='posts'?action('newkey','Nouvelle clé','plus','btn primary'):action('agency','Nouvelle agence','building')+action('new','Nouvel utilisateur','plus','btn primary')}
         </div>
       </div>
       <div class="panel">
         <div class="adm-filters">
-          <label class="adm-search">${icon('search',17)}<input aria-label="Rechercher" type="search" placeholder="${tab==='events'?'Acteur, action ou cible…':tab==='users'?'Nom, identifiant ou agence…':'Nom ou numéro de l’agence…'}"></label>
-          ${tab==='users'?`<select aria-label="Agence" name="agency"><option value="">Toutes les agences</option>${agencies.map(a=>option(a.id,agencyLabel(a),scope)).join('')}</select>
-          <select aria-label="Rôle" name="role"><option value="">Tous les rôles</option>${Object.entries(roles).map(([key,title])=>option(key,title)).join('')}</select>`:''}
-          ${tab==='events'?`<select aria-label="Action" name="event"><option value="">Toutes les actions</option>${[...new Set(events.map(x=>x.action))].map(x=>option(x,x)).join('')}</select>`:
+          <label class="adm-search">${icon('search',17)}<input aria-label="Rechercher" type="search" placeholder="${tab==='events'?'Acteur, action ou cible…':tab==='users'?'Nom, identifiant ou agence…':tab==='posts'?'Poste, MAC, édition ou agence…':'Nom ou numéro de l’agence…'}"></label>
+          ${tab==='users'?`<select aria-label="Agence" name="agency"><option value="">Toutes les agences</option>${agencies.map(a=>option(a.id,agencyLabel(a),scope)).join('')}
+          <select aria-label="Rôle" name="role"><option value="">Tous les rôles</option>${Object.entries(roles).map(([key,title])=>option(key,title)).join('')}</select>`:
+            tab==='events'?`<select aria-label="Action" name="event"><option value="">Toutes les actions</option>${[...new Set(events.map(x=>x.action))].map(x=>option(x,x)).join('')}</select>`:
             '<select aria-label="Statut" name="status"><option value="">Tous les statuts</option><option value="on">Actifs</option><option value="off">Suspendus</option></select>'}
           ${action('refresh','Actualiser','history','adm-refresh')}
         </div>
         <div class="adm-body"></div>
       </div>
-      <p class="adm-caption">${tab==='events'?'Activité récente de la plateforme, heure d’Abidjan.':tab==='agencies'?'Chaque agence possède son propre espace de gestion. La suspension bloque les accès sans supprimer les données.':'Un identifiant appartient à une seule agence. Les utilisateurs d’une agence suspendue ne peuvent pas se connecter.'}</p>`
+      <p class="adm-caption">${tab==='events'?'Activité récente de la plateforme, heure d’Abidjan.':tab==='agencies'?'Chaque agence possède son propre espace de gestion. La suspension bloque les accès sans supprimer les données.':tab==='posts'?'Chaque clé d’activation est liée à un poste (adresse MAC unique) et reste active à vie. La révocation est définitive.':'Un identifiant appartient à une seule agence. Les utilisateurs d’une agence suspendue ne peuvent pas se connecter.'}</p>`
       root.querySelector('.adm-filters').oninput=()=>{offset=0;display()}
       display()
     }
@@ -73,8 +74,10 @@
       const phrase=norm(root.querySelector('input').value.trim())
       const role=selected('role'),status=selected('status'),event=selected('event')
       scope=selected('agency')
-      const isUser=tab==='users',isEvent=tab==='events'
-      const matches=({users,agencies,events})[tab].filter(row=>{
+      const isUser=tab==='users',isEvent=tab==='events',isPost=tab==='posts'
+      const source=({users,agencies,events,posts:activations})[tab]
+      const matches=source.filter(row=>{
+        if(isPost)return (!status||status===(row.active?'on':'off'))&&norm([row.postName,row.macAddress,row.edition,row.agencyName||''].join(' ')).includes(phrase)
         if(isEvent)return (!event||event===row.action)&&norm([row.actor,row.action,row.target].join(' ')).includes(phrase)
         const a=isUser?byId.get(row.agencyId):row
         const active=row.active&&a.active
@@ -82,10 +85,19 @@
           (!status||status===(active?'on':'off'))&&norm([row.name,row.login,agencyLabel(a)].join(' ')).includes(phrase)
       })
       if(offset>=matches.length)offset=0
-      const headings=isEvent?['Date et heure','Acteur','Action','Cible']:isUser?['Utilisateur','Agence','Rôle','Accès','']:['Agence','Utilisateurs','Accès','']
+      const headings=isPost?['Poste','Adresse MAC','Édition','Agence','Statut','Créée le','']:
+        isEvent?['Date et heure','Acteur','Action','Cible']:isUser?['Utilisateur','Agence','Rôle','Accès','']:['Agence','Utilisateurs','Accès','']
       const body=matches.slice(offset,offset+limit).map(row=>{
         const cells=[]
-        if(isEvent){
+        if(isPost){
+          cells.push(`<div class="adm-person"><div><strong>${esc(row.postName)}</strong><small>${esc(row.licenseId)}</small></div></div>`,
+            `<code class="adm-mac">${esc(row.macAddress)}</code>`,
+            esc(row.edition),
+            esc(row.agencyName||'Poste indépendant'),
+            `<span class="adm-badge ${row.active?'on':''}">${row.active?'Active':'Révoquée'}</span>`,
+            esc(row.createdAt||'—'),
+            row.active?action('revoke','Révoquer','shield','btn adm-red'):'<small>Révoquée le '+esc(row.revokedAt||'')+'</small>')
+        }else if(isEvent){
           cells.push(esc(dateTime.format(new Date(row.date))),esc(row.actor),esc(row.action),esc(row.target||'—'))
         }else if(isUser){
           const agency=byId.get(row.agencyId)
@@ -111,9 +123,10 @@
       if(!root.isConnected||loading)return
       loading=true
       try{
-        const result=await api('admin/overview')
+        const [result,actData]=await Promise.all([api('admin/overview'),api('admin/activations')])
         if(!root.isConnected)return
         ;({users,agencies,events}=result)
+        activations=actData.activations||[]
         byId=new Map(agencies.map(a=>[a.id,a]))
         tab=next;scope=agency;offset=0
         draw()
@@ -126,7 +139,7 @@
       const b=e.target.closest('button')
       if(!b||loading)return
       const id=Number(b.closest('tr')?.dataset.id)
-      if(b.dataset.tab)return go(({users:'admin',agencies:'agencies',events:'security'})[b.dataset.tab])
+      if(b.dataset.tab)return go(({users:'admin',agencies:'agencies',events:'security',posts:'posts'})[b.dataset.tab])
       switch(b.dataset.adm){
         case 'refresh':return reload()
         case 'prev':offset-=limit;return display()
@@ -136,6 +149,8 @@
         case 'agency':return newAgency()
         case 'new':return userForm()
         case 'manage':return userForm(users.find(u=>u.id===id))
+        case 'newkey':return postForm()
+        case 'revoke':return revokePost(activations.find(x=>x.id===id))
       }
     }
 
@@ -189,6 +204,73 @@
           await reload()
         },a.active?'danger':'primary')
     }
+    function postForm(){
+      formBox('Nouvelle clé d’activation',`
+        <p class="adm-help">${icon('key')} La clé est liée à une adresse MAC unique et reste active à vie. Elle ne peut être générée qu’une seule fois par poste.</p>
+        <label>Nom du poste<input name="postName" required minlength="2" maxlength="120" placeholder="Ex. : Terminal comptoir agence X"></label>
+        <label>Adresse MAC<input name="macAddress" required pattern="([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}" placeholder="AA:BB:CC:DD:EE:FF" style="font-family:monospace">
+          <small>Format : 6 octets hexadécimaux séparés par deux-points.</small></label>
+        <label>Édition<select name="edition" required>${editions.map(e=>option(e,e)).join('')}</select></label>
+        <label>Agence (facultatif)<select name="agencyId"><option value="">Poste indépendant</option>${agencies.map(a=>option(a.id,agencyLabel(a))).join('')}</select></label>`,
+        'Générer la clé',async values=>{
+          const data={
+            postName:values.postName.trim(),
+            macAddress:values.macAddress.trim().toUpperCase(),
+            edition:values.edition,
+            agencyId:values.agencyId?Number(values.agencyId):null
+          }
+          const result=await api('admin/activations',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+          })
+          closeModal()
+          licenseReceipt(data,result.license)
+          await reload('posts')
+        })
+    }
+
+    function licenseReceipt(data,license){
+      const json=JSON.stringify(license,null,2)
+      const box=modal('Clé d’activation générée',`
+        <section id="adm-key-receipt" class="adm-form">
+          <p class="adm-help">${icon('shield')} Cette clé n’est plus affichée après fermeture. Transmettez-la au poste concerné de façon sécurisée.</p>
+          <div class="adm-summary">
+            <div><strong>${esc(data.postName)}</strong><small>MAC ${esc(data.macAddress)} · ${esc(data.edition)}</small></div>
+            ${badge(true)}
+          </div>
+          <label>Clé d’activation (JSON signé)
+            <span class="adm-key"><input readonly value="${esc(json)}" autocomplete="off" style="min-height:120px;font-family:monospace;font-size:12px">
+            ${action('copy','Copier','clipboard')}</span>
+          </label>
+          <p role="status" class="adm-status"></p>
+          ${action('ok','Terminer','check','btn primary')}
+        </section>`,550)
+      const node=box.querySelector('#adm-key-receipt')
+      node.querySelector('[data-adm=copy]').onclick=async()=>{
+        const input=node.querySelector('input')
+        const feedback=node.querySelector('.adm-status')
+        try{
+          await navigator.clipboard.writeText(input.value)
+          feedback.textContent='Clé copiée dans le presse-papiers.'
+        }catch{
+          input.focus();input.select()
+          feedback.textContent='Copiez la valeur sélectionnée avec le menu de votre appareil.'
+        }
+      }
+      node.querySelector('[data-adm=ok]').onclick=()=>closeModal()
+    }
+
+    function revokePost(a){
+      if(!a)return
+      formBox('Révoquer la clé',`
+        <p><strong>${esc(a.postName)}</strong> · MAC ${esc(a.macAddress)}</p>
+        <p>Cette clé d’activation sera définitivement révoquée. Le poste concerné perdra son accès à vie.</p>`,
+        'Révoquer',async()=>{
+          await api('admin/activations/'+a.id+'/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+          closeModal();toast('Clé révoquée')
+          await reload('posts')
+        },'danger')
+    }
+
     function receipt(user,code,password,self){
       const line=(label,value)=>`<label>${label}<span class="adm-key"><input readonly value="${esc(value)}" autocomplete="off">${action('copy','Copier','clipboard')}</span></label>`
       const secrets=code||password

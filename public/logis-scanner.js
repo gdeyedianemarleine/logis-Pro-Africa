@@ -368,12 +368,20 @@
             <select name="ocrMode">
               <option value="auto" ${cfg.ocrMode === 'auto' ? 'selected' : ''}>Open Source Local (Tesseract.js + MRZ ICAO — sans clé API)</option>
               <option value="local" ${cfg.ocrMode === 'local' ? 'selected' : ''}>Local strict (Tesseract.js + MRZ ICAO hors-ligne)</option>
+              <option value="freellmapi" ${cfg.ocrMode === 'freellmapi' ? 'selected' : ''}>IA Vision locale (freeLLMAPI, sans clé API)</option>
               <option value="cloud_ai" ${cfg.ocrMode === 'cloud_ai' ? 'selected' : ''}>IA Vision distante (facultatif, nécessite une clé API)</option>
             </select>
           </label>
           <label>Modèle IA Vision
             <input name="aiModel" value="${esc(cfg.aiModel || 'gemini-2.5-flash')}" placeholder="gemini-2.5-flash">
           </label>
+        </div>
+        <div ${cfg.ocrMode !== 'freellmapi' ? 'style="display:none"' : ''}>
+          <div class="lp-grid-2">
+            <label>Port freeLLMAPI
+              <input name="freellmapiPort" type="number" min="1" max="65535" value="${cfg.freellmapiPort || 9090}">
+            </label>
+          </div>
         </div>
 
         <div class="lp-grid-3">
@@ -431,6 +439,8 @@
         defaultDocumentQuality: Number(fd.get('defaultDocumentQuality')),
         sessionTtlMinutes: Number(fd.get('sessionTtlMinutes'))
       }
+      const freellmapiPort = fd.get('freellmapiPort')
+      if (freellmapiPort) payload.freellmapiPort = Number(freellmapiPort)
       const key = String(fd.get('customApiKey') || '').trim()
       if (key) payload.customApiKey = key
       try {
