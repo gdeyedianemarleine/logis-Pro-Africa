@@ -1,6 +1,4 @@
 let pollMode=false, navTop=0
-const el=id=>document.getElementById(id)
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 
 function executeHandler(callStr){
   const m=String(callStr||'').trim().match(/^([\w$.]+)(?:\((.*)\))?$/)
@@ -29,7 +27,6 @@ const displayDate=(s,options)=>new Date(s).toLocaleDateString('fr-FR',{...option
 const fmtDate=s=>displayDate(s,{day:'2-digit',month:'short',year:'numeric'})
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1)
 const fmtMonth=s=>cap(displayDate(s+'-01',{month:'long',year:'numeric'}))
-const icon=(name,size=18)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.file}</svg>`
 const initial=s=>esc(s.trim().split(/\s+/).slice(0,2).map(i=>i[0]).join('').toUpperCase())
 let state,page,month=today().slice(0,7),writing=0
 const nav={
@@ -79,6 +76,7 @@ function modal(title,html,width=580){
  return el('modalBody')
 }
 function closeModal(){el('dialog').close()}
+window.closeModal=closeModal
 el('dismiss').innerHTML=icon('close',21)
 function toast(message,type='success'){
  const div=document.createElement('div')
@@ -113,6 +111,7 @@ async function write(url,method,data,key){
 const save=(resource,data,id=null,key=null)=>write(resource+(id?'/'+id:''),id?'PUT':'POST',data,key)
 const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
+window.toggleMenu=toggleMenu
 function go(key){
  document.body.classList.remove('openNav')
  closeModal()

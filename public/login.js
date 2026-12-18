@@ -160,8 +160,8 @@ async function boot(){
  el('login').innerHTML='<div class="stack loginRetry">Impossible de charger votre espace.<button class="btn" onclick="location.reload()">Réessayer</button></div>'
  }
 }
-el('veil')?.addEventListener('click',toggleMenu)
-el('dismiss')?.addEventListener('click',closeModal)
+el('veil')?.addEventListener('click',()=>typeof toggleMenu==='function'&&toggleMenu())
+el('dismiss')?.addEventListener('click',()=>typeof closeModal==='function'&&closeModal())
 async function openApp(user){
  sessionUser=user
  await start()
