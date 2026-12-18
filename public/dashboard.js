@@ -26,47 +26,227 @@ function dashboard(){
  const {due,balance,paid,rows}=totals(month)
  const occupied=new Set(rows.map(l=>l.propertyId)).size
  const count=state.properties.length
+ const occRate=count?Math.round(occupied*100/count):0
  const full=rows.filter(l=>!l.balance).length
  const late=rows.filter(l=>l.late).length
  const partial=rows.filter(l=>!l.late&&l.balance>0&&l.rent!==l.balance).length
- const upcoming=rows.length-full-partial-late
+ const upcoming=Math.max(0,rows.length-full-partial-late)
  const ratio=due?Math.round(paid*100/due):0
- const sum=n=>n.toLocaleString('fr-FR')+' <em>FCFA</em>'
- const tile=(name,label,value,info,key)=>`<button class="panel kpi" onclick="go('${key}')"><span><i>${icon(name,19)}</i>${label}</span><strong>${value}</strong><small>${info}</small></button>`
+ const activeTenants=new Set(rows.map(r=>r.tenantId)).size
+ const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
+ const agencyName=state.agency?.[0]?.name||'Votre agence'
+ const sum=n=>Number(n||0).toLocaleString('fr-FR')+' <em>FCFA</em>'
+
+ // Health status badge
+ const health=late===0&&ratio>=85
+  ?{cls:'ok',label:'Santé financière optimale',desc:'Recouvrement maîtrisé sur la période'}
+  :late>0&&ratio<65
+   ?{cls:'danger',label:'Relances prioritaires',desc:late+' retard'+(late>1?'s':'')+' à recouvrer'}
+   :{cls:'warn',label:'Suivi recommandé',desc:(rows.length-full)+' loyer'+((rows.length-full)>1?'s':'')+' encore en cours'}
+
+ // Donut segments
  let angle=0
- const split=[['Payés',full,'#0aae7a'],['Partiels',partial,'#ffb341'],['En retard',late,'#fa7568'],['À venir',upcoming,'#91abcf']]
+ const split=[
+  ['Payés',full,'#10B981'],
+  ['Partiels',partial,'#F59E0B'],
+  ['En retard',late,'#EF4444'],
+  ['À venir',upcoming,'#64748B']
+ ]
+ const totalRows=rows.length||1
  const segments=split.map(([label,n,color])=>{
- if(!n)return ''
- const size=n/rows.length*100
- const arc=`<circle cx="60" cy="60" r="50" fill="none" stroke="${color}" stroke-width="14" pathLength="100" stroke-dasharray="${size===100?100:size-Math.min(.6,size*.1)} 100" stroke-dashoffset="-${angle}" transform="rotate(-90 60 60)"><title>${label} · ${n}</title></circle>`
- angle+=size;return arc
+  if(!n)return ''
+  const size=n/totalRows*100
+  const dash=size===100?100:Math.max(0.5,size-Math.min(0.8,size*0.12))
+  const arc=`<circle cx="60" cy="60" r="48" fill="none" stroke="${color}" stroke-width="13" stroke-linecap="round" pathLength="100" stroke-dasharray="${dash} 100" stroke-dashoffset="-${angle}" transform="rotate(-90 60 60)"><title>${label} · ${n} (${Math.round(size)}%)</title></circle>`
+  angle+=size
+  return arc
  }).join('')
- el('content').innerHTML=`<div class="lp-quick-actions">
- ${canWrite()?`<button type="button" class="lp-quick-btn" onclick="collect()"><i>${icon('wallet',16)}</i>Encaisser un loyer</button><button type="button" class="lp-quick-btn" onclick="openClientWizard()"><i>${icon('users',16)}</i>Nouveau client (6 étapes)</button><button type="button" class="lp-quick-btn" onclick="openIdScannerModal()"><i>${icon('camera',16)}</i>Scanner CNI (Mobile)</button>`:''}
- <button type="button" class="lp-quick-btn" onclick="go('recovery')"><i>${icon('alert',16)}</i>Recouvrement & FIFO</button>
- <button type="button" class="lp-quick-btn" onclick="go('cashbox')"><i>${icon('cash',16)}</i>Caisse du jour</button>
- <button type="button" class="lp-quick-btn" onclick="go('maintenance')"><i>${icon('tools',16)}</i>Maintenance</button>
- <button type="button" class="lp-quick-btn" onclick="go('logis-ai')"><i>${icon('spark',16)}</i>LOGIS AI & Simulateurs</button>
- </div>
- <section class="kpis">
- ${tile('wallet','Loyers encaissés',sum(paid),'Sur '+money(due)+' attendus','payments')}
- ${tile('clock','Reste à encaisser',sum(balance),(rows.length-full)+' à solder · '+late+' en retard','dues')}
- ${tile('building','Biens immobiliers',count,occupied+' occupés · '+(count-occupied)+' disponibles','properties')}
- ${tile('users','Locataires actifs',new Set(rows.map(r=>r.tenantId)).size,rows.length+' baux sur la période','contacts')}
+
+ // Recent payments for selected month
+ const monthPayments=state.payments.filter(p=>p.month===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ const recentPayments=monthPayments.slice(0,6)
+
+ // Range summary for chart subtitle
+ const rangeTotals=Array.from({length:range},(_,i)=>totals(shiftMonth(month,i-range+1)))
+ const rangePaid=rangeTotals.reduce((s,d)=>s+d.paid,0)
+ const rangeDue=rangeTotals.reduce((s,d)=>s+d.due,0)
+ const rangeRatio=rangeDue?Math.round(rangePaid*100/rangeDue):0
+
+ const methodMeta=m=>{
+  const lower=String(m||'').toLowerCase()
+  if(lower.includes('esp'))return {ic:'bank',cls:'cash'}
+  if(lower.includes('vir')||lower.includes('banq')||lower.includes('ch'))return {ic:'building',cls:'bank'}
+  return {ic:'phone',cls:'mobile'}
+ }
+
+ el('content').innerHTML=`
+ <section class="dash-hero" aria-label="Synthèse exécutive">
+  <div class="dash-hero-main">
+   <div class="dash-hero-eyebrow">
+    <span class="dash-month-pill">${icon('calendar',14)} ${esc(fmtMonth(month))}</span>
+    <span class="dash-health-pill ${health.cls}"><i class="dash-dot"></i>${esc(health.label)}</span>
+   </div>
+   <h2 class="dash-hero-title">Pilotage Exécutif · ${esc(agencyName)}</h2>
+   <p class="dash-hero-sub">${esc(health.desc)} · ${occupied}/${count} biens occupés · ${rows.length} bail${rows.length>1?'x':''} actif${rows.length>1?'s':''}</p>
+  </div>
+  <div class="dash-hero-metrics">
+   <div class="dash-hero-stat">
+    <span>Taux d’occupation</span>
+    <strong>${occRate}%</strong>
+    <div class="dash-mini-bar"><i style="width:${occRate}%"></i></div>
+   </div>
+   <div class="dash-hero-stat">
+    <span>Taux d’encaissement</span>
+    <strong>${ratio}%</strong>
+    <div class="dash-mini-bar emerald"><i style="width:${ratio}%"></i></div>
+   </div>
+   <div class="dash-hero-nav" role="group" aria-label="Navigation mensuelle">
+    <button type="button" class="dash-period-btn" title="Mois précédent" aria-label="Mois précédent" onclick="month=shiftMonth(month,-1);render()">${icon('left',16)}</button>
+    <button type="button" class="dash-period-btn label" onclick="chooseMonth()">${esc(fmtMonth(month))}</button>
+    <button type="button" class="dash-period-btn" title="Mois suivant" aria-label="Mois suivant" onclick="month=shiftMonth(month,1);render()">${icon('right',16)}</button>
+   </div>
+  </div>
  </section>
- <section class="graphs"><div class="panel graph"><div class="panelTitle"><h2>Évolution des loyers</h2>
- <select aria-label="Durée du graphique" onchange="range=+this.value;drawGraph()"><option value="6">6 derniers mois</option><option value="12" ${range===12?'selected':''}>12 derniers mois</option><option value="3" ${range===3?'selected':''}>3 derniers mois</option></select></div>
- <div class="chartLegend"><span>Encaissés</span><span>Attendus</span></div><div id="chart"></div></div>
- <div class="panel ring"><div class="panelTitle"><h2>État des loyers</h2><button class="icon-btn" aria-label="Détail des loyers" onclick="go('dues')">${icon('up',19)}</button></div>
- <div class="donut"><svg viewBox="0 0 120 120">${segments||'<circle cx="60" cy="60" r="50" fill="none" stroke="#eef1f4" stroke-width="14"/>'}</svg><div><strong>${ratio}%</strong><small>Encaissé</small></div></div>
- <div class="ringLegend">${split.map(([label,n,c])=>`<div><i style="background:${c}"></i>${label}<b>${n}</b></div>`).join('')}</div></div></section>
+
+ <nav class="lp-quick-actions dash-quick-bar" aria-label="Actions rapides">
+  ${canWrite()?`<button type="button" class="lp-quick-btn dash-qa-primary" onclick="collect()"><i>${icon('wallet',16)}</i>Encaisser un loyer</button>
+  <button type="button" class="lp-quick-btn" onclick="openClientWizard()"><i>${icon('users',16)}</i>Nouveau client (6 étapes)</button>
+  <button type="button" class="lp-quick-btn" onclick="openIdScannerModal()"><i>${icon('camera',16)}</i>Scanner CNI (Mobile)</button>
+  <button type="button" class="lp-quick-btn" onclick="editRecord('leases')"><i>${icon('file',16)}</i>Nouveau bail</button>`:''}
+  <button type="button" class="lp-quick-btn" onclick="go('recovery')"><i>${icon('alert',16)}</i>Recouvrement & FIFO${late?`<span class="dash-qa-badge danger">${late}</span>`:''}</button>
+  <button type="button" class="lp-quick-btn" onclick="go('cashbox')"><i>${icon('cash',16)}</i>Caisse du jour</button>
+  <button type="button" class="lp-quick-btn" onclick="go('maintenance')"><i>${icon('tools',16)}</i>Maintenance${openTickets?`<span class="dash-qa-badge warn">${openTickets}</span>`:''}</button>
+  <button type="button" class="lp-quick-btn dash-qa-ai" onclick="go('logis-ai')"><i>${icon('spark',16)}</i>LOGIS AI</button>
+ </nav>
+
+ <section class="kpis dash-kpis" aria-label="Indicateurs clés">
+  <button type="button" class="panel kpi dash-kpi dash-kpi-hero" onclick="go('payments')">
+   <div class="dash-kpi-head">
+    <span class="dash-kpi-label"><i>${icon('wallet',18)}</i>Loyers encaissés</span>
+    <span class="dash-kpi-pill hero">${ratio}%</span>
+   </div>
+   <strong class="dash-kpi-val">${sum(paid)}</strong>
+   <div class="dash-kpi-progress" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,ratio))}%"></i></div>
+   <small>Sur ${money(due)} attendus · ${full}/${rows.length} soldés</small>
+  </button>
+
+  <button type="button" class="panel kpi dash-kpi ${late?'dash-kpi-danger':balance?'dash-kpi-warn':'dash-kpi-ok'}" onclick="go('dues')">
+   <div class="dash-kpi-head">
+    <span class="dash-kpi-label"><i>${icon('clock',18)}</i>Reste à recouvrer</span>
+    <span class="dash-kpi-pill ${late?'danger':balance?'warn':'ok'}">${late?late+' retard'+(late>1?'s':''):balance?'En cours':'À jour'}</span>
+   </div>
+   <strong class="dash-kpi-val">${sum(balance)}</strong>
+   <div class="dash-kpi-meta">
+    <small>${rows.length-full} à solder · ${late} impayé${late>1?'s':''}</small>
+   </div>
+  </button>
+
+  <button type="button" class="panel kpi dash-kpi dash-kpi-occ" onclick="go('properties')">
+   <div class="dash-kpi-head">
+    <span class="dash-kpi-label"><i>${icon('building',18)}</i>Occupation du patrimoine</span>
+    <span class="dash-kpi-pill info">${occRate}%</span>
+   </div>
+   <strong class="dash-kpi-val">${occupied} <em>/ ${count} biens</em></strong>
+   <div class="dash-kpi-progress neutral" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,occRate))}%"></i></div>
+   <small>${Math.max(0,count-occupied)} disponible${count-occupied>1?'s':''} à la location</small>
+  </button>
+
+  <button type="button" class="panel kpi dash-kpi dash-kpi-ops" onclick="go('leases')">
+   <div class="dash-kpi-head">
+    <span class="dash-kpi-label"><i>${icon('file',18)}</i>Baux actifs & Maintenance</span>
+    <span class="dash-kpi-pill ${openTickets?'warn':'ok'}">${icon('tools',12)} ${openTickets} ticket${openTickets>1?'s':''}</span>
+   </div>
+   <strong class="dash-kpi-val">${rows.length} <em>baux</em></strong>
+   <div class="dash-kpi-meta">
+    <small>${activeTenants} locataire${activeTenants>1?'s':''} actif${activeTenants>1?'s':''} · ${openTickets?openTickets+' intervention'+(openTickets>1?'s':'')+' ouverte'+(openTickets>1?'s':''):'Aucune panne ouverte'}</small>
+   </div>
+  </button>
+ </section>
+
+ <section class="graphs dash-graphs">
+  <div class="panel graph dash-chart-panel">
+   <div class="panelTitle dash-panel-head">
+    <div>
+     <h2>Évolution des loyers</h2>
+     <p class="dash-panel-sub">Taux moyen sur ${range} mois : <b>${rangeRatio}%</b> (${money(rangePaid)} / ${money(rangeDue)})</p>
+    </div>
+    <select aria-label="Durée du graphique" onchange="range=+this.value;drawGraph()">
+     <option value="3" ${range===3?'selected':''}>3 derniers mois</option>
+     <option value="6" ${range===6?'selected':''}>6 derniers mois</option>
+     <option value="12" ${range===12?'selected':''}>12 derniers mois</option>
+    </select>
+   </div>
+   <div class="chartLegend"><span>Encaissés</span><span>Attendus</span></div>
+   <div id="chart"></div>
+  </div>
+
+  <div class="panel ring dash-ring-panel">
+   <div class="panelTitle dash-panel-head">
+    <div>
+     <h2>État des loyers</h2>
+     <p class="dash-panel-sub">${rows.length} échéance${rows.length>1?'s':''} · ${esc(fmtMonth(month))}</p>
+    </div>
+    <button type="button" class="icon-btn" aria-label="Détail des loyers" title="Voir le suivi des loyers" onclick="go('dues')">${icon('up',18)}</button>
+   </div>
+   <div class="donut dash-donut">
+    <svg viewBox="0 0 120 120">
+     <circle class="dash-donut-track" cx="60" cy="60" r="48" fill="none" stroke-width="13"/>
+     ${segments}
+    </svg>
+    <div class="dash-donut-center">
+     <strong>${ratio}%</strong>
+     <small>Encaissé</small>
+    </div>
+   </div>
+   <div class="ringLegend dash-ring-legend">
+    ${split.map(([label,n,c])=>{
+     const pct=rows.length?Math.round(n*100/rows.length):0
+     return `<div class="dash-ring-row"><span class="dash-ring-name"><i style="background:${c}"></i>${label}</span><span class="dash-ring-val"><b>${n}</b><em>${pct}%</em></span></div>`
+    }).join('')}
+   </div>
+  </div>
+ </section>
+
  <section class="panel dash-priorities" id="dash-priorities" aria-labelledby="dash-priority-title"></section>
- <section class="panel recent"><div class="panelTitle"><h2>Derniers encaissements</h2><button onclick="go('payments')">Voir tout ${icon('arrow',16)}</button></div>
- <div class="tableWrap"><table><thead><tr>${['Locataire','Bien immobilier','Date','Mode de paiement','Montant','Reçu'].map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>
- ${state.payments.filter(p=>p.month===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,5).map(p=>{
- const {tenant,property}=p.snapshot
- return `<tr onclick="showReceipt(${p.id})"><td><b class="avatar">${initial(tenant.name)}</b>${esc(tenant.name)}</td><td>${esc(property.name)}</td><td>${fmtDate(p.date)}</td><td><span class="method">${icon(p.method==='Espèces'?'bank':p.method==='Virement'?'building':'phone',16)}${esc(p.method)}</span></td><td>${money(p.amount)}</td><td><button class="icon-btn" title="Ouvrir le reçu">${icon('receipt')}</button></td></tr>`
- }).join('')||'<tr><td colspan="6">Aucun paiement pour cette période.</td></tr>'}</tbody></table></div></section>`
+
+ <section class="panel recent dash-recent">
+  <div class="panelTitle dash-recent-head">
+   <div class="dash-recent-title">
+    <h2>Derniers encaissements</h2>
+    <span class="dash-count-pill">${monthPayments.length} ce mois</span>
+   </div>
+   <button type="button" class="dash-link-btn" onclick="go('payments')">Voir tout ${icon('arrow',15)}</button>
+  </div>
+  <div class="tableWrap">
+   <table>
+    <thead>
+     <tr>
+      <th>Locataire</th>
+      <th>Bien immobilier</th>
+      <th>Date</th>
+      <th>Mode</th>
+      <th class="dash-col-right">Montant</th>
+      <th class="dash-col-right">Quittance</th>
+     </tr>
+    </thead>
+    <tbody>
+     ${recentPayments.map(p=>{
+      const tenant=p.snapshot?.tenant||{name:'Locataire'}
+      const property=p.snapshot?.property||{name:'Bien'}
+      const mm=methodMeta(p.method)
+      return `<tr onclick="showReceipt(${p.id})">
+       <td><div class="dash-tenant-cell"><b class="avatar">${initial(tenant.name)}</b><div><span class="dash-tenant-name">${esc(tenant.name)}</span>${p.receipt?`<small class="dash-receipt-ref">${esc(p.receipt)}</small>`:''}</div></div></td>
+       <td><span class="dash-prop-name">${esc(property.name)}</span></td>
+       <td><span class="dash-date-cell">${fmtDate(p.date)}</span></td>
+       <td><span class="dash-method ${mm.cls}">${icon(mm.ic,14)}${esc(p.method)}</span></td>
+       <td class="dash-col-right"><span class="dash-amount">${money(p.amount)}</span></td>
+       <td class="dash-col-right"><button type="button" class="dash-receipt-btn" title="Ouvrir la quittance" onclick="event.stopPropagation();showReceipt(${p.id})">${icon('receipt',15)}<span>Quittance</span></button></td>
+      </tr>`
+     }).join('')||`<tr class="dash-empty-row"><td colspan="6"><div class="dash-empty-box">${icon('wallet',22)}<span>Aucun encaissement enregistré pour ${esc(fmtMonth(month))}.</span>${canWrite()?`<button type="button" class="btn primary" onclick="collect()">${icon('plus',16)}Encaisser un loyer</button>`:''}</div></td></tr>`}
+    </tbody>
+   </table>
+  </div>
+ </section>`
  drawGraph()
  renderPriorities(rows)
 }
@@ -82,27 +262,33 @@ function drawGraph(){
  const slot=Math.max(0,(W-73)/(range-1)),rectH=Math.max(0,H+20)
  const x=i=>49+i*slot,y=n=>H-(H-8)*n/(step*4)
  const line=key=>data.map((d,i)=>{
- if(!i)return 'M'+x(i)+' '+y(d[key])
- const mid=(x(i-1)+x(i))/2
- return `C${mid} ${y(data[i-1][key])} ${mid} ${y(d[key])} ${x(i)} ${y(d[key])}`
+  if(!i)return 'M'+x(i)+' '+y(d[key])
+  const mid=(x(i-1)+x(i))/2
+  return `C${mid} ${y(data[i-1][key])} ${mid} ${y(d[key])} ${x(i)} ${y(d[key])}`
  }).join('')
  const axis=n=>n?(n>=1e6?(n/1e6).toLocaleString('fr-FR')+' M':n/1000+' k'):'0'
- box.innerHTML=`<svg width="100%" height="100%"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#12c692" stop-opacity=".24"/><stop offset="1" stop-color="#15cf95" stop-opacity=".01"/></linearGradient></defs>
- ${[0,1,2,3,4].map(i=>`<path d="M49 ${y(step*i)}H${W-12}" stroke="#dfe6ea" stroke-dasharray="4 4"/><text x="0" y="${y(step*i)+4}">${axis(step*i)}</text>`).join('')}
+ const isDark=document.documentElement.getAttribute('data-theme')==='dark'
+ const gridStroke=isDark?'#24344D':'#E2E8F0'
+ const dueStroke=isDark?'#64748B':'#94A3B8'
+ const paidStroke='#10B981'
+ const dotStroke=isDark?'#111C2E':'#FFFFFF'
+ box.innerHTML=`<svg width="100%" height="100%"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#10B981" stop-opacity="${isDark?'.32':'.24'}"/><stop offset="1" stop-color="#10B981" stop-opacity=".01"/></linearGradient></defs>
+ ${[0,1,2,3,4].map(i=>`<path d="M49 ${y(step*i)}H${W-12}" stroke="${gridStroke}" stroke-dasharray="4 4"/><text x="0" y="${y(step*i)+4}">${axis(step*i)}</text>`).join('')}
  <path d="${line('paid')} V${H} H49Z" fill="url(#shade)"/>
- <path d="${line('due')}" stroke="#a0aec2" stroke-dasharray="6 5" fill="none" stroke-width="2"/>
- <path d="${line('paid')}" stroke="#04aa78" fill="none" stroke-width="3"/>
- ${data.map((d,i)=>`<circle cx="${x(i)}" cy="${y(d.paid)}" r="4.5" stroke="white" fill="#04aa78" stroke-width="2"/>
+ <path d="${line('due')}" stroke="${dueStroke}" stroke-dasharray="6 5" fill="none" stroke-width="2"/>
+ <path d="${line('paid')}" stroke="${paidStroke}" fill="none" stroke-width="3" stroke-linecap="round"/>
+ ${data.map((d,i)=>`<circle cx="${x(i)}" cy="${y(d.paid)}" r="4.5" stroke="${dotStroke}" fill="${paidStroke}" stroke-width="2.5"/>
  ${W<335&&range===12&&i%3!==2||range>6&&W>=335&&W<540&&i%2===0?'':`<text text-anchor="middle" x="${x(i)}" y="${H+26}">${cap(displayDate(d.m+'-01',{month:'short'}))}</text>`}
  <rect x="${Math.max(0,x(i)-slot/2)}" width="${slot}" height="${rectH}" fill="transparent" data-index="${i}"/>`).join('')}</svg><div class="tip" hidden></div>`
  const tip=box.lastElementChild
  box.onpointermove=e=>{
- const i=e.target.dataset.index
- if(!i)return
- const d=data[i]
- tip.innerHTML=`<b>${fmtMonth(d.m)}</b><br>Encaissés · ${money(d.paid)}<br>Attendus · ${money(d.due)}`
- tip.hidden=false
- tip.style.left=Math.min(W-tip.offsetWidth,Math.max(0,x(+i)-90))+'px'
+  const i=e.target.dataset.index
+  if(!i)return
+  const d=data[i]
+  const pct=d.due?Math.round(d.paid*100/d.due):0
+  tip.innerHTML=`<b>${fmtMonth(d.m)}</b><div class="dash-tip-row"><span>Encaissés</span><strong>${money(d.paid)}</strong></div><div class="dash-tip-row"><span>Attendus</span><strong>${money(d.due)}</strong></div><div class="dash-tip-row rate"><span>Taux</span><strong>${pct}%</strong></div>`
+  tip.hidden=false
+  tip.style.left=Math.min(Math.max(0,W-tip.offsetWidth),Math.max(0,x(+i)-95))+'px'
  }
  box.onpointerleave=()=>tip.hidden=true
 }
@@ -174,7 +360,7 @@ const renderPriorities=(()=>{
    const count=tab.rows.length
    if(choice.offset>=count)choice.offset=0
    root.innerHTML=`
-    <div class="dash-top"><h2 id="dash-priority-title">Priorités de l’agence</h2>
+    <div class="dash-top"><h2 id="dash-priority-title">Priorités opérationnelles</h2>
      ${choice.tab==='visits'?`<select aria-label="Filtrer les visites">
       <option value="agency">Toute l’agence (${visits.length})</option>
       <option value="mine" ${choice.mine?'selected':''}>Mes visites (${personal.length})</option></select>`:''}</div>
