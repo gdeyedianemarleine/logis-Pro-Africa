@@ -8,7 +8,7 @@ const dateDiff=(date,day)=>Math.round((Date.parse(date)-Date.parse(day))/8640000
 const active=a=>a.status==='Actif'
 const pending=a=>['Actif','Essai'].includes(a.status)&&a.days<=rangeDays
 const chip=a=>`<span class="saBadge" style="--tint:${palette[a.status]}">${a.status}</span>`
-const title=(text,link,call)=>`<div class="panelTitle"><h2>${text}</h2><button class="saLink" onclick="${call}">${link} ${icon('arrow',16)}</button></div>`
+const title=(text,link,call)=>`<div class="panelTitle"><h2>${text}</h2><button class="saLink" data-onclick="${call}">${link} ${icon('arrow',16)}</button></div>`
 const activity=e=>`<div class="saEvent"><i>${icon(e.action==='Connexion refusée'?'alert':e.action==='Connexion'?'user':'shield',18)}</i><div><b>${esc(e.action)}</b><small>${esc(e.actor)}${e.target!==e.actor?' · '+esc(e.target):''}</small></div><time>${fmtDate(e.date.slice(0,10))} · ${esc(e.date.slice(11,16))}</time></div>`
 const badge=(a)=>`<span class="saName"><b>${initial(a.name)}</b><span>${esc(a.name)}<small>${esc(a.subscription?.plan||'Sans formule')}</small></span></span>`
 function decorate(data){
@@ -20,20 +20,20 @@ function decorate(data){
  return data
 }
 function frame(){
- const link=(k,label)=>`<button class="navItem ${page===k?'selected':''}" onclick="go('${k}')">${icon(nav[k][1],19)}${label||nav[k][0]}</button>`
+ const link=(k,label)=>`<button class="navItem ${page===k?'selected':''}" data-onclick="go('${k}')">${icon(nav[k][1],19)}${label||nav[k][0]}</button>`
  navTop=el('side').querySelector('nav')?.scrollTop||0
- el('side').innerHTML=attrToData(`<button class="brand" onclick="go('platform')"><img src="/mark.svg" width="37" alt="">Immo<span>Via</span></button>
+ el('side').innerHTML=`<button class="brand" data-onclick="go('platform')"><img src="/mark.svg" width="37" alt="">LOGIS PRO <span>AFRICA</span></button>
  <div class="saMode">${icon('admin',18)} Super Admin</div>
  <nav><h4>Plateforme</h4>${link('platform','Vue d’ensemble')}${link('agencies')}${link('admin','Utilisateurs')}${link('subscriptions')}${link('saas-plans','Plans SaaS')}${link('posts','Postes & clés')}
  <h4>Suivi</h4>${link('security')}<h4>Gestion locative</h4>${link('dashboard','Espace agence')}</nav>
- <div class="sideFoot"><button class="navItem" onclick="profile()">${icon('account',19)} Mon compte</button><button class="navItem" onclick="signOut()">${icon('off',19)} Déconnexion</button></div>`
- el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" onclick="toggleMenu()">${icon('menu',22)}</button><button class="searchBar" onclick="saSearch()">${icon('search',19)}<span>Rechercher une agence, un compte…</span><kbd>Ctrl K</kbd></button>
- <button class="icon-btn bell" title="Échéances" onclick="saList('urgent')">${icon('bell',21)}</button>
- <button class="profile" aria-label="Mon compte" onclick="profile()"><b>${initial(sessionUser.name)}</b><span>${esc(sessionUser.name)}<small>Super Admin</small></span>${icon('chevron',16)}</button>`
+ <div class="sideFoot"><button class="navItem" data-onclick="profile()">${icon('account',19)} Mon compte</button><button class="navItem" data-onclick="signOut()">${icon('off',19)} Déconnexion</button></div>`
+ el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" data-onclick="toggleMenu()">${icon('menu',22)}</button><button class="searchBar" data-onclick="saSearch()">${icon('search',19)}<span>Rechercher une agence, un compte…</span><kbd>Ctrl K</kbd></button>
+ <button class="icon-btn bell" title="Échéances" data-onclick="saList('urgent')">${icon('bell',21)}</button>
+ <button class="profile" aria-label="Mon compte" data-onclick="profile()"><b>${initial(sessionUser.name)}</b><span>${esc(sessionUser.name)}<small>Super Admin</small></span>${icon('chevron',16)}</button>`
  const [text,,,sub]=nav[page]
- el('heading').innerHTML=`<div><h1>${text}</h1><p>${sub}</p></div><div class="actions">${page==='platform'?`<button class="btn" onclick="renderPlatform()" title="Actualiser les indicateurs">${icon('refresh',16)} Actualiser</button><button class="btn primary" onclick="saNew()">${icon('plus',18)} Nouvelle agence</button>`:page==='subscriptions'?'<button class="btn" onclick="renderPlatform()">Actualiser</button>':''}</div>`
- document.title=text+' · ImmoVia'
- el('content').innerHTML='<p role="status">Chargement…</p>'
+ el('heading').innerHTML=`<div><h1>${text}</h1><p>${sub}</p></div><div class="actions">${page==='platform'?`<button class="btn" data-onclick="renderPlatform()" title="Actualiser les indicateurs">${icon('refresh',16)} Actualiser</button><button class="btn primary" data-onclick="saNew()">${icon('plus',18)} Nouvelle agence</button>`:page==='subscriptions'?'<button class="btn" data-onclick="renderPlatform()">Actualiser</button>':''}</div>`
+ document.title=text+' · LOGIS PRO AFRICA'
+ el('content').innerHTML=attrToData('<p role="status">Chargement…</p>')
  el('side').querySelector('nav').scrollTop=navTop
 }
 function overview({agencies:rows,events,failures,sessions,demo}){
@@ -44,7 +44,7 @@ function overview({agencies:rows,events,failures,sessions,demo}){
  const urgent=rows.filter(a=>a.status==='Échu'||pending(a))
  const ranked=[...rows].filter(a=>a.active).sort((a,b)=>b.enabled-a.enabled).slice(0,7)
  const max=Math.max(1,...ranked.map(a=>a.enabled))
- const kpi=(symbol,label,value,sub,action)=>`<button class="panel kpi" onclick="${action}"><span><i>${icon(symbol,18)}</i>${label}</span><strong>${value}</strong><small>${sub}</small></button>`
+ const kpi=(symbol,label,value,sub,action)=>`<button class="panel kpi" data-onclick="${action}"><span><i>${icon(symbol,18)}</i>${label}</span><strong>${value}</strong><small>${sub}</small></button>`
  let arc=0,slices=[],legend=''
  for(const [status,color] of Object.entries(palette)){
    const n=rows.filter(a=>a.status===status).length
@@ -52,7 +52,7 @@ function overview({agencies:rows,events,failures,sessions,demo}){
    const end=arc+(100*n/rows.length)
    slices.push(color+' '+arc+'% '+end+'%')
    arc=end
-   legend+=`<button onclick="saList('${status}')"><i style="background:${color}"></i>${status}<b>${n}</b></button>`
+   legend+=`<button data-onclick="saList('${status}')"><i style="background:${color}"></i>${status}<b>${n}</b></button>`
  }
  el('content').innerHTML=`<section class="kpis saKpis">
  ${kpi('wallet','Revenu mensuel prévu',mrr.toLocaleString('fr-FR')+' <em>FCFA</em>',clients.length+' abonnements actifs',"saList('Actif')")}
@@ -62,7 +62,7 @@ function overview({agencies:rows,events,failures,sessions,demo}){
  </section>
  <section class="saGraphs">
  <div class="panel saPanel">${title('Comptes actifs par agence','Toutes les agences',"go('agencies')")}
- <div class="saBarList">${ranked.map(a=>`<button onclick="saUsers(${a.id})"><span>${esc(a.name)}</span><i><b style="width:${100*a.enabled/max}%"></b></i><strong>${a.enabled}</strong></button>`).join('')}</div></div>
+ <div class="saBarList">${ranked.map(a=>`<button data-onclick="saUsers(${a.id})"><span>${esc(a.name)}</span><i><b style="width:${100*a.enabled/max}%"></b></i><strong>${a.enabled}</strong></button>`).join('')}</div></div>
  <div class="panel saPanel saMix">${title('Abonnements','Gérer',"saList('')")}
  <div class="saDistribution"><div class="saPie" style="background:conic-gradient(${slices.join(',')})"><div><b>${rows.length}</b><small>Agences</small></div></div><div class="saLegend">${legend}</div></div>
  <small>${demo?'Données et tarifs fictifs. ':''}Seuls les contrats actifs à jour entrent dans la prévision. Les paiements restent à vérifier.</small></div>
@@ -71,10 +71,10 @@ function overview({agencies:rows,events,failures,sessions,demo}){
  <div class="panel saPanel"><div class="panelTitle"><h2>Échéances à suivre</h2>
  <select id="saPeriod" aria-label="Horizon des échéances">${[7,14,30,60].map(n=>`<option value="${n}" ${n===rangeDays?'selected':''}>${n} jours</option>`).join('')}</select></div>
  <div id="saDue"></div>
- <button class="saLink" onclick="saList('')">Tous les abonnements ${icon('arrow',16)}</button></div>
+ <button class="saLink" data-onclick="saList('')">Tous les abonnements ${icon('arrow',16)}</button></div>
  <div class="panel saPanel">${title('Dernière activité','Journal',"go('security')")}
  ${events.slice(0,4).map(activity).join('')||'<p>Aucun événement.</p>'}
- <button class="saSummary" onclick="go('security')">${icon('shield',17)} ${failures} échec(s) de connexion en 24 h</button>
+ <button class="saSummary" data-onclick="go('security')">${icon('shield',17)} ${failures} échec(s) de connexion en 24 h</button>
  </div></section>`
  const box=el('saDue')
  box.innerHTML=urgent.sort((a,b)=>a.days-b.days).slice(0,5).map(a=>`<button class="saDueRow" data-id="${a.id}">${badge(a)}${chip(a)}<span>${fmtDate(a.subscription.renewal)}<small>${a.days<0?'Dépassée de '+(-a.days)+' j':a.days?'Dans '+a.days+' j':'Aujourd’hui'}</small></span>${icon('right',16)}</button>`).join('')||'<p>Aucune échéance sur cette période.</p>'
@@ -131,7 +131,7 @@ window.saSearch=async()=>{
  try{
  const {users,agencies}=await api('admin/overview')
  const entries=[...agencies.map(a=>[a.id,a.name,'Agence']),...users.map(u=>[u.agencyId,u.name+' · '+u.login,'Compte'])]
- input.oninput=()=>output.innerHTML=entries.filter(([,s])=>folded(s).includes(folded(input.value))).slice(0,40).map(([id,name,kind])=>`<button class="match" onclick="saUsers(${id})">${esc(name)}<small>${kind}</small></button>`).join('')||'<p>Aucun résultat</p>'
+ input.oninput=()=>output.innerHTML=entries.filter(([,s])=>folded(s).includes(folded(input.value))).slice(0,40).map(([id,name,kind])=>`<button class="match" data-onclick="saUsers(${id})">${esc(name)}<small>${kind}</small></button>`).join('')||'<p>Aucun résultat</p>'
  input.oninput()
  }catch(e){output.textContent=e.message}
 }
@@ -150,7 +150,7 @@ window.renderPlatform=async()=>{
  if(page==='platform')overview(data)
  else if(page==='saas-plans')await renderSaasPlans()
  else list(data.agencies)
- }catch(e){if(onPlatform())el('content').innerHTML=`<div class="panel stack saPanel">${esc(e.message)}<button class="btn" onclick="renderPlatform()">Réessayer</button></div>`}
+ }catch(e){if(onPlatform())el('content').innerHTML=`<div class="panel stack saPanel">${esc(e.message)}<button class="btn" data-onclick="renderPlatform()">Réessayer</button></div>`}
 }
 async function renderSaasPlans(){
  const {plans}=await api('admin/saas-plans')
