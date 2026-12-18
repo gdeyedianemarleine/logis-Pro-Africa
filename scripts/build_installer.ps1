@@ -25,11 +25,11 @@ $IsccCmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 if ($IsccCmd) {
     $IsccPath = $IsccCmd.Source
 } else {
-    $Candidates = @(
+    $Candidates = @(@(
         (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
         (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
-    ) | Where-Object { $_ -and (Test-Path $_) }
+    ) | Where-Object { $_ -and (Test-Path $_) })
     if ($Candidates.Count -gt 0) {
         $IsccPath = $Candidates[0]
     }
