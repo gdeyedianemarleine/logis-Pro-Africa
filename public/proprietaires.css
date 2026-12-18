@@ -1,165 +1,292 @@
+/* ==========================================================================
+   LOGIS PRO AFRICA V3.0 — Propriétaires (proprietaires.css)
+   Palette : Vert forêt #064E3B · Émeraude #10B981 · Bleu nuit #0F172A · Or #D4AF37
+   ========================================================================== */
+
 .pr-panel {
-  color:#16293c;
-  background:white;
-  border:1px solid #e4e9ee;
-  border-radius:18px;
-  overflow:hidden;
-  box-shadow:0 2px 5px #1e394008;
+  color: var(--logis-ink, #0F172A);
+  background: var(--logis-surface, #FFFFFF);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  border-radius: var(--radius-lg, 16px);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(15, 23, 42, 0.05));
 }
+
 .pr-toolbar {
-  display:flex;
-  align-items:center;
-  gap:10px;
-  flex-wrap:wrap;
-  padding:18px 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
 }
+
 .pr-toolbar input {
-  flex:1;
-  max-width:350px;
-  min-width:min(220px,100%);
+  flex: 1;
+  max-width: 360px;
+  min-width: min(220px, 100%);
 }
+
 .pr-results {
-  padding:0 22px;
+  padding: 0 22px 10px;
+  overflow-x: auto;
 }
+
 .pr-grid {
-  width:100%;
-  border-collapse:collapse;
-  text-align:left;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
 }
-.pr-grid td, .pr-grid th {
-  padding:16px 22px;
-  border-block:1px solid #ebeff2;
-  white-space:nowrap;
-  font-size:14px;
-}
+
+.pr-grid td,
 .pr-grid th {
-  background:#f8fafb;
-  color:#677588;
-  font-size:12px;
-  font-weight:600;
+  padding: 14px 18px;
+  border-block: 1px solid var(--logis-border, #E2E8F0);
+  white-space: nowrap;
+  font-size: 13.5px;
 }
+
+.pr-grid th {
+  background: var(--logis-surface-alt, #F1F5F9);
+  color: var(--logis-muted, #64748B);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
 .pr-grid tbody tr {
-  cursor:pointer;
-  transition:background .16s;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
 }
+
 .pr-grid tbody tr:hover {
-  background:#f6fbfa;
+  background: var(--logis-row-hover, rgba(16, 185, 129, 0.05));
 }
+
 .pr-grid td:first-child {
-  font-weight:600;
+  font-weight: 600;
+  color: var(--logis-ink, #0F172A);
 }
+
 .pr-grid td:last-child {
-  color:#8394a5;
-  font-size:20px;
-  width:20px;
+  color: var(--logis-muted, #64748B);
+  font-size: 18px;
+  width: 24px;
+  text-align: right;
 }
+
 .pr-list dl {
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:16px;
-  margin:0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
 }
+
 .pr-list dt {
-  display:flex;
-  flex-direction:column;
-  gap:7px;
-  color:#314459;
-  font-weight:550;
-  font-size:13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--logis-muted, #64748B);
+  font-weight: 600;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
 }
+
 .pr-list dd {
-  margin:5px 0 0;
-  white-space:pre-line;
-  font-size:15px;
-  overflow-wrap:anywhere;
-  font-weight:550;
+  margin: 4px 0 0;
+  white-space: pre-line;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--logis-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
 }
+
 .pr-related {
-  margin-top:20px;
-  font-size:14px;
+  margin-top: 20px;
+  font-size: 14px;
 }
+
 .pr-related .pr-link {
-  display:block;
-  margin-top:8px;
+  display: block;
+  margin-top: 8px;
+  color: var(--logis-primary, #064E3B);
+  font-weight: 600;
 }
+
+.pr-related .pr-link:hover {
+  color: var(--logis-emerald, #10B981);
+}
+
 .pr-stats {
-  display:grid;
-  grid-template-columns:repeat(4,1fr);
-  gap:12px;
-  padding:18px 22px;
-  background:#f8fafb;
-  border-bottom:1px solid #ebeff2;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px 22px;
+  background: var(--logis-surface-alt, #F1F5F9);
+  border-bottom: 1px solid var(--logis-border, #E2E8F0);
 }
+
 .pr-stat {
-  text-align:center;
+  text-align: center;
+  padding: 10px 8px;
+  background: var(--logis-surface, #FFFFFF);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  border-radius: var(--radius-md, 12px);
 }
+
 .pr-stat strong {
-  display:block;
-  font-size:24px;
-  font-weight:600;
-  color:#16293c;
+  display: block;
+  font-family: var(--font-display, sans-serif);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: var(--logis-primary, #064E3B);
+  font-variant-numeric: tabular-nums;
 }
+
 .pr-stat small {
-  color:#68788b;
-  font-size:13px;
+  color: var(--logis-muted, #64748B);
+  font-size: 12px;
+  font-weight: 500;
 }
+
 .pr-property {
-  margin-top:20px;
-  padding-top:16px;
-  border-top:1px solid #ebeff2;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--logis-border, #E2E8F0);
 }
+
 .pr-property h3 {
-  margin:0 0 12px 0;
-  font-size:16px;
-  color:#16293c;
+  margin: 0 0 12px 0;
+  font-family: var(--font-display, sans-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--logis-ink, #0F172A);
 }
+
 .pr-mandat {
-  margin-top:12px;
-  padding:12px;
-  background:#f8fafb;
-  border-radius:8px;
+  margin-top: 12px;
+  padding: 13px 15px;
+  background: var(--logis-surface-alt, #F1F5F9);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  border-left: 3px solid var(--logis-gold, #D4AF37);
+  border-radius: 10px;
 }
+
 .pr-mandat strong {
-  display:block;
-  font-size:14px;
-  color:#16293c;
-  margin-bottom:4px;
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--logis-ink, #0F172A);
+  margin-bottom: 4px;
 }
+
 .pr-mandat small {
-  color:#68788b;
-  font-size:13px;
+  color: var(--logis-muted, #64748B);
+  font-size: 12.5px;
 }
+
 .pr-actions {
-  display:flex;
-  justify-content:flex-end;
-  gap:8px;
-  padding:18px 22px;
-  border-top:1px solid #e4e9ee;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--logis-border, #E2E8F0);
 }
+
 .pr-actions .btn {
-  min-width:100px;
+  min-width: 104px;
 }
-@media(max-width:680px) {
+
+/* ==========================================================================
+   Mode Sombre ([data-theme="dark"])
+   ========================================================================== */
+[data-theme="dark"] .pr-panel {
+  background: var(--logis-surface, #111C2E);
+  border-color: var(--logis-border, #24344D);
+  color: var(--logis-ink, #F1F5F9);
+}
+
+[data-theme="dark"] .pr-grid th,
+[data-theme="dark"] .pr-stats,
+[data-theme="dark"] .pr-mandat {
+  background: var(--logis-surface-alt, #18253A);
+  border-color: var(--logis-border, #24344D);
+}
+
+[data-theme="dark"] .pr-mandat {
+  border-left-color: var(--logis-gold, #D4AF37);
+}
+
+[data-theme="dark"] .pr-stat {
+  background: var(--logis-surface, #111C2E);
+  border-color: var(--logis-border, #24344D);
+}
+
+[data-theme="dark"] .pr-stat strong {
+  color: #34D399;
+}
+
+[data-theme="dark"] .pr-grid td:first-child,
+[data-theme="dark"] .pr-list dd,
+[data-theme="dark"] .pr-property h3,
+[data-theme="dark"] .pr-mandat strong {
+  color: var(--logis-ink, #F1F5F9);
+}
+
+[data-theme="dark"] .pr-related .pr-link {
+  color: var(--logis-emerald, #10B981);
+}
+
+[data-theme="dark"] .pr-related .pr-link:hover {
+  color: #34D399;
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 1080px) {
+  .pr-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
   .pr-toolbar {
-    padding:14px;
+    padding: 14px;
   }
   .pr-toolbar input {
-    flex-basis:100%;
-    max-width:none;
-    font-size:16px;
+    flex-basis: 100%;
+    max-width: none;
+    font-size: 16px;
+  }
+  .pr-results {
+    padding: 0 12px 8px;
   }
   .pr-list {
-    padding:14px;
+    padding: 14px;
   }
-  .pr-grid td, .pr-grid th {
-    padding:14px;
+  .pr-list dl {
+    grid-template-columns: 1fr;
+  }
+  .pr-grid td,
+  .pr-grid th {
+    padding: 12px 10px;
+  }
+  .pr-stats {
+    padding: 14px;
+    gap: 10px;
+  }
+  .pr-stat strong {
+    font-size: 18px;
+  }
+  .pr-actions {
+    padding: 14px;
   }
   .pr-form label {
-    grid-column:1/-1;
-  }
-}
-@media(max-width:1080px) {
-  .pr-stats {
-    grid-template-columns:repeat(2,1fr);
+    grid-column: 1 / -1;
   }
 }

@@ -43,7 +43,7 @@ jobs:
           if (-not (Test-Path '.\scripts\build_windows.ps1')) {
             throw 'Missing .\scripts\build_windows.ps1'
           }
-          .\scripts\build_windows.ps1
+          .\scripts\build_windows.ps1 -TrySEA
 
       - name: Install Inno Setup
         run: |

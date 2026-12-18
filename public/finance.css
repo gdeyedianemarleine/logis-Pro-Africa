@@ -1,31 +1,222 @@
-.fin{padding:20px;overflow-wrap:anywhere}
-.fin-controls{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
-.fin-controls input{flex:1;max-width:450px;min-width:200px}
-.fin-pair,.fin-stats,.fin-line{display:grid;gap:14px}
-.fin-stats{grid-template-columns:repeat(4,1fr);margin:20px 0;background:#effaf6;border-radius:12px;padding:18px;color:#00684c}
-.fin-stats strong{display:block;font-size:18px;margin-top:5px}
-.fin-line{grid-template-columns:1.3fr 1.3fr 1fr 1fr 116px 20px;align-items:center;width:100%;font-size:13px;text-align:left;border-top:1px solid var(--line);padding:16px 0}
-.fin-line:hover{background:#f7fafb}
-.fin-line small{margin:3px 0}
-.fin-tag{justify-self:start;border-radius:14px;background:#fff3dc;color:#8d5605;padding:5px 10px;font-size:12px}
-.fin-tag.ft1,.fin-detail [role=alert]{color:#a52828;background:#fff2ef}
-.fin-tag.ft2{color:#2658ab;background:#ebf3ff}
-.fin-tag.ft3{color:#00724d;background:#e1f8ec}
-.fin-detail{overflow-wrap:anywhere}
-.fin-detail form{padding-top:16px;border-top:1px solid var(--line)}
-.fin-detail select{display:block;width:100%;margin-top:5px}
-.fin-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
-.fin-detail .fin-check{display:flex;align-items:center;gap:10px}
-.fin-detail .fin-check input{margin:0;width:auto}
-@media(max-width:1080px){
-.fin-line{grid-template-columns:1fr 1fr 1fr}
-.fin-stats{grid-template-columns:1fr 1fr}
+/* ==========================================================================
+   LOGIS PRO AFRICA V3.0 — Rapprochements & Reversements (finance.css)
+   Palette : Vert forêt #064E3B · Émeraude #10B981 · Bleu nuit #0F172A · Or #D4AF37
+   ========================================================================== */
+
+.fin {
+  padding: 22px;
+  overflow-wrap: anywhere;
 }
-@media(max-width:650px){
-.fin{padding:14px}
-.fin-line,.fin-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-.fin-pair{grid-template-columns:1fr}
-.fin-stats{padding:12px}
-.fin-stats strong{font-size:14px}
-.fin-controls input,.fin-controls select{width:100%;max-width:none}
+
+.fin-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.fin-controls input {
+  flex: 1;
+  max-width: 450px;
+  min-width: 200px;
+}
+
+.fin-pair,
+.fin-stats,
+.fin-line {
+  display: grid;
+  gap: 14px;
+}
+
+.fin-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 20px 0;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.06) 0%, rgba(16, 185, 129, 0.1) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  border-radius: var(--radius-lg, 16px);
+  padding: 18px 20px;
+  color: var(--logis-primary, #064E3B);
+}
+
+.fin-stats span,
+.fin-stats small {
+  color: var(--logis-muted, #64748B);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fin-stats strong {
+  display: block;
+  font-family: var(--font-display, sans-serif);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.35px;
+  margin-top: 5px;
+  color: var(--logis-primary, #064E3B);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-line {
+  grid-template-columns: 1.3fr 1.3fr 1fr 1fr 122px 20px;
+  align-items: center;
+  width: 100%;
+  font-size: 13px;
+  color: var(--logis-ink, #0F172A);
+  text-align: left;
+  border-top: 1px solid var(--logis-border, #E2E8F0);
+  padding: 15px 8px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.16s ease;
+}
+
+.fin-line:hover {
+  background: var(--logis-row-hover, rgba(16, 185, 129, 0.05));
+}
+
+.fin-line small {
+  margin: 3px 0;
+  color: var(--logis-muted, #64748B);
+}
+
+.fin-tag {
+  justify-self: start;
+  border-radius: 99px;
+  background: #FEF3C7;
+  color: #92400E;
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fin-tag.ft1,
+.fin-detail [role=alert] {
+  color: #B91C1C;
+  background: #FEE2E2;
+}
+
+.fin-tag.ft2 {
+  color: #1E40AF;
+  background: #DBEAFE;
+}
+
+.fin-tag.ft3 {
+  color: #065F46;
+  background: #D1FAE5;
+}
+
+.fin-detail {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-detail [role=alert] {
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fin-detail form {
+  padding-top: 16px;
+  border-top: 1px solid var(--logis-border, #E2E8F0);
+}
+
+.fin-detail select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+
+.fin-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fin-detail .fin-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.fin-detail .fin-check input {
+  margin: 0;
+  width: auto;
+  accent-color: var(--logis-emerald, #10B981);
+}
+
+/* ==========================================================================
+   Mode Sombre ([data-theme="dark"])
+   ========================================================================== */
+[data-theme="dark"] .fin-stats {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.28) 0%, rgba(16, 185, 129, 0.14) 100%);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #34D399;
+}
+
+[data-theme="dark"] .fin-stats strong {
+  color: #34D399;
+}
+
+[data-theme="dark"] .fin-line {
+  color: var(--logis-ink, #F1F5F9);
+}
+
+[data-theme="dark"] .fin-tag {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FBBF24;
+}
+
+[data-theme="dark"] .fin-tag.ft1,
+[data-theme="dark"] .fin-detail [role=alert] {
+  background: rgba(239, 68, 68, 0.18);
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .fin-tag.ft2 {
+  background: rgba(37, 99, 235, 0.2);
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .fin-tag.ft3 {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34D399;
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 1080px) {
+  .fin-line {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  .fin-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .fin {
+    padding: 14px;
+  }
+  .fin-line,
+  .fin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin-pair {
+    grid-template-columns: 1fr;
+  }
+  .fin-stats {
+    padding: 14px;
+  }
+  .fin-stats strong {
+    font-size: 15px;
+  }
+  .fin-controls input,
+  .fin-controls select {
+    width: 100%;
+    max-width: none;
+  }
 }

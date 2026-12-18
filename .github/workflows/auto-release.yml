@@ -53,22 +53,14 @@ jobs:
             VERSION="${GITHUB_REF#refs/tags/v}"
             IS_PRERELEASE="false"
             IS_TAG="true"
-          elif [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
-            if [[ -n "${{ inputs.version }}" ]]; then
-              VERSION="${{ inputs.version }}"
-              IS_TAG="false"
-              if [[ "${{ inputs.prerelease }}" == "true" ]]; then
-                IS_PRERELEASE="true"
-              else
-                IS_PRERELEASE="false"
-              fi
-            else
-              echo "version=" >> $GITHUB_OUTPUT
-              exit 1
-            fi
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.version }}"
+            IS_TAG="false"
+            IS_PRERELEASE="${{ inputs.prerelease }}"
           else
-            echo "version=" >> $GITHUB_OUTPUT
-            exit 1
+            VERSION=$(node -p "require('./package.json').version")
+            IS_TAG="false"
+            IS_PRERELEASE="false"
           fi
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
           echo "isPrerelease=${IS_PRERELEASE}" >> $GITHUB_OUTPUT
@@ -102,7 +94,11 @@ jobs:
             - SHA256 checksums verified"
           fi
 
-          echo "notes=${NOTES}" >> $GITHUB_OUTPUT
+          {
+            echo "notes<<RELEASE_NOTES_EOF"
+            echo "$NOTES"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
 
   verify:
     name: Verify Tests & Syntax
@@ -156,7 +152,7 @@ jobs:
       - name: Build Windows bundle & installer
         run: |
           if (Test-Path '.\scripts\build_windows.ps1') {
-            .\scripts\build_windows.ps1
+            .\scripts\build_windows.ps1 -TrySEA
           }
           if (Test-Path '.\scripts\build_installer.ps1') {
             choco install innosetup -y --no-progress
@@ -211,7 +207,7 @@ jobs:
         run: |
           if [ -f scripts/build_android.sh ]; then
             chmod +x scripts/build_android.sh
-            bash scripts/build_android.sh release bundle
+            bash scripts/build_android.sh debug
           fi
 
       - name: Upload Android release artifacts

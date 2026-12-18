@@ -1,3 +1,8 @@
+/* ==========================================================================
+   LOGIS PRO AFRICA V3.0 — Comptabilité SYSCOHADA (accounting.css)
+   Palette : Vert forêt #064E3B · Émeraude #10B981 · Bleu nuit #0F172A · Or #D4AF37
+   ========================================================================== */
+
 .acc {
   padding: 22px;
   overflow: hidden;
@@ -28,46 +33,48 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--logis-muted, #64748B);
 }
 
 .acc-period input[type="date"] {
   width: auto;
-  padding: 8px 10px;
-  font-weight: 400;
-  color: var(--ink);
+  padding: 8px 11px;
+  font-weight: 500;
+  color: var(--logis-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
 }
 
 .acc-tabs {
   display: flex;
   align-items: center;
   gap: 6px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--logis-border, #E2E8F0);
   overflow-x: auto;
   padding-bottom: 2px;
 }
 
 .acc-tabs [role="tab"] {
-  padding: 10px 14px;
+  padding: 10px 15px;
   border-radius: 10px 10px 0 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--logis-muted, #64748B);
   border-bottom: 2.5px solid transparent;
   white-space: nowrap;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .acc-tabs [role="tab"]:hover {
-  color: var(--green);
-  background: #f4faf7;
+  color: var(--logis-primary, #064E3B);
+  background: rgba(16, 185, 129, 0.06);
 }
 
 .acc-tabs [role="tab"][aria-selected="true"] {
-  color: var(--green);
-  border-bottom-color: var(--green);
-  background: #effaf6;
+  color: var(--logis-primary, #064E3B);
+  border-bottom-color: var(--logis-emerald, #10B981);
+  background: rgba(16, 185, 129, 0.1);
 }
 
 .acc-body {
@@ -79,15 +86,16 @@
 .acc-loading {
   padding: 36px 16px;
   text-align: center;
-  color: var(--muted);
+  color: var(--logis-muted, #64748B);
   font-size: 13.5px;
 }
 
 .acc-error {
   padding: 14px 16px;
-  border-radius: 10px;
-  background: #fff0ef;
-  color: #b1302e;
+  border-radius: 12px;
+  background: #FEF2F2;
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  color: #B91C1C;
   font-size: 13.5px;
   font-weight: 500;
 }
@@ -96,11 +104,15 @@
   margin-bottom: 0;
 }
 
+.acc-kpis strong {
+  font-variant-numeric: tabular-nums;
+}
+
 .acc-grid,
 .acc-two {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--gap);
+  gap: var(--gap, 18px);
   align-items: start;
 }
 
@@ -111,23 +123,32 @@
 }
 
 .acc-card {
-  padding: 20px;
+  padding: 20px 22px;
   display: grid;
   gap: 14px;
   overflow: hidden;
+  background: var(--logis-surface, #FFFFFF);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: var(--shadow-sm, 0 1px 3px rgba(15, 23, 42, 0.05));
 }
 
 .acc-card-head h2 {
+  font-family: var(--font-display, sans-serif);
   font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.25px;
+  color: var(--logis-ink, #0F172A);
 }
 
 .acc-card-head small {
   margin-top: 3px;
+  color: var(--logis-muted, #64748B);
 }
 
 .acc-summary-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .acc-summary-list > div {
@@ -137,25 +158,34 @@
   gap: 12px;
   font-size: 13.5px;
   padding: 6px 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .acc-summary-list span {
-  color: #4d6074;
+  color: var(--logis-muted, #64748B);
+}
+
+.acc-summary-list strong {
+  font-weight: 700;
+  color: var(--logis-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
 }
 
 .acc-divider {
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--logis-border, #E2E8F0);
+  border-bottom: 1px solid var(--logis-border, #E2E8F0);
   padding: 11px 0 !important;
   font-size: 14.5px !important;
 }
 
 .acc-note {
-  line-height: 1.5;
-  color: var(--muted);
-  background: #f6f9fb;
-  padding: 10px 12px;
-  border-radius: 9px;
+  line-height: 1.55;
+  font-size: 12.5px;
+  color: var(--logis-muted, #64748B);
+  background: var(--logis-surface-alt, #F1F5F9);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  padding: 11px 14px;
+  border-radius: 10px;
 }
 
 .acc-filters {
@@ -186,28 +216,35 @@
 .acc-table th,
 .acc-table td {
   padding: 11px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--logis-border, #E2E8F0);
   vertical-align: top;
 }
 
 .acc-table thead th {
-  background: #f8fafb;
-  color: #607083;
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--logis-surface-alt, #F1F5F9);
+  color: var(--logis-muted, #64748B);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
   white-space: nowrap;
 }
 
+.acc-table tbody tr {
+  transition: background-color 0.14s ease;
+}
+
 .acc-table tbody tr:hover {
-  background: #f9fcfb;
+  background: var(--logis-row-hover, rgba(16, 185, 129, 0.05));
 }
 
 .acc-table tfoot th {
-  background: #f3f9f6;
-  color: var(--ink);
+  background: rgba(16, 185, 129, 0.08);
+  color: var(--logis-ink, #0F172A);
   font-weight: 700;
-  border-top: 1.5px solid #cde5dc;
+  border-top: 1.5px solid rgba(6, 78, 59, 0.25);
   border-bottom: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .acc-table .num {
@@ -219,22 +256,27 @@
 .acc-table code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;
-  background: #f1f5f8;
-  color: #294156;
-  padding: 2px 6px;
-  border-radius: 5px;
+  font-weight: 600;
+  background: var(--logis-surface-alt, #F1F5F9);
+  color: var(--logis-navy, #0F172A);
+  border: 1px solid var(--logis-border, #E2E8F0);
+  padding: 2px 7px;
+  border-radius: 6px;
 }
 
 .acc-table small {
   margin-top: 3px;
+  color: var(--logis-muted, #64748B);
 }
 
 .acc-pos {
-  color: #057855;
+  color: var(--logis-primary, #064E3B);
+  font-weight: 600;
 }
 
 .acc-neg {
-  color: #b8322f;
+  color: #DC2626;
+  font-weight: 600;
 }
 
 .acc-badge,
@@ -243,59 +285,60 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-radius: 20px;
-  font-size: 12px;
+  border-radius: 99px;
+  font-size: 11.5px;
   font-weight: 600;
   padding: 4px 10px;
   white-space: nowrap;
 }
 
 .acc-badge.imp-owner {
-  background: #e8f1ff;
-  color: #2658ab;
+  background: #DBEAFE;
+  color: #1E40AF;
 }
 
 .acc-badge.imp-agency {
-  background: #f2ebff;
-  color: #6c3ec2;
+  background: #EDE9FE;
+  color: #6D28D9;
 }
 
 .acc-badge.imp-tenant {
-  background: #fff3dc;
-  color: #8f5607;
+  background: #FEF3C7;
+  color: #92400E;
 }
 
 .acc-badge.imp-soft {
-  background: #fff4df;
-  color: #93590c;
+  background: #FEF3C7;
+  color: #92400E;
 }
 
 .acc-badge.imp-warn {
-  background: #ffe8d6;
-  color: #a94709;
+  background: #FFEDD5;
+  color: #9A3412;
 }
 
 .acc-badge.imp-late {
-  background: #fff0ef;
-  color: #b52d2a;
+  background: #FEE2E2;
+  color: #B91C1C;
 }
 
 .acc-jnl {
-  background: #edf5f2;
-  color: #0b694f;
+  background: var(--logis-emerald-soft, #D1FAE5);
+  color: var(--logis-primary, #064E3B);
   border-radius: 7px;
   padding: 3px 8px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 700;
 }
 
 .acc-eq.ok {
-  background: #e4f8f0;
-  color: #076c4e;
+  background: #D1FAE5;
+  color: #065F46;
 }
 
 .acc-eq.warn {
-  background: #fff3dc;
-  color: #94560a;
+  background: #FEF3C7;
+  color: #92400E;
 }
 
 .acc-row-actions {
@@ -305,8 +348,8 @@
 
 .acc-empty {
   text-align: center;
-  color: var(--muted);
-  padding: 30px 16px !important;
+  color: var(--logis-muted, #64748B);
+  padding: 32px 16px !important;
 }
 
 .acc-form label {
@@ -325,20 +368,22 @@
 .acc-form [role="alert"]:not([hidden]) {
   padding: 12px 14px;
   border-radius: 10px;
-  background: #fff0ef;
-  color: #b1302e;
+  background: #FEF2F2;
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  color: #B91C1C;
   font-size: 13px;
+  font-weight: 500;
 }
 
 .acc-modal-actions {
   justify-content: flex-end;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  border-top: 1px solid var(--logis-border, #E2E8F0);
 }
 
 .acc-print-doc {
-  color: #162438;
-  font: 13px/1.45 system-ui, -apple-system, sans-serif;
+  color: #0F172A;
+  font: 13px/1.45 var(--font-body, system-ui, -apple-system, sans-serif);
 }
 
 .acc-print-head {
@@ -346,7 +391,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  border-bottom: 2px solid var(--green);
+  border-bottom: 2px solid var(--logis-primary, #064E3B);
   padding-bottom: 12px;
   margin-bottom: 14px;
 }
@@ -354,12 +399,14 @@
 .acc-print-head h1,
 .acc-print-head h2 {
   margin: 0 0 4px;
-  color: #00664e;
+  color: var(--logis-primary, #064E3B);
+  font-family: var(--font-display, sans-serif);
 }
 
 .acc-print-doc h3 {
   margin: 16px 0 6px;
-  color: #00664e;
+  color: var(--logis-primary, #064E3B);
+  font-family: var(--font-display, sans-serif);
   break-after: avoid;
 }
 
@@ -368,28 +415,127 @@
   border-collapse: collapse;
   margin-bottom: 14px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .acc-print-doc th,
 .acc-print-doc td {
-  border-bottom: 1px solid #dbe4e7;
+  border-bottom: 1px solid #CBD5E1;
   padding: 6px 8px;
   text-align: left;
 }
 
 .acc-print-doc th {
-  background: #eef7f3;
-  color: #134f3d;
+  background: #ECFDF5;
+  color: #064E3B;
 }
 
 .acc-print-doc footer {
   margin-top: 18px;
   padding-top: 10px;
-  border-top: 1px solid #ccd8dc;
+  border-top: 1px solid #CBD5E1;
   font-size: 11px;
-  color: #5b6d7f;
+  color: #64748B;
 }
 
+/* ==========================================================================
+   Mode Sombre ([data-theme="dark"])
+   ========================================================================== */
+[data-theme="dark"] .acc-card {
+  background: var(--logis-surface, #111C2E);
+  border-color: var(--logis-border, #24344D);
+}
+
+[data-theme="dark"] .acc-card-head h2,
+[data-theme="dark"] .acc-summary-list strong {
+  color: var(--logis-ink, #F1F5F9);
+}
+
+[data-theme="dark"] .acc-tabs [role="tab"]:hover {
+  color: #34D399;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+[data-theme="dark"] .acc-tabs [role="tab"][aria-selected="true"] {
+  color: #34D399;
+  border-bottom-color: var(--logis-emerald, #10B981);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+[data-theme="dark"] .acc-note {
+  background: var(--logis-surface-alt, #18253A);
+  border-color: var(--logis-border, #24344D);
+  color: var(--logis-muted, #94A3B8);
+}
+
+[data-theme="dark"] .acc-error,
+[data-theme="dark"] .acc-form [role="alert"]:not([hidden]) {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #FCA5A5;
+}
+
+[data-theme="dark"] .acc-table thead th {
+  background: var(--logis-surface-alt, #18253A);
+  color: var(--logis-muted, #94A3B8);
+}
+
+[data-theme="dark"] .acc-table tfoot th {
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--logis-ink, #F1F5F9);
+  border-top-color: rgba(16, 185, 129, 0.32);
+}
+
+[data-theme="dark"] .acc-table code {
+  background: var(--logis-surface-alt, #18253A);
+  border-color: var(--logis-border, #24344D);
+  color: #E2E8F0;
+}
+
+[data-theme="dark"] .acc-pos {
+  color: #34D399;
+}
+
+[data-theme="dark"] .acc-neg {
+  color: #F87171;
+}
+
+[data-theme="dark"] .acc-badge.imp-owner {
+  background: rgba(37, 99, 235, 0.2);
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .acc-badge.imp-agency {
+  background: rgba(139, 92, 246, 0.22);
+  color: #C4B5FD;
+}
+
+[data-theme="dark"] .acc-badge.imp-tenant,
+[data-theme="dark"] .acc-badge.imp-soft,
+[data-theme="dark"] .acc-eq.warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FBBF24;
+}
+
+[data-theme="dark"] .acc-badge.imp-warn {
+  background: rgba(249, 115, 22, 0.2);
+  color: #FDBA74;
+}
+
+[data-theme="dark"] .acc-badge.imp-late {
+  background: rgba(239, 68, 68, 0.2);
+  color: #F87171;
+}
+
+[data-theme="dark"] .acc-jnl,
+[data-theme="dark"] .acc-eq.ok {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34D399;
+}
+
+/* ==========================================================================
+   Responsive & Impression
+   ========================================================================== */
 @media (max-width: 1080px) {
   .acc-grid,
   .acc-two {

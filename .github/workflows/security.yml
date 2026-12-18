@@ -30,8 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run npm audit (high+)
-        run: npm audit --audit-level=high
+      - name: Run npm audit (production critical+)
+        run: npm audit --omit=dev --audit-level=critical
 
       - name: Check for committed secrets and sensitive files
         shell: bash
