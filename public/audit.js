@@ -1,7 +1,9 @@
 ;(() => {
   const kinds = {
     conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
-    mandates:'Mandat', payments:'Paiement', developments:'Lotissement', lots:'Lot',
+    mandates:'Mandat', payments:'Paiement', expenses:'Dépense', tickets:'Maintenance', cashboxes:'Caisse', recoveries:'Recouvrement', prospects:'Prospect CRM',
+    rgpd_policy:'Politique RGPD', rgpd_consents:'Consentement RGPD',
+    developments:'Lotissement', lots:'Lot',
     visits:'Visite', inspections:'État des lieux', quotes:'Devis', deposits:'Dépôt de garantie',
     settlements:'Décompte', returns:'Règlement de sortie'
   }
@@ -13,6 +15,12 @@
   const views = new WeakMap()
 
   function openCurrent({kind,id}) {
+    if (kind==='expenses') return go('accounting')
+    if (kind==='tickets') return go('maintenance')
+    if (kind==='cashboxes') return go('cashbox')
+    if (kind==='recoveries') return go('recovery')
+    if (kind==='prospects') return go('crm')
+    if (kind==='rgpd_policy' || kind==='rgpd_consents') return go('conformite')
     const row = state[kind]?.find(r=>r.id===Number(id))
     if (!row) return toast('Cette fiche n’est plus disponible.','error')
     switch (kind) {

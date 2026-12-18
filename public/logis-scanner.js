@@ -262,7 +262,7 @@
     const slot = el('scannerCenterSlot')
     let cfg = null
     try { cfg = await api('scanner/config') } catch (err) {
-      slot.innerHTML = `<div class="lp-card" style="color:var(--logis-danger)">${esc(err.message)}</div>`
+      slot.innerHTML = `<div class="lp-card stack" style="color:var(--logis-danger)"><span>${esc(err.message)}</span><div><button type="button" class="btn" onclick="renderScannerCenter()">Réessayer</button></div></div>`
       return
     }
 
@@ -315,7 +315,7 @@
                     const f = s.extracted || {}
                     const summary = [f.lastName, f.firstName, f.idType && f.idNumber ? `${f.idType} ${f.idNumber}` : ''].filter(Boolean).join(' · ')
                     return `<tr>
-                      <td>${s.image ? `<img src="${s.image}" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--logis-border)">` : '<span class="lp-pill muted">Texte/MRZ</span>'}</td>
+                      <td>${/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s.image || '') ? `<img src="${esc(s.image)}" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--logis-border)">` : '<span class="lp-pill muted">Texte/MRZ</span>'}</td>
                       <td><b>${esc(s.label || 'Scan')}</b><small>${fmtDate(s.createdAt.slice(0, 10))} · ${esc(s.actor || '—')}</small></td>
                       <td><span class="lp-pill info">${esc(s.category)}</span><small>${esc(s.source || 'local')}</small></td>
                       <td>${esc(summary || 'Aucune donnée identité')}</td>
@@ -334,7 +334,7 @@
         `
         window._cachedScans = scans
       } catch (err) {
-        slot.innerHTML = `<div class="lp-card" style="color:var(--logis-danger)">${esc(err.message)}</div>`
+        slot.innerHTML = `<div class="lp-card stack" style="color:var(--logis-danger)"><span>${esc(err.message)}</span><div><button type="button" class="btn" onclick="renderScannerCenter()">Réessayer</button></div></div>`
       }
       return
     }
@@ -376,7 +376,7 @@
             <input name="aiModel" value="${esc(cfg.aiModel || 'gemini-2.5-flash')}" placeholder="gemini-2.5-flash">
           </label>
         </div>
-        <div ${cfg.ocrMode !== 'freellmapi' ? 'style="display:none"' : ''}>
+        <div id="freellmapiPortWrap" ${cfg.ocrMode !== 'freellmapi' ? 'style="display:none"' : ''}>
           <div class="lp-grid-2">
             <label>Port freeLLMAPI
               <input name="freellmapiPort" type="number" min="1" max="65535" value="${cfg.freellmapiPort || 9090}">
@@ -411,6 +411,12 @@
     `
 
     const form = el('scannerConfigForm')
+    const portWrap = el('freellmapiPortWrap')
+    if (form.elements.ocrMode && portWrap) {
+      form.elements.ocrMode.onchange = () => {
+        portWrap.style.display = form.elements.ocrMode.value === 'freellmapi' ? '' : 'none'
+      }
+    }
     if (!canConfig) {
       form.querySelectorAll('input,select').forEach(x => x.disabled = true)
       return

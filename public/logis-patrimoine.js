@@ -119,7 +119,7 @@
     const activeLease = leases.find(l => l.start <= now && now <= l.end) || null
     const tickets = (state.tickets || []).filter(t => t.propertyId === p.id)
     const openTravauxTickets = tickets.filter(t =>
-      ['Ouvert', 'Assigne', 'En cours'].includes(t.status) &&
+      ['Ouvert', 'Assigné', 'En cours'].includes(t.status) &&
       (t.priority === 'Urgente' || t.status === 'En cours')
     )
     const isOccupied = Boolean(activeLease)
@@ -356,21 +356,12 @@
       </g>`
     }).join('')
 
-    // Build property marker HTML for OSM overlay
-    const propertyMarkerHtml = propertyMarkers.map(m => {
-      const color = m.type === 'Commerce' ? '#B45309' : m.type === 'Immeuble' ? '#CBD5E1' : m.type === 'Villa' || m.type === 'Maison' ? '#FDE68A' : '#A7F3D0'
-      return `<div class="lp-pat-osm-marker" style="
-        position:absolute;left:${Math.round(m.lon * 20)}px;top:${Math.round(-m.lat * 20 + 220)}px;width:12px;height:12px;
-        background:${color};border:2px solid #fff;border-radius:50%;cursor:pointer;
-        box-shadow:0 0 6px rgba(0,0,0,0.3);" data-property-id="${m.id}" title="${esc(m.name)} - ${esc(m.type)}"></div>`
-    }).join('')
-
     return `<div class="lp-pat-map-layout">
       <div class="lp-pat-map-box">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
-            <h3 style="margin:0;font-size:15.5px">Carte du Patrimoine · Grand Abidjan & Côte d'Ivoire</h3>
-            <small style="color:var(--logis-muted)">OpenStreetMap · Cliquez sur une commune ou une ville pour explorer les biens</small>
+            <h3 style="margin:0;font-size:15.5px">Carte du Patrimoine · Grand Abidjan & Côte d’Ivoire</h3>
+            <small style="color:var(--logis-muted)">Carte vectorielle locale interactive · Cliquez sur une zone pour filtrer les biens</small>
           </div>
           <div style="display:flex;gap:10px;font-size:11.5px;color:var(--logis-muted);flex-wrap:wrap">
             <span><b style="color:#064E3B">●</b> 100% Occupé</span>
@@ -379,38 +370,23 @@
             <span><b style="color:#F59E0B">●</b> Travaux</span>
           </div>
         </div>
-        <div class="lp-pat-osm-wrapper">
-          <div style="position:relative;width:100%;height:420px;">
-            <div id="lp-osm-map" style="position:absolute;top:0;left:0;width:100%;height:100%;background:#0698a5;"></div>
-            ${propertyMarkerHtml}
-            <div style="position:absolute;bottom:12px;left:12px;width:auto;z-index:100">
-              <a href="https://www.openstreetmap.org/copyright" target="_blank">
-                <img src="https://www.openstreetmap.org/images/osm_88x38.png" alt="OSM logo" style="width:88px;height:38px;border:0;"></a>
-            </div>
-            <div style="position:absolute;top:12px;left:12px;z-index:100">
-              <select id="lp-osm-zoom" style="padding:6px 12px;font-size:12px;border-radius:6px;border:1px solid var(--logis-border);background:var(--logis-surface-alt);color:var(--logis-ink);">
-                <option value="12">12</option>
-                <option value="13">13</option>
-                <option value="14">14</option>
-                <option value="15">15</option>
-                <option value="16">16</option>
-                <option value="17">17</option>
-                <option value="18">18</option>
-                <option value="19">19</option>
-                <option value="20">20</option>
-              </select>
-            </div>
-            <div style="position:absolute;top:12px;right:12px;z-index:100">
-              <button id="lp-osm-satellite" title="Satellite" style="padding:6px 12px;font-size:12px;border-radius:6px;border:1px solid var(--logis-border);background:var(--logis-surface-alt);color:var(--logis-ink);">Sat</button>
-              <button id="lp-osm-standard" title="Standard" style="padding:6px 12px;font-size:12px;border-radius:6px;border:1px solid var(--logis-primary);background:var(--logis-primary);color:#fff;margin-left:4px;">Std</button>
-            </div>
-          </div>
-          <!-- OSM CSS -->
-          <style>
-            .lp-pat-osm-controls button { font-size:12px; padding:4px 8px; }
-            .lp-pat-osm-zoom select { padding:2px 6px; }
-            .lp-pat-osm-marker { width:12px; height:12px; position:absolute; left:0; top:0; border-radius:50%; border:2px solid #fff; box-shadow:0 0 6px rgba(0,0,0,0.3); cursor:pointer; }
-          </style>
+        <div class="lp-pat-svg-wrap">
+          <svg class="lp-pat-svg" viewBox="0 0 660 440" role="img" aria-label="Carte des zones immobilières du Grand Abidjan et de Côte d’Ivoire">
+            <defs>
+              <linearGradient id="lpMapBg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ECFDF5"/>
+                <stop offset="100%" stop-color="#E0F2FE"/>
+              </linearGradient>
+              <pattern id="lpMapGrid" width="44" height="44" patternUnits="userSpaceOnUse">
+                <path d="M 44 0 L 0 0 0 44" fill="none" stroke="rgba(15,23,42,0.06)" stroke-width="1"/>
+              </pattern>
+            </defs>
+            <rect width="660" height="440" rx="14" fill="url(#lpMapBg)"/>
+            <rect width="660" height="440" rx="14" fill="url(#lpMapGrid)"/>
+            <path d="M 30 330 Q 190 295 340 315 T 630 300 L 630 360 Q 410 385 210 365 T 30 375 Z" fill="#BAE6FD" opacity="0.72"/>
+            <text x="330" y="348" text-anchor="middle" fill="#0369A1" font-size="11" font-weight="600" letter-spacing="2" opacity="0.8">LAGUNE ÉBRIÉ &amp; LITTORAL</text>
+            ${markersSvg}
+          </svg>
         </div>
         <div class="lp-pat-zone-chips" aria-label="Sélection rapide de zone">
           ${MAP_ZONES.map(z => {
@@ -741,7 +717,7 @@
 
     if (tab === 'maintenance') {
       const prMap = { Urgente: 'urgent', Haute: 'warn', Normale: 'info', Basse: 'muted' }
-      const stMap = { Ouvert: 'open', Assigne: 'info', 'En cours': 'progress', Terminé: 'done', Annulé: 'archived' }
+      const stMap = { Ouvert: 'open', 'Assigné': 'info', 'En cours': 'progress', Terminé: 'done', Annulé: 'archived' }
       return `
         <div class="stack">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">

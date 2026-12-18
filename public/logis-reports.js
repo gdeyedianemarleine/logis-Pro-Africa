@@ -559,8 +559,8 @@
         .filter(e => e.propertyId === p.id && e.imputer !== 'Locataire')
         .reduce((s, e) => s + Number(e.amount || 0), 0)
       const ticketCost = tickets
-        .filter(t => t.propertyId === p.id && Number(t.cost || 0) > 0)
-        .reduce((s, t) => s + Number(t.cost || 0), 0)
+        .filter(t => t.propertyId === p.id && Number(t.actualCost || t.estimatedCost || 0) > 0)
+        .reduce((s, t) => s + Number(t.actualCost || t.estimatedCost || 0), 0)
 
       const charges = propExpenses + ticketCost
       const netBeforeAgency = revenue - charges

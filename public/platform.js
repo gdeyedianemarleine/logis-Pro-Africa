@@ -22,7 +22,7 @@ function decorate(data){
 function frame(){
  const link=(k,label)=>`<button class="navItem ${page===k?'selected':''}" onclick="go('${k}')">${icon(nav[k][1],19)}${label||nav[k][0]}</button>`
  navTop=el('side').querySelector('nav')?.scrollTop||0
- el('side').innerHTML=`<button class="brand" onclick="go('platform')"><img src="/mark.svg" width="37" alt="">Immo<span>Via</span></button>
+ el('side').innerHTML=attrToData(`<button class="brand" onclick="go('platform')"><img src="/mark.svg" width="37" alt="">Immo<span>Via</span></button>
  <div class="saMode">${icon('admin',18)} Super Admin</div>
  <nav><h4>Plateforme</h4>${link('platform','Vue d’ensemble')}${link('agencies')}${link('admin','Utilisateurs')}${link('subscriptions')}${link('saas-plans','Plans SaaS')}${link('posts','Postes & clés')}
  <h4>Suivi</h4>${link('security')}<h4>Gestion locative</h4>${link('dashboard','Espace agence')}</nav>

@@ -56,7 +56,7 @@
       <div class="panel">
         <div class="adm-filters">
           <label class="adm-search">${icon('search',17)}<input aria-label="Rechercher" type="search" placeholder="${tab==='events'?'Acteur, action ou cible…':tab==='users'?'Nom, identifiant ou agence…':tab==='posts'?'Poste, MAC, édition ou agence…':'Nom ou numéro de l’agence…'}"></label>
-          ${tab==='users'?`<select aria-label="Agence" name="agency"><option value="">Toutes les agences</option>${agencies.map(a=>option(a.id,agencyLabel(a),scope)).join('')}
+          ${tab==='users'?`<select aria-label="Agence" name="agency"><option value="">Toutes les agences</option>${agencies.map(a=>option(a.id,agencyLabel(a),scope)).join('')}</select>
           <select aria-label="Rôle" name="role"><option value="">Tous les rôles</option>${Object.entries(roles).map(([key,title])=>option(key,title)).join('')}</select>`:
             tab==='events'?`<select aria-label="Action" name="event"><option value="">Toutes les actions</option>${[...new Set(events.map(x=>x.action))].map(x=>option(x,x)).join('')}</select>`:
             '<select aria-label="Statut" name="status"><option value="">Tous les statuts</option><option value="on">Actifs</option><option value="off">Suspendus</option></select>'}

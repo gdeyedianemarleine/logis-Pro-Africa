@@ -162,6 +162,11 @@
   <script>
     ;(() => {
       const $ = id => document.getElementById(id)
+      const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+      const apiUrl = path => {
+        const base = (window.LOGIS_API_BASE || localStorage.getItem('logis_api_base') || '').replace(/\/+$/, '')
+        return base + path
+      }
       let currentCode = new URLSearchParams(location.search).get('token') || ''
       let category = 'id_card'
       let config = { defaultDocumentQuality: 0.85, maxPhotoKb: 1500 }
@@ -190,7 +195,7 @@
         $('pairErr').textContent = ''
         setStatus('Connexion…', 'warn')
         try {
-          const res = await fetch('/api/scanner/pair/' + encodeURIComponent(clean), { cache: 'no-store' })
+          const res = await fetch(apiUrl('/api/scanner/pair/' + encodeURIComponent(clean)), { cache: 'no-store' })
           const data = await res.json()
           if (!res.ok) throw Error(data.error || 'Session introuvable.')
           currentCode = clean
@@ -311,7 +316,7 @@
         $('extractResult').classList.add('hidden')
         try {
           const mrzVal = $('mrzInput').value.trim()
-          const res = await fetch('/api/scanner/pair/' + encodeURIComponent(currentCode) + '/upload', {
+          const res = await fetch(apiUrl('/api/scanner/pair/' + encodeURIComponent(currentCode) + '/upload'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -330,10 +335,10 @@
           const entries = Object.entries(f).filter(([, v]) => v)
           if (entries.length) {
             $('extractResult').innerHTML = '<b>Informations extraites :</b>' +
-              entries.map(([k, v]) => `<div class="row"><span>${k}</span><strong>${String(v).replace(/</g, '&lt;')}</strong></div>`).join('')
+              entries.map(([k, v]) => `<div class="row"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join('')
             $('extractResult').classList.remove('hidden')
           } else if (data.extracted?.warnings?.length) {
-            $('extractResult').innerHTML = data.extracted.warnings.map(w => `<div>${String(w).replace(/</g, '&lt;')}</div>`).join('')
+            $('extractResult').innerHTML = data.extracted.warnings.map(w => `<div>${escHtml(w)}</div>`).join('')
             $('extractResult').classList.remove('hidden')
           }
           $('sendBtn').disabled = false

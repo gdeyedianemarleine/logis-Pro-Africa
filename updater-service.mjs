@@ -223,7 +223,8 @@ export async function downloadAndVerifyAsset({ downloadUrl, fileName, expectedSh
   if (!downloadUrl || !/^https:\/\//i.test(downloadUrl)) {
     throw Error('URL de téléchargement HTTPS requise.')
   }
-  const safeName = String(fileName || 'update.bin').replace(/[^a-zA-Z0-9._-]/g, '_')
+  const rawName = String(fileName || 'update.bin').split(/[\\/]/).pop()
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || 'update.bin'
   if (!existsSync(destDir)) mkdirSync(destDir, { recursive: true })
   const destPath = join(destDir, safeName)
 
@@ -232,11 +233,7 @@ export async function downloadAndVerifyAsset({ downloadUrl, fileName, expectedSh
 
   await pipeline(Readable.fromWeb(resp.body), createWriteStream(destPath))
 
-  if (expectedSha256) {
-    const check = verifyFileSha256(destPath, expectedSha256)
-    if (!check.ok) throw Error(check.error)
-    return { ok: true, path: destPath, sha256: check.actual, verified: true }
-  }
-  const actual = createHash('sha256').update(readFileSync(destPath)).digest('hex').toLowerCase()
-  return { ok: true, path: destPath, sha256: actual, verified: false }
+  const check = verifyFileSha256(destPath, expectedSha256)
+  if (!check.ok) throw Error(check.error)
+  return { ok: true, path: destPath, sha256: check.actual, verified: true }
 }

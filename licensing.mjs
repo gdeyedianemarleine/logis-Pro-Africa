@@ -270,6 +270,7 @@ function canonicalPayloadString(payload) {
     licenseId: String(payload?.licenseId || '').trim(),
     edition,
     organization: String(payload?.organization || '').trim(),
+    macAddress: payload?.macAddress ? String(payload.macAddress).trim().toUpperCase() : null,
     mode: String(payload?.mode || 'licensed').trim(),
     issuedAt: String(payload?.issuedAt || '').trim(),
     expiresAt: payload?.expiresAt ? String(payload.expiresAt).trim() : null,
@@ -320,6 +321,7 @@ export function signLicensePayload(payload, secret) {
     licenseId: payload.licenseId || `LPA-${edition.toUpperCase()}-${Date.now()}`,
     edition,
     organization: payload.organization || 'Client LOGIS PRO AFRICA',
+    macAddress: payload.macAddress ?? null,
     mode: payload.mode || 'licensed',
     issuedAt: payload.issuedAt || new Date().toISOString(),
     expiresAt: payload.expiresAt === undefined ? null : payload.expiresAt,
@@ -488,8 +490,9 @@ function cleanDataUrl(val, fallback = '') {
   if (val === undefined || val === null) return fallback
   const s = String(val).trim()
   if (!s) return ''
-  if (!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/i.test(s)) return fallback
-  return s.slice(0, 300_000)
+  if (s.length > 300_000) return fallback
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return fallback
+  return s
 }
 
 function cleanHexColor(val, fallback) {

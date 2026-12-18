@@ -68,7 +68,7 @@ window.openFinance=id=>{
  const box=modal('Suivi du reçu '+p.receipt,`<div class="fin-detail stack">${detail}
   <div class="fin-controls"><button class="btn" onclick="showReceipt(${id})">Voir le reçu</button>
   <button class="btn" id="fin-print">${icon('print')} Imprimer / PDF</button></div>
-  ${canDelete()&&(recon||r.status===2)?`<form class="stack">
+  ${canFinance()&&(recon||r.status===2)?`<form class="stack">
    <h2>${recon?'Rapprocher avec un justificatif':'Enregistrer un reversement effectué'}</h2>
    <div class="fin-pair">
    <label>Date ${recon?'du contrôle':'du versement'}<input type="date" name="date" required min="${p.date}" max="${today()}" value="${today()}"></label>

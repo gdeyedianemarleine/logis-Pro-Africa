@@ -3,7 +3,7 @@
     Installs and verifies LOGIS PRO AFRICA V3.0 on Windows.
 .DESCRIPTION
     Checks Node.js >= 24, creates application data/backups/logs directories in
-    %LOCALAPPDATA%\LogisProAfrica, installs npm dependencies, optionally installs
+    %LOCALAPPDATA%\LogisProAfrica, installs npm dependencies, automatically installs
     freeLLMAPI for local AI functionality, and runs verification tests.
 .PARAMETER Silent
     Suppresses interactive prompts and runs non-interactively.
@@ -15,8 +15,8 @@
     Override for the user data root directory (default: %LOCALAPPDATA%\LogisProAfrica).
 .PARAMETER SkipTests
     Skip running the verification test suite after installation.
-.PARAMETER InstallFreellmapi
-    Install freeLLMAPI for local AI functionality.
+.PARAMETER SkipFreellmapi
+    Skip automatic freeLLMAPI installation (for advanced use cases only).
 .PARAMETER FreellmapiModel
     LLM model to pre-download for freeLLMAPI (default: 'llava:latest', options: 'phi:2.7b', 'llama3:8b', 'mistral:7b', 'qwen2:7b', 'llava:latest').
 #>
@@ -28,7 +28,7 @@ param(
     [string]$Mode = 'prod',
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'LogisProAfrica'),
     [switch]$SkipTests,
-    [switch]$InstallFreellmapi,
+    [switch]$SkipFreellmapi,
     [ValidateSet('phi:2.7b', 'llama3:8b', 'mistral:7b', 'qwen2:7b', 'llava:latest')]
     [string]$FreellmapiModel = 'llava:latest'
 )
@@ -212,7 +212,7 @@ try {
     Ensure-Directories
     Install-Dependencies
 
-    if ($InstallFreellmapi) {
+    if (-not $SkipFreellmapi) {
         Invoke-FreellmapiInstallation
     }
 
@@ -221,7 +221,7 @@ try {
     Write-Ok "Installation terminee avec succes."
     if (-not $Silent) {
         Write-Host "Prochaines etapes:" -ForegroundColor Cyan
-        if ($InstallFreellmapi) {
+        if (-not $SkipFreellmapi) {
             Write-Host "  1. Demarrer le serveur        : .\scripts\start.ps1"
             Write-Host "  2. Verifier freeLLMAPI         : http://127.0.0.1:9090"
             Write-Host "  3. Executer le diagnostic     : .\scripts\diagnostics.ps1"

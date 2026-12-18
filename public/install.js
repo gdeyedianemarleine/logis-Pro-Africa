@@ -33,31 +33,30 @@
   for(const id of ['login','modalBody'])observer.observe(document.getElementById(id),{childList:true})
   offer()
 
-  // Keep unsent edits in memory. Never retry financial operations automatically.
-  const lost=document.createElement('dialog')
-  lost.id='connectionLost'
-  lost.setAttribute('aria-labelledby','lostTitle')
-  lost.innerHTML='<h2 id="lostTitle">Connexion indisponible</h2><p>Reconnectez-vous au réseau. Avant de répéter un encaissement, vérifiez les reçus déjà enregistrés.</p><button class="btn primary">Vérifier la connexion</button><p role="status"></p>'
-  document.body.append(lost)
-  lost.oncancel=event=>event.preventDefault()
-  async function retry(){
-    if(!lost.open)return
-    const message=lost.querySelector('[role=status]')
-    message.textContent='Vérification…'
-    try{
-      const response=await fetch('/api/auth/me',{cache:'no-store',signal:AbortSignal.timeout(8000)})
-      if(!response.ok)throw Error()
-      const {user}=await response.json()
-      if(user?.id!==sessionUser?.id){location.reload();return}
-      lost.close()
-      message.textContent=''
-    }catch{message.textContent='Serveur inaccessible. Réessayez dans un instant.'}
+  // Non-blocking offline indicator: allow cached consultation & outbox while offline
+  function syncOnlineUi(){
+    const pill=document.getElementById('netStatusPill')
+    if(pill){
+      pill.className='net-pill '+(navigator.onLine?'':'offline')
+      pill.innerHTML='<i></i>'+(navigator.onLine?'En ligne':'Hors-ligne · Cache local')
+    }
   }
-  lost.querySelector('button').onclick=retry
-  function disconnect(){if(!lost.open)lost.showModal()}
-  window.addEventListener('offline',disconnect)
-  window.addEventListener('online',retry)
-  if(!navigator.onLine)disconnect()
+  window.addEventListener('offline',()=>{
+    syncOnlineUi()
+    if(typeof toast==='function') toast('Mode hors-ligne activé. Consultation du cache local et file Outbox disponibles.')
+  })
+  window.addEventListener('online',async()=>{
+    syncOnlineUi()
+    try{
+      const base=(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
+      const response=await fetch(base+'/api/auth/me',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(8000)})
+      if(response.ok){
+        const {user}=await response.json()
+        if(typeof sessionUser!=='undefined'&&sessionUser&&user?.id!==sessionUser.id){location.reload();return}
+        if(typeof toast==='function') toast('Connexion serveur rétablie.')
+      }
+    }catch{}
+  })
   if('serviceWorker' in navigator&&isSecureContext)
     navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{})
 })()

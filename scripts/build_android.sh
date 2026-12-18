@@ -120,12 +120,12 @@ fi
 if JAVA_BIN="$(resolve_java_bin)"; then
   JAVA_VER="$("${JAVA_BIN}" -version 2>&1 | head -n 1 || true)"
   log_ok "Java detecte : ${JAVA_VER} (${JAVA_BIN})"
-  if [[ ! "${JAVA_VER}" =~ \"(17|18|19|20|21|22|23|24)\. ]]; then
-    log_warn "Capacitor 7 / Android Gradle Plugin recommande JDK 17 (Temurin / OpenJDK 17)."
+  if [[ ! "${JAVA_VER}" =~ \"(21|22|23|24)\. ]]; then
+    log_warn "Capacitor 7 + Android SDK 35 recommande JDK 21 (Temurin / OpenJDK 21)."
   fi
 else
-  log_miss "Java / JDK introuvable (definissez JAVA_HOME ou installez JDK 17)."
-  MISSING+=("JDK 17 (JAVA_HOME)")
+  log_miss "Java / JDK introuvable (definissez JAVA_HOME ou installez JDK 21)."
+  MISSING+=("JDK 21 (JAVA_HOME)")
 fi
 
 # 3. Android SDK

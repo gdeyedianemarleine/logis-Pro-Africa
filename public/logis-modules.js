@@ -492,7 +492,7 @@
     const b = (state.cashboxes || []).find(x => x.id === id)
     if (!b) return
     const dayCash = (state.payments || []).filter(p => p.date === b.date && p.method === 'Espèces').reduce((s, p) => s + p.amount, 0)
-    const dayExp = (state.expenses || []).filter(e => e.date === b.date && (!e.paymentMethod || e.paymentMethod === 'Espèces')).reduce((s, e) => s + e.amount, 0)
+    const dayExp = (state.expenses || []).filter(e => e.date === b.date && (!e.method || e.method === 'Espèces')).reduce((s, e) => s + e.amount, 0)
     const expected = b.openingBalance + dayCash - dayExp
 
     const box = modal(`Clôturer la caisse du ${fmtDate(b.date)}`, `

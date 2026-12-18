@@ -701,13 +701,13 @@
           <div class="lp-grid-2">
             <label class="stack" style="gap:6px">
               <span style="font-size:12.5px;font-weight:600">Logo officiel (PNG/JPG)</span>
-              <input type="file" id="wizLogoFile" accept="image/*" style="font-size:12.5px">
-              ${working.branding.logoDataUrl ? `<img src="${working.branding.logoDataUrl}" alt="Logo" style="max-height:56px;width:fit-content;border-radius:8px;border:1px solid var(--logis-border);padding:4px">` : '<small style="color:var(--logis-muted)">Aucun logo importé</small>'}
+              <input type="file" id="wizLogoFile" accept="image/png,image/jpeg,image/webp" style="font-size:12.5px">
+              ${/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(working.branding.logoDataUrl || '') ? `<img src="${esc(working.branding.logoDataUrl)}" alt="Logo" style="max-height:56px;width:fit-content;border-radius:8px;border:1px solid var(--logis-border);padding:4px">` : '<small style="color:var(--logis-muted)">Aucun logo importé</small>'}
             </label>
             <label class="stack" style="gap:6px">
               <span style="font-size:12.5px;font-weight:600">Cachet / Signature numérique</span>
-              <input type="file" id="wizStampFile" accept="image/*" style="font-size:12.5px">
-              ${working.branding.stampDataUrl ? `<img src="${working.branding.stampDataUrl}" alt="Cachet" style="max-height:56px;width:fit-content;border-radius:8px;border:1px solid var(--logis-border);padding:4px">` : '<small style="color:var(--logis-muted)">Aucun cachet importé</small>'}
+              <input type="file" id="wizStampFile" accept="image/png,image/jpeg,image/webp" style="font-size:12.5px">
+              ${/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(working.branding.stampDataUrl || '') ? `<img src="${esc(working.branding.stampDataUrl)}" alt="Cachet" style="max-height:56px;width:fit-content;border-radius:8px;border:1px solid var(--logis-border);padding:4px">` : '<small style="color:var(--logis-muted)">Aucun cachet importé</small>'}
             </label>
           </div>
           <div class="lp-grid-2">
@@ -990,7 +990,7 @@
     const { config, licenseInfo, editions } = await loadServerData()
     const report = computeVerificationReport(config, licenseInfo)
     const draft = loadDraft()
-    const editable = typeof canWrite === 'function' ? canWrite() : true
+    const editable = typeof canDelete === 'function' ? canDelete() : false
 
     function paint() {
       const cfg = cachedConfig || config

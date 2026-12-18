@@ -2,691 +2,920 @@
   const regions = {
     'ABIDJAN': {
       'Abidjan': {
-        'communes': ['Abidjan'],
+        'communes': ['Abobo', 'Adjamé', 'Anyama', 'Attécoubé', 'Bingerville', 'Cocody', 'Koumassi', 'Marcory', 'Plateau', 'Port-Bouët', 'Treichville', 'Yopougon'],
         'quartiers': {
-          'Plateau': ['Plateau Cité', 'Plateau Est', 'Plateau Ouest', 'Cité Abidjanaise', 'Le Collapse', 'Souacré', 'Kouvali', 'Sobeck'],
-          'Cocody': ['Cocody Rien', 'Cocody Nord', 'Cocody Sud', 'Cocody Est', 'Cocody Ouest', 'Soubré', 'Toumodi', 'Binger', 'Kossi', 'Azo'],
-          'Kouamekro': ['Kouamekro', 'Toumodi', 'Doussou', 'Binger', 'Kossi', 'Azo', 'N\'Dri', 'Kouadio'],
-          'Sassandra': ['Sassandra Centre', 'Sassandra Nord', 'Sassandra Sud'],
-          'Yopougon': ['Yopougon Centre', 'Yopougon Nord', 'Yopougon Sud', 'Yopougon Est', 'Yopougon Ouest', 'Koumassan', 'Agranovi'],
-          'Marcory': ['Marcory Centre', 'Marcory Nord', 'Marcory Sud', 'Marcory Ouest'],
-          'Obora': ['Obora Centre', 'Obora Nord', 'Obora Sud'],
-          'Shore': ['Shore Centre', 'Shore Nord', 'Shore Sud']
+          'Abobo': {
+            'noms': ['Abobo Centre', 'Abobo Avocatier', 'Abobo Baoulé', 'Abobo Doumé', 'Abobo Sogefiha', 'Abobo Gare', 'Abobo Camp Commando', 'Abobo Belleville', 'Abobo PK18', 'Abobo PK24', 'Abobo Samaké', 'Abobo N\'Dotré', 'Abobo Williamsville', 'Abobo Zoaté', 'Abobo Konden'],
+            'sousQuartiers': {
+              'Abobo Centre': ['Abobo Gare', 'Abobo Marché'],
+              'Abobo Avocatier': ['Avocatier Nord', 'Avocatier Sud'],
+              'Abobo Baoulé': ['Baoulé 1', 'Baoulé 2'],
+              'Abobo PK18': ['PK18 Est', 'PK18 Ouest'],
+              'Abobo PK24': ['PK24 Nord', 'PK24 Sud']
+            }
+          },
+          'Adjamé': {
+            'noms': ['Adjamé Centre', 'Adjamé Village', 'Adjamé 220 Logements', 'Adjamé Plateau Dokui', 'Adjamé Liberté', 'Adjamé Bracodi', 'Adjamé Abattoir', 'Adjamé Forum', 'Adjamé Cité Administrative'],
+            'sousQuartiers': {
+              'Adjamé Centre': ['Adjamé Hôpital', 'Adjamé Cathédrale'],
+              'Adjamé Village': ['Village 1', 'Village 2'],
+              'Adjamé 220 Logements': ['Bloc A', 'Bloc B', 'Bloc C'],
+              'Adjamé Plateau Dokui': ['Plateau Haut', 'Plateau Bas'],
+              'Adjamé Liberté': ['Liberté 1', 'Liberté 2']
+            }
+          },
+          'Anyama': {
+            'noms': ['Anyama Centre', 'Anyama N\'Gatty', 'Anyama Koffikro', 'Anyama Akakro', 'Anyama M\'Batto', 'Anyama Afféry', 'Anyama Bingerville'],
+            'sousQuartiers': {
+              'Anyama Centre': ['Anyama Marché', 'Anyama Hôpital'],
+              'Anyama N\'Gatty': ['N\'Gatty 1', 'N\'Gatty 2'],
+              'Anyama Koffikro': ['Koffikro Est', 'Koffikro Ouest']
+            }
+          },
+          'Attécoubé': {
+            'noms': ['Attécoubé Centre', 'Attécoubé Banco', 'Attécoubé Williamsville', 'Attécoubé Anoumabo', 'Attécoubé Sobara', 'Attécoubé Ahoua', 'Attécoubé Wassa', 'Attécoubé Abidjan Nord'],
+            'sousQuartiers': {
+              'Attécoubé Centre': ['Attécoubé Hôpital', 'Attécoubé Cathédrale'],
+              'Attécoubé Banco': ['Banco 1', 'Banco 2'],
+              'Attécoubé Williamsville': ['Williamsville Nord', 'Williamsville Sud']
+            }
+          },
+          'Bingerville': {
+            'noms': ['Bingerville Centre', 'Bingerville Hôpital', 'Bingerville Université', 'Bingerville Ébrié', 'Bingerville Assouindé', 'Bingerville Treichville'],
+            'sousQuartiers': {
+              'Bingerville Centre': ['Bingerville Marché', 'Bingerville Police'],
+              'Bingerville Hôpital': ['Hôpital Régional'],
+              'Bingerville Université': ['Campus Principal', 'Campus Est']
+            }
+          },
+          'Cocody': {
+            'noms': ['Cocody Centre', 'Cocody Riviera', 'Cocody Deux Plateaux', 'Cocody Angré', 'Cocody Les Mille Maquis', 'Cocody Cité des Arts', 'Cocody Ambassades', 'Cocody Palmeraie', 'Cocody Valéry Giscard d\'Estaing', 'Cocody Geniève', 'Cocody Latrille', 'Cocody Saint-Jean', 'Cocody Mermoz', 'Cocody Attoban', 'Cocody Danga', 'Cocody Blockhauss'],
+            'sousQuartiers': {
+              'Cocody Centre': ['Cocody Marché', 'Cocody Hôpital'],
+              'Cocody Riviera': ['Riviera Nord', 'Riviera Sud'],
+              'Cocody Deux Plateaux': ['Plateau 1', 'Plateau 2'],
+              'Cocody Angré': ['Angré Centre', 'Angré Est', 'Angré Ouest']
+            }
+          },
+          'Koumassi': {
+            'noms': ['Koumassi Centre', 'Koumassi Camp Militaire', 'Koumassi Sicogi', 'Koumassi Progrès', 'Koumassi N\'Gattakro', 'Koumassi Sodeci', 'Koumassi Biafra', 'Koumassi Château', 'Koumassi Niangon', 'Koumassi Siporex'],
+            'sousQuartiers': {
+              'Koumassi Centre': ['Koumassi Marché', 'Koumassi Hôpital'],
+              'Koumassi Camp Militaire': ['Bâtiment A', 'Bâtiment B'],
+              'Koumassi Progrès': ['Progrès 1', 'Progrès 2']
+            }
+          },
+          'Marcory': {
+            'noms': ['Marcory Centre', 'Marcory Zone 4', 'Marcory Zone 3', 'Marcory Zone 2', 'Marcory Zone 1', 'Marcory Résidentiel', 'Marcory Anoumabo', 'Marcory Siporex', 'Marcory Biafra'],
+            'sousQuartiers': {
+              'Marcory Centre': ['Marcory Hôpital', 'Marcory Cathédrale'],
+              'Marcory Zone 4': ['Zone 4A', 'Zone 4B'],
+              'Marcory Zone 3': ['Zone 3A', 'Zone 3B'],
+              'Marcory Zone 2': ['Zone 2A', 'Zone 2B'],
+              'Marcory Zone 1': ['Zone 1A', 'Zone 1B']
+            }
+          },
+          'Plateau': {
+            'noms': ['Plateau Centre', 'Plateau Cité Administrative', 'Plateau Quartier des Affaires', 'Plateau Cathédrale', 'Plateau Hôtel de Ville', 'Plateau Banque Centrale', 'Plateau Immeuble Sci', 'Plateau Immeuble Caisse'],
+            'sousQuartiers': {
+              'Plateau Centre': ['Place du Marché', 'Hôtel de Ville'],
+              'Plateau Cité Administrative': ['Bâtiment A', 'Bâtiment B'],
+              'Plateau Quartier des Affaires': ['Immeuble 1', 'Immeuble 2'],
+              'Plateau Cathédrale': ['Cathédrale Extérieur', 'Cathédrale Intérieur']
+            }
+          },
+          'Port-Bouët': {
+            'noms': ['Port-Bouët Centre', 'Port-Bouët Aéroport', 'Port-Bouët Vridi', 'Port-Bouët Treichville', 'Port-Bouët Cité CIE', 'Port-Bouët Quartier France', 'Port-Bouët Quartier Libanais', 'Port-Bouët Quartier Peulh'],
+            'sousQuartiers': {
+              'Port-Bouët Centre': ['Port-Bouët Marché', 'Port-Bouët Hôpital'],
+              'Port-Bouët Aéroport': ['Aéroport Terminal 1', 'Aéroport Terminal 2'],
+              'Port-Bouët Vridi': ['Vridi Hôtel', 'Vridi Résidentiel']
+            }
+          },
+          'Treichville': {
+            'noms': ['Treichville Centre', 'Treichville Zone 1', 'Treichville Zone 2', 'Treichville Zone 3', 'Treichville Zone 4', 'Treichville Marché', 'Treichville Port', 'Treichville Église', 'Treichville Lycée', 'Treichville Hôpital'],
+            'sousQuartiers': {
+              'Treichville Centre': ['Treichville Hôpital', 'Treichville Cathédrale'],
+              'Treichville Zone 1': ['Zone 1A', 'Zone 1B'],
+              'Treichville Zone 2': ['Zone 2A', 'Zone 2B'],
+              'Treichville Marché': ['Marché Principal', 'Marché Artisanat']
+            }
+          },
+          'Yopougon': {
+            'noms': ['Yopougon Centre', 'Yopougon Niangon', 'Yopougon Kouté', 'Yopougon Siporex', 'Yopougon Toit Rouge', 'Yopougon Gesco', 'Yopougon Wassakara', 'Yopougon Selmer', 'Yopougon Andokoi', 'Yopougon Banco', 'Yopougon Maroc', 'Yopougon Sideci', 'Yopougon Ananeraie', 'Yopougon Académie', 'Yopougon Michel', 'Yopougon Sicogi', 'Yopougon Village', 'Yopougon Wêrê', 'Yopougon Km 17', 'Yopougon Km 22', 'Yopougon Km 27'],
+            'sousQuartiers': {
+              'Yopougon Centre': ['Yopougon Hôpital', 'Yopougon Police'],
+              'Yopougon Niangon': ['Niangon 1', 'Niangon 2'],
+              'Yopougon Kouté': ['Kouté Nord', 'Kouté Sud'],
+              'Yopougon Siporex': ['Siporex Centre', 'Siporex Résidentiel'],
+              'Yopougon Toit Rouge': ['Toit Rouge 1', 'Toit Rouge 2'],
+              'Yopougon Km 17': ['Kilomètre 17', 'Relief'],
+              'Yopougon Km 22': ['Kilomètre 22'],
+              'Yopougon Km 27': ['Kilomètre 27']
+            }
+          }
         }
       }
     },
-    'MOHEDE': {
-      'Bouake': {
-        'communes': ['Bouake'],
+    'BAS-SASSANDRA': {
+      'San-Pédro': {
+        'communes': ['San-Pédro', 'Doba', 'Gbogolo', 'Grand-Béréby', 'Kakou-Léman', 'Tabou'],
         'quartiers': {
-          'Bouake Centre': ['Bouake Centre Ville', 'Bouake Centre Plateau'],
-          'Bouake Nord': ['Bouake Nord Ville', 'Bouake Nord Plateau'],
-          'Bouake Sud': ['Bouake Sud Ville', 'Bouake Sud Plateau'],
-          'Bouake Ouest': ['Bouake Ouest Ville', 'Bouake Ouest Plateau', 'Bouake Ouest Kouto'],
-          'Bouake Est': ['Bouake Est Ville', 'Bouake Est Plateau'],
-          'Soubre': ['Soubre Ville', 'Soubre Plateau'],
-          'Toumodi': ['Toumodi Ville', 'Toumodi Centre'],
-          'Kossi': ['Kossi Ville', 'Kossi Centre'],
-          'Azo': ['Azo Ville', 'Azo Centre']
-        }
-      },
-      'San-Pedro': {
-        'communes': ['San-Pedro'],
-        'quartiers': {
-          'San-Pedro Ville': ['San-Pedro Ville Centre', 'San-Pedro Ville Plateau'],
-          'San-Pedro Plateau': ['San-Pedro Plateau Centre', 'San-Pedro Plateau Nord'],
-          'San-Pedro Nord': ['San-Pedro Nord Ville', 'San-Pedro Nord Plateau'],
-          'San-Pedro Sud': ['San-Pedro Sud Ville', 'San-Pedro Sud Plateau'],
-          'San-Pedro Ouest': ['San-Pedro Ouest Ville', 'San-Pedro Ouest Plateau']
+          'San-Pédro': {
+            'noms': ['San-Pédro Centre', 'San-Pédro Port', 'San-Pédro Industriel', 'San-Pédro Résidentiel', 'San-Pédro Biafra', 'San-Pédro Douane', 'San-Pédro Marché', 'San-Pédro Hôpital', 'San-Pédro Lycée', 'San-Pédro Cathédrale'],
+            'sousQuartiers': {
+              'San-Pédro Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'San-Pédro Port': ['Port Principal', 'Quai 1', 'Quai 2'],
+              'San-Pédro Industriel': ['Zone Industrielle 1', 'Zone Industrielle 2'],
+              'San-Pédro Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'San-Pédro Marché': ['Marché Principal', 'Marché Artisanat'],
+              'San-Pédro Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'San-Pédro Lycée': ['Lycée Technique', 'Lycée Général']
+            }
+          },
+          'Tabou': {
+            'noms': ['Tabou Centre', 'Tabou Port', 'Tabou Village', 'Tabou Plage', 'Tabou Hôpital', 'Tabou Marché'],
+            'sousQuartiers': {
+              'Tabou Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Tabou Port': ['Port Principal', 'Quai'],
+              'Tabou Village': ['Village 1', 'Village 2', 'Résidentiel'],
+              'Tabou Plage': ['Plage Principale', 'Plage du Soleil'],
+              'Tabou Hôpital': ['Hôpital Régional'],
+              'Tabou Marché': ['Marché Principal']
+            }
+          },
+          'Grand-Béréby': {
+            'noms': ['Grand-Béréby Centre', 'Grand-Béréby Plage', 'Grand-Béréby Village', 'Grand-Béréby Hôpital'],
+            'sousQuartiers': {
+              'Grand-Béréby Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Grand-Béréby Plage': ['Plage Principale', 'Plage du Nord'],
+              'Grand-Béréby Village': ['Village 1', 'Village 2'],
+              'Grand-Béréby Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          }
         }
       },
       'Sassandra': {
-        'communes': ['Sassandra'],
+        'communes': ['Sassandra', 'Davé', 'Gboklè', 'Guépahouo', 'Kéhiri', 'Lobo', 'Zérégouin'],
         'quartiers': {
-          'Sassandra Ville': ['Sassandra Ville Centre', 'Sassandra Ville Plateau'],
-          'Sassandra Centre': ['Sassandra Centre Ville', 'Sassandra Centre Plateau'],
-          'Sassandra Nord': ['Sassandra Nord Ville', 'Sassandra Nord Plateau'],
-          'Sassandra Sud': ['Sassandra Sud Ville', 'Sassandra Sud Plateau']
-        }
-      },
-      'Tabou': {
-        'communes': ['Tabou'],
-        'quartiers': {
-          'Tabou Ville': ['Tabou Ville Centre', 'Tabou Ville Plateau'],
-          'Tabou Centre': ['Tabou Centre Ville', 'Tabou Centre Plateau'],
-          'Tabou Nord': ['Tabou Nord Ville', 'Tabou Nord Plateau'],
-          'Tabou Sud': ['Tabou Sud Ville', 'Tabou Sud Plateau']
-        }
-      },
-      'Aboisso': {
-        'communes': ['Aboisso'],
-        'quartiers': {
-          'Aboisso Ville': ['Aboisso Ville Centre', 'Aboisso Ville Plateau'],
-          'Aboisso Centre': ['Aboisso Centre Ville', 'Aboisso Centre Plateau'],
-          'Aboisso Nord': ['Aboisso Nord Ville', 'Aboisso Nord Plateau'],
-          'Aboisso Sud': ['Aboisso Sud Ville', 'Aboisso Sud Plateau']
-        }
-      },
-      'Toulous': {
-        'communes': ['Toulous'],
-        'quartiers': {
-          'Toulous Centre': ['Toulous Centre Ville', 'Toulous Centre Plateau'],
-          'Toulous Nord': ['Toulous Nord Ville', 'Toulous Nord Plateau'],
-          'Toulous Sud': ['Toulous Sud Ville', 'Toulous Sud Plateau'],
-          'Toulous Ouest': ['Toulous Ouest Ville', 'Toulous Ouest Plateau']
-        }
-      },
-      'Zendan': {
-        'communes': ['Zendan'],
-        'quartiers': {
-          'Zendan Ville': ['Zendan Ville Centre', 'Zendan Ville Plateau'],
-          'Zendan Centre': ['Zendan Centre Ville', 'Zendan Centre Plateau'],
-          'Zendan Nord': ['Zendan Nord Ville', 'Zendan Nord Plateau']
+          'Sassandra': {
+            'noms': ['Sassandra Centre', 'Sassandra Port', 'Sassandra Phare', 'Sassandra Village', 'Sassandra Hôpital', 'Sassandra Marché', 'Sassandra Lycée'],
+            'sousQuartiers': {
+              'Sassandra Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Sassandra Port': ['Port Principal', 'Quai 1', 'Quai 2'],
+              'Sassandra Phare': ['Phare 1', 'Phare 2'],
+              'Sassandra Village': ['Village 1', 'Village 2'],
+              'Sassandra Hôpital': ['Hôpital Régional'],
+              'Sassandra Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Sassandra Lycée': ['Lycée Technique']
+            }
+          }
         }
       }
     },
-    'SAHARA': {
-      'Sakete': {
-        'communes': ['Sakete'],
-        'quartiers': {
-          'Sakete Ville': ['Sakete Ville Centre', 'Sakete Ville Plateau'],
-          'Sakete Centre': ['Sakete Centre Ville', 'Sakete Centre Plateau'],
-          'Sakete Nord': ['Sakete Nord Ville', 'Sakete Nord Plateau'],
-          'Sakete Sud': ['Sakete Sud Ville', 'Sakete Sud Plateau']
-        }
-      },
-      'Tokobe': {
-        'communes': ['Tokobe'],
-        'quartiers': {
-          'Tokobe Ville': ['Tokobe Ville Centre', 'Tokobe Ville Plateau'],
-          'Tokobe Centre': ['Tokobe Centre Ville', 'Tokobe Centre Plateau'],
-          'Tokobe Nord': ['Tokobe Nord Ville', 'Tokobe Nord Plateau']
-        }
-      },
-      'Atakpame': {
-        'communes': ['Atakpame'],
-        'quartiers': {
-          'Atakpame Ville': ['Atakpame Ville Centre', 'Atakpame Ville Plateau'],
-          'Atakpame Centre': ['Atakpame Centre Ville', 'Atakpame Centre Plateau'],
-          'Atakpame Nord': ['Atakpame Nord Ville', 'Atakpame Nord Plateau']
-        }
-      },
-      'Aneho': {
-        'communes': ['Aneho'],
-        'quartiers': {
-          'Aneho Ville': ['Aneho Ville Centre', 'Aneho Ville Plateau'],
-          'Aneho Centre': ['Aneho Centre Ville', 'Aneho Centre Plateau'],
-          'Aneho Nord': ['Aneho Nord Ville', 'Aneho Nord Plateau'],
-          'Aneho Sud': ['Aneho Sud Ville', 'Aneho Sud Plateau']
-        }
-      },
-      'Kpalime': {
-        'communes': ['Kpalime'],
-        'quartiers': {
-          'Kpalime Ville': ['Kpalime Ville Centre', 'Kpalime Ville Plateau'],
-          'Kpalime Centre': ['Kpalime Centre Ville', 'Kpalime Centre Plateau'],
-          'Kpalime Nord': ['Kpalime Nord Ville', 'Kpalime Nord Plateau'],
-          'Kpalime Sud': ['Kpalime Sud Ville', 'Kpalime Sud Plateau']
-        }
-      },
-      'Xejie': {
-        'communes': ['Xejie'],
-        'quartiers': {
-          'Xejie Ville': ['Xejie Ville Centre', 'Xejie Ville Plateau'],
-          'Xejie Centre': ['Xejie Centre Ville', 'Xejie Centre Plateau'],
-          'Xejie Nord': ['Xejie Nord Ville', 'Xejie Nord Plateau']
-        }
-      },
-      'Gbadjeni': {
-        'communes': ['Gbadjeni'],
-        'quartiers': {
-          'Gbadjeni Ville': ['Gbadjeni Ville Centre', 'Gbadjeni Ville Plateau'],
-          'Gbadjeni Centre': ['Gbadjeni Centre Ville', 'Gbadjeni Centre Plateau'],
-          'Gbadjeni Nord': ['Gbadjeni Nord Ville', 'Gbadjeni Nord Plateau']
-        }
-      }
-    },
-    'KOREGOGU': {
-      'Bassila': {
-        'communes': ['Bassila'],
-        'quartiers': {
-          'Bassila Ville': ['Bassila Ville Centre', 'Bassila Ville Plateau'],
-          'Bassila Centre': ['Bassila Centre Ville', 'Bassila Centre Plateau'],
-          'Bassila Nord': ['Bassila Nord Ville', 'Bassila Nord Plateau']
-        }
-      },
-      'Foulasse': {
-        'communes': ['Foulasse'],
-        'quartiers': {
-          'Foulasse Ville': ['Foulasse Ville Centre', 'Foulasse Ville Plateau'],
-          'Foulasse Centre': ['Foulasse Centre Ville', 'Foulasse Centre Plateau'],
-          'Foulasse Nord': ['Foulasse Nord Ville', 'Foulasse Nord Plateau']
-        }
-      },
-      'Kassou': {
-        'communes': ['Kassou'],
-        'quartiers': {
-          'Kassou Ville': ['Kassou Ville Centre', 'Kassou Ville Plateau'],
-          'Kassou Centre': ['Kassou Centre Ville', 'Kassou Centre Plateau'],
-          'Kassou Nord': ['Kassou Nord Ville', 'Kassou Nord Plateau']
-        }
-      },
-      'Aguessa': {
-        'communes': ['Aguessa'],
-        'quartiers': {
-          'Aguessa Ville': ['Aguessa Ville Centre', 'Aguessa Ville Plateau'],
-          'Aguessa Centre': ['Aguessa Centre Ville', 'Aguessa Centre Plateau'],
-          'Aguessa Nord': ['Aguessa Nord Ville', 'Aguessa Nord Plateau']
-        }
-      },
-      'Bolaponso': {
-        'communes': ['Bolaponso'],
-        'quartiers': {
-          'Bolaponso Ville': ['Bolaponso Ville Centre', 'Bolaponso Ville Plateau'],
-          'Bolaponso Centre': ['Bolaponso Centre Ville', 'Bolaponso Centre Plateau'],
-          'Bolaponso Nord': ['Bolaponso Nord Ville', 'Bolaponso Nord Plateau']
-        }
-      },
-      'Godagne': {
-        'communes': ['Godagne'],
-        'quartiers': {
-          'Godagne Ville': ['Godagne Ville Centre', 'Godagne Ville Plateau'],
-          'Godagne Centre': ['Godagne Centre Ville', 'Godagne Centre Plateau'],
-          'Godagne Nord': ['Godagne Nord Ville', 'Godagne Nord Plateau']
-        }
-      },
-      'Zouan-Hepia': {
-        'communes': ['Zouan-Hepia'],
-        'quartiers': {
-          'Zouan-Hepia Ville': ['Zouan-Hepia Ville Centre', 'Zouan-Hepia Ville Plateau'],
-          'Zouan-Hepia Centre': ['Zouan-Hepia Centre Ville', 'Zouan-Hepia Centre Plateau'],
-          'Zouan-Hepia Nord': ['Zouan-Hepia Nord Ville', 'Zouan-Hepia Nord Plateau']
-        }
-      }
-    },
-    'MARAHOE': {
-      'Sassandra': {
-        'communes': ['Sassandra', 'Sassandra-Cocody'],
-        'quartiers': {
-          'Sassandra Ville': ['Sassandra Ville Centre', 'Sassandra Ville Plateau'],
-          'Sassandra Centre': ['Sassandra Centre Ville', 'Sassandra Centre Plateau'],
-          'Sassandra Nord': ['Sassandra Nord Ville', 'Sassandra Nord Plateau'],
-          'Sassandra Sud': ['Sassandra Sud Ville', 'Sassandra Sud Plateau'],
-          'Sassandra-Cocody': ['Sassandra-Cocody Ville', 'Sassandra-Cocody Plateau']
-        }
-      },
-      'Tabou': {
-        'communes': ['Tabou'],
-        'quartiers': {
-          'Tabou Ville': ['Tabou Ville Centre', 'Tabou Ville Plateau'],
-          'Tabou Centre': ['Tabou Centre Ville', 'Tabou Centre Plateau'],
-          'Tabou Nord': ['Tabou Nord Ville', 'Tabou Nord Plateau'],
-          'Tabou Sud': ['Tabou Sud Ville', 'Tabou Sud Plateau']
-        }
-      },
-      'Aboisso': {
-        'communes': ['Aboisso'],
-        'quartiers': {
-          'Aboisso Ville': ['Aboisso Ville Centre', 'Aboisso Ville Plateau'],
-          'Aboisso Centre': ['Aboisso Centre Ville', 'Aboisso Centre Plateau'],
-          'Aboisso Nord': ['Aboisso Nord Ville', 'Aboisso Nord Plateau'],
-          'Aboisso Sud': ['Aboisso Sud Ville', 'Aboisso Sud Plateau']
-        }
-      },
-      'Toulous': {
-        'communes': ['Toulous'],
-        'quartiers': {
-          'Toulous Centre': ['Toulous Centre Ville', 'Toulous Centre Plateau'],
-          'Toulous Nord': ['Toulous Nord Ville', 'Toulous Nord Plateau'],
-          'Toulous Sud': ['Toulous Sud Ville', 'Toulous Sud Plateau'],
-          'Toulous Ouest': ['Toulous Ouest Ville', 'Toulous Ouest Plateau']
-        }
-      },
-      'Zendan': {
-        'communes': ['Zendan'],
-        'quartiers': {
-          'Zendan Ville': ['Zendan Ville Centre', 'Zendan Ville Plateau'],
-          'Zendan Centre': ['Zendan Centre Ville', 'Zendan Centre Plateau'],
-          'Zendan Nord': ['Zendan Nord Ville', 'Zendan Nord Plateau']
-        }
-      },
-      'Guevedou': {
-        'communes': ['Guevedou'],
-        'quartiers': {
-          'Guevedou Ville': ['Guevedou Ville Centre', 'Guevedou Ville Plateau'],
-          'Guevedou Centre': ['Guevedou Centre Ville', 'Guevedou Centre Plateau'],
-          'Guevedou Nord': ['Guevedou Nord Ville', 'Guevedou Nord Plateau']
-        }
-      },
-      'Agnibou': {
-        'communes': ['Agnibou'],
-        'quartiers': {
-          'Agnibou Ville': ['Agnibou Ville Centre', 'Agnibou Ville Plateau'],
-          'Agnibou Centre': ['Agnibou Centre Ville', 'Agnibou Centre Plateau'],
-          'Agnibou Nord': ['Agnibou Nord Ville', 'Agnibou Nord Plateau']
-        }
-      }
-    },
-    'LAGOS': {
-      'Felebi': {
-        'communes': ['Felebi'],
-        'quartiers': {
-          'Felebi Ville': ['Felebi Ville Centre', 'Felebi Ville Plateau'],
-          'Felebi Centre': ['Felebi Centre Ville', 'Felebi Centre Plateau'],
-          'Felebi Nord': ['Felebi Nord Ville', 'Felebi Nord Plateau'],
-          'Felebi Sud': ['Felebi Sud Ville', 'Felebi Sud Plateau']
-        }
-      },
-      'Aroue': {
-        'communes': ['Aroue'],
-        'quartiers': {
-          'Aroue Ville': ['Aroue Ville Centre', 'Aroue Ville Plateau'],
-          'Aroue Centre': ['Aroue Centre Ville', 'Aroue Centre Plateau'],
-          'Aroue Nord': ['Aroue Nord Ville', 'Aroue Nord Plateau']
-        }
-      },
-      'Bouake': {
-        'communes': ['Bouake'],
-        'quartiers': {
-          'Bouake Centre': ['Bouake Centre Ville', 'Bouake Centre Plateau'],
-          'Bouake Nord': ['Bouake Nord Ville', 'Bouake Nord Plateau'],
-          'Bouake Sud': ['Bouake Sud Ville', 'Bouake Sud Plateau'],
-          'Bouake Ouest': ['Bouake Ouest Ville', 'Bouake Ouest Plateau']
-        }
-      },
-      'Sakete': {
-        'communes': ['Sakete'],
-        'quartiers': {
-          'Sakete Ville': ['Sakete Ville Centre', 'Sakete Ville Plateau'],
-          'Sakete Centre': ['Sakete Centre Ville', 'Sakete Centre Plateau'],
-          'Sakete Nord': ['Sakete Nord Ville', 'Sakete Nord Plateau'],
-          'Sakete Sud': ['Sakete Sud Ville', 'Sakete Sud Plateau']
-        }
-      },
-      'Tokobe': {
-        'communes': ['Tokobe'],
-        'quartiers': {
-          'Tokobe Ville': ['Tokobe Ville Centre', 'Tokobe Ville Plateau'],
-          'Tokobe Centre': ['Tokobe Centre Ville', 'Tokobe Centre Plateau'],
-          'Tokobe Nord': ['Tokobe Nord Ville', 'Tokobe Nord Plateau']
-        }
-      }
-    },
-    'SAHEL': {
-      'Felou': {
-        'communes': ['Felou'],
-        'quartiers': {
-          'Felou Ville': ['Felou Ville Centre', 'Felou Ville Plateau'],
-          'Felou Centre': ['Felou Centre Ville', 'Felou Centre Plateau'],
-          'Felou Nord': ['Felou Nord Ville', 'Felou Nord Plateau'],
-          'Felou Sud': ['Felou Sud Ville', 'Felou Sud Plateau']
-        }
-      },
-      'Gbaïmadougou': {
-        'communes': ['Gbaïmadougou'],
-        'quartiers': {
-          'Gbaïmadougou Ville': ['Gbaïmadougou Ville Centre', 'Gbaïmadougou Ville Plateau'],
-          'Gbaïmadougou Centre': ['Gbaïmadougou Centre Ville', 'Gbaïmadougou Centre Plateau'],
-          'Gbaïmadougou Nord': ['Gbaïmadougou Nord Ville', 'Gbaïmadougou Nord Plateau']
-        }
-      },
-      'Kankoron': {
-        'communes': ['Kankoron'],
-        'quartiers': {
-          'Kankoron Ville': ['Kankoron Ville Centre', 'Kankoron Ville Plateau'],
-          'Kankoron Centre': ['Kankoron Centre Ville', 'Kankoron Centre Plateau'],
-          'Kankoron Nord': ['Kankoron Nord Ville', 'Kankoron Nord Plateau']
-        }
-      },
-      'Kounouga': {
-        'communes': ['Kounouga'],
-        'quartiers': {
-          'Kounouga Ville': ['Kounouga Ville Centre', 'Kounouga Ville Plateau'],
-          'Kounouga Centre': ['Kounouga Centre Ville', 'Kounouga Centre Plateau'],
-          'Kounouga Nord': ['Kounouga Nord Ville', 'Kounouga Nord Plateau'],
-          'Kounouga Sud': ['Kounouga Sud Ville', 'Kounouga Sud Plateau']
-        }
-      }
-    },
-    'ATLANTIQUE': {
+    'COMOÉ': {
       'Abengourou': {
-        'communes': ['Abengourou'],
+        'communes': ['Abengourou', 'Agnibilékrou', 'Amoriakro', 'Anouman-Broukro', 'Bétié', 'Béoumi', 'Bocanda', 'Bongouanou', 'Danguira', 'Daoukro', 'Diabo', 'Dimbokro', 'Ettien-Kouakou', 'Kouassi-Kouassikro', 'Lolo', 'M\'Bahiakro', 'M\'Batto', 'N\'Gattakro', 'Niamouéni', 'N\'Zikro', 'Prikro', 'Tanglan', 'Toumodi'],
         'quartiers': {
-          'Abengourou Ville': ['Abengourou Ville Centre', 'Abengourou Ville Plateau'],
-          'Abengourou Centre': ['Abengourou Centre Ville', 'Abengourou Centre Plateau'],
-          'Abengourou Nord': ['Abengourou Nord Ville', 'Abengourou Nord Plateau']
-        }
-      },
-      'Avrange': {
-        'communes': ['Avrange'],
-        'quartiers': {
-          'Avrange Ville': ['Avrange Ville Centre', 'Avrange Ville Plateau'],
-          'Avrange Centre': ['Avrange Centre Ville', 'Avrange Centre Plateau'],
-          'Avrange Nord': ['Avrange Nord Ville', 'Avrange Nord Plateau']
-        }
-      },
-      'Egueleme': {
-        'communes': ['Egueleme'],
-        'quartiers': {
-          'Egueleme Ville': ['Egueleme Ville Centre', 'Egueleme Ville Plateau'],
-          'Egueleme Centre': ['Egueleme Centre Ville', 'Egueleme Centre Plateau'],
-          'Egueleme Nord': ['Egueleme Nord Ville', 'Egueleme Nord Plateau']
-        }
-      },
-      'Kian': {
-        'communes': ['Kian'],
-        'quartiers': {
-          'Kian Ville': ['Kian Ville Centre', 'Kian Ville Plateau'],
-          'Kian Centre': ['Kian Centre Ville', 'Kian Centre Plateau'],
-          'Kian Nord': ['Kian Nord Ville', 'Kian Nord Plateau']
-        }
-      },
-      'Toumodi': {
-        'communes': ['Toumodi'],
-        'quartiers': {
-          'Toumodi Ville': ['Toumodi Ville Centre', 'Toumodi Ville Plateau'],
-          'Toumodi Centre': ['Toumodi Centre Ville', 'Toumodi Centre Plateau'],
-          'Toumodi Nord': ['Toumodi Nord Ville', 'Toumodi Nord Plateau']
-        }
-      }
-    },
-    'CENTRE-SUD': {
-      'Bouake': {
-        'communes': ['Bouake'],
-        'quartiers': {
-          'Bouake Centre': ['Bouake Centre Ville', 'Bouake Centre Plateau'],
-          'Bouake Nord': ['Bouake Nord Ville', 'Bouake Nord Plateau'],
-          'Bouake Sud': ['Bouake Sud Ville', 'Bouake Sud Plateau'],
-          'Bouake Ouest': ['Bouake Ouest Ville', 'Bouake Ouest Plateau', 'Bouake Ouest Kouto'],
-          'Bouake Est': ['Bouake Est Ville', 'Bouake Est Plateau']
-        }
-      },
-      'Sakete': {
-        'communes': ['Sakete'],
-        'quartiers': {
-          'Sakete Ville': ['Sakete Ville Centre', 'Sakete Ville Plateau'],
-          'Sakete Centre': ['Sakete Centre Ville', 'Sakete Centre Plateau'],
-          'Sakete Nord': ['Sakete Nord Ville', 'Sakete Nord Plateau'],
-          'Sakete Sud': ['Sakete Sud Ville', 'Sakete Sud Plateau']
-        }
-      },
-      'Tokobe': {
-        'communes': ['Tokobe'],
-        'quartiers': {
-          'Tokobe Ville': ['Tokobe Ville Centre', 'Tokobe Ville Plateau'],
-          'Tokobe Centre': ['Tokobe Centre Ville', 'Tokobe Centre Plateau'],
-          'Tokobe Nord': ['Tokobe Nord Ville', 'Tokobe Nord Plateau']
-        }
-      },
-      'Atakpame': {
-        'communes': ['Atakpame'],
-        'quartiers': {
-          'Atakpame Ville': ['Atakpame Ville Centre', 'Atakpame Ville Plateau'],
-          'Atakpame Centre': ['Atakpame Centre Ville', 'Atakpame Centre Plateau'],
-          'Atakpame Nord': ['Atakpame Nord Ville', 'Atakpame Nord Plateau']
+          'Abengourou': {
+            'noms': ['Abengourou Centre', 'Abengourou Marché', 'Abengourou Hôpital', 'Abengourou Lycée', 'Abengourou Cathédrale', 'Abengourou Résidentiel', 'Abengourou Zaranou', 'Abengourou N\'Gattakro', 'Abengourou Anziman', 'Abengourou Aguessy'],
+            'sousQuartiers': {
+              'Abengourou Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Abengourou Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Abengourou Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Abengourou Lycée': ['Lycée Technique', 'Lycée Général'],
+              'Abengourou Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Abengourou Zaranou': ['Zaranou 1', 'Zaranou 2'],
+              'Abengourou N\'Gattakro': ['N\'Gattakro 1', 'N\'Gattakro 2'],
+              'Abengourou Anziman': ['Anziman Centre', 'Anziman Résidentiel'],
+              'Abengourou Aguessy': ['Aguessy 1', 'Aguessy 2']
+            }
+          },
+          'Bongouanou': {
+            'noms': ['Bongouanou Centre', 'Bongouanou Marché', 'Bongouanou Hôpital', 'Bongouanou Lycée', 'Bongouanou Cathédrale'],
+            'sousQuartiers': {
+              'Bongouanou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Bongouanou Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bongouanou Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Bongouanou Lycée': ['Lycée Technique'],
+              'Bongouanou Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure']
+            }
+          },
+          'Daoukro': {
+            'noms': ['Daoukro Centre', 'Daoukro Marché', 'Daoukro Hôpital', 'Daoukro Lycée'],
+            'sousQuartiers': {
+              'Daoukro Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Daokkro Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Daoukro Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Daoukro Lycée': ['Lycée Technique']
+            }
+          },
+          'Dimbokro': {
+            'noms': ['Dimbokro Centre', 'Dimbokro Marché', 'Dimbokro Hôpital', 'Dimbokro Lycée', 'Dimbokro Cathédrale'],
+            'sousQuartiers': {
+              'Dimbokro Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Dimbokro Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Dimbokro Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Dimbokro Lycée': ['Lycée Technique'],
+              'Dimbokro Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure']
+            }
+          },
+          'Toumodi': {
+            'noms': ['Toumodi Centre', 'Toumodi Marché', 'Toumodi Hôpital', 'Toumodi Lycée'],
+            'sousQuartiers': {
+              'Toumodi Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Toumodi Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Toumodi Hôpital': ['Centre de Santé', 'Police'],
+              'Toumodi Lycée': ['Lycée Technique']
+            }
+          }
         }
       }
     },
-    'NORTHERN': {
-      'Bouna': {
-        'communes': ['Bouna'],
+    'DENGUELÉ': {
+      'Odienné': {
+        'communes': ['Odienné', 'Bako', 'Bédi-Goazon', 'Borotou-Koro', 'Ganaoni', 'Gbéléban', 'Kaniasso', 'Kouto', 'Madinani', 'Minignan', 'Samatiguila', 'Séguélon', 'Tiémé', 'Touba'],
         'quartiers': {
-          'Bouna Ville': ['Bouna Ville Centre', 'Bouna Ville Plateau'],
-          'Bouna Centre': ['Bouna Centre Ville', 'Bouna Centre Plateau'],
-          'Bouna Nord': ['Bouna Nord Ville', 'Bouna Nord Plateau'],
-          'Bouna Sud': ['Bouna Sud Ville', 'Bouna Sud Plateau']
-        }
-      },
-      'Fada': {
-        'communes': ['Fada'],
-        'quartiers': {
-          'Fada Ville': ['Fada Ville Centre', 'Fada Ville Plateau'],
-          'Fada Centre': ['Fada Centre Ville', 'Fada Centre Plateau'],
-          'Fada Nord': ['Fada Nord Ville', 'Fada Nord Plateau'],
-          'Fada Sud': ['Fada Sud Ville', 'Fada Sud Plateau']
-        }
-      },
-      'Mbour': {
-        'communes': ['Mbour'],
-        'quartiers': {
-          'Mbour Ville': ['Mbour Ville Centre', 'Mbour Ville Plateau'],
-          'Mbour Centre': ['Mbour Centre Ville', 'Mbour Centre Plateau'],
-          'Mbour Nord': ['Mbour Nord Ville', 'Mbour Nord Plateau']
-        }
-      },
-      'Segou': {
-        'communes': ['Segou'],
-        'quartiers': {
-          'Segou Ville': ['Segou Ville Centre', 'Segou Ville Plateau'],
-          'Segou Centre': ['Segou Centre Ville', 'Segou Centre Plateau'],
-          'Segou Nord': ['Segou Nord Ville', 'Segou Nord Plateau']
-        }
-      }
-    },
-    'HIVA': {
-      'Adegle': {
-        'communes': ['Adegle'],
-        'quartiers': {
-          'Adegle Ville': ['Adegle Ville Centre', 'Adegle Ville Plateau'],
-          'Adegle Centre': ['Adegle Centre Ville', 'Adegle Centre Plateau'],
-          'Adegle Nord': ['Adegle Nord Ville', 'Adegle Nord Plateau'],
-          'Adegle Sud': ['Adegle Sud Ville', 'Adegle Sud Plateau']
-        }
-      },
-      'Agnibou': {
-        'communes': ['Agnibou'],
-        'quartiers': {
-          'Agnibou Ville': ['Agnibou Ville Centre', 'Agnibou Ville Plateau'],
-          'Agnibou Centre': ['Agnibou Centre Ville', 'Agnibou Centre Plateau'],
-          'Agnibou Nord': ['Agnibou Nord Ville', 'Agnibou Nord Plateau']
-        }
-      },
-      'Agreneve': {
-        'communes': ['Agreneve'],
-        'quartiers': {
-          'Agreneve Ville': ['Agreneve Ville Centre', 'Agreneve Ville Plateau'],
-          'Agreneve Centre': ['Agreneve Centre Ville', 'Agreneve Centre Plateau'],
-          'Agreneve Nord': ['Agreneve Nord Ville', 'Agreneve Nord Plateau']
+          'Odienné': {
+            'noms': ['Odienné Centre', 'Odienné Marché', 'Odienné Hôpital', 'Odienné Lycée', 'Odienné Mosquée', 'Odienné Résidentiel', 'Odienné Kabadougou', 'Odienné Samatiguila'],
+            'sousQuartiers': {
+              'Odienné Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Odienné Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Odienné Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Odienné Lycée': ['Lycée Technique'],
+              'Odienné Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Odienné Résidentiel': ['Lotissement 1', 'Lotissement 2'],
+              'Odienné Kabadougou': ['Kabadougou 1', 'Kabadougou 2'],
+              'Odienné Samatiguila': ['Samatiguila Centre', 'Samatiguila Résidentiel']
+            }
+          },
+          'Kouto': {
+            'noms': ['Kouto Centre', 'Kouto Marché', 'Kouto Hôpital'],
+            'sousQuartiers': {
+              'Kouto Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Kouto Marché': ['Marché Principal'],
+              'Kouto Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          },
+          'Minignan': {
+            'noms': ['Minignan Centre', 'Minignan Marché', 'Minignan Hôpital'],
+            'sousQuartiers': {
+              'Minignan Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Minignan Marché': ['Marché Principal'],
+              'Minignan Hôpital': ['Centre de Santé', 'Police']
+            }
+          },
+          'Touba': {
+            'noms': ['Touba Centre', 'Touba Marché', 'Touba Mosquée', 'Touba Hôpital'],
+            'sousQuartiers': {
+              'Touba Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Touba Marché': ['Marché Principal'],
+              'Touba Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Touba Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          }
         }
       }
     },
-    'BENIE': {
-      'Abengourou': {
-        'communes': ['Abengourou'],
-        'quartiers': {
-          'Abengourou Ville': ['Abengourou Ville Centre', 'Abengourou Ville Plateau'],
-          'Abengourou Centre': ['Abengourou Centre Ville', 'Abengourou Centre Plateau'],
-          'Abengourou Nord': ['Abengourou Nord Ville', 'Abengourou Nord Plateau']
-        }
-      },
-      'Avrange': {
-        'communes': ['Avrange'],
-        'quartiers': {
-          'Avrange Ville': ['Avrange Ville Centre', 'Avrange Ville Plateau'],
-          'Avrange Centre': ['Avrange Centre Ville', 'Avrange Centre Plateau'],
-          'Avrange Nord': ['Avrange Nord Ville', 'Avrange Nord Plateau']
-        }
-      },
-      'Egueleme': {
-        'communes': ['Egueleme'],
-        'quartiers': {
-          'Egueleme Ville': ['Egueleme Ville Centre', 'Egueleme Ville Plateau'],
-          'Egueleme Centre': ['Egueleme Centre Ville', 'Egueleme Centre Plateau'],
-          'Egueleme Nord': ['Egueleme Nord Ville', 'Egueleme Nord Plateau']
-        }
-      }
-    },
-    'MOUSSAN': {
-      'Agnosse': {
-        'communes': ['Agnosse'],
-        'quartiers': {
-          'Agnosse Ville': ['Agnosse Ville Centre', 'Agnosse Ville Plateau'],
-          'Agnosse Centre': ['Agnosse Centre Ville', 'Agnosse Centre Plateau'],
-          'Agnosse Nord': ['Agnosse Nord Ville', 'Agnosse Nord Plateau']
-        }
-      },
-      'Bougouni': {
-        'communes': ['Bougouni'],
-        'quartiers': {
-          'Bougouni Ville': ['Bougouni Ville Centre', 'Bougouni Ville Plateau'],
-          'Bougouni Centre': ['Bougouni Centre Ville', 'Bougouni Centre Plateau'],
-          'Bougouni Nord': ['Bougouni Nord Ville', 'Bougouni Nord Plateau']
-        }
-      },
+    'GÔH-DJIBOUA': {
       'Gagnoa': {
-        'communes': ['Gagnoa'],
+        'communes': ['Gagnoa', 'Bédiala', 'Dignago', 'Dougroupalé', 'Gboguhé', 'Guibéroua', 'Ouragahio', 'Ouaragahio', 'Séguié', 'Zoukougbeu'],
         'quartiers': {
-          'Gagnoa Ville': ['Gagnoa Ville Centre', 'Gagnoa Ville Plateau'],
-          'Gagnoa Centre': ['Gagnoa Centre Ville', 'Gagnoa Centre Plateau'],
-          'Gagnoa Nord': ['Gagnoa Nord Ville', 'Gagnoa Nord Plateau'],
-          'Gagnoa Sud': ['Gagnoa Sud Ville', 'Gagnoa Sud Plateau']
-        }
-      }
-    },
-    'GOREGE': {
-      'Bassila': {
-        'communes': ['Bassila'],
-        'quartiers': {
-          'Bassila Ville': ['Bassila Ville Centre', 'Bassila Ville Plateau'],
-          'Bassila Centre': ['Bassila Centre Ville', 'Bassila Centre Plateau'],
-          'Bassila Nord': ['Bassila Nord Ville', 'Bassila Nord Plateau']
-        }
-      },
-      'Foulasse': {
-        'communes': ['Foulasse'],
-        'quartiers': {
-          'Foulasse Ville': ['Foulasse Ville Centre', 'Foulasse Ville Plateau'],
-          'Foulasse Centre': ['Foulasse Centre Ville', 'Foulasse Centre Plateau'],
-          'Foulasse Nord': ['Foulasse Nord Ville', 'Foulasse Nord Plateau']
-        }
-      }
-    },
-    'WEDEKORI': {
-      'Dassou': {
-        'communes': ['Dassou'],
-        'quartiers': {
-          'Dassou Ville': ['Dassou Ville Centre', 'Dassou Ville Plateau'],
-          'Dassou Centre': ['Dassou Centre Ville', 'Dassou Centre Plateau'],
-          'Dassou Nord': ['Dassou Nord Ville', 'Dassou Nord Plateau'],
-          'Dassou Sud': ['Dassou Sud Ville', 'Dassou Sud Plateau']
+          'Gagnoa': {
+            'noms': ['Gagnoa Centre', 'Gagnoa Marché', 'Gagnoa Hôpital', 'Gagnoa Lycée', 'Gagnoa Cathédrale', 'Gagnoa Université', 'Gagnoa Résidentiel', 'Gagnoa Bété', 'Gagnoa Sodeci', 'Gagnoa CIE'],
+            'sousQuartiers': {
+              'Gagnoa Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Gagnoa Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Gagnoa Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Gagnoa Lycée': ['Lycée Technique', 'Lycée Général'],
+              'Gagnoa Université': ['Campus Principal', 'Campus Est'],
+              'Gagnoa Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Gagnoa Bété': ['Bété 1', 'Bété 2'],
+              'Gagnoa Sodeci': ['Sodeci', 'Industriel'],
+              'Gagnoa CIE': ['CIE 1', 'CIE 2', 'Logistique']
+            }
+          },
+          'Ouaragahio': {
+            'noms': ['Ouaragahio Centre', 'Ouaragahio Marché', 'Ouaragahio Hôpital'],
+            'sousQuartiers': {
+              'Ouaragahio Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Ouaragahio Marché': ['Marché Principal'],
+              'Ouaragahio Hôpital': ['Hôpital Régional']
+            }
+          }
         }
       },
-      'Gagnoa': {
-        'communes': ['Gagnoa'],
+      'Divo': {
+        'communes': ['Divo', 'Bocanda', 'Fresco', 'Guéyo', 'Hiré', 'Lakota', 'Nébo', 'Zikisso'],
         'quartiers': {
-          'Gagnoa Ville': ['Gagnoa Ville Centre', 'Gagnoa Ville Plateau'],
-          'Gagnoa Centre': ['Gagnoa Centre Ville', 'Gagnoa Centre Plateau'],
-          'Gagnoa Nord': ['Gagnoa Nord Ville', 'Gagnoa Nord Plateau'],
-          'Gagnoa Sud': ['Gagnoa Sud Ville', 'Gagnoa Sud Plateau']
+          'Divo': {
+            'noms': ['Divo Centre', 'Divo Marché', 'Divo Hôpital', 'Divo Lycée', 'Divo Cathédrale', 'Divo Résidentiel', 'Divo Guéyo', 'Divo Hiré'],
+            'sousQuartiers': {
+              'Divo Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Divo Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Divo Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Divo Lycée': ['Lycée Technique'],
+              'Divo Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure'],
+              'Divo Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Divo Guéyo': ['Guéyo 1', 'Guéyo 2'],
+              'Divo Hiré': ['Hiré 1', 'Hiré 2']
+            }
+          },
+          'Fresco': {
+            'noms': ['Fresco Centre', 'Fresco Plage', 'Fresco Port', 'Fresco Marché', 'Fresco Hôpital'],
+            'sousQuartiers': {
+              'Fresco Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Fresco Plage': ['Plage Principale', 'Plage du Nord'],
+              'Fresco Port': ['Port Principal', 'Quai 1', 'Quai 2'],
+              'Fresco Marché': ['Marché Principal'],
+              'Fresco Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          },
+          'Lakota': {
+            'noms': ['Lakota Centre', 'Lakota Marché', 'Lakota Hôpital', 'Lakota Lycée'],
+            'sousQuartiers': {
+              'Lakota Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Lakota Marché': ['Marché Principal'],
+              'Lakota Hôpital': ['Centre de Santé', 'Police'],
+              'Lakota Lycée': ['Lycée Technique']
+            }
+          }
         }
       }
     },
-    'SATURE': {
-      'Bougouni': {
-        'communes': ['Bougouni'],
+    'LACS': {
+      'Yamoussoukro': {
+        'communes': ['Yamoussoukro', 'Attiégouakro', 'Didivi', 'Djékanou', 'Kokumbo', 'Lolobo', 'M\'Batto', 'Ngokro', 'N\'Guessankro', 'Toumodi'],
         'quartiers': {
-          'Bougouni Ville': ['Bougouni Ville Centre', 'Bougouni Ville Plateau'],
-          'Bougouni Centre': ['Bougouni Centre Ville', 'Bougouni Centre Plateau'],
-          'Bougouni Nord': ['Bougouni Nord Ville', 'Bougouni Nord Plateau']
-        }
-      }
-    },
-    'BALEK': {
-      'Sobre': {
-        'communes': ['Sobre'],
-        'quartiers': {
-          'Sobre Ville': ['Sobre Ville Centre', 'Sobre Ville Plateau'],
-          'Sobre Centre': ['Sobre Centre Ville', 'Sobre Centre Plateau'],
-          'Sobre Nord': ['Sobre Nord Ville', 'Sobre Nord Plateau'],
-          'Sobre Sud': ['Sobre Sud Ville', 'Sobre Sud Plateau']
+          'Yamoussoukro': {
+            'noms': ['Yamoussoukro Centre', 'Yamoussoukro Basilique', 'Yamoussoukro Hôtel Président', 'Yamoussoukro Université', 'Yamoussoukro Marché', 'Yamoussoukro Hôpital', 'Yamoussoukro Résidentiel', 'Yamoussoukro Koko', 'Yamoussoukro Dioulakro', 'Yamoussoukro Attiékro'],
+            'sousQuartiers': {
+              'Yamoussoukro Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Yamoussoukro Basilique': ['Basilique Extérieure', 'Basilique Intérieure', 'Chapelle'],
+              'Yamoussoukro Hôtel Président': ['Hôtel Central', 'Hôtel A', 'Hôtel B'],
+              'Yamoussoukro Université': ['Campus Principal', 'Campus Est', 'Campus Ouest'],
+              'Yamoussoukro Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Yamoussoukro Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Yamoussoukro Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Yamoussoukro Koko': ['Koko 1', 'Koko 2', 'Résidentiel'],
+              'Yamoussoukro Dioulakro': ['Dioulakro Centre', 'Dioulakro Résidentiel'],
+              'Yamoussoukro Attiékro': ['Attiékro 1', 'Attiékro 2']
+            }
+          },
+          'Toumodi': {
+            'noms': ['Toumodi Centre', 'Toumodi Marché', 'Toumodi Hôpital', 'Toumodi Lycée'],
+            'sousQuartiers': {
+              'Toumodi Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Toumodi Marché': ['Marché Principal'],
+              'Toumodi Hôpital': ['Centre de Santé', 'Police'],
+              'Toumodi Lycée': ['Lycée Technique']
+            }
+          }
         }
       },
-      'Toumodi': {
-        'communes': ['Toumodi'],
+      'Dimbokro': {
+        'communes': ['Dimbokro', 'Ananda', 'Bocanda', 'Kouassi-Kouassikro', 'M\'Bahiakro', 'N\'Gattakro', 'Prikro', 'Tanglan'],
         'quartiers': {
-          'Toumodi Ville': ['Toumodi Ville Centre', 'Toumodi Ville Plateau'],
-          'Toumodi Centre': ['Toumodi Centre Ville', 'Toumodi Centre Plateau'],
-          'Toumodi Nord': ['Toumodi Nord Ville', 'Toumodi Nord Plateau']
+          'Dimbokro': {
+            'noms': ['Dimbokro Centre', 'Dimbokro Marché', 'Dimbokro Hôpital', 'Dimbokro Lycée', 'Dimbokro Cathédrale', 'Dimbokro N\'Zi', 'Dimbokro Bettié'],
+            'sousQuartiers': {
+              'Dimbokro Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Dimbokro Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Dimbokro Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Dimbokro Lycée': ['Lycée Technique'],
+              'Dimbokro Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure'],
+              'Dimbokro N\'Zi': ['N\'Zi Centre', 'N\'Zi Résidentiel'],
+              'Dimbokro Bettié': ['Bettié Centre', 'Bettié Résidentiel']
+            }
+          }
         }
       }
     },
-    'ZAMI': {
-      'Kouassikro': {
-        'communes': ['Kouassikro'],
+    'LAGUNES': {
+      'Dabou': {
+        'communes': ['Dabou', 'Allaba', 'Bapo', 'Bonoua', 'Désiré', 'Ébimpé', 'Grand-Lahou', 'Kpanda', 'Lopou', 'N\'Gatty', 'Tiebi'],
         'quartiers': {
-          'Kouassikro Ville': ['Kouassikro Ville Centre', 'Kouassikro Ville Plateau'],
-          'Kouassikro Centre': ['Kouassikro Centre Ville', 'Kouassikro Centre Plateau'],
-          'Kouassikro Nord': ['Kouassikro Nord Ville', 'Kouassikro Nord Plateau']
-        }
-      }
-    },
-    'SETTIA': {
-      'Toumodi': {
-        'communes': ['Toumodi'],
-        'quartiers': {
-          'Toumodi Ville': ['Toumodi Ville Centre', 'Toumodi Ville Plateau'],
-          'Toumodi Centre': ['Toumodi Centre Ville', 'Toumodi Centre Plateau'],
-          'Toumodi Nord': ['Toumodi Nord Ville', 'Toumodi Nord Plateau']
+          'Dabou': {
+            'noms': ['Dabou Centre', 'Dabou Marché', 'Dabou Hôpital', 'Dabou Lycée', 'Dabou Cathédrale', 'Dabou Wharf', 'Dabou Lagune'],
+            'sousQuartiers': {
+              'Dabou Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Dabou Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Dabou Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Dabou Lycée': ['Lycée Technique'],
+              'Dabou Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure'],
+              'Dabou Wharf': ['Wharf Principal', 'Quai 1', 'Quai 2'],
+              'Dabou Lagune': ['Lagune Centre', 'Lagune Résidentiel']
+            }
+          },
+          'Grand-Lahou': {
+            'noms': ['Grand-Lahou Centre', 'Grand-Lahou Plage', 'Grand-Lahou Port', 'Grand-Lahou Marché', 'Grand-Lahou Hôpital'],
+            'sousQuartiers': {
+              'Grand-Lahou Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Grand-Lahou Plage': ['Plage Principale', 'Plage du Nord', 'Plage du Sud'],
+              'Grand-Lahou Port': ['Port Principal', 'Quai 1', 'Quai 2'],
+              'Grand-Lahou Marché': ['Marché Principal'],
+              'Grand-Lahou Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          },
+          'Bonoua': {
+            'noms': ['Bonoua Centre', 'Bonoua Marché', 'Bonoua Hôpital', 'Bonoua Lycée'],
+            'sousQuartiers': {
+              'Bonoua Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Bonoua Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bonoua Hôpital': ['Hôpital Régional'],
+              'Bonoua Lycée': ['Lycée Technique']
+            }
+          }
         }
       },
-      'Agnibou': {
-        'communes': ['Agnibou'],
+      'Jacqueville': {
+        'communes': ['Jacqueville', 'Attoutou', 'Brébo', 'Grand-Jack', 'Taboth'],
         'quartiers': {
-          'Agnibou Ville': ['Agnibou Ville Centre', 'Agnibou Ville Plateau'],
-          'Agnibou Centre': ['Agnibou Centre Ville', 'Agnibou Centre Plateau'],
-          'Agnibou Nord': ['Agnibou Nord Ville', 'Agnibou Nord Plateau']
+          'Jacqueville': {
+            'noms': ['Jacqueville Centre', 'Jacqueville Plage', 'Jacqueville Port', 'Jacqueville Marché', 'Jacqueville Hôpital'],
+            'sousQuartiers': {
+              'Jacqueville Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Jacqueville Plage': ['Plage Principale', 'Plage du Nord'],
+              'Jacqueville Port': ['Port Principal', 'Quai 1', 'Quai 2'],
+              'Jacqueville Marché': ['Marché Principal'],
+              'Jacqueville Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          },
+          'Attoutou': {
+            'noms': ['Attoutou Centre', 'Attoutou Résidentiel'],
+            'sousQuartiers': {
+              'Attoutou Centre': ['Centre Ville', 'Police'],
+              'Attoutou Résidentiel': ['Lotissement 1', 'Lotissement 2']
+            }
+          }
+        }
+      }
+    },
+    'MONTAGNES': {
+      'Guiglo': {
+        'communes': ['Guiglo', 'Bédy-Goazon', 'Diboké', 'Gbapleu', 'Guézon', 'Koua', 'Niézon', 'Péhé', 'Zagné'],
+        'quartiers': {
+          'Guiglo': {
+            'noms': ['Guiglo Centre', 'Guiglo Marché', 'Guiglo Hôpital', 'Guiglo Lycée', 'Guiglo Cathédrale', 'Guiglo Cavally', 'Guiglo Résidentiel', 'Guiglo Université', 'Guiglo Zone Industrielle'],
+            'sousQuartiers': {
+              'Guiglo Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Guiglo Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Guiglo Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Guiglo Lycée': ['Lycée Technique'],
+              'Guiglo Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure'],
+              'Guiglo Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Guiglo Université': ['Campus Principal', 'Campus Est'],
+              'Guiglo Zone Industrielle': ['Zone 1', 'Zone 2', 'Zone 3']
+            }
+          }
+        }
+      }
+    },
+    'MATAM': {
+      'Man': {
+        'communes': ['Man', 'Bangolo', 'Biankouma', 'Danané', 'Fakobly', 'Goulaleu', 'Kouibly', 'Logoualé', 'Sangouiné', 'Sipilou', 'Zouan-Hounien'],
+        'quartiers': {
+          'Man': {
+            'noms': ['Man Centre', 'Man Marché', 'Man Hôpital', 'Man Lycée', 'Man Cathédrale', 'Man Université', 'Man Résidentiel', 'Man Tonkpi', 'Man Gbêpleu', 'Man Yapleu', 'Man Zouan-Hounien', 'Man Koundi', 'Man Koubi', 'Man N\'Gouessou', 'Man Bounkou'],
+            'sousQuartiers': {
+              'Man Centre': ['Man PDG', 'Man HCP', 'Man Gendarmerie', 'Man Police', 'Man Hôtel de Ville'],
+              'Man Marché': ['Marché Central', 'Marché Moderne', 'Marché Artisanat'],
+              'Man Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Man Lycée': ['Lycée Technique', 'Lycée Général', 'Lycée Professionnel'],
+              'Man Résidentiel': ['Zone Résidentielle Nord', 'Zone Résidentielle Sud', 'Lotissement Yopougon'],
+              'Man Université': ['Université Félix Houphouët-Boigny', 'Institut Universitaire de Technologie', 'Faculté de Droit']
+            }
+          },
+          'Bangolo': {
+            'noms': ['Bangolo Centre', 'Bangolo Marché', 'Bangolo Hôpital', 'Bangolo Lycée', 'Bangolo Cathédrale', 'Bangolo Résidentiel', 'Bangolo Koundi', 'Bangolo N\'Gouessou', 'Bangolo Bounkou'],
+            'sousQuartiers': {
+              'Bangolo Centre': ['Bangolo Hôpital', 'Bangolo Police', 'Bangolo Mairie'],
+              'Bangolo Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bangolo Hôpital': ['Hôpital Régional de Bangolo'],
+              'Bangolo Résidentiel': ['Quartier Résidentiel 1', 'Quartier Résidentiel 2', 'Lotissement Bangolo'],
+              'Bangolo Koundi': ['Koundi', 'N\'Gouessou', 'Bounkou']
+            }
+          },
+          'Biankouma': {
+            'noms': ['Biankouma Centre', 'Biankouma Marché', 'Biankouma Hôpital', 'Biankouma Résidentiel', 'Biankouma Koundi', 'Biankouma N\'Gouessou'],
+            'sousQuartiers': {
+              'Biankouma Centre': ['Biankouma Police', 'Biankouma Mairie', 'Biankouma Hôpital'],
+              'Biankouma Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Biankouma Hôpital': ['Centre Hospitalier Régional'],
+              'Biankouma Résidentiel': ['Zone Résidentielle 1', 'Zone Résidentielle 2']
+            }
+          },
+          'Danané': {
+            'noms': ['Danané Centre', 'Danané Marché', 'Danané Hôpital', 'Danané Frontière', 'Danané Résidentiel', 'Danané Koundi', 'Danané N\'Gouessou'],
+            'sousQuartiers': {
+              'Danané Centre': ['Danané Police', 'Danané Mairie', 'Danané Hôpital'],
+              'Danané Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Danané Hôpital': ['Centre Hospitalier'],
+              'Danané Résidentiel': ['Zone Résidentielle 1', 'Zone Résidentielle 2'],
+              'Danané Frontière': ['Point de Contrôle', 'Douane']
+            }
+          },
+          'Fakobly': {
+            'noms': ['Fakobly Centre', 'Fakobly Marché', 'Fakobly Hôpital', 'Fakobly Résidentiel', 'Fakobly Koundi', 'Fakobly N\'Gouessou'],
+            'sousQuartiers': {
+              'Fakobly Centre': ['Fakobly Police', 'Fakobly Mairie'],
+              'Fakobly Marché': ['Marché Principal'],
+              'Fakobly Hôpital': ['Centre de Santé'],
+              'Fakobly Résidentiel': ['Lotissement Fakobly 1', 'Lotissement Fakobly 2']
+            }
+          },
+          'Goulaleu': {
+            'noms': ['Goulaleu Centre', 'Goulaleu Marché', 'Goulaleu Hôpital', 'Goulaleu Résidentiel', 'Goulaleu Koundi', 'Goulaleu N\'Gouessou'],
+            'sousQuartiers': {
+              'Goulaleu Centre': ['Goulaleu Police', 'Goulaleu Mairie'],
+              'Goulaleu Marché': ['Marché Principal'],
+              'Goulaleu Hôpital': ['Centre de Santé Rural'],
+              'Goulaleu Résidentiel': ['Zone Résidentielle']
+            }
+          },
+          'Kouibly': {
+            'noms': ['Kouibly Centre', 'Kouibly Marché', 'Kouibly Hôpital', 'Kouibly Résidentiel', 'Kouibly Koundi', 'Kouibly N\'Gouessou'],
+            'sousQuartiers': {
+              'Kouibly Centre': ['Kouibly Police', 'Kouibly Mairie'],
+              'Kouibly Marché': ['Marché Principal'],
+              'Kouibly Hôpital': ['Centre de Santé'],
+              'Kouibly Résidentiel': ['Lotissement Kouibly']
+            }
+          },
+          'Logoualé': {
+            'noms': ['Logoualé Centre', 'Logoualé Marché', 'Logoualé Hôpital', 'Logoualé Résidentiel', 'Logoualé Koundi', 'Logoualé N\'Gouessou'],
+            'sousQuartiers': {
+              'Logoualé Centre': ['Logoualé Police', 'Logoualé Mairie'],
+              'Logoualé Marché': ['Marché Principal'],
+              'Logoualé Hôpital': ['Centre de Santé Régional'],
+              'Logoualé Résidentiel': ['Zone Résidentielle']
+            }
+          },
+          'Sangouiné': {
+            'noms': ['Sangouiné Centre', 'Sangouiné Marché', 'Sangouiné Hôpital', 'Sangouiné Résidentiel', 'Sangouiné Koundi', 'Sangouiné N\'Gouessou'],
+            'sousQuartiers': {
+              'Sangouiné Centre': ['Sangouiné Police', 'Sangouiné Mairie'],
+              'Sangouiné Marché': ['Marché Principal'],
+              'Sangouiné Hôpital': ['Centre de Santé'],
+              'Sangouiné Résidentiel': ['Lotissement Sangouiné']
+            }
+          },
+          'Sipilou': {
+            'noms': ['Sipilou Centre', 'Sipilou Marché', 'Sipilou Hôpital', 'Sipilou Résidentiel', 'Sipilou Koundi', 'Sipilou N\'Gouessou'],
+            'sousQuartiers': {
+              'Sipilou Centre': ['Sipilou Police', 'Sipilou Mairie'],
+              'Sipilou Marché': ['Marché Principal'],
+              'Sipilou Hôpital': ['Centre de Santé'],
+              'Sipilou Résidentiel': ['Zone Résidentielle']
+            }
+          },
+          'Zouan-Hounien': {
+            'noms': ['Zouan-Hounien Centre', 'Zouan-Hounien Marché', 'Zouan-Hounien Hôpital', 'Zouan-Hounien Résidentiel', 'Zouan-Hounien Koundi', 'Zouan-Hounien N\'Gouessou'],
+            'sousQuartiers': {
+              'Zouan-Hounien Centre': ['Zouan-Hounien Police', 'Zouan-Hounien Mairie'],
+              'Zouan-Hounien Marché': ['Marché Principal'],
+              'Zouan-Hounien Hôpital': ['Centre de Santé'],
+              'Zouan-Hounien Résidentiel': ['Lotissement Zouan-Hounien'],
+              'Zouan-Hounien Koundi': ['Koundi', 'N\'Gouessou']
+            }
+          }
+        }
+      }
+    },
+    'SASSANDRA-MARAHOUE': {
+      'Daloa': {
+        'communes': ['Daloa', 'Béhiri', 'Bogouiné', 'Bouaflé', 'Diboké', 'Gadouan', 'Gboguhé', 'Guéhiébly', 'Hiré', 'Issia', 'Kaziba', 'Kétro-Bassam', 'Kouibly', 'Lobakuya', 'Okrouyo', 'Saïoua', 'Vavoua', 'Zambakro', 'Zoukougbeu'],
+        'quartiers': {
+          'Daloa': {
+            'noms': ['Daloa Centre', 'Daloa Marché', 'Daloa Hôpital', 'Daloa Lycée', 'Daloa Cathédrale', 'Daloa Université', 'Daloa Résidentiel', 'Daloa Bété', 'Daloa Lobakuya', 'Daloa Saïoua', 'Daloa Vavoua'],
+            'sousQuartiers': {
+              'Daloa Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Daloa Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Daloa Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Daloa Lycée': ['Lycée Technique'],
+              'Daloa Cathédrale': ['Cathédrale Extérieure', 'Cathédrale Intérieure'],
+              'Daloa Université': ['Campus Principal', 'Campus Est'],
+              'Daloa Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Daloa Bété': ['Bété 1', 'Bété 2'],
+              'Daloa Lobakuya': ['Lobakuya Centre', 'Lobakuya Résidentiel'],
+              'Daloa Saïoua': ['Saïoua 1', 'Saïoua 2'],
+              'Daloa Vavoua': ['Vavoua Centre', 'Vavoua Résidentiel'],
+              'Daloa Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          },
+          'Bouaflé': {
+            'noms': ['Bouaflé Centre', 'Bouaflé Marché', 'Bouaflé Hôpital', 'Bouaflé Lycée', 'Bouaflé Marahoué'],
+            'sousQuartiers': {
+              'Bouaflé Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Bouaflé Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bouaflé Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Bouaflé Lycée': ['Lycée Technique'],
+              'Bouaflé Marahoué': ['Marahoué Centre', 'Marahoué Résidentiel']
+            }
+          },
+          'Issia': {
+            'noms': ['Issia Centre', 'Issia Marché', 'Issia Hôpital', 'Issia Lycée'],
+            'sousQuartiers': {
+              'Issia Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Issia Marché': ['Marché Principal'],
+              'Issia Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Issia Lycée': ['Lycée Technique']
+            }
+          },
+          'Vavoua': {
+            'noms': ['Vavoua Centre', 'Vavoua Marché', 'Vavoua Hôpital', 'Vavoua Lycée'],
+            'sousQuartiers': {
+              'Vavoua Centre': ['Centre Ville', 'Police', 'Mairie'],
+              'Vavoua Marché': ['Marché Principal'],
+              'Vavoua Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Vavoua Lycée': ['Lycée Technique']
+            }
+          }
+        }
+      }
+    },
+    'SAVANES': {
+      'Korhogo': {
+        'communes': ['Korhogo', 'Bonguéra', 'Dikodougou', 'Ferkessédougou', 'Kani', 'Kasséré', 'Kong', 'Koumbala', 'Lataha', 'M\'Bengué', 'Napiéolédougou', 'Niofoin', 'Ouangolodougou', 'Pogo', 'Séguélon', 'Sihala', 'Sirasso', 'Tafiré', 'Tchologo', 'Tiéné', 'Tioroniaradougou'],
+        'quartiers': {
+          'Korhogo': {
+            'noms': ['Korhogo Centre', 'Korhogo Marché', 'Korhogo Hôpital', 'Korhogo Lycée', 'Korhogo Université', 'Korhogo Cathédrale', 'Korhogo Mosquée', 'Korhogo Résidentiel', 'Korhogo Poro', 'Korhogo Senufo', 'Korhogo Tafiré'],
+            'sousQuartiers': {
+              'Korhogo Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Korhogo Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Korhogo Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Korhogo Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Korhogo Poro': ['Poro 1', 'Poro 2', 'Secret'],
+              'Korhogo Senufo': ['Senufo 1', 'Senufo 2', 'Résidentiel'],
+              'Korhogo Tafiré': ['Tafiré 1', 'Tafiré 2', 'Rural']
+            }
+          },
+          'Ferkessédougou': {
+            'noms': ['Ferkessédougou Centre', 'Ferkessédougou Marché', 'Ferkessédougou Hôpital', 'Ferkessédougou Lycée', 'Ferkessédougou Frontière'],
+            'sousQuartiers': {
+              'Ferkessédougou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Ferkessédougou Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Ferkessédougou Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Ferkessédougou Frontière': ['Frontière Est', 'Frontière Ouest']
+            }
+          },
+          'Kong': {
+            'noms': ['Kong Centre', 'Kong Marché', 'Kong Mosquée', 'Kong Historique'],
+            'sousQuartiers': {
+              'Kong Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Kong Marché': ['Marché Principal'],
+              'Kong Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Kong Historique': ['Site Historique']
+            }
+          },
+          'Ouangolodougou': {
+            'noms': ['Ouangolodougou Centre', 'Ouangolodougou Marché', 'Ouangolodougou Frontière'],
+            'sousQuartiers': {
+              'Ouangolodougou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Ouangolodougou Marché': ['Marché Principal'],
+              'Ouangolodougou Frontière': ['Point de Contrôle', 'Douane']
+            }
+          }
+        }
+      }
+    },
+    'VALLÉE-DU-BANDAMA': {
+      'Bouaké': {
+        'communes': ['Bouaké', 'Béoumi', 'Bocanda', 'Botro', 'Brobo', 'Dabakala', 'Didiévi', 'Djébonoua', 'Katiola', 'Kong', 'Kouassi-Kouassikro', 'Lolobo', 'M\'Bahiakro', 'N\'Gattakro', 'Niamouéni', 'N\'Zikro', 'Prikro', 'Sakassou', 'Satama-Sokoro', 'Tanglan', 'Tiéllé', 'Toumodi'],
+        'quartiers': {
+          'Bouaké': {
+            'noms': ['Bouaké Centre', 'Bouaké Marché', 'Bouaké Hôpital', 'Bouaké Lycée', 'Bouaké Université', 'Bouaké Cathédrale', 'Bouaké Mosquée', 'Bouaké Résidentiel', 'Bouaké Commerce', 'Bouaké Aéroport', 'Bouaké Dar-Es-Salam', 'Bouaké N\'Gattakro', 'Bouaké Air France', 'Bouaké Sodeci', 'Bouaké CIE', 'Bouaké Koko', 'Bouaké Kennedy', 'Bouaké Belleville', 'Bouaké Sokoura', 'Bouaké N\'Zi'],
+            'sousQuartiers': {
+              'Bouaké Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Bouaké Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Bouaké Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Bouaké Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Bouaké Commerce': ['Zone Commerce', 'Artisanat'],
+              'Bouaké Aéroport': ['Aéroport Terminal 1', 'Aéroport Terminal 2', 'Parking'],
+              'Bouaké Sodeci': ['Sodeci', 'Industriel'],
+              'Bouaké CIE': ['CIE 1', 'CIE 2', 'Logistique']
+            }
+          },
+          'Béoumi': {
+            'noms': ['Béoumi Centre', 'Béoumi Marché', 'Béoumi Hôpital', 'Béoumi Lycée'],
+            'sousQuartiers': {
+              'Béoumi Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Béoumi Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Béoumi Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Béoumi Lycée': ['Lycée Technique', 'Lycée Général']
+            }
+          },
+          'Katiola': {
+            'noms': ['Katiola Centre', 'Katiola Marché', 'Katiola Hôpital', 'Katiola Lycée', 'Katiola Mosquée'],
+            'sousQuartiers': {
+              'Katiola Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Katiola Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Katiola Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Katiola Mosquée': ['Grande Mosquée', 'Petite Mosquée']
+            }
+          },
+          'Dabakala': {
+            'noms': ['Dabakala Centre', 'Dabakala Marché', 'Dabakala Hôpital'],
+            'sousQuartiers': {
+              'Dabakala Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Dabakala Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Dabakala Hôpital': ['Centre de Santé']
+            }
+          },
+          'Toumodi': {
+            'noms': ['Toumodi Centre', 'Toumodi Marché', 'Toumodi Hôpital', 'Toumodi Lycée'],
+            'sousQuartiers': {
+              'Toumodi Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Toumodi Marché': ['Marché Principal'],
+              'Toumodi Hôpital': ['Centre de Santé'],
+              'Toumodi Lycée': ['Lycée Technique']
+            }
+          },
+          'Sakassou': {
+            'noms': ['Sakassou Centre', 'Sakassou Marché', 'Sakassou Hôpital'],
+            'sousQuartiers': {
+              'Sakassou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Sakassou Marché': ['Marché Principal'],
+              'Sakassou Hôpital': ['Centre de Santé']
+            }
+          }
+        }
+      }
+    },
+    'WORODOUGOU': {
+      'Séguéla': {
+        'communes': ['Séguéla', 'Bakou', 'Bako', 'Bédiala', 'Doukouyo', 'Gbon', 'Guéla', 'Kani', 'Kaniasso', 'Kéïta', 'Kong', 'Kouakro', 'M\'Bahiakro', 'N\'Gattakro', 'Ouassadougou', 'Sifié', 'Sikolo', 'Tahoré', 'Worofla'],
+        'quartiers': {
+          'Séguéla': {
+            'noms': ['Séguéla Centre', 'Séguéla Marché', 'Séguéla Hôpital', 'Séguéla Lycée', 'Séguéla Cathédrale', 'Séguéla Mosquée', 'Séguéla Résidentiel', 'Séguéla Worodougou'],
+            'sousQuartiers': {
+              'Séguéla Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Séguéla Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Séguéla Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Séguéla Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Séguéla Worodougou': ['Sud', 'Nord', 'Est']
+            }
+          },
+          'Kong': {
+            'noms': ['Kong Centre', 'Kong Marché', 'Kong Mosquée', 'Kong Historique'],
+            'sousQuartiers': {
+              'Kong Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Kong Marché': ['Marché Principal'],
+              'Kong Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Kong Historique': ['Site Historique']
+            }
+          }
+        }
+      }
+    },
+    'ZANZAN': {
+      'Bondoukou': {
+        'communes': ['Bondoukou', 'Amanvi', 'Bilimono', 'Bondo', 'Bouna', 'Kouassi-Datékro', 'Koun-Fao', 'N\'Gamou', 'Prikro', 'Saminé', 'Sorobango', 'Tanda', 'Tanglan', 'Téhini', 'Transua'],
+        'quartiers': {
+          'Bondoukou': {
+            'noms': ['Bondoukou Centre', 'Bondoukou Marché', 'Bondoukou Hôpital', 'Bondoukou Lycée', 'Bondoukou Mosquée', 'Bondoukou Cathédrale', 'Bondoukou Résidentiel', 'Bondoukou Gontougo', 'Bondoukou Koulango'],
+            'sousQuartiers': {
+              'Bondoukou Centre': ['Centre Ville', 'Marché Central', 'Hôpital Régional'],
+              'Bondoukou Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bondoukou Hôpital': ['Hôpital Régional', 'Maternité'],
+              'Bondoukou Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Bondoukou Gontougo': ['Gontougo 1', 'Gontougo 2'],
+              'Bondoukou Koulango': ['Koulango Centre', 'Koulango Résidentiel']
+            }
+          },
+          'Bouna': {
+            'noms': ['Bouna Centre', 'Bouna Marché', 'Bouna Hôpital', 'Bouna Mosquée', 'Bouna Parc National'],
+            'sousQuartiers': {
+              'Bouna Centre': ['Centre Ville', 'Hôpital', 'Marché'],
+              'Bouna Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bouna Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Bouna Parc National': ['Entrée N', 'Entrée S', 'Touriste']
+            }
+          },
+          'Tanda': {
+            'noms': ['Tanda Centre', 'Tanda Marché', 'Tanda Hôpital', 'Tanda Frontière'],
+            'sousQuartiers': {
+              'Tanda Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Tanda Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Tanda Frontière': ['Point de Contrôle', 'Douane', 'Inspection']
+            }
+          },
+          'Transua': {
+            'noms': ['Transua Centre', 'Transua Marché', 'Transua Hôpital'],
+            'sousQuartiers': {
+              'Transua Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Transua Marché': ['Marché Principal'],
+              'Transua Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          }
         }
       },
-      'Agreneve': {
-        'communes': ['Agreneve'],
+      'Ferkessédougou': {
+        'communes': ['Ferkessédougou', 'Bonguéra', 'Dikodougou', 'Kani', 'Kasséré', 'Kong', 'Lataha', 'M\'Bengué', 'Napiéolédougou', 'Pogo', 'Séguélon', 'Sihala', 'Sirasso', 'Tafiré', 'Tchologo', 'Tiéné', 'Tioroniaradougou', 'Worofla'],
         'quartiers': {
-          'Agreneve Ville': ['Agreneve Ville Centre', 'Agreneve Ville Plateau'],
-          'Agreneve Centre': ['Agreneve Centre Ville', 'Agreneve Centre Plateau'],
-          'Agreneve Nord': ['Agreneve Nord Ville', 'Agreneve Nord Plateau']
+          'Ferkessédougou': {
+            'noms': ['Ferkessédougou Centre', 'Ferkessédougou Marché', 'Ferkessédougou Hôpital', 'Ferkessédougou Lycée', 'Ferkessédougou Frontière', 'Ferkessédougou Mosquée', 'Ferkessédougou Résidentiel'],
+            'sousQuartiers': {
+              'Ferkessédougou Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Ferkessédougou Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Ferkessédougou Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Ferkessédougou Résidentiel': ['Quartier 1', 'Quartier 2', 'Lotissement'],
+              'Ferkessédougou Frontière': ['Frontière Est', 'Frontière Ouest']
+            }
+          },
+          'Kong': {
+            'noms': ['Kong Centre', 'Kong Marché', 'Kong Mosquée', 'Kong Historique'],
+            'sousQuartiers': {
+              'Kong Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Kong Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Kong Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Kong Historique': ['Site Historique', 'Musée Rapproché']
+            }
+          },
+          'Ouangolodougou': {
+            'noms': ['Ouangolodougou Centre', 'Ouangolodougou Marché', 'Ouangolodougou Frontière'],
+            'sousQuartiers': {
+              'Ouangolodougou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Ouangolodougou Marché': ['Marché Principal'],
+              'Ouangolodougou Frontière': ['Point de Contrôle', 'Douane']
+            }
+          }
+        }
+      }
+    },
+    'ZANZAN': {
+      'Bondoukou': {
+        'communes': ['Bondoukou', 'Amanvi', 'Bilimono', 'Bondo', 'Bouna', 'Kouassi-Datékro', 'Koun-Fao', 'N\'Gamou', 'Prikro', 'Saminé', 'Sorobango', 'Tanda', 'Tanglan', 'Téhini', 'Transua'],
+        'quartiers': {
+          'Bondoukou': {
+            'noms': ['Bondoukou Centre', 'Bondoukou Marché', 'Bondoukou Hôpital', 'Bondoukou Lycée', 'Bondoukou Mosquée', 'Bondoukou Cathédrale', 'Bondoukou Résidentiel', 'Bondoukou Gontougo', 'Bondoukou Koulango'],
+            'sousQuartiers': {
+              'Bondoukou Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Bondoukou Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Bondoukou Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Bondoukou Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Bondoukou Gontougo': ['Gontougo 1', 'Gontougo 2', 'Résidentiel'],
+              'Bondoukou Koulango': ['Koulango Centre', 'Koulango Résidentiel', 'Police']
+            }
+          },
+          'Bouna': {
+            'noms': ['Bouna Centre', 'Bouna Marché', 'Bouna Hôpital', 'Bouna Mosquée', 'Bouna Parc National'],
+            'sousQuartiers': {
+              'Bouna Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Bouna Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Bouna Hôpital': ['Hôpital Régional', 'Centre de Santé'],
+              'Bouna Parc National': ['Entrée N', 'Entrée S', 'Tourisme', 'Sentier 1', 'Sentier 2']
+            }
+          },
+          'Tanda': {
+            'noms': ['Tanda Centre', 'Tanda Marché', 'Tanda Hôpital', 'Tanda Frontière'],
+            'sousQuartiers': {
+              'Tanda Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Tanda Marché': ['Marché Principal', 'Marché Artisanat'],
+              'Tanda Hôpital': ['Centre de Santé', 'Police'],
+              'Tanda Frontière': ['Point de Contrôle', 'Douane', 'Inspection Fiscale']
+            }
+          },
+          'Transua': {
+            'noms': ['Transua Centre', 'Transua Marché', 'Transua Hôpital'],
+            'sousQuartiers': {
+              'Transua Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Transua Marché': ['Marché Principal'],
+              'Transua Hôpital': ['Hôpital Régional', 'Centre de Santé']
+            }
+          }
         }
       },
-      'Atakpame': {
-        'communes': ['Atakpame'],
+      'Ferkessédougou': {
+        'communes': ['Ferkessédougou', 'Bonguéra', 'Dikodougou', 'Kani', 'Kasséré', 'Kong', 'Lataha', 'M\'Bengué', 'Napiéolédougou', 'Pogo', 'Séguélon', 'Sihala', 'Sirasso', 'Tafiré', 'Tchologo', 'Tiéné', 'Tioroniaradougou', 'Worofla'],
         'quartiers': {
-          'Atakpame Ville': ['Atakpame Ville Centre', 'Atakpame Ville Plateau'],
-          'Atakpame Centre': ['Atakpame Centre Ville', 'Atakpame Centre Plateau'],
-          'Atakpame Nord': ['Atakpame Nord Ville', 'Atakpame Nord Plateau']
-        }
-      }
-    },
-    'MTT': {
-      'Kankoron': {
-        'communes': ['Kankoron'],
-        'quartiers': {
-          'Kankoron Ville': ['Kankoron Ville Centre', 'Kankoron Ville Plateau'],
-          'Kankoron Centre': ['Kankoron Centre Ville', 'Kankoron Centre Plateau'],
-          'Kankoron Nord': ['Kankoron Nord Ville', 'Kankoron Nord Plateau']
-        }
-      }
-    },
-    'OUAGADOUGOU': {
-      'Fada': {
-        'communes': ['Fada'],
-        'quartiers': {
-          'Fada Ville': ['Fada Ville Centre', 'Fada Ville Plateau'],
-          'Fada Centre': ['Fada Centre Ville', 'Fada Centre Plateau'],
-          'Fada Nord': ['Fada Nord Ville', 'Fada Nord Plateau'],
-          'Fada Sud': ['Fada Sud Ville', 'Fada Sud Plateau']
-        }
-      }
-    },
-    'ABIDJAN-LOCAL': {
-      'Abidjan': {
-        'communes': ['Abidjan'],
-        'quartiers': {
-          'Plateau': ['Plateau Cité', 'Plateau Est', 'Plateau Ouest', 'Cité Abidjanaise', 'Le Collapse', 'Souacré', 'Kouvali', 'Sobeck'],
-          'Cocody': ['Cocody Rien', 'Cocody Nord', 'Cocody Sud', 'Cocody Est', 'Cocody Ouest', 'Soubré', 'Toumodi', 'Binger', 'Kossi', 'Azo'],
-          'Kouamekro': ['Kouamekro', 'Toumodi', 'Doussou', 'Binger', 'Kossi', 'Azo', 'N\'Dri', 'Kouadio'],
-          'Sassandra': ['Sassandra Centre', 'Sassandra Nord', 'Sassandra Sud'],
-          'Yopougon': ['Yopougon Centre', 'Yopougon Nord', 'Yopougon Sud', 'Yopougon Est', 'Yopougon Ouest', 'Koumassan', 'Agranovi'],
-          'Marcory': ['Marcory Centre', 'Marcory Nord', 'Marcory Sud', 'Marcory Ouest'],
-          'Obora': ['Obora Centre', 'Obora Nord', 'Obora Sud'],
-          'Shore': ['Shore Centre', 'Shore Nord', 'Shore Sud']
+          'Ferkessédougou': {
+            'noms': ['Ferkessédougou Centre', 'Ferkessédougou Marché', 'Ferkessédougou Hôpital', 'Ferkessédougou Lycée', 'Ferkessédougou Frontière', 'Ferkessédougou Mosquée', 'Ferkessédougou Résidentiel'],
+            'sousQuartiers': {
+              'Ferkessédougou Centre': ['Centre Ville', 'Hôpital', 'Police', 'Mairie'],
+              'Ferkessédougou Marché': ['Marché Principal', 'Marché Artisanat', 'Hall de l\'Etat'],
+              'Ferkessédougou Hôpital': ['Hôpital Régional', 'Maternité', 'Centre de Santé'],
+              'Ferkessédougou Résidentiel': ['Lotissement 1', 'Lotissement 2', 'Quartier Indépendant'],
+              'Ferkessédougou Frontière': ['Frontière Est', 'Frontière Ouest']
+            }
+          },
+          'Kong': {
+            'noms': ['Kong Centre', 'Kong Marché', 'Kong Mosquée', 'Kong Historique'],
+            'sousQuartiers': {
+              'Kong Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Kong Marché': ['Marché Principal'],
+              'Kong Mosquée': ['Grande Mosquée', 'Petite Mosquée'],
+              'Kong Historique': ['Site Historique']
+            }
+          },
+          'Ouangolodougou': {
+            'noms': ['Ouangolodougou Centre', 'Ouangolodougou Marché', 'Ouangolodougou Frontière'],
+            'sousQuartiers': {
+              'Ouangolodougou Centre': ['Centre Ville', 'Hôpital', 'Police'],
+              'Ouangolodougou Marché': ['Marché Principal'],
+              'Ouangolodougou Frontière': ['Point de Contrôle', 'Douane']
+            }
+          }
         }
       }
     }
@@ -696,10 +925,67 @@
     Object.entries(towns).flatMap(([town, data]) => ({ town, region, communes: data.communes || [], quartiers: data.quartiers || {} }))
   );
 
-  window.getCommunes = (town) => towns.find(t => t.town === town)?.communes || [];
-  window.getQuartiers = (town) => towns.find(t => t.town === town)?.quartiers || {};
+  const nominatimRegionMap = {
+    'abidjan': 'ABIDJAN', 'agrhymos': 'ABIDJAN', 'bouaké': 'VALLÉE-DU-BANDAMA',
+    'sassandra': 'BAS-SASSANDRA', 'san-pedro': 'BAS-SASSANDRA',
+    'comoe': 'COMOÉ', 'bongouanou': 'COMOÉ', 'abengourou': 'COMOÉ',
+    'odienné': 'DENGUELÉ',
+    'gagnoa': 'GÔH-DJIBOUA', 'divo': 'GÔH-DJIBOUA',
+    'yamoussoukro': 'LACS', 'dimbokro': 'LACS',
+    'jacqueville': 'LAGUNES', 'dabou': 'LAGUNES',
+    'man': 'MATAM', 'guiglo': 'MONTAGNES',
+    'daloa': 'SASSANDRA-MARAHOUE', 'bouaflé': 'SASSANDRA-MARAHOUE',
+    'korhogo': 'SAVANES', 'ferkessedougou': 'SAVANES',
+    'seguela': 'WORODOUGOU',
+    'bondoukou': 'ZANZAN', 'bouna': 'ZANZAN'
+  };
 
-  window.ciGeo = { regions, towns };
+  const regionFromNominatim = (name) => {
+    if (!name) return '';
+    const lower = name.toLowerCase();
+    if (nominatimRegionMap[lower]) return nominatimRegionMap[lower];
+    for (const key of Object.keys(nominatimRegionMap)) {
+      if (lower.includes(key) || key.includes(lower)) return nominatimRegionMap[key];
+    }
+    return name.toUpperCase().replace(/[^A-Z\-]/g, '');
+  };
+
+  window.getCommunes = (town) => towns.find(t => t.town === town)?.communes || [];
+  window.getQuartiers = (town) => {
+    const quartiers = towns.find(t => t.town === town)?.quartiers || {};
+    const result = {};
+    for (const [commune, data] of Object.entries(quartiers)) {
+      if (Array.isArray(data)) {
+        result[commune] = data;
+      } else if (data.noms) {
+        result[commune] = data.noms;
+      }
+    }
+    return result;
+  };
+  window.getSousQuartiers = (town, commune) => {
+    const quartiers = towns.find(t => t.town === town)?.quartiers || {};
+    const data = quartiers[commune];
+    if (data && data.sousQuartiers) {
+      return data.sousQuartiers;
+    }
+    return {};
+  };
+  window.getAllQuartiers = (town) => {
+    const quartiers = towns.find(t => t.town === town)?.quartiers || {};
+    const result = {};
+    for (const [commune, data] of Object.entries(quartiers)) {
+      if (data.noms) {
+        result[commune] = { noms: data.noms, sousQuartiers: data.sousQuartiers || {} };
+      } else if (Array.isArray(data)) {
+        result[commune] = { noms: data, sousQuartiers: {} };
+      }
+    }
+    return result;
+  };
+
+  window.ciGeo = { regions, towns, nominatimRegionMap, regionFromNominatim };
+  window.regionFromNominatim = regionFromNominatim;
 
   window.getGeolocation = function(callback) {
     if (!navigator.geolocation) {

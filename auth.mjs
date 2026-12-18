@@ -44,12 +44,12 @@ async function hashPassword(password,salt=random(16)) {
   return {salt,hash:key.toString('hex')}
 }
 
-export async function createAuth({path,production,agencyName}) {
+export async function createAuth({path,production,agencyName,cloud=false}) {
   const db=new DatabaseSync(path)
   db.exec(`
     PRAGMA busy_timeout=5000;
     PRAGMA foreign_keys=ON;
-    PRAGMA journal_mode=WAL;
+    PRAGMA journal_mode=${cloud ? 'DELETE' : 'WAL'};
     PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS agencies(id INTEGER PRIMARY KEY,name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS used_codes(hash TEXT PRIMARY KEY);
@@ -232,7 +232,8 @@ export async function createAuth({path,production,agencyName}) {
     const id=typeof data.login==='string'?data.login.trim().toLowerCase().slice(0,101):''
     const bucket='login:'+digest(id)
     db.prepare('DELETE FROM limits WHERE until<=?').run(Date.now())
-    reserve('ip:'+digest(req.socket.remoteAddress||'local'),50)
+    const clientIp=(process.env.VERCEL && typeof req.headers['x-forwarded-for']==='string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '') || req.socket?.remoteAddress || 'local'
+    reserve('ip:'+digest(clientIp),50)
     reserve(bucket,8)
     check(running<4,'Serveur occupé, veuillez réessayer.',429)
     const u=byLogin(id)
@@ -278,9 +279,11 @@ export async function createAuth({path,production,agencyName}) {
     const id=login(data.login)
     check(!byLogin(id),'Cet identifiant existe déjà.',409)
     check(Number.isSafeInteger(data.agencyId) && agency(data.agencyId)?.active,'Agence absente ou suspendue.')
+    const nextRole=role(data.role)
+    check(nextRole!=='superadmin','Un seul compte superadmin est autorisé.',409)
     const code=registerCode()
     const result=db.prepare('INSERT INTO users(agencyId,login,name,role,salt,hash,code) VALUES(?,?,?,?,?,?,?)')
-      .run(data.agencyId,id,name(data.name),role(data.role),credentials.salt,credentials.hash,digest(code))
+      .run(data.agencyId,id,name(data.name),nextRole,credentials.salt,credentials.hash,digest(code))
     log(actor,'Création du compte',id)
     return {user:publicUser(user(result.lastInsertRowid)),code}
   }
@@ -322,7 +325,9 @@ export async function createAuth({path,production,agencyName}) {
       changes.push(u.active?'Activation':'Suspension')
     }
     if (Object.hasOwn(data,'role') && data.role!==u.role) {
-      u.role=role(data.role)
+      const nextRole=role(data.role)
+      check(nextRole!=='superadmin','Un seul compte superadmin est autorisé.',409)
+      u.role=nextRole
       changes.push('Rôle '+u.role)
     }
     if (Object.hasOwn(data,'name')) {
@@ -374,28 +379,34 @@ export async function createAuth({path,production,agencyName}) {
     const id=Number(match[2]||0)
     check(Number.isSafeInteger(id),'Identifiant invalide.')
     check(method===(id?'PUT':'POST'),'Méthode non autorisée.',405)
-    if (match[1]==='agencies') return write(()=>{
-      if (!id) {
+    if (match[1]==='agencies') {
+      if (!id) return write(()=>{
         keys(data,['name'])
         const label=name(data.name)
         const result=db.prepare('INSERT INTO agencies(name) VALUES(?)').run(label)
         platform.register(result.lastInsertRowid)
         log(actor,'Création de l’agence',label)
         return agency(result.lastInsertRowid)
-      }
+      })
       keys(data,['active'])
       check(agency(id),'Agence introuvable.',404)
       check(id!==1,'Agence principale protégée.',409)
       const active=bool(data.active)
-      db.prepare('UPDATE agencies SET active=? WHERE id=?').run(active,id)
-      if (!active) {
-        db.prepare('UPDATE users SET version=version+1 WHERE agencyId=?').run(id)
-        db.prepare('DELETE FROM sessions WHERE userId IN (SELECT id FROM users WHERE agencyId=?)').run(id)
+      if (active && db.prepare('SELECT 1 FROM agence_suspendre WHERE agencyId=?').get(id)) {
+        platform.unsuspendAgency(actor,id)
+        return agency(id)
       }
-      const result=agency(id)
-      log(actor,active?'Réactivation de l’agence':'Suspension de l’agence',result.name)
-      return result
-    })
+      return write(()=>{
+        db.prepare('UPDATE agencies SET active=? WHERE id=?').run(active,id)
+        if (!active) {
+          db.prepare('UPDATE users SET version=version+1 WHERE agencyId=?').run(id)
+          db.prepare('DELETE FROM sessions WHERE userId IN (SELECT id FROM users WHERE agencyId=?)').run(id)
+        }
+        const result=agency(id)
+        log(actor,active?'Réactivation de l’agence':'Suspension de l’agence',result.name)
+        return result
+      })
+    }
     const credentials=!id || Object.hasOwn(data,'password') ? await hashPassword(data.password) : null
     return write(()=>{
       // Recheck the actor after asynchronous password derivation.
@@ -405,7 +416,7 @@ export async function createAuth({path,production,agencyName}) {
   }
   const unbound=()=>db.prepare('SELECT agencyId FROM agency_keys WHERE initialized=-1').all()
   const unused=id=>db.prepare('UPDATE agency_keys SET initialized=0 WHERE agencyId=? AND initialized=-1').run(id)
-  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark}
+  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

@@ -30,9 +30,22 @@ scripts/*.mjs
 
 # Android
 android/
+mobile/
 
-# Configuration CI/CD
+# Configuration CI/CD & packaging hors serverless
 .github/workflows/
+out/
+packaging/
+desktop/
+Dockerfile
+docker-compose.yml
+.dockerignore
+nul
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+CHANGELOG.md
+*.md
 
 # Fichiers temporaires
 *.tmp

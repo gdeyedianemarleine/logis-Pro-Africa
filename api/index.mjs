@@ -30,8 +30,13 @@ export async function dispatch(req,res,storage={get,put,head}){
  res.setHeader('X-ImmoVia-Sync','poll')
  function fail(status,error){res.statusCode=status;res.end(JSON.stringify({error}))}
  if(process.env.NODE_ENV!=='production'||!process.env.VAULT_KEY||!process.env.MFA_KEY||!process.env.BLOB_READ_WRITE_TOKEN)return fail(503,'Configuration privée incomplète.')
+ if(!/^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY)||!/^[a-f0-9]{64}$/i.test(process.env.MFA_KEY))return fail(503,'Clés cryptographiques invalides (64 caractères hexadécimaux requis).')
  const url=new URL(req.url,'https://localhost')
- if(url.pathname==='/api/index'||url.pathname==='/api')url.pathname='/api/'+(url.searchParams.get('route')||'')
+ if(url.pathname==='/api/index'||url.pathname==='/api/index.mjs'||url.pathname==='/api'){
+  const route=(url.searchParams.get('route')||'').replace(/^\/+/,'')
+  url.searchParams.delete('route')
+  url.pathname='/api/'+route
+ }
  if(!url.pathname.startsWith('/api/')||url.pathname==='/api/events')return fail(404,'Route inconnue.')
  if(req.method==='GET'&&url.pathname==='/api/health')return res.end(JSON.stringify({ok:true,status:'healthy',mode:'production'}))
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
@@ -46,7 +51,7 @@ export async function dispatch(req,res,storage={get,put,head}){
   if(prior&&!saved)return fail(409,'État indisponible. Réessayez.')
   if(saved&&!saved.blob?.etag)throw Error('Missing ETag')
   if(!saved&&req.method==='GET'&&url.pathname==='/api/auth/me')return res.end(JSON.stringify({user:null,demo:false}))
-  if(!saved&&url.pathname!=='/api/auth/login')return fail(401,'Authentification requise.')
+  if(!saved&&!['/api/auth/login','/api/contact','/api/signup','/api/webhook/paystack'].includes(url.pathname))return fail(401,'Authentification requise.')
   dir=await mkdtemp(join(tmpdir(),'immovia-'))
   if(saved){
    const files=open(Buffer.from(await new Response(saved.stream).arrayBuffer()),key)
@@ -72,7 +77,7 @@ export async function dispatch(req,res,storage={get,put,head}){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')
     files[name]=(await readFile(join(dir,name))).toString('base64')
    }
-   await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:prior?.etag||saved.blob.etag.replace(/^"|"$/g,'')}:{})})
+   await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:(prior?.etag||saved.blob.etag).replace(/^"|"$/g,'')}:{})})
   }
   for(const [k,v] of headers)res.setHeader(k,v)
   res.statusCode=response.statusCode

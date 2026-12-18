@@ -278,12 +278,12 @@ export class FinancialStatements {
     }
 
     for (const [code, { balance }] of Object.entries(balances)) {
-      if (code.startsWith('1')) {
-        assets.current += balance
-      } else if (code.startsWith('11')) {
+      if (code.startsWith('11')) {
         assets.fixed += balance
       } else if (code.startsWith('12')) {
         assets.financial += balance
+      } else if (code.startsWith('1')) {
+        assets.current += balance
       } else if (code.startsWith('2')) {
         liabilities.capital += balance
       } else if (code.startsWith('3')) {
@@ -345,7 +345,7 @@ export function validateDate(dateStr) {
     return { valid: false, error: 'Format date invalide (YYYY-MM-DD)' }
   }
   const date = new Date(dateStr)
-  if (isNaN(date.getTime())) {
+  if (isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateStr) {
     return { valid: false, error: 'Date invalide' }
   }
   return { valid: true, date: dateStr }

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { parseMrz, parseIdText, sanitizeScannerConfig, publicScannerConfig } from './scanner-service.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { parseMrz, parseIdText, sanitizeScannerConfig, publicScannerConfig, createScannerSessionManager } from './scanner-service.mjs'
 import { application } from './server.mjs'
 
 test('parseMrz : extrait correctement une CNI biométrique ivoirienne (ICAO TD1)', () => {
@@ -157,7 +158,15 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
     assert.equal(up.data.extracted.fields.firstName, 'Aya Nadege')
     assert.equal(up.data.extracted.fields.birthDate, '1992-08-15')
 
-    // 7. Le PC Desktop récupère le scan reçu via polling
+    // 7. Une seconde tentative d'upload sur le même QR Code est refusée (usage unique, 409)
+    const replayUp = await req('POST', '/api/scanner/pair/' + sess.data.pin + '/upload', {
+      category: 'id_card',
+      mrzText: mrz,
+      rawText: mrz
+    }, false)
+    assert.equal(replayUp.status, 409)
+
+    // 8. Le PC Desktop récupère le scan reçu via polling
     const polled = await req('GET', '/api/scanner/sessions/' + sess.data.token)
     assert.equal(polled.status, 200)
     assert.equal(polled.data.status, 'received')
@@ -170,7 +179,34 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
 
     const del = await req('DELETE', '/api/scanner/scans/' + up.data.scanId, {})
     assert.equal(del.status, 200)
+
+    // 9. Tolérance aux slashs finaux sur /api/scanner/config/
+    const cfgSlash = await req('GET', '/api/scanner/config/')
+    assert.equal(cfgSlash.status, 200)
   } finally {
     app.close()
+  }
+})
+
+test('createScannerSessionManager : persistance SQLite inter-requêtes', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    const m1 = createScannerSessionManager(db)
+    const created = m1.createSession({ agencyId: 1, userId: 2, actor: 'Aminata', category: 'id_card' })
+    const m2 = createScannerSessionManager(db)
+    const resolved = m2.resolveSession(created.pin)
+    assert.ok(resolved)
+    assert.equal(resolved.token, created.token)
+    assert.equal(resolved.status, 'waiting')
+    m2.completeSession(created.token, { scanId: 7, extracted: { fields: { lastName: 'KONE' } } })
+    const m3 = createScannerSessionManager(db)
+    const done = m3.resolveSession(created.token)
+    assert.equal(done.status, 'received')
+    assert.equal(done.result.scanId, 7)
+
+    const sanitized = sanitizeScannerConfig({ aiModel: '../evil' })
+    assert.equal(sanitized.aiModel, 'gemini-2.5-flash')
+  } finally {
+    db.close()
   }
 })

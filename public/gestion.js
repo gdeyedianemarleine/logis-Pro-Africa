@@ -271,31 +271,53 @@
     }
     if(r==='properties'||r==='developments') {
       form.querySelectorAll('[data-region]').forEach(el=>{
-        el.onchange=e=>{
-          const key=e.target.dataset.region;
-          const region = e.target.value;
-          const town = form.querySelector('[data-town="'+key+'"]');
-          const commune = form.querySelector('[data-commune="'+key+'"]');
-          const towns = region ? (window.ciGeo?.regions?.[region] || {}) : {};
-          const townList = Object.keys(towns);
-          town.innerHTML = `<option value="">Ville…</option>${townList.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
-          town.disabled = townList.length===0;
-          commune.innerHTML = '<option value="">Commune…</option>';
-          commune.disabled = true;
-          form.querySelector('[name="'+key+'"]').value = '';
-        };
-        el.onchange();
+        const key=el.dataset.region
+        const town = form.querySelector('[data-town="'+key+'"]')
+        const commune = form.querySelector('[data-commune="'+key+'"]')
+        const hiddenInput = form.querySelector('[name="'+key+'"]')
+        const fillTowns = (region, keepValue) => {
+          const towns = region ? (window.ciGeo?.regions?.[region] || {}) : {}
+          const townList = Object.keys(towns)
+          town.innerHTML = `<option value="">Ville…</option>${townList.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}`
+          town.disabled = townList.length===0
+          commune.innerHTML = '<option value="">Commune…</option>'
+          commune.disabled = true
+          if (!keepValue) hiddenInput.value = ''
+        }
+        el.onchange=e=>{ fillTowns(e.target.value, false) }
+        const savedCity = hiddenInput.value.trim()
+        let matched = false
+        if (savedCity && window.ciGeo?.regions) {
+          outer: for (const [regName, townsObj] of Object.entries(window.ciGeo.regions)) {
+            for (const [townName, townData] of Object.entries(townsObj || {})) {
+              const commList = townData?.quartiers ? Object.keys(townData.quartiers) : (townData?.communes || [])
+              if (townName === savedCity || commList.includes(savedCity)) {
+                el.value = regName
+                fillTowns(regName, true)
+                town.value = townName
+                town.disabled = false
+                commune.innerHTML = `<option value="">Commune…</option>${commList.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}`
+                commune.disabled = commList.length===0
+                if (commList.includes(savedCity)) commune.value = savedCity
+                matched = true
+                break outer
+              }
+            }
+          }
+        }
+        if (!matched) fillTowns(el.value, Boolean(savedCity))
       });
       form.querySelectorAll('[data-town]').forEach(el=>{
         el.onchange=e=>{
           const key=e.target.dataset.town; const commune = form.querySelector('[data-commune="'+key+'"]');
           const selected = el.value;
           const region = form.querySelector('[data-region="'+key+'"]').value;
-          const quartiers = window.ciGeo?.regions?.[region]?.[selected]?.quartiers;
-          const commList = quartiers ? Object.keys(quartiers) : [];
+          const townData = window.ciGeo?.regions?.[region]?.[selected];
+          const commList = townData?.quartiers ? Object.keys(townData.quartiers) : (townData?.communes || []);
           commune.innerHTML = `<option value="">Commune…</option>${commList.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
           commune.disabled = commList.length===0;
-          form.querySelector('[name="'+key+'"]').value = commune.value = '';
+          form.querySelector('[name="'+key+'"]').value = selected || '';
+          commune.value = '';
         };
       });
       form.querySelectorAll('[data-commune]').forEach(el=>{

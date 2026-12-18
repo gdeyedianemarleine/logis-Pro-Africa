@@ -322,9 +322,19 @@ function getBlobBucket(agencyId) {
 }
 
 function formatBackupKey(date, type = 'full', increment = null) {
-  const d = new Date(date).toISOString().split('T')[0]
+  const iso = new Date(date).toISOString()
+  const d = iso.slice(0, 10)
+  const time = iso.slice(11, 19).replace(/:/g, '')
   const suffix = increment ? `-${increment}` : ''
-  return `${d}/${type}${suffix}.json`
+  return `${d}/${type}-${time}${suffix}.json`
+}
+
+function assertSafeBackupKey(key) {
+  check(
+    typeof key === 'string' && key.length > 0 && !key.includes('..') && /^[a-zA-Z0-9._/-]+$/.test(key) && !key.startsWith('/'),
+    'Clé de sauvegarde invalide.',
+    400
+  )
 }
 
 function requireBlobToken() {
@@ -602,12 +612,13 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     return { agencyId, bucket, configured: true, backups, total: backups.length }
   }
 
-  async function restoreBackup(keyOrDate, { passphrase, mode = 'replace' } = {}) {
+  async function restoreBackup(keyOrDate, { passphrase, mode = 'replace', actor = 'Système' } = {}) {
     requireBlobToken()
     const raw = String(keyOrDate || '').trim()
     check(raw.length > 0, 'Clé ou date de sauvegarde requise.', 400)
     const bucket = getBlobBucket(agencyId)
     const cleanKey = stripBucketPrefix(bucket, raw)
+    assertSafeBackupKey(cleanKey)
     let targetDate = null
     if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
       targetDate = raw.slice(0, 10)
@@ -634,7 +645,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       fail('Échec de la lecture de la sauvegarde', 500)
     }
     const parsed = JSON.parse(await new Response(saved.stream).text())
-    return restoreSnapshot(parsed, { mode, passphrase, actor: 'Système' })
+    return restoreSnapshot(parsed, { mode, passphrase, actor })
   }
 
   async function deleteBackup(backupKey) {
@@ -643,6 +654,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     check(raw.length > 0, 'Clé de sauvegarde requise.', 400)
     const bucket = getBlobBucket(agencyId)
     const cleanKey = stripBucketPrefix(bucket, raw)
+    assertSafeBackupKey(cleanKey)
     const { del } = await import('@vercel/blob')
     await del(`${bucket}/${cleanKey}`)
     return { ok: true, agencyId, deletedKey: cleanKey }

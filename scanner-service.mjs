@@ -6,6 +6,7 @@
 // 4. Appairage sécurisé temporaire Smartphone (Android / iOS) <-> PC Desktop
 
 import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
 
 export const DEFAULT_SCANNER_CONFIG = Object.freeze({
   enabled: true,
@@ -35,16 +36,17 @@ export function sanitizeScannerConfig(input = {}, current = {}) {
   const defaultFreellmapiPort = process.env.FREELLMAPI_PORT ? Number(process.env.FREELLMAPI_PORT) : 9090
   const localAiEnabled = process.env.LOCAL_AI_ENABLED === 'true'
   const defaultOcrMode = localAiEnabled ? 'freellmapi' : 'auto'
+  const fallbackOcrMode = OCR_MODES.includes(base.ocrMode) ? base.ocrMode : defaultOcrMode
   const out = {
     enabled: input.enabled !== undefined ? Boolean(input.enabled) : Boolean(base.enabled),
-    ocrMode: OCR_MODES.includes(input.ocrMode) ? input.ocrMode : defaultOcrMode,
+    ocrMode: OCR_MODES.includes(input.ocrMode) ? input.ocrMode : fallbackOcrMode,
     maxPhotoKb: Math.min(4096, Math.max(256, Math.round(Number(input.maxPhotoKb ?? base.maxPhotoKb) || 1500))),
     autoPrefill: input.autoPrefill !== undefined ? Boolean(input.autoPrefill) : Boolean(base.autoPrefill),
     allowMobileTerminal: input.allowMobileTerminal !== undefined ? Boolean(input.allowMobileTerminal) : Boolean(base.allowMobileTerminal),
     sessionTtlMinutes: Math.min(60, Math.max(3, Math.round(Number(input.sessionTtlMinutes ?? base.sessionTtlMinutes) || 15))),
     defaultDocumentQuality: Math.min(0.95, Math.max(0.5, Number(input.defaultDocumentQuality ?? base.defaultDocumentQuality) || 0.85)),
     keepOriginalImage: input.keepOriginalImage !== undefined ? Boolean(input.keepOriginalImage) : Boolean(base.keepOriginalImage),
-    aiModel: typeof input.aiModel === 'string' && /^[a-z0-9._-]{3,60}$/i.test(input.aiModel.trim())
+    aiModel: typeof input.aiModel === 'string' && !input.aiModel.includes('..') && /^[a-z0-9._-]{3,60}$/i.test(input.aiModel.trim())
       ? input.aiModel.trim()
       : (localAiEnabled ? 'llava:latest' : (base.aiModel || 'gemini-2.5-flash')),
     customApiKey: current.customApiKey || '',
@@ -258,7 +260,11 @@ export async function extractWithTesseract(imageDataUrl) {
   const mod = await import('tesseract.js')
   const createWorker = mod.createWorker || mod.default?.createWorker
   if (typeof createWorker !== 'function') throw Error('Module tesseract.js indisponible.')
-  const worker = await createWorker('fra+eng', 1, { logger: () => {} })
+  const worker = await createWorker('fra+eng', 1, {
+    logger: () => {},
+    cachePath: tmpdir(),
+    cacheMethod: 'write'
+  })
   try {
     const { data } = await worker.recognize(buffer)
     return {
@@ -487,12 +493,58 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
 /**
  * Gestionnaire de sessions d'appairage temporaire Smartphone (Android/iOS) <-> Desktop.
  */
-export function createScannerSessionManager() {
+export function createScannerSessionManager(db = null) {
   const byToken = new Map()
   const byPin = new Map()
 
+  if (db) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS scanner_sessions (
+        token TEXT PRIMARY KEY,
+        pin TEXT UNIQUE NOT NULL,
+        agencyId INTEGER NOT NULL,
+        userId INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        category TEXT NOT NULL,
+        target TEXT NOT NULL,
+        status TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        expiresAt INTEGER NOT NULL,
+        receivedAt TEXT,
+        result TEXT
+      );
+      CREATE INDEX IF NOT EXISTS scanner_sessions_pin ON scanner_sessions(pin);
+      CREATE INDEX IF NOT EXISTS scanner_sessions_exp ON scanner_sessions(expiresAt);
+    `)
+  }
+
+  function hydrate(row) {
+    if (!row) return null
+    let result = null
+    if (row.result) {
+      try { result = JSON.parse(row.result) } catch {}
+    }
+    return {
+      token: row.token,
+      pin: row.pin,
+      agencyId: row.agencyId,
+      userId: row.userId,
+      actor: row.actor,
+      category: row.category,
+      target: row.target,
+      status: row.status,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      receivedAt: row.receivedAt || undefined,
+      result
+    }
+  }
+
   function cleanup() {
     const now = Date.now()
+    if (db) {
+      db.prepare('DELETE FROM scanner_sessions WHERE expiresAt <= ?').run(now)
+    }
     for (const [token, s] of byToken) {
       if (s.expiresAt <= now) {
         byToken.delete(token)
@@ -509,11 +561,17 @@ export function createScannerSessionManager() {
     return pin
   }
 
+  function pinTaken(pin) {
+    if (byPin.has(pin)) return true
+    if (db) return Boolean(db.prepare('SELECT 1 FROM scanner_sessions WHERE pin = ?').get(pin))
+    return false
+  }
+
   function createSession({ agencyId, userId, actor, category = 'id_card', ttlMinutes = 15, target = 'wizard' }) {
     cleanup()
     const token = randomBytes(20).toString('hex')
     let pin = generatePin()
-    while (byPin.has(pin)) pin = generatePin()
+    while (pinTaken(pin)) pin = generatePin()
     const now = Date.now()
     const session = {
       token,
@@ -528,6 +586,16 @@ export function createScannerSessionManager() {
       expiresAt: now + Math.max(3, Math.min(60, ttlMinutes)) * 60 * 1000,
       result: null
     }
+    if (db) {
+      db.prepare(`
+        INSERT INTO scanner_sessions(token, pin, agencyId, userId, actor, category, target, status, createdAt, expiresAt, receivedAt, result)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+      `).run(
+        session.token, session.pin, session.agencyId, session.userId,
+        session.actor, session.category, session.target, session.status,
+        session.createdAt, session.expiresAt
+      )
+    }
     byToken.set(token, session)
     byPin.set(pin, session)
     return session
@@ -537,6 +605,10 @@ export function createScannerSessionManager() {
     cleanup()
     const key = String(tokenOrPin || '').trim()
     if (!key) return null
+    if (db) {
+      const row = db.prepare('SELECT * FROM scanner_sessions WHERE token = ? OR pin = ?').get(key, key.toUpperCase())
+      return hydrate(row)
+    }
     return byToken.get(key) || byPin.get(key.toUpperCase()) || null
   }
 
@@ -546,6 +618,12 @@ export function createScannerSessionManager() {
     s.status = 'received'
     s.receivedAt = new Date().toISOString()
     s.result = payload
+    if (db) {
+      db.prepare('UPDATE scanner_sessions SET status = ?, receivedAt = ?, result = ? WHERE token = ?')
+        .run(s.status, s.receivedAt, JSON.stringify(payload ?? null), s.token)
+    }
+    byToken.set(s.token, s)
+    byPin.set(s.pin, s)
     return s
   }
 

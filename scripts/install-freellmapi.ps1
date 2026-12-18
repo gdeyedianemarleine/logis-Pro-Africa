@@ -74,8 +74,8 @@ function Install-freLLMAPI {
     Write-Info "Verifying SHA256 checksum..."
     $ActualSha256 = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLower()
     if ($ActualSha256 -ne $ExpectedSha256) {
-        Write-Warn "Checksum mismatch! Expected: $ExpectedSha256, Got: $ActualSha256"
-        Write-Warn "Continuing anyway (checksum file may be outdated)..."
+        Remove-Item -Path $ZipPath -Force -ErrorAction SilentlyContinue
+        throw "Checksum mismatch! Expected: $ExpectedSha256, Got: $ActualSha256"
     }
 
     Write-Info "Extracting freeLLMAPI..."
@@ -216,8 +216,8 @@ try {
 
     # Write environment variable for the application to detect freeLLMAPI
     $EnvFile = Join-Path $env:LOCALAPPDATA 'LogisProAfrica\freeLLMAPI.env'
-    "FRELLMAPI_PATH=$InstallDir" | Out-File -FilePath $EnvFile -Encoding UTF8 -Force
-    "FRELLMAPI_PORT=$Port" | Out-File -FilePath $EnvFile -Encoding UTF8 -Append -Force
+    "FREELLMAPI_PATH=$InstallDir" | Out-File -FilePath $EnvFile -Encoding UTF8 -Force
+    "FREELLMAPI_PORT=$Port" | Out-File -FilePath $EnvFile -Encoding UTF8 -Append -Force
 
     # Register auto-start if requested
     if ($AutoStart) {

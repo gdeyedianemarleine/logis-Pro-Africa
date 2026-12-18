@@ -74,7 +74,7 @@ export function validateLogis(kind, row, old, { get, list, check, actor }) {
     const totalReceipts = expectedCash + totalMobileMoney + totalBank
     const totalExpenses = dayExpenses.reduce((s, e) => s + e.amount, 0)
     const cashExpenses = dayExpenses
-      .filter(e => !e.paymentMethod || e.paymentMethod === 'Espèces')
+      .filter(e => (!e.method || e.method === 'Espèces'))
       .reduce((s, e) => s + e.amount, 0)
 
     row.cashier = old?.cashier || row.cashier || actor

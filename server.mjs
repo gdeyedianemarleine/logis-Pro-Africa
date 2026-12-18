@@ -96,40 +96,58 @@ const F = { read: 1, write: 1, del: 1 }
 const rolePermissions = {
   superadmin: Object.fromEntries([...kinds, ...adminKinds].map(k => [k, F])),
   manager: Object.fromEntries([...kinds, ...adminKinds].map(k => [k, F])),
-  agent: Object.assign(Object.fromEntries(kinds.map(k => [k, W])), { agency: R, reconciliations: N, payouts: N, cashboxes: R }),
-  viewer: Object.assign(Object.fromEntries(kinds.map(k => [k, R])), { reconciliations: N, payouts: N }),
+  agent: Object.assign(
+    Object.fromEntries(adminKinds.map(k => [k, N])),
+    Object.fromEntries(kinds.map(k => [k, W])),
+    { agency: R, reconciliations: N, payouts: N, cashboxes: R }
+  ),
+  viewer: Object.assign(
+    Object.fromEntries(adminKinds.map(k => [k, N])),
+    Object.fromEntries(kinds.map(k => [k, R])),
+    { reconciliations: N, payouts: N }
+  ),
   comptable: (function() {
-    const base = Object.fromEntries(kinds.map(k => [k, R]))
+    const base = Object.assign(
+      Object.fromEntries(adminKinds.map(k => [k, N])),
+      Object.fromEntries(kinds.map(k => [k, R]))
+    )
     for (const k of ['payments', 'reconciliations', 'payouts', 'cashboxes', 'recoveries']) base[k] = W
     base['expenses'] = F
     base['agency'] = R
     base['mandates'] = R
-    base['properties'] = Object.assign({}, W, { del: 0 })
     base['accounting'] = R
     base['finance'] = W
     base['audit'] = R
     return base
   })(),
   caisse: (function() {
-    const base = Object.fromEntries(kinds.map(k => [k, R]))
+    const base = Object.assign(
+      Object.fromEntries(adminKinds.map(k => [k, N])),
+      Object.fromEntries(kinds.map(k => [k, R]))
+    )
     const writeKinds = ['payments', 'deposits', 'settlements', 'returns', 'expenses', 'cashboxes']
     for (const k of kinds) if (writeKinds.includes(k)) base[k] = W
     base['agency'] = R
     base['mandates'] = R
     base['reconciliations'] = N
     base['payouts'] = N
-    base['properties'] = Object.assign({}, W, { del: 0 })
     return base
   })(),
   juriste: (function() {
-    const base = Object.fromEntries(kinds.map(k => [k, R]))
+    const base = Object.assign(
+      Object.fromEntries(adminKinds.map(k => [k, N])),
+      Object.fromEntries(kinds.map(k => [k, R]))
+    )
     for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
   })(),
   foncier: (function() {
-    const base = Object.fromEntries(kinds.map(k => [k, R]))
+    const base = Object.assign(
+      Object.fromEntries(adminKinds.map(k => [k, N])),
+      Object.fromEntries(kinds.map(k => [k, R]))
+    )
     for (const k of ['properties', 'lots', 'developments', 'mandates']) base[k] = F
     for (const k of ['contacts', 'leases']) base[k] = W
     base['reconciliations'] = N
@@ -137,7 +155,10 @@ const rolePermissions = {
     return base
   })(),
   inspecteur: (function() {
-    const base = Object.fromEntries(kinds.map(k => [k, R]))
+    const base = Object.assign(
+      Object.fromEntries(adminKinds.map(k => [k, N])),
+      Object.fromEntries(kinds.map(k => [k, R]))
+    )
     for (const k of ['inspections', 'visits', 'tickets']) base[k] = F
     base['reconciliations'] = N
     base['payouts'] = N
@@ -151,7 +172,7 @@ function can(kind, perm, user) {
   return p ? p[perm] || 0 : 0
 }
 
-function createStore(path, agencyName, demo, binding) {
+function createStore(path, agencyName, demo, binding, cloud = false) {
 const exists=path!==':memory:'&&existsSync(path)
 check(binding && !(binding.initialized===1 && !exists),'Base liée introuvable. Vérifiez la restauration.',503)
 const db = new DatabaseSync(path)
@@ -164,7 +185,7 @@ if(linkedFile){
 }
 db.exec(`
  PRAGMA busy_timeout = 5000;
- PRAGMA journal_mode = WAL;
+ PRAGMA journal_mode = ${cloud ? 'DELETE' : 'WAL'};
  PRAGMA synchronous = FULL;
  CREATE TABLE IF NOT EXISTS records (
    kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
@@ -305,28 +326,12 @@ function validate(kind,r,old) {
         'Modification incompatible avec les reçus déjà émis.')
     check(!list('leases').some(l => l.tenantId === r.tenantId && l.id !== r.id && l.start <= r.end && l.end >= r.start),
       'Ce locataire a déjà un bail qui se chevauche avec les dates sélectionnées.')
-    const prop = get('properties', r.propertyId)
-    if (!old || old.propertyId !== r.propertyId) {
-      const otherLeases = list('leases').filter(l => l.propertyId === r.propertyId && l.id !== r.id)
-      const hasActiveOtherLease = otherLeases.some(l => active(l))
-      check(!hasActiveOtherLease, 'Ce bien est déjà occupé par un bail en cours.')
-    }
   }
   const propertyId = kind === 'properties' ? r.id : r.propertyId
   if (kind === 'properties') {
-    const property = get('properties', r.id)
-    if (r.ownerId && property && property.ownerId !== r.ownerId) {
+    if (old && r.ownerId && old.ownerId !== r.ownerId) {
       const hasActiveLease = list('leases').some(l => l.propertyId === r.id && active(l))
       check(!hasActiveLease, 'Impossible de changer de propriétaire : ce bien a un bail en cours.',409)
-    }
-    if (r.ownerId !== undefined) {
-      const otherOwners = list('properties').filter(p => p.ownerId === r.ownerId && p.id !== r.id)
-      const overlapping = otherOwners.some(p => {
-        const le1 = list('leases').find(l => l.propertyId === p.id)
-        const le2 = list('leases').find(l => l.propertyId === r.id)
-        return le1 && le2 && le1.start <= le2.end && le2.start <= le1.end
-      })
-      check(!overlapping, 'Ce propriétaire a déjà un bien avec lequel il aurait un chevauchement de baux.',409)
     }
     if (old && old.ownerId !== r.ownerId) {
       check(!['leases','mandates'].some(k=>list(k).some(x=>x.propertyId===r.id)),
@@ -380,10 +385,8 @@ function mutate(kind,id,data,key,actor) {
     const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
     row = fields(kind,nextId,{...old,...data})
     validate(kind,row,old)
-    if (kind === 'leases' && row.rent && !row.deposit) row.deposit = Math.round(row.rent * 2)
-    if (kind === 'leases' && row.rent && !row.advance) row.advance = Math.round(row.rent * 2)
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
-    if(kind==='expenses')validateExpense(row,{get,list,check,actor})
+    if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
@@ -632,14 +635,16 @@ function validateWorkflow(kind,r,old,data) {
 export async function application(DB_PATH,cloud=false){
 const auth = await createAuth({
   path:DB_PATH===':memory:' ? DB_PATH : DB_PATH+'.auth.sqlite', production,
-  agencyName:production?'Mon agence':seed.agency[0].name
+  agencyName:production?'Mon agence':seed.agency[0].name, cloud
 })
 const agencies=new Map()
+let scannerSessions
+try {
 function storeFor(user){
   const id=user.agencyId
   if(!agencies.has(id)){
     const path=DB_PATH===':memory:'||id===1 ? DB_PATH : DB_PATH+'.agency-'+id+'.sqlite'
-    const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id))
+    const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud)
     auth.mark(id)
     agencies.set(id,store)
   }
@@ -652,7 +657,25 @@ for(const {agencyId} of auth.unbound()){
 }
 const peers=new Map()
 const publicHits=new Map()
-const scannerSessions=createScannerSessionManager()
+scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
+function clientIp(req){
+  const fwd = process.env.VERCEL && typeof req.headers['x-forwarded-for']==='string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : ''
+  return fwd || req.socket?.remoteAddress || 'local'
+}
+function hitLimit(req, scope, limit){
+  const now=Date.now()
+  const key=`${scope}:${clientIp(req)}`
+  const bucket=publicHits.get(key)||[]
+  const recent=bucket.filter(t=>t>now-60000)
+  check(recent.length<limit,'Trop de demandes. Réessayez dans une minute.',429)
+  recent.push(now)
+  publicHits.set(key,recent)
+}
+function isAllowedOrigin(origin, req){
+  if(!origin||origin==='null')return false
+  if(['capacitor://localhost','https://localhost','http://localhost'].includes(origin))return true
+  try{return new URL(origin).host===req.headers.host}catch{return false}
+}
 function broadcast(agencyId,event) {
   for(const [res,peer] of peers){
     if(event && peer.agencyId!==agencyId)continue
@@ -668,10 +691,23 @@ async function respond(req,res){
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','same-origin')
   res.setHeader('X-Frame-Options','DENY')
-  res.setHeader('Permissions-Policy','camera=(self), geolocation=(), microphone=()')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.setHeader('Permissions-Policy','camera=(self), geolocation=(self), microphone=()')
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  const origin=req.headers.origin
+  if(origin && isAllowedOrigin(origin, req)){
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Access-Control-Allow-Credentials', 'true')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key, X-User-Id')
+    res.setHeader('Vary', 'Origin')
+  }
   const url=new URL(req.url,'http://localhost')
-  const {pathname}=url, method=req.method
+  const pathname=url.pathname.length>5?url.pathname.replace(/\/+$/,''):url.pathname, method=req.method
+  if(method==='OPTIONS'){
+    check(!origin || isAllowedOrigin(origin, req), 'Origine non autorisée.', 403)
+    res.statusCode=204
+    return res.end()
+  }
   if(!pathname.startsWith('/api/'))return serveFile(res,pathname)
   res.setHeader('Content-Type','application/json; charset=utf-8')
   const json=data=>res.end(JSON.stringify(data))
@@ -698,35 +734,29 @@ async function respond(req,res){
     if(sigBuf.length!==expBuf.length||!timingSafeEqual(sigBuf,expBuf))throw Object.assign(Error('Signature invalide.'),{status:401})
     const event=payload?.event
     if(event==='charge.success'){
-      const data=payload?.data
-      if(data?.subscription?.plan?.plan_code){
-        const subKey=data.subscription.plan.plan_code.replace(/^SUB/,'')
-        if(Object.hasOwn(DEFAULT_SAAS_PLANS,subKey)){
-          const superStore=storeFor({agencyId:1,active:1,name:'SuperAdmin',role:'superadmin',login:'system'})
-          try{
-            const current=superStore.get('subscriptions',subKey)
-            if(current){
-              const now=Date.now()
-              superStore.write('subscriptions',subKey,{
-                ...current,
-                status:'Actif',
-                amount:DEFAULT_SAAS_PLANS[subKey].amount,
-                renewal:day(now+30*86400000)
-              })
-            }
-          }catch(e){console.error('Webhook SaaS update failed:',e)}
-        }
-      }
+      auth.recordWebhookPayment(payload?.data)
     }
     return json({status:'success'})
   }
   if(method!=='GET'){
-    const origin=req.headers.origin
-    check(!origin || (origin!=='null' && (req.headers['sec-fetch-site']==='same-origin' || new URL(origin).host===req.headers.host)), 'Origine non autorisée.',403)
+    check(!origin || (origin!=='null' && (req.headers['sec-fetch-site']==='same-origin' || isAllowedOrigin(origin, req))), 'Origine non autorisée.',403)
     check(!['cross-site','same-site'].includes(req.headers['sec-fetch-site']),'Origine non autorisée.',403)
-    check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+    if(['POST','PUT','PATCH'].includes(method)){
+      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+    }
   }
   if(kind==='admin'&&req.headers['x-user-id'])check(String(auth.session(req)?.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
+  if(pathname==='/api/admin/leads' && method==='GET'){
+    const adminUser=auth.session(req)
+    check(adminUser,'Authentification requise.',401)
+    check(adminUser.role==='superadmin','Accès réservé à l’administrateur.',403)
+    const store1=storeFor({agencyId:1})
+    const hasTable=store1.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_leads'").get()
+    if(!hasTable) return json({leads:[]})
+    const rows=store1.db.prepare('SELECT id,kind,data,at FROM public_leads ORDER BY id DESC LIMIT 200').all()
+      .map(r=>({id:r.id,kind:r.kind,at:r.at,...JSON.parse(r.data)}))
+    return json({leads:rows})
+  }
   if(kind==='auth'||kind==='admin'){
     const data=method==='GET'?undefined:await body(req,kind)
     const result=await auth.handle(req,res,pathname,data)
@@ -735,13 +765,7 @@ async function respond(req,res){
   }
   if(pathname==='/api/contact'||pathname==='/api/signup'){
     check(method==='POST','Méthode non autorisée.',405)
-    const ip=req.socket?.remoteAddress||'local'
-    const now=Date.now()
-    const bucket=publicHits.get(ip)||[]
-    const recent=bucket.filter(t=>t>now-60000)
-    check(recent.length<15,'Trop de demandes. Réessayez dans une minute.',429)
-    recent.push(now)
-    publicHits.set(ip,recent)
+    hitLimit(req, 'public', 15)
   }
   if(pathname==='/api/contact'){
     check(method==='POST','Méthode non autorisée.',405)
@@ -773,6 +797,7 @@ async function respond(req,res){
   }
   // Terminal Smartphone (Android / iOS) — appairage par jeton/PIN temporaire
   if(kind==='scanner' && id==='pair' && rest.length>=1){
+    hitLimit(req, 'scanner-pair', 30)
     const code=decodeURIComponent(rest[0])
     const sess=scannerSessions.resolveSession(code)
     check(sess,'Session d’appairage introuvable ou expirée. Générez un nouveau QR Code sur le poste principal.',404)
@@ -788,6 +813,7 @@ async function respond(req,res){
       })
     }
     if(method==='POST' && rest.length===2 && rest[1]==='upload'){
+      check(sess.status==='waiting','Ce QR Code a déjà été utilisé. Générez une nouvelle session sur le poste principal.',409)
       const data=await body(req,'scanner')
       const imageDataUrl=typeof data.imageDataUrl==='string'?data.imageDataUrl:''
       if(imageDataUrl){
@@ -841,17 +867,18 @@ async function respond(req,res){
       check(false,'Méthode non autorisée.',405)
     }
     if(id==='extract' && method==='POST' && !rest.length){
-      check(can('contacts','write',user),'Droits insuffisants.',403)
       const cfg=store.getScannerConfig()
       check(cfg.enabled,'Le module scanner/OCR est désactivé dans la configuration.',403)
       const data=await body(req,'scanner')
+      const category=['id_card','photo','document'].includes(data.category)?data.category:'id_card'
+      const canScan=can('contacts','write',user) || (category!=='id_card' && can('inspections','write',user))
+      check(canScan,'Droits insuffisants.',403)
       const imageDataUrl=typeof data.imageDataUrl==='string'?data.imageDataUrl:''
       if(imageDataUrl){
         check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl),'Format d’image non supporté.',422)
         const approxKb=Math.round((imageDataUrl.length*3/4)/1024)
         check(approxKb<=cfg.maxPhotoKb,`Image trop volumineuse (${approxKb} Ko > limite ${cfg.maxPhotoKb} Ko).`,413)
       }
-      const category=['id_card','photo','document'].includes(data.category)?data.category:'id_card'
       const rawText=typeof data.rawText==='string'?data.rawText.slice(0,4000):''
       const mrzText=typeof data.mrzText==='string'?data.mrzText.slice(0,1000):''
       const extracted=await extractIdentity({imageDataUrl,rawText,mrzText,config:cfg})
@@ -872,15 +899,17 @@ async function respond(req,res){
     }
     if(id==='sessions'){
       if(method==='POST' && !rest.length){
-        check(can('contacts','write',user),'Droits insuffisants.',403)
         const cfg=store.getScannerConfig()
         check(cfg.enabled && cfg.allowMobileTerminal,'Le terminal mobile est désactivé dans la configuration.',403)
         const data=await body(req,'scanner')
+        const category=['id_card','photo','document'].includes(data.category)?data.category:'id_card'
+        const canScan=can('contacts','write',user) || (category!=='id_card' && can('inspections','write',user))
+        check(canScan,'Droits insuffisants.',403)
         const sess=scannerSessions.createSession({
           agencyId:user.agencyId,
           userId:user.id,
           actor:user.name,
-          category:data.category||'id_card',
+          category,
           ttlMinutes:cfg.sessionTtlMinutes,
           target:data.target||'wizard'
         })
@@ -896,13 +925,16 @@ async function respond(req,res){
       }
       if(method==='GET' && rest.length===1){
         const sess=scannerSessions.resolveSession(decodeURIComponent(rest[0]))
-        check(sess && sess.agencyId===user.agencyId,'Session d’appairage introuvable ou expirée.',404)
+        check(sess && sess.agencyId===user.agencyId && (sess.userId===user.id || can('agency','write',user)),'Session d’appairage introuvable ou expirée.',404)
         return json({status:sess.status,pin:sess.pin,category:sess.category,receivedAt:sess.receivedAt||null,expiresAt:sess.expiresAt,result:sess.result})
       }
       check(false,'Action session introuvable.',404)
     }
     if(id==='scans'){
-      if(method==='GET' && !rest.length) return json({scans:store.listScans()})
+      if(method==='GET' && !rest.length){
+        check(can('contacts','read',user),'Droits insuffisants.',403)
+        return json({scans:store.listScans()})
+      }
       if(method==='DELETE' && rest.length===1){
         check(can('contacts','del',user),'Droits insuffisants.',403)
         return json(store.deleteScan(rest[0]))
@@ -925,10 +957,11 @@ async function respond(req,res){
       check(false,'Méthode non autorisée.',405)
     }
     if(id==='license' && !rest.length){
-      const secret=process.env.LICENSE_SECRET||process.env.VAULT_KEY||'logis-pro-local-eval-key'
+      const secret=process.env.LICENSE_SECRET||process.env.VAULT_KEY||(production?'':'logis-pro-local-eval-key')
       if(method==='GET'){
         const lic=store.getEnterpriseLicense()
-        const status=lic.signature?verifyLicenseKey(lic,secret):{valid:true,status:'active',readOnlyExportAllowed:true,edition:lic.edition||'Standard',limits:EDITIONS[lic.edition||'Standard'].limits,features:EDITIONS[lic.edition||'Standard'].features}
+        const ed=Object.hasOwn(EDITIONS,lic.edition)?lic.edition:'Standard'
+        const status=lic.signature?(secret?verifyLicenseKey(lic,secret):{valid:false,status:'invalid',reason:'Clé serveur manquante',readOnlyExportAllowed:true,edition:ed,limits:EDITIONS[ed].limits,features:EDITIONS[ed].features}):{valid:true,status:'active',readOnlyExportAllowed:true,edition:ed,limits:EDITIONS[ed].limits,features:EDITIONS[ed].features}
         return json({license:lic,verification:status,editions:EDITIONS})
       }
       if(method==='PUT'){
@@ -936,13 +969,25 @@ async function respond(req,res){
         const data=await body(req,'agency')
         check(auth.session(req)?.id===user.id,'Session expirée.',401)
         if(data.signature){
+          check(secret,'Clé LICENSE_SECRET requise en production pour vérifier les licences signées.',503)
           const v=verifyLicenseKey(data,secret)
           check(v.status!=='invalid','Signature de licence invalide.',422)
           const saved=store.setEnterpriseLicense(data)
           return json({license:saved,verification:v,editions:EDITIONS})
         }
         const edition=Object.hasOwn(EDITIONS,data.edition)?data.edition:'Standard'
-        const saved=store.setEnterpriseLicense({...DEFAULT_LICENSE,edition,holder:String(data.holder||store.get('agency',1)?.name||'Entreprise').slice(0,150),activatedAt:new Date().toISOString().slice(0,10)})
+        const org=String(data.organization||data.holder||store.get('agency',1)?.name||'Entreprise').trim().slice(0,150)
+        const saved=store.setEnterpriseLicense({
+          ...DEFAULT_LICENSE,
+          licenseId:`EVAL-LOCAL-${edition.toUpperCase()}`,
+          edition,
+          organization:org,
+          maxUsers:EDITIONS[edition].limits.maxUsers,
+          maxAgencies:EDITIONS[edition].limits.maxAgencies,
+          maxProperties:EDITIONS[edition].limits.maxProperties,
+          issuedAt:new Date().toISOString(),
+          activatedAt:new Date().toISOString().slice(0,10)
+        })
         return json({license:saved,verification:{valid:true,status:'active',readOnlyExportAllowed:true,edition,limits:EDITIONS[edition].limits,features:EDITIONS[edition].features},editions:EDITIONS})
       }
       check(false,'Méthode non autorisée.',405)
@@ -978,12 +1023,16 @@ async function respond(req,res){
       check(can('agency','write',user),'Téléchargement réservé aux responsables.',403)
       const data=await body(req,'agency')
       check(auth.session(req)?.id===user.id,'Session expirée.',401)
-      check(typeof data.downloadUrl==='string' && data.downloadUrl.startsWith('https://github.com/'),'URL GitHub Releases HTTPS requise.',422)
+      const cfg=store.getUpdaterConfig()
+      check(cfg.githubOwner && cfg.githubRepo,'Dépôt GitHub des mises à jour non configuré.',422)
+      const allowedPrefix=`https://github.com/${cfg.githubOwner}/${cfg.githubRepo}/releases/download/`
+      check(typeof data.downloadUrl==='string' && data.downloadUrl.startsWith(allowedPrefix),'URL GitHub Releases invalide pour le dépôt configuré.',422)
+      check(typeof data.sha256==='string' && /^[a-fA-F0-9]{64}$/.test(data.sha256),'Empreinte SHA-256 valide requise pour la vérification de mise à jour.',422)
       const destDir=resolve(process.env.LOCALAPPDATA||process.cwd(),'LogisProAfrica','updates')
       const downloaded=await downloadAndVerifyAsset({
         downloadUrl:data.downloadUrl,
         fileName:data.fileName||'LogisProAfrica_Setup.exe',
-        expectedSha256:data.sha256||'',
+        expectedSha256:data.sha256,
         destDir
       })
       return json(downloaded)
@@ -1027,7 +1076,9 @@ async function respond(req,res){
       check(auth.session(req)?.id===user.id,'Session expirée.',401)
       const mode = postData.mode === 'replace' ? 'replace' : 'dry-run'
       if(mode==='replace') check(can('backup','write',user),'Droits insuffisants.',403)
-      const result = backupSvc.restoreSnapshot(postData.snapshot, { mode, passphrase: postData.passphrase, actor: user.login })
+      const result = postData.key && !postData.snapshot
+        ? await backupSvc.restoreBackup(postData.key, { mode, passphrase: postData.passphrase, actor: user.login })
+        : backupSvc.restoreSnapshot(postData.snapshot, { mode, passphrase: postData.passphrase, actor: user.login })
       if(mode==='replace') broadcast(user.agencyId, { kind: 'backup', method: 'RESTORE' })
       return json(result)
     }
@@ -1043,10 +1094,12 @@ async function respond(req,res){
     if(method==='GET' && !id && !rest.length){
       return json(await backupSvc.listBackups())
     }
-    if(method==='GET' && id && !rest.length){
-      return json(await backupSvc.restoreBackup(decodeURIComponent(id), {mode: 'dry-run'}))
+    if(method==='GET' && id && id!=='export' && id!=='restore' && id!=='import'){
+      const backupKey = decodeURIComponent(pathname.slice('/api/backup/'.length))
+      return json(await backupSvc.restoreBackup(backupKey, {mode: 'dry-run'}))
     }
     if(method==='POST' && !id && !rest.length){
+      check(can('backup','write',user),'Droits insuffisants.',403)
       const postData = await body(req, kind)
       check(auth.session(req)?.id===user.id,'Session expirée.',401)
       const { type='full', encrypt } = postData
@@ -1061,6 +1114,7 @@ async function respond(req,res){
   }
   if(kind==='conformite'){
     check(can('conformite','read',user),'Réservé aux responsables.',403)
+    if(method!=='GET') check(can('conformite','write',user),'Droits insuffisants.',403)
     check(!rest.length,'Introuvable.',404)
     const data=method==='GET'?undefined:await body(req,kind)
     check(auth.session(req)?.id===user.id,'Session expirée.',401)
@@ -1070,6 +1124,7 @@ async function respond(req,res){
   }
   if(kind==='rgpd'){
     check(can('rgpd','read',user),'Espace RGPD réservé aux responsables.',403)
+    if(method!=='GET') check(can('rgpd','write',user),'Droits insuffisants.',403)
     const data=method==='GET'?undefined:await body(req,kind)
     check(auth.session(req)?.id===user.id,'Session expirée.',401)
     const result=store.rgpd.handle(method, id ? [id, ...rest] : [], data, user)
@@ -1122,6 +1177,11 @@ async function respond(req,res){
   json(result.row)
 }
 return {respond,close(){for(const store of agencies.values())store.close();auth.close()}}
+} catch (err) {
+  for (const store of agencies.values()) { try { store.close() } catch {} }
+  try { auth.close() } catch {}
+  throw err
+}
 }
 async function start() {
   const {respond}=await application(DB_PATH)

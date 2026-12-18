@@ -66,7 +66,7 @@ const isIsoDate = v =>
   !Number.isNaN(Date.parse(v)) &&
   new Date(v).toISOString().slice(0, 10) === v
 
-export function validateExpense(row, { get, list, check, actor }) {
+export function validateExpense(row, { get, list, check, actor, old }) {
   const today = new Date().toISOString().slice(0, 10)
   check(EXPENSE_CATEGORIES.includes(row.category), 'Catégorie de dépense invalide.')
   check(EXPENSE_IMPUTERS.includes(row.imputer), 'Imputation comptable invalide.')
@@ -107,7 +107,7 @@ export function validateExpense(row, { get, list, check, actor }) {
   }
 
   row.actor = actor
-  row.createdAt = row.createdAt || new Date().toISOString()
+  row.createdAt = old?.createdAt || row.createdAt || new Date().toISOString()
 }
 
 function treasuryAccount(method) {

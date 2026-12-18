@@ -17,25 +17,22 @@
     'Perdu': 'archived'
   }
   const SOURCES = [
-    'Appel entrant',
+    'Appel',
     'WhatsApp',
     'Site web',
-    'Réseaux sociaux',
+    'Agence',
     'Recommandation',
-    'Panneau / Agence',
-    'Portail immobilier',
+    'Réseaux sociaux',
     'Autre'
   ]
   const PROPERTY_TYPES = [
     'Appartement',
     'Villa',
     'Studio',
-    'Maison',
     'Commerce',
+    'Maison',
     'Immeuble',
-    'Bureau',
-    'Terrain / Lot',
-    'Autre'
+    'Terrain'
   ]
   const ID_TYPES = ['CNI', 'Passeport', 'Carte de séjour', 'Permis']
   const CIVILITES = ['M.', 'Mme', 'Mlle', 'Société']

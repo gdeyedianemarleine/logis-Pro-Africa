@@ -87,7 +87,7 @@ try {
 # 5. Optional Android build
 Write-Host "`n[5/5] Build Android (optionnel)..." -ForegroundColor Cyan
 $AndroidScript = Join-Path $PSScriptRoot 'build_android.ps1'
-$AndroidDir    = Join-Path $RepoRoot 'android'
+$AndroidDir    = Join-Path $RepoRoot 'mobile\android'
 if ($IncludeAndroid -or (Test-Path $AndroidScript)) {
     if (Test-Path $AndroidScript) {
         try {

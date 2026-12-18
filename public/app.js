@@ -1,6 +1,28 @@
-let pollMode=false
+let pollMode=false, navTop=0
 const el=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+
+function executeHandler(callStr){
+  const m=String(callStr||'').trim().match(/^([\w$.]+)(?:\((.*)\))?$/)
+  if(!m)return
+  const fn=m[1],argStr=m[2]??''
+  const args=argStr.trim()?argStr.split(',').map(a=>a.trim().replace(/^["']|["']$/g,'')):[]
+  if(typeof window[fn]==='function')window[fn](...args)
+}
+
+document.addEventListener('click', e=>{
+  const el=e.target.closest('[data-onclick]')
+  if(el&&el.dataset.onclick){
+    e.preventDefault()
+    const call=el.dataset.onclick
+    try{ executeHandler(call) }catch(err){console.error('Handler error:',err)}
+  }
+})
+
+function attrToData(html){
+  return html.replace(/onclick\s*=\s*"([^"]+)"/g,'data-onclick="$1"').replace(/onclick\s*=\s*'([^']+)'/g,'data-onclick="$1"')
+}
+window.attrToData = attrToData
 const money=n=>Number(n).toLocaleString('fr-FR')+' FCFA'
 const today=()=>new Date().toISOString().slice(0,10)
 const displayDate=(s,options)=>new Date(s).toLocaleDateString('fr-FR',{...options,timeZone:'UTC'})
@@ -9,7 +31,7 @@ const cap=s=>s.charAt(0).toUpperCase()+s.slice(1)
 const fmtMonth=s=>cap(displayDate(s+'-01',{month:'long',year:'numeric'}))
 const icon=(name,size=18)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.file}</svg>`
 const initial=s=>esc(s.trim().split(/\s+/).slice(0,2).map(i=>i[0]).join('').toUpperCase())
-let state,page,month=today().slice(0,7),writing=0,navTop=0
+let state,page,month=today().slice(0,7),writing=0
 const nav={
 ...fieldPages,
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme ImmoVia'],
@@ -68,7 +90,8 @@ function toast(message,type='success'){
 async function api(path,options){
  const headers=new Headers(options?.headers)
  if(sessionUser)headers.set('X-User-Id',sessionUser.id)
- const r=await fetch('/api/'+path,{...options,headers})
+ const base=(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
+ const r=await fetch(base+'/api/'+path,{credentials:'include',...options,headers})
  if(r.headers.get('X-ImmoVia-Sync')==='poll')pollMode=true
  if(r.status===401&&sessionUser)endSession()
  let data={}
@@ -101,7 +124,17 @@ async function navigate(){
  page=Object.hasOwn(nav,route)&&allows(route)?route:(isAdmin()?'platform':'dashboard')
  if(!onPlatform()&&!state){
    try{state=await api('state?photos=0');window.logisOffline?.cacheState(state)}
-   catch(e){toast(e.message,'error');if(isAdmin())go('platform');else throw e;return}
+   catch(e){
+     const cached=await window.logisOffline?.loadCachedState?.().catch(()=>null)
+     if(cached?.state){
+       state=cached.state
+       toast('Mode hors-ligne : données en cache affichées ('+(cached.savedAt?.slice(0,10)||'local')+')')
+     }else{
+       toast(e.message,'error')
+       if(isAdmin())go('platform');else throw e
+       return
+     }
+   }
  }
  closeModal()
  render()
@@ -127,11 +160,12 @@ function render(){
  <button aria-label="Notifications" class="icon-btn bell" onclick="notifications()">${icon('bell',21)}${outstanding().length||agendaRows().length||(canDelete()&&conformiteCount())?'<i></i>':''}</button>
  <button class="profile" aria-label="Mon compte" onclick="profile()"><b>${initial(sessionUser.name)}</b><span>${esc(sessionUser.name)}<small>${roleTitle()}</small></span>${icon('chevron',16)}</button>`
  const [title,,action,subtitle]=nav[page], financial=['payments','dashboard','dues'].includes(page)
+ const btnResource=page==='proprietaires'?'contacts':page==='dues'||page==='dashboard'?'payments':page==='patrimoine-pro'?'properties':page==='crm'?'prospects':page==='maintenance'?'tickets':page==='recovery'?'recoveries':page==='cashbox'?'cashboxes':page==='accounting'?'expenses':page
  document.title=title+' · LOGIS PRO AFRICA'
  el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dashboard','dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
  ${page==='dashboard'?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite()||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!['admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()

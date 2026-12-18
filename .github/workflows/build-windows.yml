@@ -68,7 +68,9 @@ jobs:
         with:
           name: windows-dist
           path: |
-            dist/windows/*
+            dist/windows/*.zip
+            dist/windows/*.exe
+            dist/windows/*.sha256
             dist/reports/SHA256SUMS.txt
             dist/reports/BUILD_MANIFEST.json
           retention-days: 30

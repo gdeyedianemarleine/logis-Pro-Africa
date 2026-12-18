@@ -16,9 +16,9 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 
 # Copy application runtime files
 COPY --chown=logis:logis server.mjs desktop.mjs seed.mjs auth.mjs backup.mjs \
-     accounting.mjs accountancy.mjs conformite.mjs finance.mjs logis-domain.mjs \
-     logis-engine.mjs paystack.mjs platform-store.mjs rgpd.mjs \
-     scanner-service.mjs tarifs.mjs ./
+     accounting.mjs accountancy.mjs conformite.mjs finance.mjs licensing.mjs \
+     logis-domain.mjs logis-engine.mjs paystack.mjs platform-store.mjs rgpd.mjs \
+     scanner-service.mjs tarifs.mjs updater-service.mjs ./
 COPY --chown=logis:logis public ./public
 
 ENV NODE_ENV=production \

@@ -101,9 +101,30 @@ export function platformStore(db,{write,log,agency,production,day}){
    write(()=>{
      db.prepare('UPDATE agencies SET active=1 WHERE id=?').run(id)
      db.prepare('DELETE FROM agence_suspendre WHERE agencyId=?').run(id)
+     db.prepare("UPDATE subscriptions SET suspendedAt=NULL, status=CASE WHEN status='Échu' THEN 'Actif' ELSE status END WHERE agencyId=?").run(id)
      log(actor,'Réactivation',ag.name)
    })
    return {agencyId: id, agencyName: ag.name}
+ }
+ const recordWebhookPayment=(data)=>{
+   const metaAgencyId=Number(data?.metadata?.agencyId||data?.subscription?.metadata?.agencyId||0)
+   const subKey=data?.subscription?.plan?.plan_code?.replace(/^SUB/,'')
+   const planName=Object.hasOwn(DEFAULT_SAAS_PLANS,subKey)?subKey:null
+   const renewal=day(Date.now()+30*86400000)
+   if(Number.isSafeInteger(metaAgencyId)&&metaAgencyId>0&&agency(metaAgencyId)){
+     write(()=>{
+       const cur=current(metaAgencyId)
+       const nextPlan=planName||cur?.plan||'Pro'
+       const nextAmount=DEFAULT_SAAS_PLANS[nextPlan]?.amount ?? cur?.amount ?? 45000
+       const nextRev=(cur?.revision??0)+1
+       db.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?,?,?,NULL)').run(metaAgencyId,nextPlan,nextAmount,'Actif',renewal,nextRev)
+       db.prepare('UPDATE agencies SET active=1 WHERE id=?').run(metaAgencyId)
+       db.prepare('DELETE FROM agence_suspendre WHERE agencyId=?').run(metaAgencyId)
+       log('Paystack','Webhook paiement reçu · '+nextPlan,agency(metaAgencyId).name)
+     })
+     return true
+   }
+   return false
  }
  function listActivations(){
   const rows=db.prepare(`
@@ -134,13 +155,15 @@ export function platformStore(db,{write,log,agency,production,day}){
   requireValue(!db.prepare('SELECT 1 FROM enterprise_activations WHERE macAddress=? AND revoked=0').get(mac),
    'Un poste actif utilise déjà cette adresse MAC.',409)
   const organization=agencyId?agency(agencyId).name:'Poste indépendant'
+  const secret=process.env.LICENSE_SECRET||process.env.VAULT_KEY||(production?'':'logis-pro-local-eval-key')
+  requireValue(secret,'Clé LICENSE_SECRET requise en production pour émettre une licence.',503)
   const license=signLicensePayload({
    edition,
    organization,
    macAddress:mac,
    expiresAt:null,
    licenseId:`LPA-${edition.toUpperCase()}-${Date.now()}`
-  },process.env.LICENSE_SECRET||process.env.VAULT_KEY||'logis-pro-local-eval-key')
+  },secret)
   const postName=data.postName.trim()
   db.prepare('INSERT INTO enterprise_activations(licenseId,postName,macAddress,edition,agencyId,license,revoked,createdAt) VALUES(?,?,?,?,?,?,0,?)')
    .run(license.licenseId,postName,mac,edition,agencyId,JSON.stringify(license),day(Date.now()))
@@ -199,5 +222,5 @@ export function platformStore(db,{write,log,agency,production,day}){
    requireValue(method==='PUT','Méthode non autorisée.',405)
    return write(()=>record(actor,id,data))
  }
- return {route,key,mark,register,record,current,syncOverdue,unsuspendAgency,listActivations,createActivation,revokeActivation}
+ return {route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,listActivations,createActivation,revokeActivation}
 }

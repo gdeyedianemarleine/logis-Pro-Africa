@@ -54,6 +54,10 @@ $SecretKeys = @('ADMIN_PASSWORD', 'ADMIN_CODE', 'MFA_KEY', 'VAULT_KEY', 'PAYSTAC
 # Check if any secret parameters were provided
 $hasProvidedSecrets = $AdminPassword -or $AdminCode -or $MfaKey -or $VaultKey
 
+function Write-Warn([string]$Message) {
+    Write-Host "[WARN] $Message" -ForegroundColor Yellow
+}
+
 function New-HexSecret([int]$ByteCount = 32) {
     $bytes = New-Object byte[] $ByteCount
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -146,11 +150,11 @@ try {
     # Interactive mode: no -Force and no secret parameters provided
     $shouldBeInteractive = (-not $Force) -and (-not $hasProvidedSecrets) -and (-not $ConfigFile)
 
-    # Set default values first
-    $cfg['HOST'] = $defaultHost
-    $cfg['PORT'] = $defaultPort
-    $cfg['DB_PATH'] = $defaultDb
-    $cfg['ADMIN_LOGIN'] = 'admin@logispro.africa'
+    # Set default values only if absent from loaded ConfigFile
+    if (-not $cfg.ContainsKey('HOST') -or -not $cfg['HOST']) { $cfg['HOST'] = $defaultHost }
+    if (-not $cfg.ContainsKey('PORT') -or -not $cfg['PORT']) { $cfg['PORT'] = $defaultPort }
+    if (-not $cfg.ContainsKey('DB_PATH') -or -not $cfg['DB_PATH']) { $cfg['DB_PATH'] = $defaultDb }
+    if (-not $cfg.ContainsKey('ADMIN_LOGIN') -or -not $cfg['ADMIN_LOGIN']) { $cfg['ADMIN_LOGIN'] = 'admin@logispro.africa' }
 
     if ($hasProvidedSecrets -or $Force) {
         # Non-interactive mode: use provided parameters or generate defaults

@@ -187,7 +187,7 @@
           </div>
           ${canWrite()?`<div style="margin-top:6px;text-align:right">
             ${canDelete()?`<button class="g-btn g-danger" onclick="deleteProperty(${pr.id})" style="font-size:12px">${icon('trash',12)} Supprimer</button>`:''}
-            ${state.mandates.filter(m=>m.propertyId===pr.id && m.start <= '${todayStr()}' && '${todayStr()}' <= m.end).length===0 ?
+            ${state.mandates.filter(m=>m.propertyId===pr.id && m.start <= todayStr() && todayStr() <= m.end).length===0 ?
               `<button class="g-btn" onclick="addMandateForProperty(${pr.id})" style="font-size:12px">${icon('plus',12)} Mandat</button>` : ''}
           </div>`:''}
         </div>`
@@ -224,8 +224,8 @@
 
   window.startProprietaire = function(ownerId){
     if(!canWrite())return
-    const form = modal('Ajouter · Propriétaire','',620)
-    form.innerHTML = `<form class="g-form">
+    const box = modal('Ajouter · Propriétaire','',620)
+    box.innerHTML = `<form class="g-form">
       <label>Nom complet ou raison sociale *<input name="name" value="" required></label>
       <label>Téléphone *<input name="phone" type="tel" placeholder="Ex: +225 07 00 00 00" required></label>
       <label>E-mail<input name="email" type="email" placeholder="exemple@domaine.com"></label>
@@ -234,6 +234,7 @@
       <div class="g-error" role="alert"></div>
       <div class="g-actions"><button data-action="cancel" class="g-btn" type="button">Annuler</button><button type="submit" class="g-btn g-primary g-push">Enregistrer</button></div>
     </form>`
+    const form = box.querySelector('form')
     form.querySelector('[data-action=cancel]').onclick = closeModal
     form.onsubmit = async e => {
       e.preventDefault()
@@ -275,17 +276,19 @@
       toast(err.message || 'Erreur lors de la suppression', 'error')
     }
   }
-// Keyboard navigation support
+// Modal focus trap support
 document.addEventListener('keydown', e => {
-  if(e.key === 'Escape') closeModal()
-  if(e.key === 'Tab') {
-    const focusable = document.querySelectorAll('button, input, [onclick]')
+  const dlg = document.getElementById('dialog')
+  if (!dlg || !dlg.open) return
+  if (e.key === 'Tab') {
+    const focusable = Array.from(dlg.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'))
+    if (!focusable.length) return
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
-    if(e.shiftKey && document.activeElement === first) {
+    if (e.shiftKey && document.activeElement === first) {
       e.preventDefault()
       last.focus()
-    } else if(!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && document.activeElement === last) {
       e.preventDefault()
       first.focus()
     }

@@ -1,11 +1,34 @@
 let sessionUser=null,sessionStream=null,selfUpdate=false,signingOut=false
-const canWrite=()=>!!sessionUser&&!['viewer'].includes(sessionUser.role)
-const canDelete=()=>['superadmin','manager'].includes(sessionUser?.role)
+const WRITE_MATRIX={
+  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects'],
+  comptable:['payments','reconciliations','payouts','cashboxes','recoveries','expenses','finance'],
+  caisse:['payments','deposits','settlements','returns','expenses','cashboxes'],
+  juriste:['mandates','properties','lots','developments','recoveries'],
+  foncier:['properties','lots','developments','mandates','contacts','leases'],
+  inspecteur:['inspections','visits','tickets']
+}
+const DELETE_MATRIX={
+  comptable:['expenses'],
+  foncier:['properties','lots','developments','mandates'],
+  inspecteur:['inspections','visits','tickets']
+}
+const canWrite=(kind)=>{
+  if(!sessionUser||sessionUser.role==='viewer')return false
+  if(['superadmin','manager'].includes(sessionUser.role))return true
+  if(!kind)return true
+  return (WRITE_MATRIX[sessionUser.role]||[]).includes(kind)
+}
+const canDelete=(kind)=>{
+  if(!sessionUser)return false
+  if(['superadmin','manager'].includes(sessionUser.role))return true
+  if(!kind)return false
+  return (DELETE_MATRIX[sessionUser.role]||[]).includes(kind)
+}
 const canFinance=()=>['superadmin','manager','comptable'].includes(sessionUser?.role)
 const canAccounting=()=>['superadmin','manager','comptable'].includes(sessionUser?.role)
 const isAdmin=()=>sessionUser?.role==='superadmin'
 const roleTitle=()=>({superadmin:'Super Admin',agent:'Agent immobilier',manager:'Responsable',viewer:'Lecteur',comptable:'Comptable',caisse:'Caisse',juriste:'Juriste',foncier:'Foncier',inspecteur:'Inspecteur'})[sessionUser?.role]
-const allows=k=>platformRoutes.includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():['audit','conformite','backup'].includes(k)?canDelete():true
+const allows=k=>platformRoutes.includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():['audit','conformite','backup','enterprise-setup'].includes(k)?canDelete():true
 function endSession(){
  sessionStream?.close()
  if(signingOut||!sessionUser)return
@@ -43,12 +66,12 @@ function loginHelp(){
  <button class="btn primary" onclick="closeModal()">Retour à la connexion</button></div>`,475)
 }
 function loginPage(demo){
- document.title='Connexion · ImmoVia'
+ document.title='Connexion · LOGIS PRO AFRICA'
  const input=(name,label,placeholder,symbol,hidden=true)=>`<div class="loginField"><label for="login-${name}">${label}</label>
  <div>${icon(symbol,19)}<input id="login-${name}" type="${hidden?'password':'text'}" placeholder="${placeholder}" autocomplete="${name==='login'?'username':name==='password'?'current-password':'off'}" autocapitalize="none" spellcheck="false" name="${name}" maxlength="${hidden?256:100}" required>
  ${hidden?`<button class="reveal" type="button" aria-label="Afficher · ${label}" aria-pressed="false">${icon('eye',19)}</button>`:''}</div></div>`
  el('login').innerHTML=`<section class="loginPanel">
- <div class="loginTop"><div class="brand"><img src="/mark.svg" width="40" alt="">Immo<span>Via</span></div><button type="button" onclick="loginHelp()">${icon('help',17)} Besoin d’aide ?</button></div>
+ <div class="loginTop"><div class="brand"><img src="/mark.svg" width="40" alt="">LOGIS PRO <span>AFRICA</span></div><button type="button" onclick="loginHelp()">${icon('help',17)} Besoin d’aide ?</button></div>
  <form id="signIn">
  <h1>Connexion</h1>
  <p>Accédez à votre espace de gestion immobilière.</p>

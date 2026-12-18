@@ -16,11 +16,12 @@ services:
       HOST: 0.0.0.0
       PORT: "5173"
       DB_PATH: /data/agency.sqlite
-      ADMIN_LOGIN: ${ADMIN_LOGIN:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      ADMIN_CODE: ${ADMIN_CODE:-}
-      MFA_KEY: ${MFA_KEY:-}
-      VAULT_KEY: ${VAULT_KEY:-}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:?ADMIN_LOGIN is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      ADMIN_CODE: ${ADMIN_CODE:?ADMIN_CODE is required}
+      MFA_KEY: ${MFA_KEY:?MFA_KEY is required}
+      VAULT_KEY: ${VAULT_KEY:?VAULT_KEY is required}
+      LICENSE_SECRET: ${LICENSE_SECRET:-}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
     volumes:
       - logis_data:/data
