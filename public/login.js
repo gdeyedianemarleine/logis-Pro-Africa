@@ -99,7 +99,7 @@ async function loginPage(demo){
   <span>${icon('phone',14)} ${esc(b.phone||'')}</span>
  </div>
  <div class="loginFoot">${icon('shield',15)} ${esc(b.copyright||b.name)}</div>
- <div class="loginLegal"><a href="/tarifs_saas.html">Tarifs</a> · <a href="/inscription.html">Essai gratuit</a> · <a href="/cgu.html">CGU</a> · <a href="/politique_confidentialite.html">Confidentialité</a> · <a href="/mentions_legales.html">Mentions</a> · <a href="/contact.html">Contact</a></div></section>
+ <div class="loginLegal"><a href="/cgu.html">CGU</a> · <a href="/politique_confidentialite.html">Confidentialité</a> · <a href="/mentions_legales.html">Mentions</a> · <a href="/contact.html">Contact</a></div></section>
  <div class="loginArt">
   <img src="/abidjan.webp" alt="Architecture immobilière à Abidjan" fetchpriority="high">
   <div class="loginArtOverlay">
