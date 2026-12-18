@@ -20,6 +20,7 @@ Ces variables doivent être configurées dans Vercel Dashboard > Settings > Envi
 |----------|--------|------------|-------------|
 | `MFA_KEY` | 64 hex chars | `openssl rand -hex 32` | Clé chiffrement MFA (double authentification) |
 | `VAULT_KEY` | 64 hex chars | `openssl rand -hex 32` | Clé chiffrement données sensibles |
+| `CRON_SECRET` | 64 hex chars | `openssl rand -hex 32` | Authentifie la tâche quotidienne de sauvegarde Vercel |
 | `NODE_ENV` | `production` | - | Mode production Vercel |
 
 #### Paiements (Optionnel)
@@ -80,6 +81,7 @@ Accédez à votre projet Vercel > Settings > Environment Variables
 | Production | ADMIN_CODE | CODE-ADMIN-UNIQUE-2026 | Server |
 | Production | MFA_KEY | <clé_hex_de_64_caractères> | Server |
 | Production | VAULT_KEY | <clé_hex_de_64_caractères> | Server |
+| Production | CRON_SECRET | <clé_hex_de_64_caractères> | Server |
 | Production | PAYSTACK_SECRET_KEY | sk_live_xxx | Server |
 
 ### 3. Vérifier le déploiement
@@ -142,6 +144,10 @@ curl -I https://immovia.vercel.app/api/auth/me
 1. Vérifier `NODE_ENV=production`
 2. Vérifier `VAULT_KEY` et `MFA_KEY` sont définis
 3. Redéployer le projet
+
+### Sauvegardes automatiques
+
+Vercel appelle chaque jour `/api/cron/backup` à 02:00 UTC (heure de référence d’Abidjan). Configurez `CRON_SECRET` comme variable d’environnement Vercel, avec une valeur créée par `openssl rand -hex 32`. Chaque base d’agence est sauvegardée dans un espace Blob privé, chiffrée avec `VAULT_KEY`; les sauvegardes sont limitées à 30 par agence et à 90 jours. Aucun appel manuel de sauvegarde n’est requis après configuration.
 
 ### Erreur: "Remplacez les secrets de démonstration"
 

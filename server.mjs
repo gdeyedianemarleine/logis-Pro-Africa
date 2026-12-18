@@ -194,6 +194,10 @@ db.exec(`
  CREATE TABLE IF NOT EXISTS receipts (
    seq INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, payload TEXT, paymentId TEXT UNIQUE NOT NULL
  );
+ CREATE TABLE IF NOT EXISTS idempotency_keys (
+   kind TEXT NOT NULL, token TEXT NOT NULL, payload TEXT NOT NULL, recordId TEXT NOT NULL,
+   PRIMARY KEY(kind, token)
+ );
  CREATE TABLE IF NOT EXISTS audit (
    seq INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, kind TEXT, id TEXT
  );
@@ -408,6 +412,15 @@ function mutate(kind,id,data,key,actor) {
   } else {
     const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
     row = fields(kind,nextId,{...old,...data})
+    const token = key || null
+    const payload = JSON.stringify({...row,id:undefined})
+    if (!old && kind !== 'payments' && token) {
+      const existing = db.prepare('SELECT payload,recordId FROM idempotency_keys WHERE kind=? AND token=?').get(kind,token)
+      if (existing) {
+        check(existing.payload===payload,'Clé déjà utilisée pour un autre enregistrement.',409)
+        return {row:get(kind,existing.recordId),replay:true}
+      }
+    }
     validate(kind,row,old)
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
@@ -415,8 +428,6 @@ function mutate(kind,id,data,key,actor) {
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     if (kind==='payments') {
-      const token = key || null
-      const payload = JSON.stringify({...row,id:undefined})
       if (token) {
         const existing = db.prepare('SELECT * FROM receipts WHERE token=?').get(token)
         if (existing) {
@@ -428,6 +439,10 @@ function mutate(kind,id,data,key,actor) {
       receive(row,token,payload)
     }
     save.run(kind,String(row.id),JSON.stringify(row))
+    if (!old && kind !== 'payments' && token) {
+      db.prepare('INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES(?,?,?,?)')
+        .run(kind,token,payload,String(row.id))
+    }
   }
   db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data ? old?'update':'create':'delete',kind,row.id,actor)
   return {row}
@@ -738,6 +753,31 @@ async function respond(req,res){
   const [, ,kind,id,...rest]=pathname.split('/')
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
+  }
+  if(pathname==='/api/cron/backup'){
+    check(method==='GET','Méthode non autorisée.',405)
+    const secret=process.env.CRON_SECRET||''
+    check(secret.length>=32,'Sauvegarde automatique non configurée.',503)
+    const expected=Buffer.from('Bearer '+secret)
+    const provided=Buffer.from(String(req.headers.authorization||''))
+    check(provided.length===expected.length&&timingSafeEqual(provided,expected),'Accès refusé.',403)
+    check(process.env.VAULT_KEY&&/^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY),'Clé de chiffrement des sauvegardes invalide.',503)
+    check(process.env.BLOB_READ_WRITE_TOKEN,'Stockage cloud Vercel Blob non configuré.',503)
+    const backups=[]
+    for(const [agencyId,agencyStore] of agencies){
+      const backupSvc=createBackupService(agencyStore.db,{
+        agencyName:agencyStore.get('agency',1)?.name||'Agence',
+        agencyId,
+        kinds:agencyStore.kinds
+      })
+      const saved=await backupSvc.createBackup({
+        actor:'Sauvegarde automatique',
+        encryptPassphrase:process.env.VAULT_KEY,
+        type:'full'
+      })
+      backups.push({agencyId,key:saved.key,exportedAt:saved.exportedAt})
+    }
+    return json({ok:true,created:backups.length,backups})
   }
   if(kind==='webhook'&&pathname==='/api/webhook/paystack'){
     check(method==='POST','Méthode non autorisée.',405)

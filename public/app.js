@@ -85,6 +85,14 @@ function toast(message,type='success'){
  el('toasts').append(div)
  setTimeout(()=>div.remove(),4000)
 }
+function cacheCurrentState(){
+ if(!state||typeof window.logisOffline?.cacheState!=='function')return
+ window.logisOffline.cacheState(state).catch(err=>{
+ console.error('Échec de la sauvegarde locale automatique',err)
+ toast('Sauvegarde locale automatique impossible : '+err.message,'error')
+ })
+}
+window.cacheLogisState=cacheCurrentState
 async function api(path,options){
  const headers=new Headers(options?.headers)
  if(sessionUser)headers.set('X-User-Id',sessionUser.id)
@@ -94,7 +102,11 @@ async function api(path,options){
  if(r.status===401&&sessionUser)endSession()
  let data={}
  try{data=await r.json()}catch{}
- if(!r.ok)throw Error(data.error||('Erreur serveur ('+r.status+')'))
+ if(!r.ok){
+ const err=Error(data.error||('Erreur serveur ('+r.status+')'))
+ err.status=r.status
+ throw err
+ }
  return data
 }
 async function write(url,method,data,key){
@@ -103,7 +115,18 @@ async function write(url,method,data,key){
  const headers={'Content-Type':'application/json'}
  if(key)headers['Idempotency-Key']=key
  const row=await api(url,{method,headers,body:JSON.stringify(data)})
+ try{
  state=await api('state?photos=0')
+ cacheCurrentState()
+ }catch(err){
+ if(method!=='POST'||url!=='payments'||!state)throw err
+ state.payments||=[]
+ if(!state.payments.some(payment=>payment.id===row.id))state.payments.push(row)
+ cacheCurrentState()
+ render()
+ toast('Paiement encaissé et reçu généré. Actualisation de l’état impossible : '+err.message,'error')
+ return row
+ }
  render()
  return row
  }finally{writing--}
@@ -122,7 +145,7 @@ async function navigate(){
  const route=location.hash.slice(1)
  page=Object.hasOwn(nav,route)&&allows(route)?route:(isAdmin()?'platform':'dashboard')
  if(!onPlatform()&&!state){
-   try{state=await api('state?photos=0');window.logisOffline?.cacheState(state)}
+   try{state=await api('state?photos=0');cacheCurrentState()}
    catch(e){
      const cached=await window.logisOffline?.loadCachedState?.().catch(()=>null)
      if(cached?.state){
@@ -257,6 +280,7 @@ function refreshView(){
 }
 async function start(){
  await navigate()
+ if(!onPlatform())window.logisOffline?.syncOutbox?.({silentIfEmpty:true})?.catch(err=>toast('Synchronisation automatique impossible : '+err.message,'error'))
  window.onhashchange=navigate
  if(pollMode){
    let busy=false
@@ -267,7 +291,7 @@ async function start(){
        if(onPlatform()){const {user}=await api('auth/me');if(user?.id!==sessionUser?.id)endSession();return}
        const next=await api('state?photos=0')
        if(!writing&&!onPlatform()&&JSON.stringify(next)!==JSON.stringify(state)){
-         state=next;refreshView();toast('Données actualisées')
+         state=next;cacheCurrentState();refreshView();toast('Données actualisées')
        }
      }catch{}finally{busy=false}
    },60000)
@@ -288,6 +312,7 @@ async function start(){
  if(!reconnect||onPlatform())return
  reconnect=false
  state=await api('state?photos=0')
+ cacheCurrentState()
  refreshView()
  toast('Connexion rétablie')
  }
@@ -296,6 +321,7 @@ async function start(){
  if(writing)return
  const event=JSON.parse(e.data)
  state=await api('state?photos=0')
+ cacheCurrentState()
  refreshView()
  toast('Mise à jour · '+(nav[event.kind]?.[0]||'Agence'))
  }

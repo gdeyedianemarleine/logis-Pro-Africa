@@ -229,6 +229,27 @@ describe('generateRentSchedule', () => {
     assert.equal(feb.expected, 200000)
     assert.equal(feb.status, 'Impayé')
   })
+
+  it('prorates the final month when a lease ends mid-month', () => {
+    const lease = {
+      id: 4,
+      start: '2026-01-01',
+      end: '2026-03-15',
+      rent: 310000,
+      dueDay: 5
+    }
+    const schedule = generateRentSchedule({
+      lease,
+      year: 2026,
+      referenceDate: '2026-03-15'
+    })
+
+    const march = schedule.months[2]
+    assert.equal(march.prorated, true)
+    assert.equal(march.expected, Math.round(310000 * 15 / 31))
+    assert.equal(schedule.totalExpected, 2 * 310000 + march.expected)
+    assert.equal(schedule.months[3].status, 'Hors bail')
+  })
 })
 
 describe('buildDocumentVerificationCode', () => {

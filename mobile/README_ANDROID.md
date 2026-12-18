@@ -209,6 +209,23 @@ android {
 ./scripts/build_android.sh all
 ```
 
+### Signature des releases automatiques GitHub
+
+Dans **Settings > Secrets and variables > Actions** du dépôt GitHub, configurez ces secrets avec le même keystore de publication utilisé pour les versions déjà distribuées :
+
+- `ANDROID_KEYSTORE_BASE64` : contenu du keystore encodé en Base64
+- `ANDROID_KEYSTORE_PASS` : mot de passe du keystore
+- `ANDROID_KEY_ALIAS` : alias de la clé de signature
+- `ANDROID_KEY_PASS` : mot de passe de la clé
+
+Pour encoder le fichier sous Windows PowerShell, sans l'ajouter au dépôt :
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\chemin\securise\logis-pro-africa-release.jks"))
+```
+
+Les workflows de release refusent de publier si les secrets sont absents ou si l'APK/AAB n'est pas signé. Le `versionCode` Android est dérivé de la version SemVer; les composantes mineure et patch doivent rester inférieures à 1000. Gardez le même keystore pour que les appareils puissent installer les mises à jour.
+
 ### Vérifier la signature avant publication
 
 ```bash

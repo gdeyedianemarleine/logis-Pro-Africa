@@ -9,9 +9,9 @@
 ### 1.1 Composants à sauvegarder
 | Composant | Fichier(s) | Fréquence | Rétention |
 |-----------|------------|-----------|-----------|
-| Base d'authentification | `agency.sqlite.auth.sqlite` | Quotidienne (02:00 UTC) | 30 jours glissants |
-| Base agence principale (id=1) | `agency.sqlite` | Quotidienne (02:00 UTC) | 30 jours glissants |
-| Bases agences supplémentaires | `agency.sqlite.agency-{id}.sqlite` | Quotidienne (02:00 UTC) | 30 jours glissantes |
+| Base d'authentification | `agency.sqlite.auth.sqlite` | Stockage primaire chiffré Vercel Blob + snapshot quotidien (02:00 UTC) | 90 jours, maximum 30 snapshots |
+| Base agence principale (id=1) | `agency.sqlite` | Stockage primaire chiffré Vercel Blob + snapshot quotidien (02:00 UTC) | 90 jours, maximum 30 snapshots |
+| Bases agences supplémentaires | `agency.sqlite.agency-{id}.sqlite` | Stockage primaire chiffré Vercel Blob + snapshot quotidien (02:00 UTC) | 90 jours, maximum 30 snapshots |
 | Clés de liaison | Table `agency_keys` (dans auth) + `agency_binding` (par agence) | Inclus dans bases | 30 jours |
 | Variables d'environnement | `ADMIN_LOGIN`, `ADMIN_PASSWORD`, `ADMIN_CODE`, `MFA_KEY`, `VAULT_KEY`, `BLOB_READ_WRITE_TOKEN`, `PAYSTACK_SECRET_KEY*` | Manuel (coffre-fort) | Permanente |
 
@@ -41,11 +41,11 @@ Ou via API : `POST /api/backup` (authentifié, rôle manager/superadmin)
 ## 2. Procédures
 
 ### 2.1 Sauvegarde quotidienne (automatisée Vercel)
-1. Cron Vercel (ou GitHub Actions) déclenche `/api/backup` à 02:00 UTC
-2. `server.mjs` → `createBackupService(db, store, agencyId)`
-3. Sérialisation → gzip → AES-256-GCM (`VAULT_KEY`) → upload Blob `immovia/v1.bin`
-4. Écriture `ETag` pour verrouillage optimiste
-5. Journal d'audit : action `backup_created` (actor: system, target: agencyId)
+1. Vercel Cron appelle `/api/cron/backup` à 02:00 UTC avec `Authorization: Bearer $CRON_SECRET`
+2. `server.mjs` crée un snapshot complet par agence via `createBackupService()`
+3. Le snapshot est chiffré AES-256-GCM avec `VAULT_KEY`, compressé et envoyé dans un espace Blob privé par agence
+4. Les anciennes archives sont automatiquement supprimées au-delà de 90 jours ou des 30 plus récentes
+5. L’archive primaire `immovia/v1.bin` continue d’être mise à jour lors des écritures API et reste protégée par ETag
 
 ### 2.2 Restauration complète (disaster recovery)
 **Prérequis** : `VAULT_KEY`, `BLOB_READ_WRITE_TOKEN`, accès Vercel dashboard

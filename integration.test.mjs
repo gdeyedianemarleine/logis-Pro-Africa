@@ -545,3 +545,143 @@ test('Non-régressions métier, sécurité, CORS mobile, licences et SYSCOHADA',
     }
   }
 })
+
+test('Encaissement de loyer génère un reçu durable et rejoue sans doublon', async () => {
+  const app = await application(':memory:')
+  try {
+    const login = await callApp(app, 'POST', '/api/auth/login', {
+      body: { login: 'admin', code: 'IMMO-DEMO-2026', password: 'ImmoVia!2026' }
+    })
+    assert.equal(login.status, 200)
+    const cookie = extractCookie(login.headers)
+    const state = await callApp(app, 'GET', '/api/state?photos=0', { cookie })
+    assert.equal(state.status, 200)
+
+    const today = new Date().toISOString().slice(0, 10)
+    const month = today.slice(0, 7)
+    const lease = state.json.leases.find(item => {
+      const alreadyPaid = state.json.payments
+        .filter(payment => payment.leaseId === item.id && payment.month === month)
+        .reduce((sum, payment) => sum + payment.amount, 0)
+      return item.start.slice(0, 7) <= month && item.end.slice(0, 7) >= month && alreadyPaid < item.rent
+    })
+    assert.ok(lease, 'Doit exister un bail avec un solde à encaisser')
+    const alreadyPaid = state.json.payments
+      .filter(payment => payment.leaseId === lease.id && payment.month === month)
+      .reduce((sum, payment) => sum + payment.amount, 0)
+    const key = 'rent-receipt-idempotency-test'
+    const body = {
+      leaseId: lease.id,
+      month,
+      amount: lease.rent - alreadyPaid,
+      date: today,
+      method: 'Espèces',
+      agent: 'Agent test'
+    }
+
+    const payment = await callApp(app, 'POST', '/api/payments', {
+      cookie,
+      body,
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(payment.status, 201)
+    assert.match(payment.json.receipt, /^RL-\d{4}-\d{6}$/)
+    assert.equal(payment.json.snapshot.balance, 0)
+
+    const replay = await callApp(app, 'POST', '/api/payments', {
+      cookie,
+      body,
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(replay.status, 200)
+    assert.equal(replay.json.id, payment.json.id)
+    assert.equal(replay.json.receipt, payment.json.receipt)
+
+    const refreshed = await callApp(app, 'GET', '/api/state?photos=0', { cookie })
+    assert.equal(refreshed.json.payments.filter(item => item.id === payment.json.id).length, 1)
+  } finally {
+    app.close()
+  }
+})
+
+test('Les clés idempotentes protègent aussi les opérations hors ligne après restauration', async () => {
+  const app = await application(':memory:')
+  try {
+    const login = await callApp(app, 'POST', '/api/auth/login', {
+      body: { login: 'admin', code: 'IMMO-DEMO-2026', password: 'ImmoVia!2026' }
+    })
+    const cookie = extractCookie(login.headers)
+    const key = 'offline-contact-idempotency-test'
+    const body = { name: 'Contact hors ligne', role: 'Prospect', phone: '+225 07 00 00 00 01' }
+
+    const first = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body,
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(first.status, 201)
+
+    const replay = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body,
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(replay.status, 200)
+    assert.equal(replay.json.id, first.json.id)
+
+    const conflict = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body: { ...body, name: 'Autre contact' },
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(conflict.status, 409)
+
+    const backup = await callApp(app, 'GET', '/api/backup/export', { cookie })
+    assert.ok(backup.json.data.idempotencyKeys.some(entry => entry.token === key && entry.recordId === String(first.json.id)))
+    const restored = await callApp(app, 'POST', '/api/backup/restore', {
+      cookie,
+      body: { snapshot: backup.json, mode: 'replace' }
+    })
+    assert.equal(restored.status, 200)
+
+    const replayAfterRestore = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body,
+      headers: { 'idempotency-key': key }
+    })
+    assert.equal(replayAfterRestore.status, 200)
+    assert.equal(replayAfterRestore.json.id, first.json.id)
+  } finally {
+    app.close()
+  }
+})
+
+test('La route de sauvegarde planifiée exige le secret Cron', async () => {
+  const previousSecret = process.env.CRON_SECRET
+  const previousBlobToken = process.env.BLOB_READ_WRITE_TOKEN
+  const previousVaultKey = process.env.VAULT_KEY
+  process.env.CRON_SECRET = 'f'.repeat(64)
+  delete process.env.BLOB_READ_WRITE_TOKEN
+  process.env.VAULT_KEY = 'a'.repeat(64)
+  const app = await application(':memory:')
+  try {
+    const denied = await callApp(app, 'GET', '/api/cron/backup', {
+      headers: { authorization: 'Bearer mauvais-secret' }
+    })
+    assert.equal(denied.status, 403)
+
+    const acceptedCredential = await callApp(app, 'GET', '/api/cron/backup', {
+      headers: { authorization: 'Bearer ' + process.env.CRON_SECRET }
+    })
+    assert.equal(acceptedCredential.status, 503)
+    assert.match(acceptedCredential.json.error, /BLOB_READ_WRITE_TOKEN|stockage cloud/i)
+  } finally {
+    app.close()
+    if (previousSecret === undefined) delete process.env.CRON_SECRET
+    else process.env.CRON_SECRET = previousSecret
+    if (previousBlobToken === undefined) delete process.env.BLOB_READ_WRITE_TOKEN
+    else process.env.BLOB_READ_WRITE_TOKEN = previousBlobToken
+    if (previousVaultKey === undefined) delete process.env.VAULT_KEY
+    else process.env.VAULT_KEY = previousVaultKey
+  }
+})

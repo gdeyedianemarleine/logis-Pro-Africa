@@ -1537,3 +1537,25 @@ main, #workspace, #content, .panel, .lp-card, .g-panel, .saPanel, .pr-panel, .in
     white-space: nowrap !important;
   }
 }
+
+#content,
+#content > *,
+#content :is(.panel, .lp-card, .stack, form, fieldset),
+dialog.modal,
+dialog.modal :is(.modal-body, #modalBody, form, .stack) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#content :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4),
+dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  #content :is(button, .btn, a),
+  dialog.modal :is(button, .btn, a) {
+    max-width: 100%;
+    white-space: normal;
+  }
+}

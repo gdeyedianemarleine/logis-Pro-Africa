@@ -427,6 +427,7 @@
                 })
               })
               state = await api('state?photos=0')
+              window.cacheLogisState?.()
               toast('Données restaurées avec succès')
               render()
             } catch (err) {
@@ -492,6 +493,7 @@
               })
             })
             state = await api('state?photos=0')
+            window.cacheLogisState?.()
             closeModal()
             toast('Sauvegarde cloud restaurée')
             render()
@@ -749,6 +751,7 @@
             `
             if (res.imported > 0) {
               state = await api('state?photos=0')
+              window.cacheLogisState?.()
               toast(`${res.imported} fiche(s) importée(s)`)
             } else {
               toast('Aucune ligne importée', 'error')

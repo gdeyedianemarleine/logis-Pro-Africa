@@ -109,6 +109,7 @@
         })
         if (typeof state !== 'undefined' && state) {
           state = await api('state?photos=0')
+          window.cacheLogisState?.()
           if (typeof render === 'function') render()
         }
         toast('Contact anonymisé conformément aux règles ARTCI/OHADA')

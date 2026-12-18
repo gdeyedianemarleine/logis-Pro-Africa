@@ -526,6 +526,17 @@
       try {
         p = await save('payments', data, null, key)
       } catch (err) {
+        if (navigator.onLine === false && window.logisOffline?.enqueue) {
+          try {
+            const tenantName = related(state.leases.find(l => l.id === data.leaseId)).tenant.name || 'Locataire'
+            await window.logisOffline.enqueue('payments', data, `Encaissement ${data.method} · ${tenantName} (${money(data.amount)})`, key)
+            closeModal()
+            toast('Encaissement enregistré localement à titre provisoire. Le reçu officiel sera disponible après synchronisation.', 'error')
+            return
+          } catch (queueError) {
+            err = queueError
+          }
+        }
         error.textContent = err.message
         error.hidden = false
         submit.disabled = false

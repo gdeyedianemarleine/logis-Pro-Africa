@@ -30,6 +30,7 @@ const fieldPages={
  quotes:['Devis de réparation','tools','Nouveau devis','Chiffrez les travaux et répartissez les frais par responsable.','renderQuotes','editQuote'],
  deposits:['Cautions et départs','shield','Gérer une caution','Suivez les dépôts versés, les retenues justifiées et les soldes de sortie.','renderDeposits','openDeposit']
 }
+window.fieldPages=fieldPages
 function runField(index){window[fieldPages[page][index]]()}
 function agendaRows(){
  return (state.visits||[]).filter(v=>v.status==='Planifiée').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))

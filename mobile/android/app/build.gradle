@@ -1,5 +1,21 @@
 apply plugin: 'com.android.application'
 
+def releaseVersionName = System.getenv('VERSION') ?: '3.0.0'
+def releaseVersionMatcher = releaseVersionName =~ /^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/
+if (!releaseVersionMatcher.matches()) {
+    throw new GradleException("Invalid Android release version: ${releaseVersionName}")
+}
+def releaseMajor = releaseVersionMatcher[0][1].toLong()
+def releaseMinor = releaseVersionMatcher[0][2].toLong()
+def releasePatch = releaseVersionMatcher[0][3].toLong()
+if (releaseMinor > 999 || releasePatch > 999) {
+    throw new GradleException('Android version minor and patch components must be less than 1000.')
+}
+def releaseVersionCode = 30000L + releaseMajor * 1000000L + releaseMinor * 1000L + releasePatch
+if (releaseVersionCode > 2147483647L) {
+    throw new GradleException('Android version code exceeds the supported maximum.')
+}
+
 android {
     namespace "com.logisproafrica.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +23,8 @@ android {
         applicationId "com.logisproafrica.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 30000
-        versionName "3.0.0"
+        versionCode releaseVersionCode.toInteger()
+        versionName releaseVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -1,5 +1,8 @@
 {
   "framework": null,
+  "crons": [
+    { "path": "/api/cron/backup", "schedule": "0 2 * * *" }
+  ],
   "outputDirectory":"public",
   "regions":["cdg1"],
   "functions":{"api/index.mjs":{"maxDuration":30}},

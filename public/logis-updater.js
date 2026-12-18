@@ -5,6 +5,8 @@
 ;(() => {
   let latestUpdateInfo = null
   let bannerDismissed = false
+  let updateCheckTimer = null
+  let checkingUpdates = false
 
   function showUpdateBanner(info) {
     if (!info?.updateAvailable || bannerDismissed) return
@@ -35,17 +37,34 @@
 
   window.silentCheckUpdates = async () => {
     if (!sessionUser || onPlatform()) return
+    if (checkingUpdates) return
+    checkingUpdates = true
     try {
       const cfg = await api('updates/config')
-      if (!cfg.enabled || !cfg.autoCheck) return
+      if (!cfg.enabled || !cfg.autoCheck) {
+        clearInterval(updateCheckTimer)
+        updateCheckTimer = null
+        return
+      }
+      clearInterval(updateCheckTimer)
+      const intervalHours = Math.min(168, Math.max(1, Number(cfg.checkIntervalHours) || 6))
+      updateCheckTimer = setInterval(() => {
+        if (navigator.onLine !== false) window.silentCheckUpdates()
+      }, intervalHours * 60 * 60 * 1000)
       const res = await api('updates/check')
       latestUpdateInfo = res
       if (res.updateAvailable && cfg.notifyUsers) {
         showUpdateBanner(res)
         toast(`Nouvelle mise à jour disponible : v${res.latestVersion}`)
       }
-    } catch {}
+    } catch (err) {
+      console.error('Échec de la vérification automatique des mises à jour', err)
+      if (navigator.onLine !== false) toast('Vérification des mises à jour impossible : ' + err.message, 'error')
+    } finally {
+      checkingUpdates = false
+    }
   }
+  window.addEventListener('online', () => window.silentCheckUpdates())
 
   window.renderUpdatesCenter = async () => {
     el('content').innerHTML = `<div class="lp-card"><small>Chargement du centre de mises à jour…</small></div>`
@@ -135,7 +154,7 @@
         </div>
         <div class="lp-grid-2">
           <label style="display:flex;align-items:center;gap:8px;font-weight:600">
-            <input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''} style="width:auto;margin:0"> Activer les mises à jour automatiques
+            <input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''} style="width:auto;margin:0"> Activer le service de mises à jour
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-weight:600">
             <input type="checkbox" name="autoCheck" ${cfg.autoCheck ? 'checked' : ''} style="width:auto;margin:0"> Vérifier automatiquement à la connexion
@@ -144,6 +163,7 @@
             <input type="checkbox" name="notifyUsers" ${cfg.notifyUsers ? 'checked' : ''} style="width:auto;margin:0"> Notifier les utilisateurs par bannière & toast
           </label>
         </div>
+        <small>Android demande une confirmation avant l’installation d’un APK téléchargé. L’application ne s’installe pas silencieusement.</small>
         <div><button type="submit" class="btn primary">Enregistrer la configuration</button></div>
       </form>` : ''}
     `
@@ -192,6 +212,7 @@
           })
         })
         toast('Configuration des mises à jour enregistrée.')
+        window.silentCheckUpdates()
         renderUpdatesCenter()
       } catch (err) { toast(err.message, 'error') }
     }

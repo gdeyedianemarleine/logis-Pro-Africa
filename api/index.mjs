@@ -86,7 +86,7 @@ export async function dispatch(req,res,storage={get,put,head}){
   res.end(payload)
  }catch(e){
   if(e instanceof BlobPreconditionFailedError)return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
-  console.error('ImmoVia storage',e.name,e.code||'')
+  console.error('ImmoVia storage',e.name,e.code||'',String(e.message||'').slice(0,180))
   fail(e.status===413?413:503,e.status===413?e.message:'Service indisponible. Vérifiez l’historique avant de réessayer.')
  }finally{
   app?.close()

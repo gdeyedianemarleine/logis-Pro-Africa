@@ -156,9 +156,12 @@ export function generateRentSchedule({ lease, payments = [], year, referenceDate
 
     const startsThisMonth = leaseStart >= monthFirstDay && leaseStart <= monthLastDay
     const startDay = startsThisMonth ? Number(leaseStart.slice(8, 10)) : 1
-    const prorated = startsThisMonth && startDay > 1
+    const endsThisMonth = Boolean(leaseEnd) && leaseEnd >= monthFirstDay && leaseEnd <= monthLastDay
+    const endDay = endsThisMonth ? Number(leaseEnd.slice(8, 10)) : daysInMonth
+    const activeDays = endDay - startDay + 1
+    const prorated = activeDays < daysInMonth
     const expected = prorated
-      ? Math.round(monthlyRent * (daysInMonth - startDay + 1) / daysInMonth)
+      ? Math.round(monthlyRent * activeDays / daysInMonth)
       : monthlyRent
 
     const remaining = Math.max(0, expected - paid)

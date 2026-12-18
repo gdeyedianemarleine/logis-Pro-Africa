@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node server.mjs",
     "desktop": "node desktop.mjs",
+    "create-superadmin": "node create-superadmin.mjs",
     "test": "node --test *.test.mjs"
   },
   "dependencies": {

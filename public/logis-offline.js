@@ -30,6 +30,8 @@
   let idbUnavailable = false
   let syncing = false
   let outboxFilter = 'all'
+  let retryTimer = null
+  let retryDelay = 3000
 
   // Stockage de secours si IndexedDB est indisponible (ex: navigation privée stricte)
   const memoryStore = {
@@ -179,14 +181,16 @@
     })
   }
 
-  function markProvisionalData(kind, rawData) {
+  function markProvisionalData(kind, rawData, preservePayload = false) {
     const data = safeClone(rawData || {})
     if (kind === 'payments') {
-      const baseRef = String(data.reference || '').trim()
-      const tag = 'PROVISOIRE'
-      if (!baseRef.toUpperCase().includes(tag)) {
-        const suffix = baseRef ? '-' + baseRef : '-' + (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10))
-        data.reference = (tag + suffix).slice(0, 80)
+      if (!preservePayload) {
+        const baseRef = String(data.reference || '').trim()
+        const tag = 'PROVISOIRE'
+        if (!baseRef.toUpperCase().includes(tag)) {
+          const suffix = baseRef ? '-' + baseRef : '-' + (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10))
+          data.reference = (tag + suffix).slice(0, 80)
+        }
       }
       if (!data.method) data.method = 'Espèces'
     } else if (kind === 'tickets') {
@@ -284,7 +288,7 @@
     return true
   }
 
-  async function enqueue(kind, data, label) {
+  async function enqueue(kind, data, label, idempotencyKey = null) {
     if (!kind || typeof kind !== 'string') {
       throw new Error('Type de ressource (kind) requis pour la file hors-ligne.')
     }
@@ -294,7 +298,7 @@
       throw new Error(msg)
     }
 
-    const preparedData = markProvisionalData(kind, data)
+    const preparedData = markProvisionalData(kind, data, Boolean(idempotencyKey))
     const cleanLabel = String(label || (kind === 'payments' ? 'Encaissement espèces' : kind === 'tickets' ? 'Ticket de maintenance' : kind)).trim()
     const provisionalLabel = cleanLabel.includes('Provisoire') ? cleanLabel : `${cleanLabel} (Provisoire)`
 
@@ -306,7 +310,7 @@
       label: provisionalLabel,
       provisional: true,
       tag: 'Provisoire',
-      idempotencyKey: generateIdempotencyKey(),
+      idempotencyKey: idempotencyKey || generateIdempotencyKey(),
       status: 'pending',
       error: null
     }
@@ -343,33 +347,69 @@
       return { synced: 0, errors: 0, total: 0 }
     }
 
+    clearTimeout(retryTimer)
+    retryTimer = null
     syncing = true
     refreshSyncCenterIfOpen()
     let syncedCount = 0
     let errorCount = 0
+    let latestSyncedPayment = null
+    let retryableFailure = false
 
     try {
       for (const item of pending) {
         if (!isOnline()) break
         try {
-          await save(item.kind, item.data, null, item.idempotencyKey || null)
+          const saved = await save(item.kind, item.data, null, item.idempotencyKey || null)
           item.status = 'synced'
           item.error = null
           item.syncedAt = new Date().toISOString()
           await putOutboxItem(item)
           syncedCount++
+          if (item.kind === 'payments' && saved?.receipt) {
+            notify(`Paiement synchronisé · reçu ${saved.receipt}`)
+            latestSyncedPayment = saved
+          }
         } catch (err) {
-          item.status = 'error'
+          const retryable = Boolean(item.idempotencyKey) &&
+            (!Number.isInteger(err?.status) || [401, 408, 429].includes(err.status) || err.status >= 500)
+          item.status = retryable ? 'pending' : 'error'
           item.error = err?.message || 'Erreur lors de la synchronisation'
           item.lastAttemptAt = new Date().toISOString()
           await putOutboxItem(item)
           errorCount++
+          if (retryable) {
+            retryableFailure = true
+            break
+          }
         }
       }
 
+      if (retryableFailure) {
+        const delay = retryDelay
+        retryDelay = Math.min(retryDelay * 2, 300000)
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          if (isOnline()) {
+            syncOutbox({ silentIfEmpty: true }).catch(err => {
+              notify('Nouvelle tentative de synchronisation impossible : ' + err.message, 'error')
+            })
+          }
+        }, delay)
+        notify('Connexion instable : nouvel essai automatique de synchronisation programmé.', 'error')
+      } else if (errorCount === 0) {
+        retryDelay = 3000
+      }
+
+      if (latestSyncedPayment && typeof showReceipt === 'function') showReceipt(latestSyncedPayment.id)
+
       // Rafraîchit le cache local après une synchronisation réussie
       if (syncedCount > 0 && typeof state !== 'undefined' && state) {
-        try { await cacheState(state) } catch {}
+        try {
+          await cacheState(state)
+        } catch (err) {
+          notify('Synchronisation terminée, mais la copie locale n’a pas pu être actualisée : ' + err.message, 'error')
+        }
       }
 
       if (syncedCount > 0 && errorCount === 0) {
@@ -836,7 +876,9 @@
       try {
         await enqueue('tickets', payload, `Ticket : ${payload.title}`)
         closeModal()
-      } catch {}
+      } catch (err) {
+        notify('Impossible d’enregistrer le ticket hors connexion : ' + err.message, 'error')
+      }
     }
 
     cashForm.onsubmit = async e => {
@@ -856,7 +898,9 @@
       try {
         await enqueue('payments', payload, `Encaissement ${payload.method} · ${tenantName} (${money(payload.amount)})`)
         closeModal()
-      } catch {}
+      } catch (err) {
+        notify('Impossible d’enregistrer le paiement hors connexion : ' + err.message, 'error')
+      }
     }
   }
 
@@ -881,7 +925,9 @@
         if (hasPending) {
           await syncOutbox({ silentIfEmpty: true })
         }
-      } catch {}
+      } catch (err) {
+        notify('Synchronisation automatique impossible : ' + err.message, 'error')
+      }
     })
 
     window.addEventListener('offline', () => {

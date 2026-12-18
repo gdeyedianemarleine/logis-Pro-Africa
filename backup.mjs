@@ -133,7 +133,7 @@ export function verifySnapshot(input, passphrase, allowedKinds = DEFAULT_KINDS) 
   const matches = timingSafeEqual(Buffer.from(expectedHex, 'hex'), Buffer.from(providedHex, 'hex'))
   check(matches, 'Somme de contrôle SHA-256 invalide : sauvegarde corrompue ou modifiée.')
 
-  const { records, counters, receipts, conformite, audit } = envelope.data
+  const { records, counters, receipts, idempotencyKeys, conformite, audit } = envelope.data
   check(isPlainObject(records), 'Table records invalide dans la sauvegarde.')
   for (const [kind, rows] of Object.entries(records)) {
     check(allowedKinds.includes(kind), `Ressource non autorisée dans la sauvegarde : ${kind}.`)
@@ -165,6 +165,17 @@ export function verifySnapshot(input, passphrase, allowedKinds = DEFAULT_KINDS) 
       check(r.paymentId != null && String(r.paymentId) !== '', 'Identifiant de paiement manquant sur une quittance.')
       check(r.token == null || typeof r.token === 'string', 'Jeton d’idempotence invalide sur une quittance.')
       check(r.payload == null || typeof r.payload === 'string', 'Payload de quittance invalide.')
+    }
+  }
+
+  if (idempotencyKeys !== undefined) {
+    check(Array.isArray(idempotencyKeys), 'Table idempotency_keys invalide dans la sauvegarde.')
+    for (const entry of idempotencyKeys) {
+      check(isPlainObject(entry), 'Entrée de clé idempotente invalide.')
+      check(allowedKinds.includes(entry.kind), 'Ressource invalide pour une clé idempotente.')
+      check(typeof entry.token === 'string' && entry.token.length > 0, 'Jeton d’idempotence manquant.')
+      check(typeof entry.payload === 'string', 'Payload d’idempotence invalide.')
+      check(entry.recordId != null && String(entry.recordId) !== '', 'Enregistrement associé à la clé idempotente manquant.')
     }
   }
 
@@ -272,11 +283,15 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
 
   let counters = {}
   let receipts = []
+  let idempotencyKeys = []
   if (db) {
     for (const row of db.prepare('SELECT kind, n FROM counters ORDER BY kind').all()) {
       counters[row.kind] = row.n
     }
     receipts = db.prepare('SELECT seq, token, payload, paymentId FROM receipts ORDER BY seq ASC').all()
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idempotency_keys'").get()) {
+      idempotencyKeys = db.prepare('SELECT kind, token, payload, recordId FROM idempotency_keys ORDER BY kind, token').all()
+    }
   } else {
     for (const kind of allowedKinds) {
       const rows = records[kind] || []
@@ -291,7 +306,7 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
 
   const agencyName = agencyMeta.agencyName || agencyMeta.name || records.agency?.[0]?.name || 'Agence'
   const agencyId = agencyMeta.agencyId ?? agencyMeta.id ?? 1
-  const data = { records, counters, receipts, conformite, audit }
+  const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
   const counts = computeDataCounts(data, allowedKinds)
   const checksum = sha256Hex(JSON.stringify(data))
   const envelope = {
@@ -361,6 +376,18 @@ async function uploadToBlob(agencyId, backupData) {
     allowOverwrite: true,
     contentType: 'application/json'
   })
+  const { list, del } = await import('@vercel/blob')
+  const result = await list({ prefix: `${bucket}/` })
+  const backups = [...(result?.blobs || [])].sort((a, b) =>
+    new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime()
+  )
+  const cutoff = Date.now() - BLOB_CONFIG.retentionDays * 24 * 60 * 60 * 1000
+  for (const [index, backup] of backups.entries()) {
+    const uploadedAt = new Date(backup.uploadedAt || 0).getTime()
+    if (uploadedAt < cutoff || index >= BLOB_CONFIG.maxBackupsPerAgency) {
+      await del(backup.pathname)
+    }
+  }
   return { bucket, key, pathname: uploaded.pathname, url: uploaded.url }
 }
 
@@ -443,6 +470,9 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     const receipts = hasTable('receipts')
       ? db.prepare('SELECT seq, token, payload, paymentId FROM receipts ORDER BY seq ASC').all()
       : []
+    const idempotencyKeys = hasTable('idempotency_keys')
+      ? db.prepare('SELECT kind, token, payload, recordId FROM idempotency_keys ORDER BY kind, token').all()
+      : []
 
     const conformite = hasTable('conformite')
       ? db.prepare('SELECT id, revision, data, actor, at FROM conformite ORDER BY id ASC, revision ASC')
@@ -454,7 +484,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       ? db.prepare('SELECT seq, at, action, kind, id, actor FROM audit ORDER BY seq ASC').all()
       : (typeof auditFn === 'function' ? auditFn() : [])
 
-    const data = { records, counters, receipts, conformite, audit }
+    const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
     const envelope = {
@@ -506,11 +536,15 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       db.exec('DELETE FROM records')
       db.exec('DELETE FROM counters')
       db.exec('DELETE FROM receipts')
+      if (hasTable('idempotency_keys')) db.exec('DELETE FROM idempotency_keys')
       if (hasTable('conformite')) db.exec('DELETE FROM conformite')
 
       const insertRecord = db.prepare('INSERT INTO records(kind, id, data) VALUES(?,?,?)')
       const insertCounter = db.prepare('INSERT INTO counters(kind, n) VALUES(?,?)')
       const insertReceipt = db.prepare('INSERT INTO receipts(seq, token, payload, paymentId) VALUES(?,?,?,?)')
+      const insertIdempotencyKey = hasTable('idempotency_keys')
+        ? db.prepare('INSERT INTO idempotency_keys(kind, token, payload, recordId) VALUES(?,?,?,?)')
+        : null
 
       const maxIds = {}
       for (const kind of allowedKinds) {
@@ -532,6 +566,11 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       for (const r of (envelope.data.receipts || [])) {
         insertReceipt.run(r.seq, r.token ?? null, r.payload ?? null, String(r.paymentId))
+      }
+      if (insertIdempotencyKey) {
+        for (const entry of (envelope.data.idempotencyKeys || [])) {
+          insertIdempotencyKey.run(entry.kind, entry.token, entry.payload, String(entry.recordId))
+        }
       }
 
       if (hasTable('conformite')) {
