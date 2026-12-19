@@ -88,6 +88,8 @@ async function main(){
     await page.click('#pairRenewBtn')
     await page.waitForFunction(()=>document.querySelector('#pairPollState')?.textContent.includes('Lecture en cours'))
     assert.equal(await qr.count(),0)
+    // Le poste efface aussi le résultat temporaire après réception des deux faces.
+    const consumed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/test-3'))
     complete=true
     await page.waitForSelector('#scanApplyBtn')
     assert.equal(await qr.count(),0)
@@ -98,7 +100,8 @@ async function main(){
     assert.equal(fields.firstName,'Aya')
     assert.equal(fields.idFrontImage,image)
     assert.equal(fields.idBackImage,image)
-    assert.deepEqual(removed,['test-1','test-2'])
+    assert.ok((await consumed).ok())
+    assert.deepEqual(removed,['test-1','test-2','test-3'])
     complete=false
     await open()
     const deleted=page.waitForRequest(req=>req.method()==='DELETE'&&req.url().endsWith('/test-4'))
