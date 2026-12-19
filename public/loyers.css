@@ -643,7 +643,7 @@ body > .lr-paper {
     padding: 0 !important;
   }
 
-  body.lr-print > *:not(.lr-paper),
+  body.lr-print > *:not(.lr-paper):not(.lp-paper),
   body.lr-print dialog::backdrop {
     display: none !important;
   }
@@ -666,5 +666,46 @@ body > .lr-paper {
 
   body.lr-print .lr-paper footer {
     padding-bottom: 20mm;
+  }
+}
+
+/* Encaissement et aperçu des justificatifs sur écran étroit. */
+.lr-form .lr-collect-summary[hidden] {
+  display: none;
+}
+
+.lp-paper[data-receipt-paper] {
+  overflow-wrap: anywhere;
+}
+
+@media screen and (max-width: 600px) {
+  .lr-toolbar label,
+  .lr-toolbar input[type="month"],
+  .lr-toolbar select {
+    width: 100%;
+  }
+  .lr-toolbar label:first-child {
+    min-width: 0;
+  }
+  .lr-form :is(input, select, textarea) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  #modalBody .lp-rcpt-stage {
+    padding: 0;
+    border: none;
+  }
+  #modalBody .lp-paper:not(.lr-fmt-thermal80) :is(.lp-paper-head, .lp-paper-body) {
+    padding: 14px 12px;
+  }
+  #modalBody .lp-paper-table td {
+    padding: 7px 5px;
+  }
+  #modalBody .lp-paper-kv-row {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+  }
+  #modalBody .lp-paper-kv-row strong {
+    margin-inline-start: auto;
   }
 }

@@ -11,7 +11,7 @@ function ledger(m){
  return state.leases.filter(l=>l.start.slice(0,7)<=m&&l.end.slice(0,7)>=m).map(l=>{
    const scheduled=m+'-'+String(l.dueDay).padStart(2,'0')
    const dueDate=scheduled<l.start?l.start:scheduled
-   const balance=l.rent-(paid.get(l.id)||0)
+   const balance=Math.max(0,l.rent-(paid.get(l.id)||0))
    return {...l,balance,dueDate,late:balance>0&&dueDate<now}
  })
 }
@@ -34,15 +34,13 @@ function dashboard(){
  const ratio=due?Math.round(paid*100/due):0
  const activeTenants=new Set(rows.map(r=>r.tenantId)).size
  const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
- const agencyName=state.agency?.[0]?.name||'Votre agence'
  const sum=n=>Number(n||0).toLocaleString('fr-FR')+' <em>FCFA</em>'
-
- // Health status badge
- const health=late===0&&ratio>=85
-  ?{cls:'ok',label:'Santé financière optimale',desc:'Recouvrement maîtrisé sur la période'}
-  :late>0&&ratio<65
-   ?{cls:'danger',label:'Relances prioritaires',desc:late+' retard'+(late>1?'s':'')+' à recouvrer'}
-   :{cls:'warn',label:'Suivi recommandé',desc:(rows.length-full)+' loyer'+((rows.length-full)>1?'s':'')+' encore en cours'}
+ // Les versements du mois de caisse incluent les arriérés et avances.
+ const cash=state.payments.filter(p=>p.date.slice(0,7)===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ const pastDue=rows.filter(l=>l.late).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))
+ const upcomingDue=rows.filter(l=>l.balance&&!l.late).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))
+ const totalCash=cash.reduce((n,p)=>n+p.amount,0)
+ const lateAmount=pastDue.reduce((n,l)=>n+l.balance,0)
 
  // Donut segments
  let angle=0
@@ -66,12 +64,6 @@ function dashboard(){
  const monthPayments=state.payments.filter(p=>p.month===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
  const recentPayments=monthPayments.slice(0,6)
 
- // Range summary for chart subtitle
- const rangeTotals=Array.from({length:range},(_,i)=>totals(shiftMonth(month,i-range+1)))
- const rangePaid=rangeTotals.reduce((s,d)=>s+d.paid,0)
- const rangeDue=rangeTotals.reduce((s,d)=>s+d.due,0)
- const rangeRatio=rangeDue?Math.round(rangePaid*100/rangeDue):0
-
  const methodMeta=m=>{
   const lower=String(m||'').toLowerCase()
   if(lower.includes('esp'))return {ic:'bank',cls:'cash'}
@@ -80,49 +72,51 @@ function dashboard(){
  }
 
  el('content').innerHTML=`
- <section class="dash-hero" aria-label="Synthèse exécutive">
-  <div class="dash-hero-main">
-   <div class="dash-hero-eyebrow">
-    <span class="dash-month-pill">${icon('calendar',14)} ${esc(fmtMonth(month))}</span>
-    <span class="dash-health-pill ${health.cls}"><i class="dash-dot"></i>${esc(health.label)}</span>
-   </div>
-   <h2 class="dash-hero-title">Pilotage Exécutif · ${esc(agencyName)}</h2>
-   <p class="dash-hero-sub">${esc(health.desc)} · ${occupied}/${count} biens occupés · ${rows.length} bail${rows.length>1?'x':''} actif${rows.length>1?'s':''}</p>
-  </div>
-  <div class="dash-hero-metrics">
-   <div class="dash-hero-stat">
-    <span>Taux d’occupation</span>
-    <strong>${occRate}%</strong>
-    <div class="dash-mini-bar"><i style="width:${occRate}%"></i></div>
-   </div>
-   <div class="dash-hero-stat">
-    <span>Taux d’encaissement</span>
-    <strong>${ratio}%</strong>
-    <div class="dash-mini-bar emerald"><i style="width:${ratio}%"></i></div>
-   </div>
+ <section class="dash-hero" aria-label="Trésorerie et échéances">
+  <div class="dash-summary-top">
+   <h2 class="dash-hero-title">Point mensuel</h2>
    <div class="dash-hero-nav" role="group" aria-label="Navigation mensuelle">
-    <button type="button" class="dash-period-btn" title="Mois précédent" aria-label="Mois précédent" onclick="month=shiftMonth(month,-1);render()">${icon('left',16)}</button>
-    <button type="button" class="dash-period-btn label" onclick="chooseMonth()">${esc(fmtMonth(month))}</button>
-    <button type="button" class="dash-period-btn" title="Mois suivant" aria-label="Mois suivant" onclick="month=shiftMonth(month,1);render()">${icon('right',16)}</button>
+    <button type="button" class="dash-period-btn" aria-label="Mois précédent" ${month==='1900-01'?'disabled':''} onclick="month=shiftMonth(month,-1);render()">${icon('left',16)}</button>
+    <button type="button" class="dash-period-btn label" onclick="chooseMonth()">${icon('calendar',15)}${esc(fmtMonth(month))}</button>
+    <button type="button" class="dash-period-btn" aria-label="Mois suivant" ${month==='9999-12'?'disabled':''} onclick="month=shiftMonth(month,1);render()">${icon('right',16)}</button>
    </div>
+  </div>
+  <div class="dash-summary-figures">
+   <button type="button" data-flow="cash">
+    <span>Encaissements du mois ${icon('arrow',16)}</span>
+    <strong>${sum(totalCash)}</strong>
+    <small>${cash.length} règlement${cash.length>1?'s':''} · Toutes périodes de loyer</small>
+   </button>
+   <button type="button" data-flow="late" class="${late?'has-overdue':''}">
+    <span>Loyers en retard ${icon('arrow',16)}</span>
+    <strong>${sum(lateAmount)}</strong>
+    <small>${late?late+' retard'+(late>1?'s':'')+' · Depuis le '+fmtDate(pastDue[0].dueDate):'Aucun retard'}</small>
+   </button>
+   <button type="button" data-flow="upcoming">
+    <span>À venir ${icon('arrow',16)}</span>
+    <strong>${sum(balance-lateAmount)}</strong>
+    <small>${upcomingDue.length?'Prochaine échéance le '+fmtDate(upcomingDue[0].dueDate):'Aucune échéance à venir'}</small>
+   </button>
   </div>
  </section>
-
- <nav class="lp-quick-actions dash-quick-bar" aria-label="Actions rapides">
-  ${canWrite()?`<button type="button" class="lp-quick-btn dash-qa-primary" onclick="collect()"><i>${icon('wallet',16)}</i>Encaisser un loyer</button>
-  <button type="button" class="lp-quick-btn" onclick="openClientWizard()"><i>${icon('users',16)}</i>Nouveau client (6 étapes)</button>
-  <button type="button" class="lp-quick-btn" onclick="openIdScannerModal()"><i>${icon('camera',16)}</i>Scanner CNI (Mobile)</button>
+ <nav class="lp-quick-actions dash-quick-bar"  aria-label="Actions rapides">
+  ${canWrite('payments')?`<button type="button" class="lp-quick-btn dash-qa-primary" onclick="collect()"><i>${icon('wallet',16)}</i>Encaisser un loyer</button>
+  ` : ''}
+  ${canWrite('contacts')?`<button type="button" class="lp-quick-btn" onclick="openClientWizard()"><i>${icon('users',16)}</i>Nouveau client</button>
+  `:''}
+  ${canWrite('contacts')&&allows('scanner')?`<button type="button" class="lp-quick-btn" onclick="openIdScannerModal()"><i>${icon('camera',16)}</i>Scanner une pièce</button>`:''}
+  ${canWrite('leases')?`
   <button type="button" class="lp-quick-btn" onclick="editRecord('leases')"><i>${icon('file',16)}</i>Nouveau bail</button>`:''}
-  <button type="button" class="lp-quick-btn" onclick="go('recovery')"><i>${icon('alert',16)}</i>Recouvrement & FIFO${late?`<span class="dash-qa-badge danger">${late}</span>`:''}</button>
-  <button type="button" class="lp-quick-btn" onclick="go('cashbox')"><i>${icon('cash',16)}</i>Caisse du jour</button>
-  <button type="button" class="lp-quick-btn" onclick="go('maintenance')"><i>${icon('tools',16)}</i>Maintenance${openTickets?`<span class="dash-qa-badge warn">${openTickets}</span>`:''}</button>
-  <button type="button" class="lp-quick-btn dash-qa-ai" onclick="go('logis-ai')"><i>${icon('spark',16)}</i>LOGIS AI</button>
+  ${canWrite('recoveries')?`<button type="button" class="lp-quick-btn" onclick="go('recovery')"><i>${icon('alert',16)}</i>Relances${late?`<span class="dash-qa-badge danger">${late}</span>`:''}</button>`:''}
+  ${canWrite('cashboxes')?`<button type="button" class="lp-quick-btn" onclick="go('cashbox')"><i>${icon('cash',16)}</i>Caisse du jour</button>`:''}
+  ${canWrite('tickets')?`<button type="button" class="lp-quick-btn" onclick="go('maintenance')"><i>${icon('tools',16)}</i>Travaux${openTickets?`<span class="dash-qa-badge warn">${openTickets}</span>`:''}</button>`:''}
+  <button type="button" class="lp-quick-btn dash-more" aria-expanded="false">Autres actions ${icon('chevron',15)}</button>
  </nav>
 
  <section class="kpis dash-kpis" aria-label="Indicateurs clés">
-  <button type="button" class="panel kpi dash-kpi dash-kpi-hero" onclick="go('payments')">
+  <button type="button" class="panel kpi dash-kpi dash-kpi-hero" data-flow="rent">
    <div class="dash-kpi-head">
-    <span class="dash-kpi-label"><i>${icon('wallet',18)}</i>Loyers encaissés</span>
+    <span class="dash-kpi-label"><i>${icon('wallet',18)}</i>Loyers du mois réglés</span>
     <span class="dash-kpi-pill hero">${ratio}%</span>
    </div>
    <strong class="dash-kpi-val">${sum(paid)}</strong>
@@ -163,12 +157,14 @@ function dashboard(){
   </button>
  </section>
 
+ <div id="start-guide"></div>
+ <section class="panel owner-panel" id="owner-panel"></section>
  <section class="graphs dash-graphs">
   <div class="panel graph dash-chart-panel">
    <div class="panelTitle dash-panel-head">
     <div>
      <h2>Évolution des loyers</h2>
-     <p class="dash-panel-sub">Taux moyen sur ${range} mois : <b>${rangeRatio}%</b> (${money(rangePaid)} / ${money(rangeDue)})</p>
+     <p class="dash-panel-sub"><span id="dash-range" aria-live="polite"></span></p>
     </div>
     <select aria-label="Durée du graphique" onchange="range=+this.value;drawGraph()">
      <option value="3" ${range===3?'selected':''}>3 derniers mois</option>
@@ -212,10 +208,10 @@ function dashboard(){
  <section class="panel recent dash-recent">
   <div class="panelTitle dash-recent-head">
    <div class="dash-recent-title">
-    <h2>Derniers encaissements</h2>
-    <span class="dash-count-pill">${monthPayments.length} ce mois</span>
+    <h2>Derniers règlements de loyer</h2>
+    <span class="dash-count-pill">${monthPayments.length} · ${esc(fmtMonth(month))}</span>
    </div>
-   <button type="button" class="dash-link-btn" onclick="go('payments')">Voir tout ${icon('arrow',15)}</button>
+   <button type="button" class="dash-link-btn" onclick="go('payments')">Tous les paiements ${icon('arrow',15)}</button>
   </div>
   <div class="tableWrap">
    <table>
@@ -226,7 +222,7 @@ function dashboard(){
       <th>Date</th>
       <th>Mode</th>
       <th class="dash-col-right">Montant</th>
-      <th class="dash-col-right">Quittance</th>
+      <th class="dash-col-right">Justificatif</th>
      </tr>
     </thead>
     <tbody>
@@ -240,15 +236,56 @@ function dashboard(){
        <td><span class="dash-date-cell">${fmtDate(p.date)}</span></td>
        <td><span class="dash-method ${mm.cls}">${icon(mm.ic,14)}${esc(p.method)}</span></td>
        <td class="dash-col-right"><span class="dash-amount">${money(p.amount)}</span></td>
-       <td class="dash-col-right"><button type="button" class="dash-receipt-btn" title="Ouvrir la quittance" onclick="event.stopPropagation();showReceipt(${p.id})">${icon('receipt',15)}<span>Quittance</span></button></td>
+       <td class="dash-col-right"><button type="button" class="dash-receipt-btn" title="Ouvrir le justificatif" onclick="event.stopPropagation();showReceipt(${p.id})">${icon('receipt',15)}<span>${p.snapshot?.balance===0?'Quittance':'Reçu'}</span></button></td>
       </tr>`
-     }).join('')||`<tr class="dash-empty-row"><td colspan="6"><div class="dash-empty-box">${icon('wallet',22)}<span>Aucun encaissement enregistré pour ${esc(fmtMonth(month))}.</span>${canWrite()?`<button type="button" class="btn primary" onclick="collect()">${icon('plus',16)}Encaisser un loyer</button>`:''}</div></td></tr>`}
+     }).join('')||`<tr class="dash-empty-row"><td colspan="6"><div class="dash-empty-box">${icon('wallet',22)}<span>Aucun encaissement enregistré pour ${esc(fmtMonth(month))}.</span>${canWrite('payments')?`<button type="button" class="btn primary" onclick="collect()">${icon('plus',16)}Encaisser un loyer</button>`:''}</div></td></tr>`}
     </tbody>
    </table>
   </div>
  </section>`
+ const extra=el('content').querySelector('.dash-more')
+ if(!extra.previousElementSibling)extra.parentElement.remove()
+ else if(!extra.previousElementSibling.previousElementSibling)extra.remove()
+ else extra.onclick=()=>{
+   const expanded=extra.parentElement.classList.toggle('expanded')
+   extra.setAttribute('aria-expanded',String(expanded))
+   extra.firstChild.textContent=expanded?'Réduire ':'Autres actions '
+ }
+ const flows={cash,rent:monthPayments,late:pastDue,upcoming:upcomingDue}
+ el('content').querySelectorAll('[data-flow]').forEach(btn=>{
+   btn.onclick=()=>openDashboardFlow(btn.dataset.flow,flows[btn.dataset.flow])
+ })
  drawGraph()
  renderPriorities(rows)
+ renderOwnerBook()
+ renderStartGuide()
+ if(!state.agency[0].phone||!state.leases.length)el('content').prepend(el('start-guide'))
+}
+function openDashboardFlow(flow,entries){
+ const cash=flow==='cash'||flow==='rent'
+ const title={cash:'Encaissements',rent:'Loyers réglés',late:'Loyers en retard',upcoming:'Loyers à échoir'}[flow]
+ const contacts=new Map(state.contacts.map(c=>[c.id,c.name]))
+ const properties=new Map(state.properties.map(p=>[p.id,p.name]))
+ const leases=new Map(state.leases.map(l=>[l.id,l]))
+ const total=entries.reduce((n,e)=>n+(cash?e.amount:e.balance),0)
+ const box=modal(title+' · '+fmtMonth(month),`<div class="stack">
+  <strong>${money(total)} · ${entries.length} opération${entries.length>1?'s':''}</strong>
+  <small>${flow==='rent'?'Paiements affectés aux loyers du mois sélectionné, quelle que soit la date du règlement.':cash?'Règlements reçus pendant le mois, y compris les avances et les arriérés. Ouvrez une ligne pour retrouver le justificatif.':'Soldes des loyers du mois sélectionné, classés par date d’échéance.'}</small>
+  ${entries.map((e,i)=>{
+    const lease=cash?leases.get(e.leaseId):e
+    const tenant=e.snapshot?.tenant?.name||contacts.get(lease?.tenantId)||'Locataire'
+    const property=e.snapshot?.property?.name||properties.get(lease?.propertyId)||'Bien'
+    return `<button type="button" class="dash-flow-item" data-row="${i}">
+     <span>${esc(tenant)} · ${esc(property)}
+     <small>${cash?fmtDate(e.date)+' · Loyer de '+fmtMonth(e.month)+' · '+esc(e.receipt):'Échéance du '+fmtDate(e.dueDate)}</small></span>
+     <span>${money(cash?e.amount:e.balance)}<small>${cash?'Voir le justificatif':canWrite('payments')?'Encaisser':'Voir le bail'} →</small></span>
+    </button>`
+  }).join('')||'<p>Aucune opération sur cette période.</p>'}
+ </div>`,680)
+ box.querySelectorAll('[data-row]').forEach(button=>{
+   const item=entries[button.dataset.row]
+   button.onclick=()=>cash?showReceipt(item.id):canWrite('payments')?collect(item.id,month):showRecord('leases',item.id)
+ })
 }
 function drawGraph(){
  const box=el('chart')
@@ -256,6 +293,9 @@ function drawGraph(){
  const W=box.clientWidth,H=box.clientHeight-32
  if(W<=73||H<=20)return
  const data=Array.from({length:range},(_,i)=>{const m=shiftMonth(month,i-range+1);return {m,...totals(m)}})
+ const rangePaid=data.reduce((s,d)=>s+d.paid,0)
+ const rangeDue=data.reduce((s,d)=>s+d.due,0)
+ el('dash-range').textContent='Sur '+range+' mois · '+(rangeDue?Math.round(rangePaid*100/rangeDue)+' % encaissés · '+money(rangePaid)+' sur '+money(rangeDue):'Aucune échéance')
  const raw=Math.max(1000,...data.map(d=>d.due))/4
  const base=10**Math.floor(Math.log10(raw))
  const step=Math.ceil(raw/base*2)/2*base
@@ -342,8 +382,8 @@ const renderPriorities=(()=>{
    const tabs={
     visits:{title:'Visites',icon:'visit',rows:agenda,action:'Ouvrir',open:openVisit,
      hint:'Rendez-vous planifiés · '+fmtMonth(month),empty:choice.mine?'Aucune visite à votre nom ce mois-ci.':'Aucune visite planifiée sur la période.'},
-    late:{title:'Retards',icon:'clock',rows:arrears,action:canWrite()?'Encaisser':'Voir le bail',
-     open:id=>canWrite()?collect(id,month):showRecord('leases',id),
+    late:{title:'Retards',icon:'clock',rows:arrears,action:canWrite('payments')?'Encaisser':'Voir le bail',
+     open:id=>canWrite('payments')?collect(id,month):showRecord('leases',id),
      hint:'Loyers de '+fmtMonth(month).toLocaleLowerCase('fr')+' · '+money(arrears.reduce((n,r)=>n+r.balance,0))+' en retard',
      empty:'Aucun loyer en retard sur la période.'},
     leases:{title:'Fins de bail',icon:'file',rows:deadlines,action:'Voir le bail',open:id=>showRecord('leases',id),
@@ -399,23 +439,30 @@ const renderPriorities=(()=>{
   if(!content || isAdmin()) return
   try{
     const data=await api('subscription/receipt')
-    if(!data?.receipt) return
-    const r=data.receipt, ag=data.agency
+    if(page!=='dashboard'||(!data?.receipt&&!data?.proforma))return
+    const r=data.proforma?{...data.subscription,reference:data.proforma.reference}:data.receipt, ag=data.agency
     let slot=document.getElementById('dashSubReceiptBanner')
     if(!slot){
       slot=document.createElement('section')
       slot.id='dashSubReceiptBanner'
       slot.className='panel'
       slot.style.cssText='margin-bottom:16px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:4px solid #064E3B;background:linear-gradient(135deg,#ecfdf5 0%,#ffffff 100%)'
-      content.prepend(slot)
+      if(data.proforma)content.querySelector('.dash-kpis').after(slot)
+      else content.append(slot)
     }
     const statusColor=r.status==='Actif'?'#059669':r.status==='Essai'?'#2563eb':'#d97706'
     slot.innerHTML=`
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
         <span style="padding:4px 10px;border-radius:999px;background:${statusColor}1a;color:${statusColor};font-weight:700;font-size:12px">Abonnement ${esc(r.plan)} · ${esc(r.status)}</span>
-        <span style="font-size:13.5px;color:#0f172a"><strong>${money(r.amount)}</strong> / mois · Échéance : <strong>${fmtDate(r.renewal)}</strong> · Réf. <code>${esc(r.reference)}</code></span>
+        <span style="font-size:13.5px;color:#0f172a"><strong>${money(r.amount)}</strong> / ${data.proforma?'an':'mois'} · Échéance : <strong>${fmtDate(r.renewal)}</strong> · Réf. <code>${esc(r.reference)}</code></span>
       </div>
       <button type="button" class="btn primary" id="openSubReceiptBtn">${icon('receipt',16)} Mon reçu d’abonnement</button>`
+    if(data.proforma){
+      const btn=slot.querySelector('#openSubReceiptBtn')
+      btn.textContent='Ma proforma annuelle'
+      btn.onclick=()=>showSubscriptionProforma(data.proforma)
+      return
+    }
     slot.querySelector('#openSubReceiptBtn').onclick=()=>{
       const brand=window.SAAS_BRANDING||{name:'LOGIS AFRICA PRO',email:'',phone:'',address:''}
       const html=`<div style="border:2px solid #064E3B;border-radius:12px;padding:20px;background:#fff;color:#0f172a">
@@ -436,3 +483,130 @@ const renderPriorities=(()=>{
   }catch{}
  }
 })()
+
+const renderOwnerBook=(()=>{
+ let prefs={}
+ const cols=[['name','Propriétaire'],['due','Loyers prévus'],['collected','Encaissé sur loyers'],['balance','Reste à encaisser'],['late','Dont en retard'],['cash','Entrées de caisse']]
+ const format=n=>n.toLocaleString('fr-FR')
+ const fold=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ return ()=>{
+  const root=el('owner-panel')
+  const key=[sessionUser.agencyId,sessionUser.id,month].join('/')
+  if(prefs.key!==key)prefs={key,anchor:month,length:1,search:'',sort:'balance',dir:-1,offset:0,openOnly:false}
+  const size=8
+  root.innerHTML=`<div class="owner-heading"><div><h2>Loyers par propriétaire</h2>
+    <p data-interval></p></div>
+    <button class="btn primary" data-export>${icon('download',16)} Exporter Excel</button></div>
+    <div class="owner-controls">
+     <label>Période<select data-period>${[[1,'Mois'],[3,'Trimestre'],[6,'Semestre'],[12,'Année']].map(([n,v])=>`<option value="${n}" ${prefs.length===n?'selected':''}>${v}</option>`).join('')}</select></label>
+     <label>Mois de référence<input type="month" min="1900-01" max="9999-12" data-anchor value="${prefs.anchor}"></label>
+     <label>Propriétaire<input type="search" placeholder="Rechercher un nom" data-search value="${esc(prefs.search)}"></label>
+     <label class="owner-check"><input type="checkbox" data-open ${prefs.openOnly?'checked':''}> Avec solde</label>
+    </div>
+    <div class="owner-sheet" tabindex="0" role="region" aria-label="Loyers en francs CFA">
+     <table><thead><tr>${cols.map(([k,label])=>`<th><button data-sort="${k}">${label}<span></span></button></th>`).join('')}</tr></thead>
+     <tbody></tbody><tfoot></tfoot></table>
+    </div>
+    <div class="owner-footer"><small data-count></small><button class="btn" data-page="-1" aria-label="Propriétaires précédents">‹</button><button class="btn" data-page="1" aria-label="Propriétaires suivants">›</button></div>
+    <details><summary>Comment lire ces montants ?</summary>
+    <p>Les loyers prévus incluent les échéances à venir des baux signés. Les montants encaissés concernent ces mêmes loyers, quelle que soit la date du règlement. Le retard porte sur les échéances dépassées à ce jour. Les entrées de caisse comptent uniquement les règlements reçus pendant la période, y compris les arriérés et loyers payés en avance. Les cautions sont exclues.</p></details>`
+  const find=selector=>root.querySelector(selector)
+  let months,all,filtered
+  function recalculate(){
+   months=ownerBook.period(prefs.anchor,prefs.length)
+   all=ownerBook.calculate(state,months,today())
+   find('[data-interval]').textContent=fmtMonth(months[0])+(months.length>1?' – '+fmtMonth(months.at(-1)):'')+' · FCFA'
+   prefs.offset=0
+   draw()
+  }
+  function draw(){
+   const q=fold(prefs.search.trim())
+   filtered=all.filter(row=>fold(row.name).includes(q)&&(!prefs.openOnly||row.balance>0))
+   filtered.sort((a,b)=>prefs.dir*(prefs.sort==='name'?a.name.localeCompare(b.name,'fr'):a[prefs.sort]-b[prefs.sort])||a.name.localeCompare(b.name,'fr'))
+   root.querySelectorAll('[data-sort]').forEach(b=>{
+    const current=b.dataset.sort===prefs.sort
+    b.parentElement.setAttribute('aria-sort',!current?'none':prefs.dir>0?'ascending':'descending')
+    b.querySelector('span').textContent=current?(prefs.dir>0?' ↑':' ↓'):''
+   })
+   const page=filtered.slice(prefs.offset,prefs.offset+size)
+   const fields=row=>cols.slice(1).map(([k,label])=>`<td data-label="${label}" class="${k}">${format(row[k])}</td>`).join('')
+   find('tbody').innerHTML=page.map(r=>`<tr><th scope="row"><button data-owner="${r.id}">${esc(r.name)} ›</button></th>${fields(r)}</tr>`).join('')||'<tr><td colspan="6">Aucun propriétaire pour cette sélection.</td></tr>'
+   const totals=Object.fromEntries(cols.slice(1).map(([k])=>[k,filtered.reduce((s,r)=>s+r[k],0)]))
+   find('tfoot').innerHTML=`<tr><th scope="row">Total sélection</th>${fields(totals)}</tr>`
+   find('[data-count]').textContent=(filtered.length?prefs.offset+1:0)+'–'+(prefs.offset+page.length)+' sur '+filtered.length
+   find('[data-page="-1"]').disabled=!prefs.offset
+   find('[data-page="1"]').disabled=prefs.offset+size>=filtered.length
+   find('[data-export]').disabled=!filtered.length||!canExport()
+   find('[data-export]').hidden=!canExport()
+  }
+  function detail(row){
+   const box=modal(row.name,`<div class="owner-detail">
+    <strong>Reste à encaisser · ${money(row.balance)}</strong>
+    <h3>Échéances</h3>
+    ${row.lines.map(l=>`<div><b>${esc(l.property)} · ${esc(l.tenant)}</b>
+      <small>${fmtMonth(l.month)} · Échéance du ${fmtDate(l.dueDate)}</small>
+      <span>${money(l.collected)} reçus sur ${money(l.due)} · Solde ${money(l.balance)}</span>
+      ${l.balance&&canWrite('payments')?`<button class="btn" data-pay="${l.leaseId}" data-month="${l.month}">Encaisser</button>`:''}</div>`).join('')||'<p>Aucun loyer prévu.</p>'}
+    <h3>Entrées de caisse · ${money(row.cash)}</h3>
+    ${row.receipts.map(p=>`<button class="btn" data-receipt="${p.id}">${esc(p.receipt)} · ${fmtDate(p.date)} · ${money(p.amount)}</button>`).join('')||'<p>Aucun paiement reçu sur cette période.</p>'}
+   </div>`,650)
+   box.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>collect(+b.dataset.pay,b.dataset.month))
+   box.querySelectorAll('[data-receipt]').forEach(b=>b.onclick=()=>showReceipt(+b.dataset.receipt))
+  }
+  find('[data-period]').onchange=e=>{prefs.length=Number(e.target.value);recalculate()}
+  find('[data-anchor]').onchange=e=>{
+   if(!e.target.validity.valid||!/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){e.target.value=prefs.anchor;return}
+   prefs.anchor=e.target.value
+   recalculate()
+  }
+  find('[data-search]').oninput=e=>{prefs.search=e.target.value;prefs.offset=0;draw()}
+  find('[data-open]').onchange=e=>{prefs.openOnly=e.target.checked;prefs.offset=0;draw()}
+  root.onclick=e=>{
+   const b=e.target.closest('button')
+   if(!b)return
+   const {sort,page,owner}=b.dataset
+   if(sort){prefs.dir=sort===prefs.sort?-prefs.dir:sort==='name'?1:-1;prefs.sort=sort;prefs.offset=0;draw()}
+   if(page){prefs.offset+=size*Number(page);draw()}
+   if(owner)detail(filtered.find(r=>r.id===Number(owner)))
+  }
+  find('[data-export]').onclick=()=>{
+   if(!canExport())return toast('Export non autorisé pour ce compte.','error')
+   try{
+    const bytes=ownerBook.workbook(filtered,months,state.agency[0].name)
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+    link.download='Loyers-'+months[0]+'-'+months.at(-1)+'.xlsx'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+   }catch{toast('Impossible de créer le classeur. Réduisez la période ou filtrez par propriétaire.','error')}
+  }
+  recalculate()
+ }
+})()
+
+function renderStartGuide(){
+ const root=el('start-guide')
+ const a=state.agency[0]
+ const missing=Object.entries({name:'nom',phone:'téléphone',email:'e-mail',address:'adresse',agent:'responsable'})
+  .filter(([k])=>!a[k]?.trim()).map(([,label])=>label)
+ const managed=new Set(state.mandates.filter(m=>m.start<=today()&&today()<=m.end&&!m.propertyId).map(m=>m.ownerId))
+ const uncovered=new Set(state.properties.filter(p=>!managed.has(p.ownerId)&&!state.mandates.some(m=>m.propertyId===p.id&&m.start<=today()&&today()<=m.end)).map(p=>p.ownerId))
+ const steps=[
+  ['Configurer l’agence',!missing.length,missing.length?'À compléter pour enregistrer la fiche agence · '+missing.join(', ')+'. '+(!a.phone?'Le téléphone est obligatoire pour encaisser un loyer.':''):'Les coordonnées figurent sur vos justificatifs. Personnalisez les modèles dans les paramètres.',canDelete()?'settings':null],
+  ['Ajouter un propriétaire',state.contacts.some(c=>c.role==='Propriétaire'),'Créez sa fiche avant de lui associer des biens.','proprietaires'],
+  ['Enregistrer les biens',!!state.properties.length,'Depuis le propriétaire, ajoutez les logements par type et quantité.','properties'],
+  ['Vérifier les mandats',!!state.properties.length&&!uncovered.size,(uncovered.size?uncovered.size+' propriétaire(s) sans couverture complète. ':'')+'Le mandat doit être actif à la date du paiement pour calculer le reversement.','mandates'],
+  ['Créer le locataire et le bail',!!state.leases.length,'Associez le locataire au bien en précisant le loyer, les dates, l’avance et la caution. Un bail est nécessaire pour encaisser.','leases'],
+  ['Encaisser et remettre le reçu',!!state.payments.length,'Dans le suivi des loyers, choisissez le mois et le bail. Un règlement partiel donne un reçu, le solde intégral une quittance.','dues'],
+  ['Rapprocher et reverser',!!state.payouts?.length,'Vérifiez les justificatifs, la commission et le solde avant de remettre le bordereau au propriétaire.','finance']
+ ].filter(s=>s[3]!=='finance'||canFinance())
+ const done=steps.filter(s=>s[1]).length
+ const blocker=!a.phone?'Téléphone de l’agence manquant · encaissement bloqué':!state.leases.length?'Créez un bail pour encaisser votre premier loyer':'Guide de prise en main'
+ root.innerHTML=`<details class="panel start-steps">
+   <summary><span>${icon('help',18)} ${esc(blocker)}</span><span>${done}/${steps.length} étapes <progress value="${done}" max="${steps.length}"></progress></span></summary>
+   <ol>${steps.map(([title,ok,description,route],i)=>`<li><span class="step-icon ${ok?'complete':''}">${ok?'✓':i+1}</span><div><strong>${esc(title)}</strong><p>${esc(description)}</p></div>
+   ${route?`<button class="btn" data-route="${route}" aria-label="${esc(title)}">Ouvrir</button>`:'<small>Voir le responsable</small>'}</li>`).join('')}</ol>
+   <p>Dans le tableau des loyers, choisissez une période puis cliquez sur un propriétaire pour consulter ses biens et ses reçus. Le classeur Excel contient trois feuilles avec filtres et totaux.</p>
+ </details>`
+ root.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>go(b.dataset.route))
+}

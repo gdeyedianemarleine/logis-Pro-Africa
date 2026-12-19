@@ -77,3 +77,69 @@ test('normalizeGithubRelease & checkGithubUpdates : détecte une nouvelle versio
   assert.equal(res.latestVersion, '3.1.0')
   assert.equal(res.assets.windowsSetup.sha256, fakeSha)
 })
+
+test('Distribution : rejette un téléchargement sans preuve, tronqué ou modifié, sans conserver de binaire invalide', async () => {
+  const { verifyPackageBytes, downloadAndVerifyAsset, resolvePackageForPlatform } = await import('./updater-service.mjs')
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const bytes = Buffer.from('installer')
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const release = normalizeGithubRelease({
+    tag_name: 'v3.2.0',
+    assets: [{ name: 'LogisProAfrica_Setup.exe', size: bytes.length, digest: 'sha256:' + sha256 }]
+  }, '3.1.0')
+  const pkg = resolvePackageForPlatform(release, { os: 'Windows' })
+  assert.equal(resolvePackageForPlatform(release, { os: 'Darwin' }).available, false)
+  assert.equal(verifyPackageBytes(bytes, pkg), true)
+  assert.equal(verifyPackageBytes(bytes, { ...pkg, size: bytes.length + 1 }), false)
+  assert.equal(verifyPackageBytes(bytes, { ...pkg, sha256: null }), false)
+  assert.equal(verifyPackageBytes(Buffer.from('installez'), pkg), false)
+  const destDir = mkdtempSync(join(tmpdir(), 'logis-download-'))
+  try {
+    const options = { downloadUrl: 'https://example.org/setup.exe', fileName: 'setup.exe', destDir, expectedSha256: sha256 }
+    await assert.rejects(downloadAndVerifyAsset(options, async () => new Response('invalid')), /SHA-256/)
+    assert.deepEqual(readdirSync(destDir), [])
+    const result = await downloadAndVerifyAsset(options, async () => new Response(bytes))
+    assert.equal(result.verified, true)
+    assert.deepEqual(readFileSync(result.path), bytes)
+  } finally { rmSync(destDir, { recursive: true, force: true }) }
+})
+
+test('Mise à jour bureau : sauvegarde SQLite incluant le journal WAL et les agences, désactivation sans certificat', async () => {
+  const { snapshotDesktop, createDesktopInstaller } = await import('./desktop/update.mjs')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { mkdirSync } = await import('node:fs')
+  const root = mkdtempSync(join(tmpdir(), 'logis-desktop-'))
+  try {
+    assert.equal(createDesktopInstaller(root), null)
+    const dirs = { data: join(root, 'data'), backups: join(root, 'backups') }
+    mkdirSync(dirs.data)
+    mkdirSync(dirs.backups)
+    const files = ['agency.sqlite', 'agency.sqlite.auth.sqlite', 'agency.sqlite.agency-2.sqlite']
+    const handles = files.map(file => new DatabaseSync(join(dirs.data, file)))
+    try {
+      handles.forEach((db, i) => db.exec('PRAGMA journal_mode=WAL; CREATE TABLE snapshot AS SELECT ' + i + ' AS id'))
+      const snapshot = await snapshotDesktop(dirs)
+      files.forEach((file, i) => {
+        const saved = new DatabaseSync(join(snapshot, file), { readOnly: true })
+        try { assert.equal(saved.prepare('SELECT id FROM snapshot').get().id, i) }
+        finally { saved.close() }
+      })
+    } finally { handles.forEach(db => db.close()) }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('Publications séparées : chaque client récupère sa dernière version stable signée et son empreinte', async () => {
+  const releases = [
+    {tag_name:'v3.1.9', draft:true, assets:[{name:'Test_Setup.exe'}]},
+    {tag_name:'v3.1.8', prerelease:true, assets:[{name:'test-release.apk'}]},
+    {tag_name:'v3.1.7', assets:[{name:'LogisProAfrica_Setup.exe', digest:'sha256:'+'a'.repeat(64)}]},
+    {tag_name:'v3.1.6', assets:[{name:'logis-release-unsigned.apk'}, {name:'logis-release-signed.apk', digest:'sha256:'+'b'.repeat(64)}]}
+  ]
+  const fetchReleases = async () => Response.json(releases)
+  const android = await checkGithubUpdates({},fetchReleases,'Android')
+  assert.equal(android.latestVersion, '3.1.6')
+  assert.equal(android.assets.androidApk.sha256, 'b'.repeat(64))
+  const windows = await checkGithubUpdates({},fetchReleases,'Windows')
+  assert.equal(windows.latestVersion, '3.1.7')
+  assert.equal(windows.assets.windowsSetup.sha256, 'a'.repeat(64))
+})

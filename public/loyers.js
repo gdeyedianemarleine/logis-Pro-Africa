@@ -39,7 +39,7 @@
     return label.charAt(0).toUpperCase() + label.slice(1)
   }
   const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  const methods = ['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Virement', 'Chèque', 'Paystack']
+  const methods = ['Espèces', 'Virement', 'Chèque']
   const active = (l, m) => l && l.start && l.end && l.start.slice(0, 7) <= m && l.end.slice(0, 7) >= m
 
   function related(l) {
@@ -270,7 +270,7 @@
         <div class="lr-toolbar">
           <label>${icon('search')}<input name="q" type="search" aria-label="Rechercher" placeholder="Locataire, bien${dues ? '' : ', reçu, référence'}…"></label>
           ${dues ? '' : '<label>Mois du loyer<input name="period" type="month" aria-label="Mois du loyer"></label>'}
-          <select name="type" aria-label="Filtrer par ${dues ? 'statut' : 'mode'}"><option value="">${dues ? 'Tous les statuts' : 'Tous les modes'}</option>${(dues ? statuses : methods).map(option).join('')}</select>
+          <select name="type" aria-label="Filtrer par ${dues ? 'statut' : 'mode'}"><option value="">${dues ? 'Tous les statuts' : 'Tous les modes'}</option>${(dues ? statuses : [...new Set([...methods, ...(state.payments || []).map(p => p.method).filter(Boolean)])]).map(option).join('')}</select>
         </div>
         <div class="lr-list"></div>
         <div class="lr-footer"></div>
@@ -288,7 +288,9 @@
       const sum = paid(l, month)
       const balance = Math.max(0, l.rent - sum)
       const status = !balance ? 3 : d < localToday() ? 0 : sum ? 1 : 2
-      const latestPayment = payments.find(p => p.leaseId === l.id && p.month === month) || null
+      // La dernière émission peut correspondre à un versement antidaté.
+      const latestPayment = payments.reduce((last, p) =>
+        p.leaseId === l.id && p.month === month && (!last || p.id > last.id) ? p : last, null)
       return { ...related(l), d, sum, balance, status, latestPayment }
     }).sort((a, b) => a.status - b.status || a.d.localeCompare(b.d)) : []
 
@@ -352,7 +354,7 @@
             <div class="lp-bar-track lp-kpi-bar"><div class="lp-bar-fill" style="width:${cashPct}%"></div></div>
           </div>
           <div class="lp-kpi">
-            <span>Mobile Money / Banque (${digitalPct}%)</span>
+            <span>Hors espèces (${digitalPct}%)</span>
             <strong>${money(digitalAmt)}</strong>
             <div class="lp-bar-track lp-kpi-bar"><div class="lp-bar-fill" style="width:${digitalPct}%"></div></div>
           </div>`
@@ -372,7 +374,7 @@
 
       const headers = dues
         ? ['Locataire / Bien', 'Échéance', 'Loyer', 'Encaissé', 'Reste dû', 'Statut', 'Actions']
-        : ['Reçu', 'Locataire / Bien', 'Période', 'Date', 'Mode', 'Montant', 'Quittance']
+        : ['Reçu', 'Locataire / Bien', 'Période', 'Date', 'Mode', 'Montant', 'Justificatif']
 
       const body = rows.slice(index, index + size).map(row => {
         const { tenant, property } = dues ? row : row.snapshot || related((state.leases || []).find(l => l.id === row.leaseId))
@@ -380,7 +382,7 @@
         let cells
         if (dues) {
           const btns = []
-          if (row.balance && canWrite()) {
+          if (row.balance && canWrite('payments')) {
             btns.push('<button class="btn primary" data-pay="' + row.lease.id + '">Encaisser</button>')
             if (row.status < 2) {
               btns.push('<button class="btn" data-remind="' + row.lease.id + '">Relancer</button>')
@@ -407,7 +409,7 @@
             fullDate(row.date),
             '<span class="lr-v3-method">' + esc(row.method) + '</span>',
             '<b>' + money(row.amount) + '</b>',
-            '<div class="lr-v3-actions-cell"><button title="Voir le reçu / Quittance" aria-label="Voir le reçu / Quittance" class="btn" data-receipt="' + row.id + '">' + icon('eye', 14) + ' Quittance</button></div>'
+            '<div class="lr-v3-actions-cell"><button title="Voir le reçu / Quittance" aria-label="Voir le reçu / Quittance" class="btn" data-receipt="' + row.id + '">' + icon('eye', 14) + (row.snapshot?.balance === 0 ? ' Quittance' : ' Reçu') + '</button></div>'
           ]
         }
         return '<tr>' + cells.map((cell, i) => '<td data-name="' + esc(headers[i]) + '">' + cell + '</td>').join('') + '</tr>'
@@ -442,7 +444,14 @@
 
   window.collect = function (leaseId = null, period = month) {
     injectStyles()
-    if (!canWrite()) return
+    if (!canWrite('payments')) return
+    if (!state.agency?.[0]?.phone?.trim()) {
+      const box = modal('Coordonnées manquantes', canDelete()
+        ? '<p>Ajoutez le téléphone de votre agence pour le faire figurer sur le reçu.</p><button class="btn primary">Ouvrir les paramètres</button>'
+        : '<p>Demandez au responsable de renseigner le téléphone de l’agence avant le premier encaissement.</p>')
+      if (canDelete()) box.querySelector('button').onclick = () => go('settings')
+      return
+    }
     if (!state.leases.length) {
       const box = modal('Encaisser un loyer', empty('Créez un bail avant le premier encaissement.') + '<button class="btn primary">Créer un bail</button>')
       box.querySelector('button').onclick = () => editRecord('leases')
@@ -453,7 +462,7 @@
         <label class="wide">Locataire et bien
           <select name="leaseId" required><option value="">Sélectionner un bail</option>${[...state.leases].sort((a, b) => Number(active(b, period) && paid(b, period) < b.rent) - Number(active(a, period) && paid(a, period) < a.rent)).map(l => {
             const { tenant, property } = related(l)
-            return `<option value="${l.id}" ${l.id === leaseId ? 'selected' : ''}>${esc(tenant.name)} · ${esc(property.name)} (${fullDate(l.start)})</option>`
+            return `<option value="${l.id}" ${l.id === Number(leaseId) ? 'selected' : ''}>${esc(tenant.name)} · ${esc(property.name)} (${fullDate(l.start)})</option>`
           }).join('')}</select>
         </label>
         <label>Mois du loyer<input name="month" type="month" value="${esc(period)}" required></label>
@@ -461,7 +470,7 @@
         <div class="wide lr-collect-summary" hidden></div>
         <label>Montant (FCFA)<input name="amount" type="number" inputmode="numeric" placeholder="0" required min="1"></label>
         <label>Mode de paiement<select name="method">${methods.map(option).join('')}</select></label>
-        <label>Référence (requise pour Paystack)<input name="reference" maxlength="80" placeholder="N° de transaction"></label>
+        <label>Référence du règlement<input name="reference" maxlength="80" placeholder="N° de transaction"></label>
         <label>Agent collecteur<input name="agent" maxlength="100" readonly value="${esc(sessionUser.name)}"></label>
         <div class="wide lr-note" hidden></div>
         <div role="alert" hidden class="wide lr-error"></div>
@@ -512,26 +521,42 @@
     lease.onchange = m.onchange = update
     update()
 
-    // Idempotency key (100% preserved)
+    const user = sessionUser
+    let busy = false
     const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
     form.onsubmit = async e => {
       e.preventDefault()
-      if (submit.disabled) return
+      if (submit.disabled || busy) return
       const data = Object.fromEntries(new FormData(form))
       data.leaseId = Number(data.leaseId)
       data.amount = Number(data.amount)
-      submit.disabled = true
+      busy = submit.disabled = true
+      for (const input of form.elements) input.disabled = true
       error.hidden = true
       let p
       try {
+        const items = await window.logisOffline?.listOutbox?.()
+        if (items?.some(i => i.kind === 'payments' && i.status === 'pending' &&
+            i.data.leaseId === data.leaseId && i.data.month === data.month)) {
+          throw Error('Un versement pour ce bail et ce mois attend déjà sa confirmation. Patientez jusqu’à la synchronisation.')
+        }
+        if (user !== sessionUser) return
         p = await save('payments', data, null, key)
       } catch (err) {
-        if (navigator.onLine === false && window.logisOffline?.enqueue) {
+        if (user !== sessionUser) return
+        if (transientFailure(err) && window.logisOffline?.enqueue) {
           try {
             const tenantName = related(state.leases.find(l => l.id === data.leaseId)).tenant.name || 'Locataire'
             await window.logisOffline.enqueue('payments', data, `Encaissement ${data.method} · ${tenantName} (${money(data.amount)})`, key)
-            closeModal()
-            toast('Encaissement enregistré localement à titre provisoire. Le reçu officiel sera disponible après synchronisation.', 'error')
+            if (user !== sessionUser) return
+            const pending = modal('Versement en attente de confirmation', `
+              <div class="stack" data-provisional>
+                <strong>${esc(tenantName)} · ${esc(monthName(data.month))}</strong>
+                <p>${money(data.amount)} · ${esc(data.method)} · ${fullDate(data.date)}</p>
+                <p>Enregistré sur cet appareil. Ne saisissez pas ce paiement une seconde fois. Le reçu officiel sera disponible après synchronisation automatique.</p>
+                <button type="button" class="btn primary">Fermer</button>
+              </div>`)
+            pending.querySelector('button').onclick = closeModal
             return
           } catch (queueError) {
             err = queueError
@@ -539,17 +564,19 @@
         }
         error.textContent = err.message
         error.hidden = false
-        submit.disabled = false
+        busy = false
+        for (const input of form.elements) input.disabled = false
         return
       }
+      if (user !== sessionUser) return
       toast('Paiement enregistré · ' + p.receipt)
-      showReceipt(p.id)
+      showReceipt(p.id, p)
     }
   }
 
-  window.showReceipt = function (id) {
+  window.showReceipt = function (id, confirmed, group) {
     injectStyles()
-    const p = (state.payments || []).find(row => row.id === Number(id))
+    const p = confirmed?.id === Number(id) ? confirmed : (state.payments || []).find(row => row.id === Number(id))
     if (!p) return toast('Reçu introuvable', 'error')
 
     const liveLease = (state.leases || []).find(row => row.id === p.leaseId)
@@ -572,7 +599,9 @@
     const totalPaidMonth = prior + amount
     const isFull = balance === 0
 
-    const docTitle = isFull ? 'QUITTANCE DE LOYER' : 'REÇU DE PAIEMENT PARTIEL'
+    const model = isFull ? 'receipt' : 'partial'
+    const doc = window.agencyDocument(model)
+    const docTitle = doc.title
     const statusBadge = isFull
       ? '<span class="lp-paper-status full">PAYÉ INTÉGRALEMENT</span>'
       : '<span class="lp-paper-status partial">PAIEMENT PARTIEL — SOLDE DÛ</span>'
@@ -584,7 +613,7 @@
     const agencyContact = [agency.phone, agency.email].filter(Boolean).join(' · ')
 
     const paperHtml = `
-      <article class="lp-paper lr-fmt-a5" data-receipt-paper>
+      <article class="lp-paper lr-fmt-a5" style="border-color:${doc.color};overflow-wrap:anywhere" data-receipt-paper>
         <header class="lp-paper-head">
           <div class="lp-paper-agency">
             <h3>${esc(agency.name || 'LOGIS PRO AFRICA')}</h3>
@@ -602,9 +631,10 @@
         </header>
 
         <div class="lp-paper-body">
+          ${doc.header}
           <div class="lp-paper-title-row">
             <div>
-              <h2>${esc(docTitle)}</h2>
+              <h2 style="color:${doc.color}">${esc(docTitle)}</h2>
               <div class="lp-paper-period-sub">Loyer de <strong>${esc(monthName(p.month))}</strong></div>
             </div>
             ${statusBadge}
@@ -617,7 +647,7 @@
                 <div class="lp-paper-kv-row"><span>Nom complet</span><strong>${esc(tenant.name || '—')}</strong></div>
                 <div class="lp-paper-kv-row"><span>Téléphone</span><strong>${esc(tenant.phone || '—')}</strong></div>
                 <div class="lp-paper-kv-row"><span>Adresse</span><strong>${esc(tenant.address || '—')}</strong></div>
-                <div class="lp-paper-kv-row"><span>Pièce ID</span><strong>${esc(tenant.identity || '—')}</strong></div>
+                <div class="lp-paper-kv-row"><span>Pièce ID</span><strong>${esc(window.identityReference(tenant) || '—')}</strong></div>
               </div>
             </div>
 
@@ -653,6 +683,8 @@
               <tr><td>Mode de règlement</td><td>${esc(p.method || '—')}</td></tr>
               <tr><td>Référence transaction</td><td>${esc(p.reference || '—')}</td></tr>
               <tr><td>Loyer mensuel contractuel</td><td>${money(rent)}</td></tr>
+              <tr><td>Caution prévue au bail (hors règlement)</td><td>${money(lease.deposit || 0)}</td></tr>
+              <tr><td>Avance prévue au bail (hors total)</td><td>${money(lease.advance || 0)}</td></tr>
               <tr><td>Versements antérieurs (même période)</td><td>${money(prior)}</td></tr>
               <tr><td>Total versé pour le mois</td><td>${money(totalPaidMonth)}</td></tr>
               <tr class="${isFull ? 'hl-ok' : 'hl-due'}">
@@ -662,18 +694,19 @@
             </tbody>
           </table>
 
-          <div class="lp-paper-legal">
+          <div class="lp-paper-legal"${isFull ? '' : ' style="display:block"'}>
             ${isFull
               ? `Je soussigné(e), représentant l’agence <strong>${esc(agency.name || 'gestionnaire')}</strong>, certifie avoir reçu intégralement de <strong>${esc(tenant.name || 'le locataire')}</strong> la somme susmentionnée pour le règlement du loyer de <strong>${esc(monthName(p.month))}</strong> et lui en donne bonne et valable quittance, sous réserve de tous droits et actions.`
               : `Ce document atteste d’un versement partiel effectué par <strong>${esc(tenant.name || 'le locataire')}</strong> au titre du loyer de <strong>${esc(monthName(p.month))}</strong>. Il ne vaut pas quittance libératoire tant que le solde restant dû de <strong>${money(balance)}</strong> n’a pas été intégralement réglé.`}
           </div>
 
+          ${doc.footer}
           <footer class="lp-paper-foot">
             <div class="lp-paper-verify">
-              <div>
+              ${doc.showQrCode ? `<div>
                 <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;color:#64748B;margin-bottom:3px">Code de vérification documentaire</div>
                 <div class="lp-paper-code">${esc(verifyCode)}</div>
-              </div>
+              </div>` : ''}
               <div>
                 <span style="color:#64748B">Agent collecteur :</span>
                 <strong style="color:#0F172A">${esc(p.agent || '—')}</strong>
@@ -687,22 +720,10 @@
         </div>
       </article>`
 
-    const customTpl = typeof window.getDocumentTemplates === 'function' ? window.getDocumentTemplates() : null
-    let finalPaperHtml = paperHtml
-    if (customTpl) {
-      if (customTpl.receiptAccentColor) {
-        finalPaperHtml = finalPaperHtml.replace('<article ', `<article style="--logis-primary:${esc(customTpl.receiptAccentColor)};border-color:${esc(customTpl.receiptAccentColor)}" `)
-      }
-      if (customTpl.receiptHeader) {
-        finalPaperHtml = finalPaperHtml.replace('<div class="lp-paper-body">', `<div class="lp-paper-body"><div style="font-size:11.5px;color:#475569;border-bottom:1px dashed #cbd5e1;padding-bottom:6px">${esc(customTpl.receiptHeader)}</div>`)
-      }
-      if (customTpl.receiptFooter) {
-        finalPaperHtml = finalPaperHtml.replace('<footer class="lp-paper-foot">', `<div style="font-size:11px;color:#475569;font-style:italic">${esc(customTpl.receiptFooter)}</div><footer class="lp-paper-foot">`)
-      }
-    }
-
     let currentFormat = 'a5'
-    const box = modal(isFull ? (customTpl?.receiptTitle || 'Quittance de loyer') : 'Reçu de paiement partiel', `
+    const box = modal(docTitle, `
+      ${group?.length>1 ? `<label>Justificatifs du versement (${group.length})
+        <select data-group-receipts>${group.map(row=>`<option value="${row.id}" ${row.id===p.id?'selected':''}>${esc(monthName(row.month))} · ${money(row.amount)} · ${esc(row.receipt)}</option>`).join('')}</select></label>` : ''}
       <div class="lp-rcpt-bar">
         <span class="lp-rcpt-bar-label">Format d’impression</span>
         <div class="lp-tabs" role="tablist" aria-label="Format du reçu">
@@ -711,15 +732,20 @@
           <button type="button" class="lp-tab" data-format="thermal80">Ticket Thermique 80mm</button>
         </div>
       </div>
-      <div class="lp-rcpt-stage">${finalPaperHtml}</div>
+      <div class="lp-rcpt-stage">${paperHtml}</div>
       <div class="lr-actions">
         <button type="button" class="btn" data-close>Fermer</button>
-        ${canWrite() ? `<button type="button" class="btn" data-custom>${icon('settings', 16)} Personnaliser le reçu</button>` : ''}
+        ${canDelete() ? `<button type="button" class="btn" data-custom>${icon('settings', 16)} Personnaliser le reçu</button>` : ''}
         <button type="button" class="btn primary" data-print>${icon('print')} Imprimer / PDF</button>
       </div>`, 820)
 
+    const selectReceipt = box.querySelector('[data-group-receipts]')
+    if (selectReceipt) selectReceipt.onchange = () => {
+      const row = group.find(item => item.id === Number(selectReceipt.value))
+      showReceipt(row.id, row, group)
+    }
     const customBtn = box.querySelector('[data-custom]')
-    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal('receipt')
+    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal(model, () => showReceipt(p.id, p, group))
 
     const paperEl = box.querySelector('[data-receipt-paper]')
     box.querySelectorAll('[data-format]').forEach(btn => {

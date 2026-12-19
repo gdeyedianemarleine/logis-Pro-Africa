@@ -15,12 +15,12 @@ const affected=d=>d.exit.items.flatMap((it,index)=>['Dégradé','Manquant'].incl
   index,work:it.condition==='Manquant'?'Remplacement':'Réparation',price:'',quantity:1,payer:undecided
 }]:[])
 const statusTag=s=>'<span class="qt-tag '+(s===valid?'done':s===draft?'draft':'')+'">'+esc(s)+'</span>'
-const noExit=()=>!canWrite()?'<div class="qt-empty">Aucun devis enregistré.</div>':`<div class="qt-empty">${icon('clipboard',30)}<h2>Aucune sortie validée</h2><p>Validez un état des lieux de sortie pour chiffrer les travaux.</p><button type="button" class="btn" onclick="go('inspections')">États des lieux</button></div>`
+const noExit=()=>!canWrite('quotes')?'<div class="qt-empty">Aucun devis enregistré.</div>':`<div class="qt-empty">${icon('clipboard',30)}<h2>Aucune sortie validée</h2><p>Validez un état des lieux de sortie pour chiffrer les travaux.</p><button type="button" class="btn" onclick="go('inspections')">États des lieux</button></div>`
 const itemName=i=>i.room+' · '+i.label
 const options=(list,sel)=>list.map((s,i)=>`<option value="${i}" ${sel===i?'selected':''}>${esc(s)}</option>`).join('')
 window.renderQuotes=()=>{
   const root=el('content')
-  const rows=files().filter(d=>canWrite()||d.quote)
+  const rows=files().filter(d=>canWrite('quotes')||d.quote)
   if(!rows.length){root.innerHTML='<section class="panel">'+noExit()+'</section>';return}
   root.innerHTML=`<section class="panel qt-list">
    <div class="qt-bar"><label>${icon('search')}<input type="search" aria-label="Recherche de devis" placeholder="Locataire, bien, devis…"></label>
@@ -37,7 +37,7 @@ window.renderQuotes=()=>{
         <div>${statusTag(q?.status||pending)}<small>${q?quoteNumber(q)+' · '+fmtDate(q.date):'Sortie du '+fmtDate(d.exit.date)}</small></div>
         <div><small>Travaux</small><b>${q?money(q.total):affected(d).length+' à vérifier'}</b></div>
         <div><small>Part locataire</small><b>${q?money(q.tenantTotal):'—'}</b></div>
-        <button class="btn" data-id="${d.lease.id}">${!q?'Chiffrer':q.status===draft&&canWrite()?'Modifier':'Consulter'}${icon('arrow',15)}</button>
+        <button class="btn" data-id="${d.lease.id}">${!q?'Chiffrer':q.status===draft&&canWrite('quotes')?'Modifier':'Consulter'}${icon('arrow',15)}</button>
       </div>`
     }).join('')||'<div class="qt-empty">Aucun résultat pour cette sélection.</div>'
   }
@@ -85,16 +85,16 @@ function review(d){
   const html=printable(d)
   const box=modal(d.quote.status===valid?'Devis validé':'Brouillon du devis',`<div class="qt-form"><article class="qt-preview">${html}</article>
     <div class="qt-totals">${simulation(d,d.quote.items)}</div>
-    <div class="qt-buttons">${canWrite()?`<button class="btn" id="qt-visit">${icon("visit")} Planifier les travaux</button>`: ''}<button class="btn" id="qt-print">${icon('print')} Imprimer / PDF</button>
+    <div class="qt-buttons">${canWrite('quotes')?`<button class="btn" id="qt-visit">${icon("visit")} Planifier les travaux</button>`: ''}<button class="btn" id="qt-print">${icon('print')} Imprimer / PDF</button>
     <button class="btn primary" onclick="openDeposit(${d.lease.id})">Dépôt et restitution ${icon('arrow')}</button></div></div>`,810)
-  if(canWrite())box.querySelector('#qt-visit').onclick=()=>editVisit(null,d.lease.id,{
+  if(canWrite('quotes'))box.querySelector('#qt-visit').onclick=()=>editVisit(null,d.lease.id,{
     type:'Travaux',notes:(quoteNumber(d.quote)+'\n'+d.quote.items.map(i=>itemName(d.exit.items[i.index])+' · '+i.work+' × '+i.quantity).join('\n')).slice(0,8000)
   })
   box.querySelector('#qt-print').onclick=()=>printSheet(quoteNumber(d.quote),html)
 }
 window.editQuote=function(leaseId=null){
   if(!leaseId){
-    const rows=files().filter(d=>canWrite()||d.quote)
+    const rows=files().filter(d=>canWrite('quotes')||d.quote)
     const box=modal('Choisir un état des lieux de sortie',rows.length?`<div class="qt-form"><label>Locataire, bien et date de sortie
       <select><option value="">Choisir une sortie validée</option>${options(rows.map(d=>nameOf(d)+' · '+(d.quote?.status||pending)))}</select></label></div>`:noExit())
     const select=box.querySelector('select')
@@ -103,8 +103,8 @@ window.editQuote=function(leaseId=null){
   }
   const d=dossier(+leaseId)
   if(d.exit?.status!==valid)return modal('Sortie à valider',noExit())
-  if(!canWrite()&&!d.quote)return modal('Devis de réparation',noExit())
-  if(!canWrite()||d.quote?.status===valid)return review(d)
+  if(!canWrite('quotes')&&!d.quote)return modal('Devis de réparation',noExit())
+  if(!canWrite('quotes')||d.quote?.status===valid)return review(d)
   const {quote:q,exit}=d
   const box=modal(q?'Modifier le devis':'Chiffrer les travaux',`
    <form class="qt-form" novalidate>
@@ -205,7 +205,8 @@ window.editQuote=function(leaseId=null){
     const buttons=form.querySelectorAll('button')
     buttons.forEach(b=>b.disabled=true)
     try{
-      await save('quotes',data,q?.id)
+      if(status===valid)await save('quotes',data,q?.id)
+      else if(!await saveOrQueue('quotes',data,q?.id,'Devis · '+data.date))return closeModal()
       toast(status===valid?'Devis validé':'Brouillon enregistré')
       if(status===valid)editQuote(d.lease.id)
       else closeModal()

@@ -97,9 +97,9 @@
     const next=dossier(x.leaseId)[x.type===OUT?'quote':'exit']
     const box=modal(x.status===READY?'Constat validé':'Brouillon du constat',`<section class="ins">
       <div class="ins-bar">${btn('print','Imprimer / PDF','print')}
-      ${!canWrite()&&!next?'':x.type===OUT?btn('quote','Devis de réparation','tools','btn primary'):btn('exit','État de sortie','arrow','btn primary')}</div>${html}</section>`,840)
+      ${!canWrite('inspections')&&!next?'':x.type===OUT?btn('quote','Devis de réparation','tools','btn primary'):btn('exit','État de sortie','arrow','btn primary')}</div>${html}</section>`,840)
     box.querySelector('[data-cmd=print]').onclick=()=>printSheet('État des lieux '+x.id,html)
-    if(!canWrite()&&!next)return
+    if(!canWrite('inspections')&&!next)return
     if(x.type===OUT)box.querySelector('[data-cmd=quote]').onclick=()=>editQuote(x.leaseId)
     else box.querySelector('[data-cmd=exit]').onclick=()=>editInspection(x.leaseId,OUT)
   }
@@ -129,7 +129,7 @@
   }
 
   window.editInspection=async(leaseId=null,type=IN)=>{
-    if(!leaseId)return canWrite()?choose(type):go('inspections')
+    if(!leaseId)return canWrite('inspections')?choose(type):go('inspections')
     const d=dossier(leaseId)
     const exiting=type===OUT
     const remote=[d.entry,exiting?d.exit:null].filter(r=>r?.items.some(i=>i.hasPhoto))
@@ -143,8 +143,8 @@
     }
     const saved=exiting?d.exit:d.entry
     const entry=exiting&&d.entry?.status===READY?d.entry:null
-    if(!canWrite()&&!saved)return toast('Aucun constat enregistré.','error')
-    if(!canWrite()||saved?.status===READY)return review(saved,entry)
+    if(!canWrite('inspections')&&!saved)return toast('Aucun constat enregistré.','error')
+    if(!canWrite('inspections')||saved?.status===READY)return review(saved,entry)
     if(!exiting&&d.exit?.status===READY){
       const box=modal('Dossier clôturé',error('La sortie est déjà validée. L’entrée ne peut plus être modifiée.')+btn('exit','Consulter la sortie'))
       box.querySelector('button').onclick=()=>editInspection(leaseId,OUT)
@@ -349,7 +349,8 @@
       }
       root.inert=true
       try{
-        const row=await save('inspections',data,saved?.id)
+        const row=status===READY?await save('inspections',data,saved?.id):await saveOrQueue('inspections',data,saved?.id,'Brouillon d’état des lieux')
+        if(!row)return closeModal()
         if(!root.isConnected)return
         if(status===READY)review(row,entry)
         else closeModal()

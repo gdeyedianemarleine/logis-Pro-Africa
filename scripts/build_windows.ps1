@@ -50,6 +50,18 @@ if (Test-Path (Join-Path $RepoRoot 'package-lock.json')) {
     Copy-Item -Path (Join-Path $RepoRoot 'package-lock.json') -Destination (Join-Path $BundleDir 'package-lock.json') -Force
 }
 
+if ($env:VERSION) {
+    foreach ($name in @('package.json', 'package-lock.json')) {
+        $file = Join-Path $BundleDir $name
+        if (Test-Path $file) {
+            $metadata = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+            $metadata.version = $env:VERSION
+            if ($name -eq 'package-lock.json') { $metadata.packages[''].version = $env:VERSION }
+            $metadata | ConvertTo-Json -Depth 100 | Set-Content $file -Encoding utf8NoBOM
+        }
+    }
+}
+
 # 4. Copy directories: public/, desktop/, node_modules/ (excluding sensitive/dev artifacts)
 foreach ($dirName in @('public', 'desktop')) {
     $srcDir = Join-Path $RepoRoot $dirName
@@ -160,9 +172,16 @@ child.on('exit', (code) => process.exit(code ?? 0));
             if ($LASTEXITCODE -ne 0) { throw "Échec --experimental-sea-config (code $LASTEXITCODE)" }
 
             Copy-Item -Path $NodeCmd.Source -Destination $SeaExe -Force
+            # Remove the original Node signature before injecting the SEA resource.
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($signtool -and (Get-AuthenticodeSignature $SeaExe).SignerCertificate) {
+                & $signtool.FullName remove /s $SeaExe
+                if ($LASTEXITCODE -ne 0) { throw 'Suppression de la signature Node impossible.' }
+            }
             & $PostjectBin $SeaExe NODE_SEA_BLOB $SeaBlob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
             if ($LASTEXITCODE -ne 0) { throw "Échec postject (code $LASTEXITCODE)" }
 
+            & (Join-Path $PSScriptRoot 'sign_windows.ps1') -Path $SeaExe -ThumbprintFile (Join-Path $BundleDir 'windows-signer.txt')
             Write-Host "[OK] Exécutable Node SEA généré : $SeaExe" -ForegroundColor Green
         } finally {
             Remove-Item -Path $SeaWork -Recurse -Force -ErrorAction SilentlyContinue

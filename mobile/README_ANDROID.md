@@ -19,22 +19,22 @@ Ce guide décrit l'installation des prérequis, la configuration de sécurité, 
 | Outil | Version recommandée | Vérification |
 | --- | --- | --- |
 | **Node.js & npm** | Node.js >= 20 (Node 24 LTS utilisé par le projet) | `node -v` et `npm -v` |
-| **JDK (Java Development Kit)** | **JDK 17** (Eclipse Temurin / OpenJDK 17) | `java -version` |
-| **Android SDK** | API 34 / 35 (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`) | `sdkmanager --list` |
-| **Gradle** | Wrapper `./gradlew` généré automatiquement par Capacitor (`cap add android`) | `./gradlew --version` |
+| **JDK (Java Development Kit)** | **JDK 21** (Eclipse Temurin / OpenJDK 21) | `java -version` |
+| **Android SDK** | API 35 (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`) | `sdkmanager --list` |
+| **Gradle** | Wrapper Gradle 8.11.1 fourni avec le dépôt | `bash gradlew --version` |
 
 ### Variables d'environnement requises
 
 **Windows (PowerShell) :**
 ```powershell
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.13.11-hotspot"
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:Path = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:Path"
 ```
 
 **Linux / macOS (Bash/Zsh) :**
 ```bash
-export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
+export JAVA_HOME="/usr/lib/jvm/java-21-openjdk"
 export ANDROID_HOME="$HOME/Android/Sdk"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 ```
@@ -52,12 +52,12 @@ Depuis la racine du dépôt :
 
 ```bash
 cd mobile
-npm install
-npx cap add android
+npm ci
+# Le projet natif est déjà présent dans le dépôt.
 npx cap sync android
 ```
 
-La commande `npx cap add android` génère le dossier natif `mobile/android/`. Relancez `npx cap sync android` après chaque mise à jour de `public/` ou des plugins Capacitor.
+Conservez le projet natif `mobile/android/`, qui contient le plugin de mise à jour. Relancez `npx cap sync android` après chaque mise à jour de `public/` ou des plugins Capacitor.
 
 ---
 
@@ -87,7 +87,7 @@ Dans `mobile/android/app/src/main/AndroidManifest.xml`, limitez strictement les 
 L'application mobile ne doit pas contenir d'URL de serveur figée en `localhost`. Pour connecter l'application à l'instance de votre agence :
 
 1. Déployez le serveur LOGIS PRO AFRICA derrière un certificat TLS valide (ex. `https://agence.logisproafrica.com`).
-2. Configurez l'URL HTTPS de l'agence directement depuis les paramètres / l'écran de connexion de l'application (stockée localement via `@capacitor/preferences`).
+2. Définissez la variable `LOGIS_API_BASE` avant la compilation avec cette origine HTTPS, sans chemin ni identifiants. Les workflows utilisent `https://gestlocatif.vercel.app` par défaut. Vérifiez cette destination avant toute distribution.
 3. Vérifiez que les en-têtes CORS du serveur autorisent l'origine Capacitor `https://localhost` (origine interne de la WebView Android lorsque `androidScheme` est `https`) sans exposer de secrets dans le client.
 
 ---
@@ -103,90 +103,34 @@ L'application mobile ne doit pas contenir d'URL de serveur figée en `localhost`
 
 **Linux / macOS :**
 ```bash
-./scripts/build_android.sh debug
+bash scripts/build_android.sh debug
 ```
 
-Le script vérifie JDK + Android SDK, exécute `npx cap sync android`, lance Gradle `assembleDebug` et copie l'APK généré dans `dist/android/logis-pro-africa-debug.apk`.
+Le script vérifie le JDK et le SDK Android, synchronise les ressources Capacitor et lance Gradle. Il compare chaque ressource web, y compris les fichiers OCR et les données linguistiques, avec sa copie dans l’APK avant de livrer `dist/android/logis-pro-africa-debug.apk`.
 
 ### Via Gradle directement
 
 ```bash
 cd mobile
 npx cap sync android
+node ../scripts/mobile-config.mjs android
 cd android
-./gradlew assembleDebug
+bash gradlew assembleDebug
 ```
 
 Sortie Gradle : `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ---
 
-## 7. Génération et stockage sécurisé du Keystore Release
+## 7. Conservation de la clé de distribution
 
-Un **Keystore Release** est indispensable pour signer les versions distribuées en production et sur Google Play. **Ne committez jamais le fichier `.jks` / `.keystore` ni ses mots de passe dans Git.**
+Pour mettre à jour les installations existantes, réutilisez le magasin de clés de la publication v3.0.0. Android refusera une signature différente. Conservez le magasin et ses sauvegardes chiffrées hors du dépôt.
 
-### Générer le Keystore avec `keytool`
+## 8. Signature et compilation de distribution
 
-```bash
-keytool -genkeypair -v \
-  -keystore logis-pro-africa-release.jks \
-  -keyalg RSA \
-  -keysize 4096 \
-  -validity 10000 \
-  -alias logisproafrica
-```
+La configuration de signature est déjà présente dans `mobile/android/app/build.gradle`. Pour une compilation locale, fournissez le chemin absolu `ANDROID_KEYSTORE_PATH` et les trois secrets `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASS` à l’aide de votre gestionnaire de secrets. Un fichier local `mobile/android/keystore.properties` existant est prioritaire. N'enregistrez aucune de ces valeurs dans Git.
 
-### Bonnes pratiques de stockage
-
-1. Placez `logis-pro-africa-release.jks` hors du dépôt Git (ex. coffre-fort matériel, gestionnaire de secrets d'entreprise ou secrets CI/CD encodés en base64).
-2. Conservez une sauvegarde chiffrée hors-site : la perte du keystore empêche toute mise à jour de l'application sur Google Play (sauf si Google Play App Signing est activé).
-3. Créez un fichier local **non versionné** `mobile/android/keystore.properties` (ajoutez-le au `.gitignore`) :
-
-```properties
-storeFile=/chemin/securise/logis-pro-africa-release.jks
-storePassword=MOT_DE_PASSE_STORE
-keyAlias=logisproafrica
-keyPassword=MOT_DE_PASSE_CLE
-```
-
----
-
-## 8. Configuration de la signature et Build Release (APK & AAB)
-
-### Configurer `signingConfigs` dans `mobile/android/app/build.gradle`
-
-Chargez `keystore.properties` sans jamais coder de mot de passe en dur :
-
-```groovy
-def keystorePropertiesFile = rootProject.file("keystore.properties")
-def keystoreProperties = new Properties()
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-
-android {
-    signingConfigs {
-        release {
-            if (keystorePropertiesFile.exists()) {
-                storeFile file(keystoreProperties['storeFile'])
-                storePassword keystoreProperties['storePassword']
-                keyAlias keystoreProperties['keyAlias']
-                keyPassword keystoreProperties['keyPassword']
-            }
-        }
-    }
-    buildTypes {
-        release {
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (keystorePropertiesFile.exists()) {
-                signingConfig signingConfigs.release
-            }
-        }
-    }
-}
-```
+Définissez `VERSION` au format `X.Y.Z` avec une valeur supérieure à la version précédente. Le script construit l’APK pour diffusion directe avec la permission d’installation et l’AAB séparément pour Google Play sans cette permission.
 
 ### Compiler l'APK Release et l'AAB Google Play
 
@@ -204,9 +148,9 @@ android {
 
 **Linux / macOS :**
 ```bash
-./scripts/build_android.sh release
-./scripts/build_android.sh bundle
-./scripts/build_android.sh all
+bash scripts/build_android.sh release
+bash scripts/build_android.sh bundle
+bash scripts/build_android.sh all
 ```
 
 ### Signature des releases automatiques GitHub
@@ -218,13 +162,7 @@ Dans **Settings > Secrets and variables > Actions** du dépôt GitHub, configure
 - `ANDROID_KEY_ALIAS` : alias de la clé de signature
 - `ANDROID_KEY_PASS` : mot de passe de la clé
 
-Pour encoder le fichier sous Windows PowerShell, sans l'ajouter au dépôt :
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\chemin\securise\logis-pro-africa-release.jks"))
-```
-
-Les workflows de release refusent de publier si les secrets sont absents ou si l'APK/AAB n'est pas signé. Le `versionCode` Android est dérivé de la version SemVer; les composantes mineure et patch doivent rester inférieures à 1000. Gardez le même keystore pour que les appareils puissent installer les mises à jour.
+Les workflows de release refusent de publier si les secrets sont absents ou si l'APK/AAB n'est pas signé. Le `versionCode` Android est dérivé de la version SemVer. Les composantes mineure et patch doivent rester inférieures à 1000. Gardez le même keystore pour que les appareils puissent installer les mises à jour.
 
 ### Vérifier la signature avant publication
 
@@ -246,7 +184,7 @@ jarsigner -verify -verbose -certs dist/android/logis-pro-africa-release.aab
 
 ## 9. Dépannage
 
-- **Android SDK introuvable** : vérifiez `ANDROID_HOME` ou `ANDROID_SDK_ROOT`. Lancez `.\scripts\build_android.ps1 -CheckOnly` (ou `./scripts/build_android.sh --check-only`) pour diagnostiquer l'environnement.
-- **Erreur de version Java** : Capacitor 7 / Android Gradle Plugin requiert **JDK 17+**. Vérifiez `java -version` et `JAVA_HOME`.
+- **Android SDK introuvable** : vérifiez `ANDROID_HOME` ou `ANDROID_SDK_ROOT`. Lancez `.\scripts\build_android.ps1 -CheckOnly` (ou `bash scripts/build_android.sh --check-only`) pour diagnostiquer l'environnement.
+- **Erreur de version Java** : Capacitor 7 / Android Gradle Plugin requiert **JDK 21** avec Gradle 8.11.1. Vérifiez `java -version` et `JAVA_HOME`.
 - **Licences SDK non acceptées** : exécutez `sdkmanager --licenses` puis relancez le build.
 - **Sorties finales** : tous les artefacts réels générés par Gradle sont copiés dans `dist/android/`.

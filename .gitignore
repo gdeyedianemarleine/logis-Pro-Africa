@@ -43,3 +43,13 @@ coverage/
 # Temporary files
 tmp/
 temp/
+
+# Matériel privé de signature et configuration locale
+*.key
+*.p12
+*.pfx
+*.p8
+*.mobileprovision
+*.keychain-db
+.env.*
+!.env.example

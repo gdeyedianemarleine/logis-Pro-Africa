@@ -1,5 +1,7 @@
 // The store calls this validator inside BEGIN IMMEDIATE. Payment snapshots
 // retain the commission and owner even when the property changes hands.
+// Réservé aux nouvelles écritures. Les justificatifs historiques restent lisibles.
+export const PAYMENT_METHODS = Object.freeze(['Espèces','Virement','Chèque'])
 export const financeSchema = Object.freeze({
   reconciliations:'paymentId date reference amount',
   payouts:'paymentId date reference amount method'
@@ -30,7 +32,7 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   check(reconciliation, 'Rapprochez d’abord le paiement.')
   check(mandate && Number.isFinite(mandate.commission) && mandate.commission>=0 && mandate.commission<=100,
     'Aucun mandat exploitable sur ce reçu. Reversement bloqué.')
-  check(['Virement','Chèque','Espèces','Wave','Orange Money','MTN Money','Moov Money'].includes(row.method),
+  check(PAYMENT_METHODS.includes(row.method),
     'Mode de reversement non reconnu.')
   row.reconciliationId = reconciliation.id
   row.rate = mandate.commission

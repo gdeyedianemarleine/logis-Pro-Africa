@@ -5,8 +5,11 @@
 // 3. Extraction IA Vision côté serveur (Gemini Vision optionnel si clé configurée)
 // 4. Appairage sécurisé temporaire Smartphone (Android / iOS) <-> PC Desktop
 
+import './public/identity-parser.js'
 import { randomBytes } from 'node:crypto'
-import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+export const { parseIdText, parseMrz, normalizeFrDate, titleCase } = globalThis.LogisIdentity
 
 export const DEFAULT_SCANNER_CONFIG = Object.freeze({
   enabled: true,
@@ -24,12 +27,6 @@ export const DEFAULT_SCANNER_CONFIG = Object.freeze({
 
 const OCR_MODES = ['auto', 'local', 'cloud_ai', 'freellmapi']
 const DOC_CATEGORIES = ['id_card', 'photo', 'document']
-
-const COUNTRY_MAP = {
-  CIV: 'Côte d’Ivoire', FRA: 'France', SEN: 'Sénégal', MLI: 'Mali', BFA: 'Burkina Faso',
-  BEN: 'Bénin', TGO: 'Togo', NER: 'Niger', GHA: 'Ghana', NGA: 'Nigeria', GIN: 'Guinée',
-  CMR: 'Cameroun', GAB: 'Gabon', COG: 'Congo', COD: 'RD Congo', MAR: 'Maroc', TUN: 'Tunisie'
-}
 
 export function sanitizeScannerConfig(input = {}, current = {}) {
   const base = { ...DEFAULT_SCANNER_CONFIG, ...current }
@@ -80,175 +77,6 @@ export function publicScannerConfig(cfg = {}) {
   }
 }
 
-function mrzDateToIso(yymmdd, isExpiry = false) {
-  if (!/^\d{6}$/.test(yymmdd)) return ''
-  const yy = Number(yymmdd.slice(0, 2))
-  const mm = Number(yymmdd.slice(2, 4))
-  const dd = Number(yymmdd.slice(4, 6))
-  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return ''
-  const currentYY = new Date().getUTCFullYear() % 100
-  let year
-  if (isExpiry) {
-    year = 2000 + yy
-  } else {
-    year = yy > currentYY ? 1900 + yy : 2000 + yy
-  }
-  const iso = `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
-  const parsed = new Date(iso + 'T12:00:00Z')
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) return ''
-  return iso
-}
-
-function cleanMrzName(segment) {
-  return String(segment || '')
-    .replace(/<+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function titleCase(str) {
-  return String(str || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
-/**
- * Parseur MRZ ICAO 9303 :
- * - TD1 (3 lignes de 30 car.) : CNI biométrique ivoirienne ONI, CNI CEDEAO, Carte de séjour
- * - TD3 (2 lignes de 44 car.) : Passeports internationaux
- */
-export function parseMrz(rawText) {
-  if (!rawText || typeof rawText !== 'string') return null
-  const lines = rawText
-    .toUpperCase()
-    .replace(/\r/g, '\n')
-    .split('\n')
-    .map(l => l.replace(/\s+/g, '').replace(/[^A-Z0-9<]/g, ''))
-    .filter(l => l.length >= 28)
-
-  // Détection TD1 (3 lignes ~ 30 car.)
-  for (let i = 0; i <= lines.length - 3; i++) {
-    const l1 = lines[i], l2 = lines[i + 1], l3 = lines[i + 2]
-    if (l1.length >= 28 && l1.length <= 32 && l2.length >= 28 && l2.length <= 32 && l3.includes('<<')) {
-      const docCode = l1.slice(0, 2)
-      if (!/^[IAC][A-Z0-9<]$/.test(docCode)) continue
-      const issuer = l1.slice(2, 5).replace(/</g, '')
-      const docNum = l1.slice(5, 14).replace(/</g, '')
-      const opt1 = l1.slice(15, 30).replace(/</g, '')
-      const birthDate = mrzDateToIso(l2.slice(0, 6), false)
-      const sex = l2.charAt(7)
-      const expiryDate = mrzDateToIso(l2.slice(8, 14), true)
-      const natCode = l2.slice(15, 18).replace(/</g, '') || issuer
-      const [rawLast, rawFirst] = l3.split('<<')
-      const lastName = cleanMrzName(rawLast)
-      const firstName = titleCase(cleanMrzName(rawFirst))
-      const idType = docCode.startsWith('A') || docCode.startsWith('C') ? 'Carte de séjour' : 'CNI'
-      return {
-        format: 'TD1',
-        idType,
-        idNumber: docNum || opt1,
-        lastName,
-        firstName,
-        civilite: sex === 'F' ? 'Mme' : 'M.',
-        birthDate,
-        expiryDate,
-        nationality: COUNTRY_MAP[natCode] || natCode
-      }
-    }
-  }
-
-  // Détection TD3 (2 lignes ~ 44 car. — Passeport)
-  for (let i = 0; i <= lines.length - 2; i++) {
-    const l1 = lines[i], l2 = lines[i + 1]
-    if (l1.startsWith('P') && l1.length >= 40 && l2.length >= 40 && l1.includes('<<')) {
-      const issuer = l1.slice(2, 5).replace(/</g, '')
-      const nameBlock = l1.slice(5)
-      const [rawLast, rawFirst] = nameBlock.split('<<')
-      const lastName = cleanMrzName(rawLast)
-      const firstName = titleCase(cleanMrzName(rawFirst))
-      const docNum = l2.slice(0, 9).replace(/</g, '')
-      const natCode = l2.slice(10, 13).replace(/</g, '') || issuer
-      const birthDate = mrzDateToIso(l2.slice(13, 19), false)
-      const sex = l2.charAt(20)
-      const expiryDate = mrzDateToIso(l2.slice(21, 27), true)
-      return {
-        format: 'TD3',
-        idType: 'Passeport',
-        idNumber: docNum,
-        lastName,
-        firstName,
-        civilite: sex === 'F' ? 'Mme' : 'M.',
-        birthDate,
-        expiryDate,
-        nationality: COUNTRY_MAP[natCode] || natCode
-      }
-    }
-  }
-
-  return null
-}
-
-function normalizeFrDate(str) {
-  const m = String(str || '').match(/(\d{2})[/.\-\s](\d{2})[/.\-\s](\d{4})/)
-  if (!m) {
-    const iso = String(str || '').match(/(\d{4})-(\d{2})-(\d{2})/)
-    return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : ''
-  }
-  const [, dd, mm, yyyy] = m
-  const candidate = `${yyyy}-${mm}-${dd}`
-  const d = new Date(candidate + 'T12:00:00Z')
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== candidate) return ''
-  return candidate
-}
-
-/**
- * Parseur texte libre pour CNI ivoirienne, passeports et fiches saisies/OCR locales.
- */
-export function parseIdText(rawText) {
-  if (!rawText || typeof rawText !== 'string') return {}
-  const text = rawText.replace(/\r/g, '\n')
-  const out = {}
-
-  const pick = (regex) => {
-    const m = text.match(regex)
-    return m ? m[1].trim() : ''
-  }
-
-  const lastName = pick(/(?:^|\n)\s*(?:nom(?:\s+de\s+famille)?|surname)\s*[:\-]?\s*([A-ZÀ-ÿ' -]{2,60})/i)
-  const firstName = pick(/(?:^|\n)\s*(?:pr[eé]noms?|given\s+names?)\s*[:\-]?\s*([A-ZÀ-ÿ' -]{2,80})/i)
-  const birthRaw = pick(/(?:n[eé]\(?e?\)?\s*le|date\s+de\s+naissance|birth)\s*[:\-]?\s*([\d/.\-]{8,10})/i)
-  const sexRaw = pick(/(?:sexe|sex|genre)\s*[:\-]?\s*(M|F|Masculin|F[eé]minin)/i)
-  const idNum = pick(/(?:n[°o]\s*(?:cni|nni|carte|passeport|pi[eè]ce|id)|num[eé]ro\s*(?:de\s*)?(?:pi[eè]ce|cni|passeport))\s*[:\-]?\s*([A-Z0-9 \-]{5,24})/i)
-    || pick(/\b(CI\s?\d{9,12}|C\s?\d{4}\s?\d{4}\s?\d{2})\b/i)
-  const address = pick(/(?:domicile|adresse|r[eé]sidence|lieu\s+de\s+r[eé]sidence)\s*[:\-]?\s*([^\n]{3,120})/i)
-  const profession = pick(/(?:profession|activit[eé]|m[eé]tier)\s*[:\-]?\s*([^\n]{2,80})/i)
-  const phone = pick(/(?:t[eé]l[eé]phone|tel|contact|mobile)\s*[:\-]?\s*(\+?[\d\s.\-]{8,20})/i)
-  const email = pick(/([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})/)
-
-  if (lastName) out.lastName = lastName.toUpperCase()
-  if (firstName) out.firstName = titleCase(firstName)
-  if (birthRaw) {
-    const iso = normalizeFrDate(birthRaw)
-    if (iso) out.birthDate = iso
-  }
-  if (sexRaw) out.civilite = /^f/i.test(sexRaw) ? 'Mme' : 'M.'
-  if (idNum) out.idNumber = idNum.replace(/\s+/g, '').toUpperCase()
-  if (address) out.address = address
-  if (profession) out.profession = titleCase(profession)
-  if (phone) out.phone = phone.trim()
-  if (email) out.email = email.trim().toLowerCase()
-
-  if (/passeport|passport/i.test(text)) out.idType = 'Passeport'
-  else if (/s[eé]jour|r[eé]sident/i.test(text)) out.idType = 'Carte de séjour'
-  else if (/permis\s+de\s+conduire/i.test(text)) out.idType = 'Permis'
-  else if (out.idNumber) out.idType = 'CNI'
-
-  return out
-}
-
 /**
  * Extraction OCR 100 % open source en local via Tesseract.js (licence Apache-2.0, sans clé API).
  */
@@ -260,10 +88,10 @@ export async function extractWithTesseract(imageDataUrl) {
   const mod = await import('tesseract.js')
   const createWorker = mod.createWorker || mod.default?.createWorker
   if (typeof createWorker !== 'function') throw Error('Module tesseract.js indisponible.')
-  const worker = await createWorker('fra+eng', 1, {
+  const worker = await createWorker('fra', 1, {
     logger: () => {},
-    cachePath: tmpdir(),
-    cacheMethod: 'write'
+    langPath: fileURLToPath(new URL('./public/ocr', import.meta.url)),
+    cacheMethod: 'none'
   })
   try {
     const { data } = await worker.recognize(buffer)
@@ -389,7 +217,8 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
   if (mrzParsed) {
     fields = { ...fields, ...mrzParsed }
     source = 'mrz-icao'
-    confidence = 0.94
+    confidence = mrzParsed.mrzChecksValid ? 0.94 : 0.45
+    if (!mrzParsed.mrzChecksValid) warnings.push('Contrôle MRZ non valide. Vérifiez les champs sur la pièce.')
   }
 
   // 2. Parseur texte local (étiquettes CNI / texte saisi)
@@ -417,7 +246,8 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
         }
         if (Object.keys(combined).length) {
           source = tessMrz ? 'tesseract-oss+mrz' : 'tesseract-oss'
-          confidence = Math.max(confidence, tessMrz ? 0.92 : Math.max(0.65, tess.confidence))
+          confidence = Math.max(confidence, tessMrz ? (tessMrz.mrzChecksValid ? 0.92 : 0.45) : tess.confidence)
+          if (tessMrz && !tessMrz.mrzChecksValid) warnings.push('Contrôle MRZ non valide. Vérifiez les champs sur la pièce.')
         } else {
           warnings.push('Image lue par Tesseract OCR open source, mais aucun champ d’identité structuré n’a été reconnu. Vérifiez l’éclairage ou la zone MRZ.')
         }

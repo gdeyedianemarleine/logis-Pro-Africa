@@ -54,7 +54,7 @@
   }
 
   window.exportContactRgpd = async contactId => {
-    if (!canDelete()) return toast('Action réservée aux responsables.', 'error')
+    if (!canDelete() || !canExport()) return toast('Export interdit pour ce compte.', 'error')
     try {
       const pkg = await api('rgpd/export/' + encodeURIComponent(contactId))
       downloadJson('rgpd-contact-' + contactId + '-' + today() + '.json', pkg)
@@ -65,7 +65,7 @@
   }
 
   window.anonymizeContactRgpd = (contactId, onBack = null) => {
-    if (!canDelete()) return toast('Action réservée aux responsables.', 'error')
+    if (!canDelete() || !canDelete('contacts')) return toast('Action réservée aux responsables.', 'error')
     injectStyles()
     const contact = (state?.contacts || []).find(c => c.id === Number(contactId))
     const label = contact ? `${contact.name} (${contact.role})` : `Contact #${contactId}`
@@ -170,8 +170,8 @@
                 ? contacts.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.role)}${c.anonymizedAt ? ' (Anonymisé)' : ''}</option>`).join('')
                 : '<option value="">Aucun contact enregistré</option>'}
             </select>
-            <button type="button" class="btn" id="rgpdExportBtn" ${contacts.length ? '' : 'disabled'}>${icon('download', 16)} Exporter JSON</button>
-            <button type="button" class="btn danger" id="rgpdAnonBtn" ${contacts.length ? '' : 'disabled'}>${icon('shield', 16)} Anonymiser</button>
+            <button type="button" class="btn" id="rgpdExportBtn" ${canExport() && contacts.length ? '' : 'disabled'}>${icon('download', 16)} Exporter JSON</button>
+            <button type="button" class="btn danger" id="rgpdAnonBtn" ${canDelete('contacts') && contacts.length ? '' : 'disabled'}>${icon('shield', 16)} Anonymiser</button>
           </div>
         </div>
 

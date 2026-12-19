@@ -61,13 +61,6 @@
     return candidate < lease.start ? lease.start : candidate
   }
 
-  function findActiveMandate(propertyId, refDate) {
-    const d = refDate || today()
-    return list('mandates').find(m => m.propertyId === propertyId && m.start <= d && d <= m.end)
-      || list('mandates').find(m => m.propertyId === propertyId)
-      || null
-  }
-
   function getOwners() {
     const ownerIds = new Set(list('properties').map(p => p.ownerId).filter(Boolean))
     return list('contacts')
@@ -145,6 +138,7 @@
   }
 
   function downloadCsv(filename, headers, rows) {
+    if (!canExport()) return
     const lines = [headers.map(csvCell).join(';')]
     for (const row of rows) {
       lines.push(row.map(csvCell).join(';'))
@@ -164,8 +158,9 @@
   // =========================================================================
   // 3. Moteur d'impression HTML autonome (A4 / A5 via window.open + print)
   // =========================================================================
-  function openPrintableDocument({ title, format = 'A4', docRef, docDate, amount = 0, docTypeLabel, bodyHtml }) {
+  function openPrintableDocument({ title, format = 'A4', docRef, docDate, amount = 0, docTypeLabel, bodyHtml, model }) {
     const agency = getAgency()
+    if (docTypeLabel === 'Bordereau de reversement') model = window.agencyDocument('payout')
     const verifyCode = generateVerificationCode(docRef, docDate, amount)
     const isA5 = format === 'A5'
     const isDemo = agency.license === 'DÉMO'
@@ -340,25 +335,27 @@
   </div>
   <main class="sheet">
     ${isDemo ? '<div class="demo-banner">SPÉCIMEN · DONNÉES DE DÉMONSTRATION</div>' : ''}
-    <header class="doc-head">
+    ${model?.header || ''}
+    <header class="doc-head" style="overflow-wrap:anywhere;border-color:${esc(model?.color || '#064E3B')}">
       <div class="agency-block">
         <h1>${esc(agency.name)}</h1>
         ${agency.address ? `<p>${esc(agency.address)}</p>` : ''}
         <p>${[agency.phone ? 'Tél. ' + agency.phone : '', agency.email || '', agency.license ? 'Agrément ' + agency.license : ''].filter(Boolean).map(esc).join(' · ')}</p>
       </div>
       <div class="doc-badge">
-        <div class="tag">${esc(docTypeLabel || title)}</div>
+        <div class="tag">${esc(model?.title || docTypeLabel || title)}</div>
         <div class="ref">${esc(docRef)}</div>
         <div class="date">Émis le ${fmtDate(docDate)}</div>
       </div>
     </header>
     ${bodyHtml}
+    ${model?.footer || ''}
     <footer class="doc-footer">
       <div>
         <strong>LOGIS PRO AFRICA</strong> · Document généré le ${fmtDate(docDate)}<br>
-        Empreinte d'intégrité calculée sur référence, date et montant (aucune donnée personnelle exposée).
+        ${model?.showQrCode === false ? '' : 'Code calculé sur la référence, la date et le montant.'}
       </div>
-      <div class="verify-badge">VÉRIF · ${esc(verifyCode)}</div>
+      ${model?.showQrCode === false ? '' : `<div class="verify-badge">VÉRIF · ${esc(verifyCode)}</div>`}
     </footer>
   </main>
   <script>
@@ -551,7 +548,7 @@
       })
       const revenue = propPayments.reduce((s, pay) => s + Number(pay.amount || 0), 0)
       const commissions = propPayments.reduce((s, pay) => {
-        const rate = pay.snapshot?.mandate?.commission ?? findActiveMandate(p.id, pay.date)?.commission ?? 0
+        const rate = pay.snapshot?.mandate?.commission ?? 0
         return s + Math.round(Number(pay.amount || 0) * Number(rate) / 100)
       }, 0)
 
@@ -660,7 +657,7 @@
       <div class="amount-words">Arrêté le présent avis d'échéance à la somme de : <strong>${esc(amountInWords(totalToPay))}</strong>.</div>
 
       <div class="legal-box">
-        <strong>Modes de règlement acceptés :</strong> Wave, Orange Money, MTN Money, Moov Money, Virement bancaire, Chèque ou Espèces au guichet de l'agence. Merci de préciser la référence <strong>${esc(docRef)}</strong> lors de votre paiement. Une quittance officielle vous sera délivrée dès encaissement effectif.
+        <strong>Modes de règlement acceptés :</strong> Virement bancaire, Chèque ou Espèces au guichet de l'agence. Merci de préciser la référence <strong>${esc(docRef)}</strong> lors de votre paiement. Une quittance officielle vous sera délivrée dès encaissement effectif.
       </div>
     `
 
@@ -686,13 +683,15 @@
     const depRecord = list('deposits').find(d => d.leaseId === l.id) || null
     const isCaution = kind === 'caution'
 
-    const amount = isCaution
-      ? (depRecord ? Number(depRecord.amount || 0) : Number(l.deposit || 0))
-      : Number(l.advance || 0)
-
-    const payDate = (isCaution && depRecord?.date) ? depRecord.date : (l.start || today())
-    const method = (isCaution && depRecord?.method) ? depRecord.method : 'Selon convention de bail'
-    const extRef = (isCaution && depRecord?.reference) ? depRecord.reference : `BAIL-${l.id}`
+    const advance = window.leaseAdvanceDetails(l)
+    const model = window.agencyDocument(isCaution ? 'deposit' : 'advance')
+    const amount = isCaution ? Number(depRecord?.amount || 0) : advance.paid
+    if (!amount) return toast(isCaution
+      ? 'Enregistrez la caution réellement versée avant de générer son reçu.'
+      : 'Aucun paiement enregistré sur les premières échéances de l’avance prévue au bail.', 'error')
+    const payDate = isCaution ? depRecord.date : advance.rows.at(-1).date
+    const method = isCaution ? depRecord.method : 'Premières échéances déjà comptabilisées en loyers'
+    const extRef = isCaution ? depRecord.reference : advance.rows.map(p => p.receipt).join(', ')
     const year = payDate.slice(0, 4)
     const docRef = `${isCaution ? 'RC' : 'RA'}-${year}-${String(l.id).padStart(4, '0')}`
     const rent = Number(l.rent || 0)
@@ -704,7 +703,7 @@
           <h4>Reçu de (Locataire)</h4>
           <p><strong>${esc(tenant?.name || '—')}</strong></p>
           ${tenant?.phone ? `<p>Tél. ${esc(tenant.phone)}</p>` : ''}
-          ${tenant?.identity ? `<p>Pièce : ${esc(tenant.identity)}</p>` : ''}
+          ${window.identityReference(tenant) ? `<p>Pièce : ${esc(window.identityReference(tenant))}</p>` : ''}
         </div>
         <div class="meta-box">
           <h4>Bien concerné</h4>
@@ -722,11 +721,14 @@
 
       <table>
         <tbody>
-          <tr><th>Nature du versement</th><td>${isCaution ? 'Dépôt de garantie / Caution locative' : 'Avance sur loyers à imputer selon bail'}</td></tr>
+          <tr><th>Nature du versement</th><td>${isCaution ? 'Dépôt de garantie / Caution locative' : 'Avance couverte par les loyers enregistrés'}</td></tr>
           <tr><th>Date de versement</th><td>${fmtDate(payDate)}</td></tr>
           <tr><th>Mode & Référence</th><td>${esc(method)} · Réf. ${esc(extRef)}</td></tr>
           <tr><th>Période du bail</th><td>Du ${fmtDate(l.start)} au ${fmtDate(l.end)} (Loyer : ${money(rent)} / mois)</td></tr>
-          <tr><th>Statut d'enregistrement</th><td>${isCaution ? (depRecord ? 'Dépôt consigné au registre des cautions' : 'Montant contractuel du bail (à consigner si non encaissé)') : 'Montant contractuel d’avance sur loyer'}</td></tr>
+          <tr><th>Caution prévue au bail</th><td>${money(l.deposit)}</td></tr>
+          <tr><th>Avance prévue au bail</th><td>${money(advance.planned)}</td></tr>
+          <tr><th>Avance couverte par les loyers reçus</th><td>${money(advance.paid)}</td></tr>
+          ${advance.rows.map(p=>`<tr><th>${esc(p.receipt)} · ${fmtDate(p.date)}</th><td>${esc(p.month)} · ${money(p.amount)}</td></tr>`).join('')}
         </tbody>
       </table>
 
@@ -742,12 +744,13 @@
     `
 
     openPrintableDocument({
-      title: isCaution ? 'Reçu de caution' : "Reçu d'avance sur loyer",
+      model,
+      title: model.title,
       format: 'A5',
       docRef,
       docDate: today(),
       amount,
-      docTypeLabel: isCaution ? 'Reçu de caution' : "Reçu d'avance",
+      docTypeLabel: model.title,
       bodyHtml
     })
   }
@@ -765,14 +768,14 @@
     const monthPayments = list('payments').filter(p => {
       if (!p.date || !p.date.startsWith(ym)) return false
       const pid = p.snapshot?.property?.id || leaseById.get(p.leaseId)?.propertyId
-      return propIds.has(pid)
+      return p.snapshot?.owner?.id != null ? p.snapshot.owner.id === owner.id : propIds.has(pid)
     }).sort((a, b) => a.date.localeCompare(b.date))
 
     const lines = monthPayments.map(p => {
       const pid = p.snapshot?.property?.id || leaseById.get(p.leaseId)?.propertyId
       const prop = p.snapshot?.property || getProperty(pid)
       const tenant = p.snapshot?.tenant || getContact(leaseById.get(p.leaseId)?.tenantId)
-      const mandate = p.snapshot?.mandate || findActiveMandate(pid, p.date)
+      const mandate = p.snapshot?.mandate
       const rate = Number(mandate?.commission || 0)
       const fee = Math.round(Number(p.amount || 0) * rate / 100)
       return {
@@ -870,6 +873,7 @@
 
   // Doc 4 : Bordereau de reversement (A4)
   function printPayoutVoucher(selectionValue, ym) {
+    if (!canFinance()) return toast('Le bordereau est réservé à la comptabilité et aux responsables.', 'error')
     const payouts = list('payouts')
     const payments = list('payments')
     const leaseById = new Map(list('leases').map(l => [l.id, l]))
@@ -884,7 +888,7 @@
       const property = p?.snapshot?.property || getProperty(pid)
       const owner = p?.snapshot?.owner || (property ? getContact(property.ownerId) : null)
       const tenant = p?.snapshot?.tenant || getContact(leaseById.get(p?.leaseId)?.tenantId)
-      const mandate = p?.snapshot?.mandate || (pid ? findActiveMandate(pid, p?.date) : null)
+      const mandate = p?.snapshot?.mandate
       const gross = Number(p?.amount || po.amount || 0)
       const rate = Number(mandate?.commission || 0)
       const fee = Math.round(gross * rate / 100)
@@ -962,7 +966,7 @@
       const ownerPayments = payments.filter(p => {
         if (!p.date || !p.date.startsWith(period)) return false
         const pid = p.snapshot?.property?.id || leaseById.get(p.leaseId)?.propertyId
-        return ownerPropIds.has(pid)
+        return p.snapshot?.owner?.id != null ? p.snapshot.owner.id === owner.id : ownerPropIds.has(pid)
       })
       const ownerExpenses = list('expenses').filter(e =>
         e.imputer === 'Propriétaire' &&
@@ -970,6 +974,12 @@
         (e.ownerId === owner.id || ownerPropIds.has(e.propertyId))
       )
 
+      const byPayment = new Map()
+      for (const po of payouts) {
+        if (!byPayment.has(po.paymentId)) byPayment.set(po.paymentId, [])
+        byPayment.get(po.paymentId).push(po)
+      }
+      const linkedTransfers = []
       let grossTotal = 0
       let feeTotal = 0
       let paidOutTotal = 0
@@ -977,11 +987,12 @@
       const rowsHtml = ownerPayments.map(p => {
         const pid = p.snapshot?.property?.id || leaseById.get(p.leaseId)?.propertyId
         const prop = p.snapshot?.property || getProperty(pid)
-        const mandate = p.snapshot?.mandate || findActiveMandate(pid, p.date)
+        const mandate = p.snapshot?.mandate
         const rate = Number(mandate?.commission || 0)
         const gross = Number(p.amount || 0)
         const fee = Math.round(gross * rate / 100)
-        const transfers = payouts.filter(po => po.paymentId === p.id)
+        const transfers = byPayment.get(p.id) || []
+        for (const po of transfers) linkedTransfers.push({ po, p, prop })
         const paidOut = transfers.reduce((s, t) => s + Number(t.amount || 0), 0)
         grossTotal += gross
         feeTotal += fee
@@ -998,8 +1009,15 @@
       }).join('')
 
       const expTotal = ownerExpenses.reduce((s, e) => s + Number(e.amount || 0), 0)
-      const netDistributable = Math.max(0, grossTotal - feeTotal - expTotal)
-      const docRef = `BR-${period.slice(0, 4)}-${String((owner.id * 23 + Number(period.slice(5, 7))) % 10000).padStart(4, '0')}`
+      const netDistributable = grossTotal - feeTotal - expTotal
+      const balance = netDistributable - paidOutTotal
+      const transferRows = linkedTransfers.map(({po, p, prop}) => `<tr>
+        <td>${fmtDate(po.date)}</td><td>${esc(prop?.name || '—')}</td>
+        <td>${esc(p.receipt || '#' + p.id)}</td><td>${esc(po.method)}</td>
+        <td style="overflow-wrap:anywhere">${esc(po.reference)}</td>
+        <td class="num">${money(po.amount)}</td>
+      </tr>`).join('')
+      const docRef = `BRP-${period}-${owner.id}`
 
       const bodyHtml = `
         <div class="meta-grid">
@@ -1020,7 +1038,7 @@
           <div class="kpi-box"><small>Loyers bruts</small><strong>${money(grossTotal)}</strong></div>
           <div class="kpi-box warn"><small>Honoraires gestion</small><strong>− ${money(feeTotal)}</strong></div>
           <div class="kpi-box danger"><small>Charges propriétaire</small><strong>− ${money(expTotal)}</strong></div>
-          <div class="kpi-box"><small>Net à reverser</small><strong>${money(netDistributable)}</strong></div>
+          <div class="kpi-box"><small>Net après charges</small><strong>${money(netDistributable)}</strong></div>
         </div>
 
         <table>
@@ -1040,11 +1058,16 @@
           </tbody>
         </table>
 
+        <h3>Reversements enregistrés pour ces encaissements</h3>
+        <p>Tous les biens du propriétaire, y compris les transferts effectués après le mois d’encaissement.</p>
+        ${transferRows ? `<table><thead><tr><th>Date</th><th>Bien</th><th>Reçu</th><th>Mode</th><th>Justificatif</th><th class="num">Reversé</th></tr></thead>
+          <tbody>${transferRows}</tbody></table>` : '<p>Aucun reversement enregistré. Ce relevé ne constitue pas un reçu de versement.</p>'}
         <div class="amount-highlight">
-          <span class="label">Solde net propriétaire (${esc(fmtMonth(period))})</span>
-          <span class="value">${money(netDistributable)}</span>
+          <span class="label">Total effectivement reversé</span>
+          <span class="value">${money(paidOutTotal)}</span>
         </div>
-        <div class="amount-words">Arrêté à la somme de : <strong>${esc(amountInWords(netDistributable))}</strong>.</div>
+        ${paidOutTotal ? `<div class="amount-words">Soit <strong>${esc(amountInWords(paidOutTotal))}</strong>.</div>` : ''}
+        <p><strong>${balance < 0 ? 'Solde débiteur du propriétaire' : 'Reste à reverser'} · ${money(Math.abs(balance))}</strong></p>
 
         <div class="sig-grid">
           <div class="sig-box"><strong>Visa Agence</strong>${esc(getAgency().agent || sessionUser?.name || '')}</div>
@@ -1057,7 +1080,7 @@
         format: 'A4',
         docRef,
         docDate: today(),
-        amount: netDistributable,
+        amount: paidOutTotal,
         docTypeLabel: 'Bordereau de reversement',
         bodyHtml
       })
@@ -1467,7 +1490,7 @@
             </table>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button class="btn" id="pvCsv">${icon('download', 16)} Export Excel CSV</button>
+            <button class="btn" id="pvCsv" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             <button class="btn primary" id="pvPrint">${icon('print', 16)} Imprimer A4</button>
           </div>
         </div>`, 720)
@@ -1493,7 +1516,7 @@
             </table>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button class="btn" id="pvCsv">${icon('download', 16)} Export Excel CSV</button>
+            <button class="btn" id="pvCsv" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             <button class="btn primary" id="pvPrint">${icon('print', 16)} Imprimer A4</button>
           </div>
         </div>`, 720)
@@ -1520,7 +1543,7 @@
             </table>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button class="btn" id="pvCsv">${icon('download', 16)} Export Excel CSV</button>
+            <button class="btn" id="pvCsv" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             <button class="btn primary" id="pvPrint">${icon('print', 16)} Imprimer A4</button>
           </div>
         </div>`, 720)
@@ -1546,7 +1569,7 @@
             </table>
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end">
-            <button class="btn" id="pvCsv">${icon('download', 16)} Export Excel CSV</button>
+            <button class="btn" id="pvCsv" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             <button class="btn primary" id="pvPrint">${icon('print', 16)} Imprimer A4</button>
           </div>
         </div>`, 720)
@@ -1701,7 +1724,7 @@
             </div>
             <label>Reversement ou synthèse propriétaire<select name="target" required>${payoutOptions}</select></label>
             <label>Période (si synthèse propriétaire)<input type="month" name="month" value="${esc(month)}"></label>
-            <button type="submit" class="btn primary" ${(payouts.length || owners.length) ? '' : 'disabled'}>${icon('print', 17)} Imprimer le bordereau A4</button>
+            <button type="submit" class="btn primary" ${canFinance() && (payouts.length || owners.length) ? '' : 'disabled'}>${icon('print', 17)} Imprimer le bordereau A4</button>
           </form>
 
           <!-- 5. Relevé locataire annuel -->
@@ -1740,7 +1763,7 @@
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn" data-rep-preview="unpaid">${icon('eye', 16)} Aperçu</button>
               <button type="button" class="btn primary" id="btnPrintUnpaid">${icon('print', 16)} Imprimer A4</button>
-              <button type="button" class="btn" id="btnCsvUnpaid">${icon('download', 16)} Export Excel CSV</button>
+              <button type="button" class="btn" id="btnCsvUnpaid" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             </div>
           </div>
 
@@ -1760,7 +1783,7 @@
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn" data-rep-preview="occupancy">${icon('eye', 16)} Aperçu</button>
               <button type="button" class="btn primary" id="btnPrintOccupancy">${icon('print', 16)} Imprimer A4</button>
-              <button type="button" class="btn" id="btnCsvOccupancy">${icon('download', 16)} Export Excel CSV</button>
+              <button type="button" class="btn" id="btnCsvOccupancy" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             </div>
           </div>
 
@@ -1780,7 +1803,7 @@
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn" data-rep-preview="deposits">${icon('eye', 16)} Aperçu</button>
               <button type="button" class="btn primary" id="btnPrintDeposits">${icon('print', 16)} Imprimer A4</button>
-              <button type="button" class="btn" id="btnCsvDeposits">${icon('download', 16)} Export Excel CSV</button>
+              <button type="button" class="btn" id="btnCsvDeposits" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             </div>
           </div>
 
@@ -1802,7 +1825,7 @@
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn" data-rep-preview="profitability">${icon('eye', 16)} Aperçu</button>
               <button type="button" class="btn primary" id="btnPrintProfit">${icon('print', 16)} Imprimer A4</button>
-              <button type="button" class="btn" id="btnCsvProfit">${icon('download', 16)} Export Excel CSV</button>
+              <button type="button" class="btn" id="btnCsvProfit" ${canExport()?'':'disabled'}>${icon('download', 16)} Export Excel CSV</button>
             </div>
           </div>
         </div>

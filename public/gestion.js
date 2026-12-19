@@ -19,22 +19,26 @@
       title:'Contact', columns:['name','role','phone','email'], filter:'role',
       fields:[field('name','Nom complet ou raison sociale'),choice('role','Profil',tenant,owner,'Prospect'),
         field('phone','Téléphone','tel'),optional(field('email','E-mail','email')),optional(address),
-        optional(field('identity','Pièce d’identité (type et n°)'))]
+        optional(field('lastName','Nom de famille')),optional(field('firstName','Prénom(s)')),
+        optional(field('birthDate','Date de naissance','date')),optional(field('birthPlace','Lieu de naissance')),
+        optional(field('nationality','Nationalité')),optional(field('idType','Type de pièce')),
+        optional(field('idNumber','Numéro de pièce')),optional(field('idExpiry','Date d’expiration','date')),
+        optional(field('identity','Autres informations d’identité'))]
     },
     properties:{
       title:'Bien immobilier',columns:['name','type','rooms','unitCount','ownerId','rent','occupancy'],filter:'occupancy',
       fields:[
-        field('name','Nom ou désignation'),
-        choice('type','Type','Appartement','Villa','Studio','Commerce','Maison','Immeuble'),
+        ownerField,field('name','Nom ou désignation'),
+        choice('type','Type','Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'),
         geoField(),address,
-        number('unitCount','Nombre de ce bien (unités)',1,500),
+        number('unitCount','Nombre de biens de ce type',1,500),
         number('rooms','Nombre de pièces',1),
         optional(number('salons','Nombre de salons',0,20)),
         optional(number('bedrooms','Chambres',0,30)),
         optional(number('kitchens','Cuisines',0,10)),
         optional(number('bathrooms','Douches / Salles d’eau',0,20)),
         optional(number('terraces','Terrasses',0,10)),
-        optional(area),rent,ownerField,
+        optional(area),{...rent,label:'Loyer par bien (FCFA)'},
         optional(number('latitude','Latitude GPS',-90,90,0.000001)),
         optional(number('longitude','Longitude GPS',-180,180,0.000001))
       ]
@@ -71,10 +75,12 @@
       case 'term':return active(x)?'En cours':x.start>today()?'À venir':'Échu'
       case 'occupancy':return state.leases.some(b=>b.propertyId===x.id && active(b))?'Loué':'Libre'
       case 'landlord':return find('contacts',x.ownerId||find('properties',x.propertyId)?.ownerId)?.name || '—'
+      case 'ownerId':if(r==='mandates'&&!x.ownerId)return find('contacts',find('properties',x.propertyId)?.ownerId)?.name||'—'
+        break
       case 'propertyId':
         if(r==='mandates' && (!x.propertyId || x.scope==='owner_all')){
           const oid=x.ownerId||find('properties',x.propertyId)?.ownerId
-          const nb=state.properties.filter(p=>p.ownerId===oid).length
+          const nb=state.properties.reduce((n,p)=>n+(p.ownerId===oid?(p.unitCount||1):0),0)
           return `Tous les biens du propriétaire (${nb})`
         }
         return find('properties',x.propertyId)?.name || '—'
@@ -101,6 +107,27 @@
   const action=(key,text,symbol,cls='')=>`<button type="button" class="g-btn ${cls}" data-action="${key}">${symbol?icon(symbol,16):''}${text}</button>`
   const contract=r=>['leases','mandates'].includes(r)
   const normalize = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  const surface = n => n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' m²'
+  function remainingArea(project,exceptId) {
+    const used=state.lots.reduce((sum,l)=>l.developmentId===project.id && l.id!==exceptId?sum+l.area:sum,0)
+    return Math.max(0,Math.round((project.area-used)*100)/100)
+  }
+  function landSummary(project) {
+    const lots=state.lots.filter(l=>l.developmentId===project.id)
+    const sold=lots.filter(l=>l.status==='Vendu')
+    const reserved=lots.filter(l=>l.status==='Réservé')
+    const available=lots.filter(l=>l.status==='Disponible')
+    const total=rows=>money(rows.reduce((sum,l)=>sum+l.price,0))
+    const soldArea=sold.reduce((sum,l)=>sum+l.area,0)
+    const soldValue=sold.reduce((sum,l)=>sum+l.price,0)
+    return `<div class="g-hint">
+      Surface non découpée · ${surface(remainingArea(project))}<br>
+      Disponibles · ${available.length} (${total(available)})<br>
+      Réservés · ${reserved.length} (${total(reserved)})<br>
+      Ventes · ${sold.length} (${total(sold)} de prix de vente)
+      ${soldArea?`<br>Surface vendue · ${surface(soldArea)} (${Math.round(100*soldArea/project.area)} % du lotissement) · Prix moyen au m² vendu · ${money(Math.round(soldValue/soldArea))}`:''}
+    </div>`
+  }
   let view={}
   function renderGestion(r) {
     if(view.r!==r) view={r,query:'',filter:'',offset:0}
@@ -112,15 +139,35 @@
         <input type="search" aria-label="Rechercher" placeholder="Rechercher…" value="${esc(view.query)}">
         <select aria-label="${label(r,filter)}"><option value="">${label(r,filter)} · Tous</option>
         ${options.map(o=>`<option ${view.filter===o?'selected':''}>${esc(o)}</option>`).join('')}</select>
-        ${r==='leases'&&canWrite()?action('customize','Personnaliser contrat','settings'):''}
-        ${action('csv','Exporter', 'download','g-push')}
-      </div><div class="g-results"></div></section>`
+        ${r==='lots'?`<select aria-label="Lotissement" data-project><option value="">Tous les lotissements</option>
+          ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
+        </select>`:''}
+        ${r==='leases'&&canDelete()?action('customize','Personnaliser contrat','settings'):''}
+        ${canExport()?action('csv','Exporter', 'download','g-push'):''}
+      </div>${r==='lots'?'<div class="lot-overview" aria-live="polite"></div>':''}<div class="g-results"></div></section>`
     const results=panel.querySelector('.g-results')
+    const projectFilter=panel.querySelector('[data-project]')
+    if(projectFilter) {
+      view.project=Number(projectFilter.value)
+      projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
+    }
     let rows
     function draw() {
       const query=normalize(view.query.trim())
-      rows=state[r].filter(x=>(!view.filter || value(r,x,filter)===view.filter) &&
+      rows=state[r].filter(x=>(!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
         (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')).includes(query))).reverse()
+      if(r==='lots'){
+        const total=rows.reduce((s,l)=>s+l.area,0)
+        const priced=rows.filter(l=>l.price>0)
+        const value=priced.reduce((s,l)=>s+l.price,0)
+        const area=priced.reduce((s,l)=>s+l.area,0)
+        const pending=rows.filter(l=>l.status!=='Vendu'&&(!l.reference||!l.price)).length
+        panel.querySelector('.lot-overview').innerHTML=`
+          <div><small>Lots sélectionnés</small><strong>${rows.length} · ${surface(total)}</strong></div>
+          <div><small>Prix cumulés hors encaissements</small><strong>${money(value)}</strong></div>
+          <div><small>Prix moyen pondéré au m²</small><strong>${area?money(Math.round(value/area)):'—'}</strong></div>
+          <div><small>Prix ou référence à compléter</small><strong>${pending} lot${pending===1?'':'s'}</strong></div>`
+      }
       const limit=15
       if(view.offset>=rows.length) view.offset=0
       const start=view.offset, end=Math.min(rows.length,start+limit)
@@ -142,7 +189,7 @@
     panel.querySelector('select').onchange=e=>{view.filter=e.target.value;view.offset=0;draw()}
     const customBtn=panel.querySelector('[data-action=customize]')
     if(customBtn) customBtn.onclick=()=>typeof window.openDocumentCustomizerModal==='function'&&window.openDocumentCustomizerModal('lease')
-    panel.querySelector('[data-action=csv]').onclick=()=>{
+    if(canExport())panel.querySelector('[data-action=csv]').onclick=()=>{
       const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
       const table=[fields.map(f=>f.label),...rows.map(x=>fields.map(f=>f.type==='number'?x[f.key]??'':value(r,x,f.key)))]
       const a=document.createElement('a')
@@ -164,12 +211,20 @@
     if(!row) return toast('Fiche introuvable','error')
     const {fields,columns}=schemas[r]
     const related=[]
+    const sold=r==='lots' && row.status==='Vendu'
+    const resource=['lots','developments','properties','mandates','contacts'].includes(r)?r:undefined
+    const editable=canWrite(resource) && !sold
+    const removable=canDelete(resource) && (r!=='lots'||row.status==='Disponible')
     for(const [other,schema] of Object.entries(schemas)) {
       const joins=schema.fields.filter(f=>f.source===r)
       if(!joins.length) continue
       for(const x of state[other]) {
         if(joins.some(f=>x[f.key]===id)) related.push(link(other,x.id,title(other,x)+(contract(other)?' · '+value(other,x,'propertyId')+' · '+value(other,x,'term'):'')))
       }
+    }
+    if(r==='properties'){
+      for(const m of state.mandates.filter(m=>m.ownerId===row.ownerId&&!m.propertyId))
+        related.push(link('mandates',m.id,'Mandat global · '+value('mandates',m,'term')))
     }
     if(r==='contacts'||r==='properties'){
       for(const v of state.visits.filter(v=>v[r==='contacts'?'clientId':'propertyId']===id))related.push(link('visits',v.id,v.type+' · '+fmtDate(v.date)+' · '+v.status))
@@ -179,22 +234,36 @@
     const keys=[...fields.map(f=>f.key),...columns.filter(k=>computed[k])]
     const node=modal(schemas[r].title+' n° '+id,`
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
+      ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
+      ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
+      ${r==='developments'?landSummary(row):''}
+      ${sold?'<p class="g-hint">Vente définitive enregistrée</p>':''}
       ${related.length?`<div class="g-related"><strong>Fiches associées</strong>${related.join('')}</div>`:''}
       ${receipts.length?`<details class="g-related"><summary>Reçus de paiement (${receipts.length})</summary>
         ${receipts.map(p=>link('payments',p.id,p.receipt+' · '+fmtMonth(p.month)+' · '+money(p.amount))).join('')}</details>`:''}
       <div class="g-actions">
-        ${canDelete()?action('delete','Supprimer','trash','g-danger'):''}
-        ${r==='contacts'&&canDelete()?action('rgpd-export','Export RGPD','download')+action('rgpd-anon','Anonymiser','shield'):''}
+        ${removable?action('delete','Supprimer','trash','g-danger'):''}
+        ${r==='contacts'&&canDelete()?(canExport()?action('rgpd-export','Export RGPD','download'):'')+(canDelete('contacts')?action('rgpd-anon','Anonymiser','shield'):''):''}
         ${contract(r)?action('print','Document','print'):''}
-        ${canWrite()?action('edit','Modifier','edit','g-push'):''}
+        ${r==='developments'&&canWrite('lots')&&remainingArea(row)>0?action('newLot','Ajouter un lot','plus'):''}
+        ${editable?action('edit','Modifier','edit','g-push'):''}
         ${r==='leases'?(canWrite()?action('visit','Visite','visit')+action('remind','Relancer','alert')+action('renew','Renouveler','refresh'):'')+action('notice','Avis échéance','file')+action('timeline','Dossier 360°','dashboard')+action('exit','Caution et départ','shield'):''}
-        ${r==='leases'&&canWrite()?action('collect','Encaisser','wallet','g-primary'):''}
+        ${r==='leases'&&canWrite('payments')?action('collect','Encaisser','wallet','g-primary'):''}
       </div>`,780)
     node.querySelectorAll('[data-source]').forEach(b=>b.onclick=()=>b.dataset.source==='visits'?openVisit(+b.dataset.id):b.dataset.source==='deposits'?openDeposit(+b.dataset.id):b.dataset.source==='payments'?showReceipt(+b.dataset.id):showRecord(b.dataset.source,+b.dataset.id))
-    if(canWrite())node.querySelector('[data-action=edit]').onclick=()=>editRecord(r,id)
+    const gallery=node.querySelector('[data-gallery]')
+    if(gallery)gallery.querySelector('button').onclick=async()=>{
+      try{
+        const full=await api('properties/'+id)
+        gallery.innerHTML=captureImages(propertyImages(full.attachments||[]))||'Aucune pièce disponible.'
+      }catch(err){toast(err.message,'error')}
+    }
+    const newLot=node.querySelector('[data-action=newLot]')
+    if(newLot)newLot.onclick=()=>editRecord('lots',null,{developmentId:id})
+    if(editable)node.querySelector('[data-action=edit]').onclick=()=>editRecord(r,id)
     if(r==='contacts'&&canDelete()){
-      node.querySelector('[data-action=rgpd-export]').onclick=()=>exportContactRgpd(id)
-      node.querySelector('[data-action=rgpd-anon]').onclick=()=>anonymizeContactRgpd(id,()=>closeModal())
+      if(canExport())node.querySelector('[data-action=rgpd-export]').onclick=()=>exportContactRgpd(id)
+      if(canDelete('contacts'))node.querySelector('[data-action=rgpd-anon]').onclick=()=>anonymizeContactRgpd(id,()=>closeModal())
     }
     if(contract(r)) node.querySelector('[data-action=print]').onclick=()=>window.printContract(r,id)
     if(r==='leases'){
@@ -207,8 +276,8 @@
       node.querySelector('[data-action=timeline]').onclick=()=>openLeaseTimeline(id)
       node.querySelector('[data-action=exit]').onclick=()=>openDeposit(id)
     }
-    if(r==='leases'&&canWrite()) node.querySelector('[data-action=collect]').onclick=()=>collect(id)
-    if(canDelete())node.querySelector('[data-action=delete]').onclick=()=>{
+    if(r==='leases'&&canWrite('payments')) node.querySelector('[data-action=collect]').onclick=()=>collect(id)
+    if(removable)node.querySelector('[data-action=delete]').onclick=()=>{
       const confirmation=modal('Confirmer la suppression',`
         <p>Supprimer définitivement la fiche « ${esc(title(r,row))} » ?</p>
         <div class="g-error" role="alert"></div><div class="g-actions">
@@ -256,23 +325,190 @@
     const bounds=f.type==='number'?`min="${f.min}" step="${f.step}" ${f.max?'max="'+f.max+'"':''}`:''
     return `<input type="${f.type}" ${attrs} value="${initial}" ${bounds}>`
   }
+  function bindLot(form,initial,id) {
+    const {developmentId,area,price,status,clientId,reference}=form.elements
+    const hint=form.querySelector('[data-lot-hint]')
+    const submit=form.querySelector('[type=submit]')
+    const update=()=>{
+      const project=find('developments',Number(developmentId.value))
+      const selling=status.value==='Vendu'
+      clientId.required=status.value!=='Disponible'
+      clientId.disabled=!clientId.required || (initial.status==='Réservé' && !!initial.clientId)
+      reference.required=selling
+      price.min=selling?1:0
+      submit.textContent=selling?'Confirmer la vente définitive':'Enregistrer'
+      const details=[]
+      if(project){
+        const remaining=remainingArea(project,id)
+        area.max=remaining
+        details.push('Surface attribuable · '+surface(remaining))
+        if(area.valueAsNumber>remaining)details.push('Dépassement de '+surface(area.valueAsNumber-remaining))
+        else if(area.valueAsNumber>0)details.push('Après attribution · '+surface(remaining-area.valueAsNumber))
+      } else area.removeAttribute('max')
+      if(area.valueAsNumber>0 && price.valueAsNumber>0)
+        details.push('Prix au m² · '+money(Math.round(price.valueAsNumber/area.valueAsNumber)))
+      if(selling)details.push('Client, prix positif et référence foncière obligatoires. La vente sera verrouillée.')
+      else if(status.value==='Réservé')details.push('Client obligatoire. Libérez le lot avant de changer de client.')
+      else if(initial.status==='Réservé')details.push('Enregistrer libérera le lot et retirera le client.')
+      hint.textContent=details.join(' • ')
+      hint.hidden=!details.length
+    }
+    form.addEventListener('input',update)
+    update()
+  }
+  function captureImages(images,editable=false) {
+    return images.map(({image,label,key})=>{
+      if(!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image))return ''
+      return `<figure style="margin:0;min-width:0"><img src="${esc(image)}" alt="${esc(label)}" style="width:100%;object-fit:contain;max-height:300px">
+        <figcaption>${esc(label)} ${editable?`<button type="button" class="g-btn" data-remove-image="${key}">Retirer</button>`:''}</figcaption></figure>`
+    }).join('')
+  }
+  const identityFaces=record=>[
+    {label:'Recto',key:'idFrontImage',image:record.idFrontImage},
+    {label:'Verso',key:'idBackImage',image:record.idBackImage}
+  ]
+  const propertyImages=items=>items.map((item,key)=>({key,image:item.image,label:item.category==='photo'?'Photo':'Document'}))
+  function bindCaptures(form,r,initial) {
+    const changes={}
+    const area=form.querySelector('[data-captures]')
+    if(!area)return changes
+    const person=r==='contacts'
+    const current={...initial}
+    let attachments=initial.attachments||[]
+    let revision=initial.attachmentRevision||0
+    const render=()=>{
+      area.innerHTML=`<div class="g-actions">
+        ${person?action('id_card','Scanner une pièce','camera'):
+          action('photo','Photo du bien','camera')+action('document','Numériser un document','file')}
+        </div>${person?'':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
+        <div class="g-list">${captureImages(person?identityFaces(current):propertyImages(attachments),true)}</div>`
+    }
+    const storeAttachments=()=>{
+      changes.attachments=attachments
+      changes.attachmentRevision=revision
+      render()
+    }
+    const restore=()=>{
+      modal((initial.id?'Modifier':'Ajouter')+' · '+schemas[r].title,'',620).append(form)
+    }
+    area.onclick=async e=>{
+      const button=e.target.closest('button')
+      if(!button)return
+      const {action:category,removeImage:key}=button.dataset
+      if(category==='load'){
+        button.disabled=true
+        try{
+          const full=await api('properties/'+initial.id)
+          attachments=full.attachments||[]
+          revision=full.attachmentRevision||0
+          render()
+        }catch(err){button.disabled=false;toast(err.message,'error')}
+        return
+      }
+      if(key!==undefined){
+        if(person){changes[key]=current[key]=null;render()}
+        else {attachments.splice(Number(key),1);storeAttachments()}
+        return
+      }
+      if(!person && attachments.length>=4)return toast('Retirez une image avant d’en ajouter une autre.','error')
+      openIdScannerModal({
+        category,title:button.textContent.trim(),onCancel:restore,
+        onExtracted:(fields,front,back)=>{
+          restore()
+          if(!person){
+            const image=front||fields.imageDataUrl
+            if(!image)return toast('Aucune image reçue.','error')
+            attachments.push({category,image})
+            return storeAttachments()
+          }
+          const controls=form.elements
+          for(const key of ['lastName','firstName','birthDate','birthPlace','nationality','idType','idNumber','address','email','phone']){
+            if(fields[key])controls[key].value=fields[key]
+          }
+          if(fields.expiryDate||fields.idExpiry)controls.idExpiry.value=fields.expiryDate||fields.idExpiry
+          if(fields.firstName||fields.lastName)
+            controls.name.value=[controls.firstName.value,controls.lastName.value].filter(Boolean).join(' ')
+          if(fields.idFrontImage||front)changes.idFrontImage=current.idFrontImage=fields.idFrontImage||front
+          if(fields.idBackImage||back)changes.idBackImage=current.idBackImage=fields.idBackImage||back
+          render()
+          toast('Vérifiez les informations lues avant d’enregistrer.')
+        }
+      })
+    }
+    if(!person&&initial.attachmentCount)area.innerHTML=action('load','Gérer les pièces du bien ('+initial.attachmentCount+')','file')
+    else render()
+    return changes
+  }
   function editRecord(r,id=null,defaults={}) {
-    if(!canWrite())return id?showRecord(r,id):undefined
-    const {fields,title}=schemas[r]
+    if(!canWrite(['lots','developments','properties','mandates','contacts'].includes(r)?r:undefined))return id?showRecord(r,id):undefined
+    const {title}=schemas[r]
+    const fields=schemas[r].fields.filter(f=>r!=='mandates'||f.key!=='propertyId')
     const tarifs=state.agency[0].tarifs
-    const initial=id?find(r,id):{...tarifsFiche(r,tarifs),...defaults,start:defaults.start||today(),status:defaults.status||'Disponible'}
+    let initial=id?find(r,id):{...tarifsFiche(r,tarifs),...defaults,start:defaults.start||today(),status:defaults.status||'Disponible'}
     if(!initial) return toast('Fiche introuvable','error')
+    if(r==='lots' && initial.status==='Vendu' && id)return showRecord(r,id)
+    if(r==='properties')initial={...initial,unitCount:initial.unitCount||1}
+    if(r==='mandates' && !initial.ownerId)initial={...initial,ownerId:find('properties',initial.propertyId)?.ownerId}
+    const historical=r==='mandates' && id && initial.propertyId && initial.scope!=='owner_all'
     const node=modal((id?'Modifier':'Ajouter')+' · '+title,`
       <form class="g-form">
+        ${['contacts','properties'].includes(r)&&allows('scanner')?'<div class="g-wide" data-captures></div>':''}
         ${fields.map(f=>`<label class="${f.type==='textarea'?'g-wide':''}">${f.label}${f.optional?'':' *'}${control(f,initial[f.key])}</label>`).join('')}
-        ${r==='lots'?'<p class="g-hint">Pour une vente, indiquez le client, un prix positif et la référence foncière.</p>':''}
+        ${r==='properties'&&id&&initial.unitCount>1?`<label class="g-wide">Fiche regroupée<select name="division">
+          <option value="">Conserver cette fiche</option><option value="split">Séparer les ${initial.unitCount} biens · conserver les dossiers sur le premier</option>
+        </select></label>`:''}
+        ${r==='properties'||r==='mandates'?'<p class="g-hint" data-preview aria-live="polite"></p>':''}
+        ${r==='lots'?'<p class="g-hint" data-lot-hint aria-live="polite"></p>':''}
         ${r==='leases'?'<p class="g-hint">Vérifiez les montants proposés avant signature. Pour l’habitation, le dépôt et l’avance sont limités chacun à deux mois de loyer. Pour les locaux commerciaux, le modèle de bail professionnel OHADA (AUDCG) est généré automatiquement.</p>':''}
         <div class="g-error" role="alert"></div>
         <div class="g-actions">${action('cancel','Annuler')}<button type="submit" class="g-btn g-primary g-push">Enregistrer</button></div>
       </form>`,620)
     const form=node.querySelector('form')
     form.querySelector('[data-action=cancel]').onclick=()=>closeModal()
+    const captures=bindCaptures(form,r,initial)
+    if(r==='contacts'){
+      if(defaults.role===owner)form.elements.role.disabled=true
+      form.elements.birthDate.max=today()
+    }
     if(!id)bindTarifs(form,r,tarifs)
+    if(r==='lots')bindLot(form,initial,id)
+    if(r==='properties'){
+      const {unitCount,rooms,type,rent,division}=form.elements
+      unitCount.readOnly=!!id
+      if(!id)type.onchange=()=>{
+        const layout={'Chambre salon':[2,1,1],'Chambre':[1,1,0],'Studio':[1,0,0]}[type.value]
+        if(layout){
+          rooms.value=layout[0]
+          form.elements.bedrooms.value=layout[1]
+          form.elements.salons.value=layout[2]
+        }
+      }
+      const preview=()=>{
+        const count=unitCount.valueAsNumber||1
+        const split=count>1 && (!id || division?.value==='split')
+        form.querySelector('[data-preview]').textContent=split
+          ? count+' fiches numérotées et louables séparément · Loyer mensuel total à pleine occupation : '+money(count*Number(rent.value))
+          : 'Les caractéristiques et le loyer sont indiqués pour un seul bien.'
+        form.querySelector('[type=submit]').textContent=split?(id?'Séparer':'Créer')+' les '+count+' biens':'Enregistrer'
+      }
+      form.addEventListener('input',preview)
+      preview()
+    }
+    if(r==='mandates'){
+      const {ownerId,commission}=form.elements
+      ownerId.disabled=!!id
+      const preview=()=>{
+        const properties=state.properties.filter(p=>p.ownerId===Number(ownerId.value))
+        const rent=properties.reduce((sum,p)=>sum+p.rent*(p.unitCount||1),0)
+        form.querySelector('[data-preview]').textContent=historical
+          ? 'Mandat historique limité à '+find('properties',initial.propertyId)?.name
+          : 'Tous les biens actuels et futurs du propriétaire.'+(ownerId.value?
+            ' Parc actuel : '+properties.reduce((n,p)=>n+(p.unitCount||1),0)+' biens · Loyers mensuels : '+money(rent)+
+            ' · Commission si tout est encaissé : '+money(Math.round(rent*Number(commission.value)/100)):'')
+      }
+      form.addEventListener('input',preview)
+      preview()
+    }
     if(r==='leases') {
       form.elements.propertyId.onchange=e=>{
         const prop=find('properties',+e.target.value)
@@ -413,20 +649,28 @@
       e.preventDefault()
       const submit=form.querySelector('[type=submit]')
       if(submit.disabled)return
-      const data={}
+      const data={...captures}
       for(const f of fields) {
         const raw=form.elements[f.key].value.trim()
         if(f.optional&&!raw){data[f.key]=null;continue}
         data[f.key]=f.type==='number'||f.source?Number(raw):raw
       }
+      if(r==='properties' && data.unitCount>1 && (!id || form.elements.division?.value==='split'))data.splitUnits=true
+      if(r==='lots'){
+        if(data.status==='Disponible')data.clientId=null
+        if(id)data.expectedRevision=initial.revision??0
+      }
       submit.disabled=true
       try {
-        const row=await save(r,data,id)
+        const row=await saveOrQueue(r,data,id,[schemas[r].title,data.name||data.number||data.start].filter(Boolean).join(' · '))
+        if(!row)return closeModal()
         if(submit.isConnected) {
           if(contract(r)) showRecord(r,row.id)
+          else if(r==='contacts'&&defaults.role===owner)openOwner(row.id)
+          else if(r==='properties'&&defaults.ownerId)openOwner(data.ownerId)
           else closeModal()
         }
-        toast('Fiche enregistrée')
+        toast(data.splitUnits?data.unitCount+' biens enregistrés':'Fiche enregistrée')
       } catch(err) {
         submit.disabled=false
         form.querySelector('.g-error').textContent=err.message

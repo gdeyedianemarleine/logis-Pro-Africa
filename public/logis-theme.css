@@ -424,6 +424,10 @@ main {
   .net-pill {
     display: none;
   }
+  .net-pill.offline {
+    display: inline-flex;
+    padding-inline: 6px;
+  }
 }
 
 /* ==========================================================================
@@ -1450,7 +1454,8 @@ main, #workspace, #content, .panel, .lp-card, .g-panel, .saPanel, .pr-panel, .in
     padding: 12px 12px calc(86px + env(safe-area-inset-bottom)) !important;
   }
   #top {
-    padding: 8px 10px !important;
+    height: calc(70px + env(safe-area-inset-top, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px !important;
     gap: 6px !important;
   }
   #top .searchBar span, #top .searchBar kbd, #top .profile span {
@@ -1473,7 +1478,7 @@ main, #workspace, #content, .panel, .lp-card, .g-panel, .saPanel, .pr-panel, .in
   }
   .lp-grid-2, .lp-grid-3, .lp-kpis, .saKpis, .saGraphs, .dpStats,
   .ob-checklist, .ob-stepper, .demoTypes, .ins-fields {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .g-tools, .lp-toolbar, .dpBar, .ins-bar, .adm-top, .adm-filters,
   .lr-actions, .pr-actions, .dpActions {
@@ -1559,3 +1564,76 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
     white-space: normal;
   }
 }
+
+/* Les options longues et les onglets ne doivent pas élargir la grille. */
+:is(#content, #modalBody) :is(.stack, .lp-grid-2, .lp-grid-3) > *,
+#heading > *,
+#modalTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#content form.stack label select {
+  display: block;
+  width: 100%;
+}
+
+#saWorkstationsTable td:last-child {
+  white-space: normal !important;
+}
+#saWorkstationsTable td:last-child button {
+  margin-block: 3px;
+  white-space: normal;
+}
+
+#content .lp-pat-banner {
+  height: auto;
+  min-height: 112px;
+  gap: 8px;
+}
+#content .lp-pat-banner-rent {
+  flex-wrap: wrap;
+}
+
+#toasts {
+  max-width: min(32rem, calc(100vw - 40px));
+  overflow-wrap: anywhere;
+}
+
+@media screen and (max-width: 1080px) {
+  #side {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+  #toasts {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .lp-toolbar label:has(select) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .lp-toolbar :is(#lpOwnerSelect, #lpTenantSelect, #lpLeaseSelect) {
+    min-width: 0 !important;
+    width: 100%;
+  }
+  #modalBody div:has(> .wiz-step-btn) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  #modalBody .wiz-step-btn {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+  }
+  #content .dash-ring-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.scan-check{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:12px 0;min-width:0;padding:10px;border:1px solid var(--logis-border);border-radius:12px}
+.scan-check legend{font-weight:700;padding:0 6px}
+.scan-check label,.scan-check input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#scanModalBody .lp-card,#scanModalBody,.modal-body:has(#scanModalBody) .stack{min-width:0;overflow-wrap:anywhere}
+.modal-body:has(#scanModalBody) .lp-tabs{flex-wrap:wrap}

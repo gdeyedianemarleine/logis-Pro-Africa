@@ -147,13 +147,20 @@
   // =========================================================================
   // 3. Blocs Parties, Bien & Récapitulatif Financier Automatique
   // =========================================================================
+  // Les anciennes fiches regroupaient aussi les revenus et le garant dans identity.
+  window.identityReference = person => {
+    if(person?.idNumber)return [person.idType,person.idNumber].filter(Boolean).join(' ')
+    const legacy=String(person?.identity||'').split(' | ')[0].trim()
+    return /^(Pro:|Garant:|Reversement |Recherche:|Né\(e\) le )/.test(legacy)?'':legacy
+  }
   function partyCard(role, person, fallbackAddress, gold = false) {
     const addr = person.address
       ? esc(person.address)
       : editable('', fallbackAddress)
     const phone = person.phone ? esc(person.phone) : editable('', 'Non renseigné')
-    const idDoc = person.identity
-      ? esc(person.identity)
+    const reference=window.identityReference(person)
+    const idDoc = reference
+      ? esc(reference)
       : editable('', 'Pièce d’identité à préciser à la signature')
     const emailRow = person.email
       ? `<dt>E-mail :</dt><dd>${esc(person.email)}</dd>`
@@ -339,7 +346,7 @@
          <p>À l’expiration du terme convenu, à défaut de congé donné par l’une des parties dans les formes et délais légaux, le bail se renouvellera par tacite reconduction pour une période équivalente, aux mêmes clauses et conditions.</p>`),
 
       article(3, 'Loyer, échéance et modalités de règlement',
-        `<p>Le présent bail est consenti moyennant un loyer mensuel principal de ${moneyBoth(rent)}, payable d’avance au plus tard le <strong>${dueStr} de chaque mois</strong> entre les mains de l’agence mandataire <strong>${esc(agency.name)}</strong> (${editable('Mobile Money, virement bancaire, chèque ou espèces au guichet')}).</p>
+        `<p>Le présent bail est consenti moyennant un loyer mensuel principal de ${moneyBoth(rent)}, payable d’avance au plus tard le <strong>${dueStr} de chaque mois</strong> entre les mains de l’agence mandataire <strong>${esc(agency.name)}</strong> (${editable('virement bancaire, chèque ou espèces au guichet')}).</p>
          <p>Chaque règlement intégral donne lieu à la délivrance d’une quittance de loyer nominative. Tout paiement partiel fait l’objet d’un reçu mentionnant le solde restant dû. Les charges locatives individuelles (eau, électricité, internet, gardiennage le cas échéant) sont supportées directement par le Locataire. La révision du loyer ne peut intervenir que dans les conditions et délais prévus par la Loi n° 2019-576.</p>`),
 
       article(4, 'Dépôt de garantie (Caution) et avance sur loyers',
@@ -390,7 +397,7 @@
          <p>Conformément aux articles 123 et suivants de l’AUDCG, le Preneur qui justifie avoir exploité conformément aux stipulations du bail l’activité prévue pendant une durée minimale de deux (2) ans bénéficie d’un droit au renouvellement, à demander par acte extrajudiciaire au plus tard trois (3) mois avant la date d’expiration du bail.</p>`),
 
       article(3, 'Loyer, échéance et révision triennale (Art. 116 AUDCG)',
-        `<p>Le loyer mensuel est librement fixé entre les parties à la somme de ${moneyBoth(rent)}, payable d’avance au plus tard le <strong>${dueStr} de chaque mois</strong> auprès de l’agence mandataire <strong>${esc(agency.name)}</strong> (${editable('virement bancaire, chèque, Mobile Money ou espèces contre quittance')}).</p>
+        `<p>Le loyer mensuel est librement fixé entre les parties à la somme de ${moneyBoth(rent)}, payable d’avance au plus tard le <strong>${dueStr} de chaque mois</strong> auprès de l’agence mandataire <strong>${esc(agency.name)}</strong> (${editable('virement bancaire, chèque ou espèces contre quittance')}).</p>
          <p>Conformément à l’article 116 de l’AUDCG, le loyer est révisable dans les conditions fixées par les parties ou, à défaut, lors de chaque période triennale, à la demande de l’une ou l’autre des parties.</p>`),
 
       article(4, 'Dépôt de garantie (Caution) et avance sur loyers',
@@ -427,7 +434,7 @@
 
     return [
       article(1, 'Objet du mandat et cadre légal',
-        `<p>Par le présent contrat régi par les articles 1984 et suivants du Code Civil ivoirien et la Loi n° 2019-576 du 26 juin 2019, le Mandant (Propriétaire) confie au Mandataire (<strong>${esc(agency.name)}</strong>), qui accepte, la <strong>gestion locative complète</strong> du bien immobilier désigné ci-dessus (<strong>${esc(property.name)}</strong>, sis à ${esc(property.address || city)}, ${esc(city)}). Caractère du mandat : ${editable('Mandat de gestion exclusif')}.</p>
+        `<p>Par le présent contrat régi par les articles 1984 et suivants du Code Civil ivoirien et la Loi n° 2019-576 du 26 juin 2019, le Mandant (Propriétaire) confie au Mandataire (<strong>${esc(agency.name)}</strong>), qui accepte, la <strong>gestion locative complète</strong> ${property.portfolio?'de l’ensemble des biens du Mandant confiés à l’agence pendant la durée du mandat':`du bien immobilier désigné ci-dessus (<strong>${esc(property.name)}</strong>, sis à ${esc(property.address || city)}, ${esc(city)})`}. Caractère du mandat : ${editable('Mandat de gestion exclusif')}.</p>
          <p>Le Mandant déclare être pleinement propriétaire du bien et remet au Mandataire une copie des titres de propriété ou attestations foncières, des plans disponibles et des clés nécessaires à l’exercice de la mission.</p>`),
 
       article(2, 'Durée et renouvellement',
@@ -439,7 +446,7 @@
 
       article(4, 'Reddition mensuelle des comptes et reversement',
         `<p>Le Mandataire tient une comptabilité locative rigoureuse et adresse chaque mois au Mandant un <strong>relevé de gérance détaillé</strong> présentant les loyers encaissés, les éventuels arriérés, les dépenses autorisées appuyées de factures justificatives et les honoraires de gestion.</p>
-         <p>Le solde net revenant au Mandant est reversé mensuellement, au plus tard le ${editable('10 du mois suivant')}, par ${editable('virement bancaire, chèque ou Mobile Money')}, accompagné du relevé propriétaire.</p>`),
+         <p>Le solde net revenant au Mandant est reversé mensuellement, au plus tard le ${editable('10 du mois suivant')}, par ${editable('virement bancaire, chèque ou espèces')}, accompagné du relevé propriétaire.</p>`),
 
       article(5, 'Honoraires de gestion et frais',
         `<p>En rémunération de sa mission, le Mandataire percevra une commission de gestion fixée à <strong>${esc(rateStr)} %</strong> des loyers effectivement encaissés (hors charges récupérables et dépôts de garantie), soit une estimation mensuelle de ${moneyBoth(estFee)} sur la base du loyer de référence actuel (${moneyBoth(refRent)}). Base fiscale : ${editable('Hors Taxes (HT) — TVA applicable selon régime fiscal en vigueur')}.</p>
@@ -462,7 +469,11 @@
     if (!isLease && resource !== 'mandates') return
 
     const record = (state[resource] || []).find(item => item.id === Number(id))
-    const property = (state.properties || []).find(item => item.id === record?.propertyId)
+    const globalMandate=!isLease && record && (!record.propertyId || record.scope==='owner_all')
+    const units=globalMandate?state.properties.filter(p=>p.ownerId===record.ownerId):[]
+    const property = globalMandate
+      ? {ownerId:record.ownerId, rent:units.reduce((sum,p)=>sum+p.rent*(p.unitCount||1),0), portfolio:true}
+      : (state.properties || []).find(item => item.id === record?.propertyId)
     const owner = (state.contacts || []).find(item => item.id === property?.ownerId)
     const tenant = isLease ? (state.contacts || []).find(item => item.id === record?.tenantId) : null
     const agency = (state.agency || [])[0]
@@ -609,8 +620,11 @@
       agency.license ? 'Agrément ' + agency.license : ''
     ].filter(Boolean).map(esc).join(' · ')
 
-    const draft = `<article class="contract-page">
-      <header class="ct-banner">
+    const model = isCommercial ? 'commercial' : isLease ? 'lease' : 'mandate'
+    const doc = window.agencyDocument(model)
+    docTitle = doc.title || docTitle
+    const draft = `<article class="contract-page" style="overflow-wrap:anywhere">
+      <header class="ct-banner" style="background:${doc.color}">
         <div class="ct-banner-left">
           <div class="ct-republic">République de Côte d’Ivoire · Union – Discipline – Travail</div>
           <div class="ct-agency-name">${esc(agency.name)}</div>
@@ -618,11 +632,12 @@
         </div>
         <div class="ct-banner-right">
           <span class="ct-ref-badge">${esc(ref)}</span>
-          <span class="ct-verify-code">VÉRIF : ${esc(verifyCode)}</span>
+          ${doc.showQrCode ? `<span class="ct-verify-code">VÉRIF : ${esc(verifyCode)}</span>` : ''}
           <span class="ct-date-stamp">Édité le ${esc(todayLong)}</span>
         </div>
       </header>
 
+      ${doc.header}
       <div class="ct-title-block">
         <h1>${esc(docTitle)}</h1>
         <p class="ct-legal-subtitle">${esc(legalSubtitle)}</p>
@@ -630,13 +645,16 @@
       </div>
 
       ${partiesHtml}
-      ${propertySection(property)}
+      ${globalMandate?`<div class="ct-section-label">Mandat global · patrimoine actuel du propriétaire</div>
+        <ul>${units.map(p=>`<li>${esc(p.name)} · ${esc(p.type)} × ${esc(p.unitCount||1)} · ${esc(p.address)}, ${esc(p.city)} · ${esc(money(p.rent))} par unité</li>`).join('')}</ul>
+        <p>Le périmètre inclut également les biens confiés ultérieurement pendant la durée du mandat.</p>`:propertySection(property)}
       ${isLease ? leaseFinancialSummary(record, isCommercial) : mandateFinancialSummary(record, property)}
 
       <div class="ct-section-label">Clauses et conditions générales</div>
       <div class="ct-clauses">
         ${clausesHtml}
         ${specialClauseHtml}
+        ${doc.clauses ? `<section class="ct-clause"><h3>Clauses additionnelles de l’agence</h3><p style="white-space:pre-wrap">${esc(doc.clauses)}</p></section>` : ''}
       </div>
 
       <section class="ct-closing">
@@ -646,9 +664,10 @@
         ${signaturesHtml}
       </section>
 
+      ${doc.footer}
       <footer class="ct-footer">
         <span><strong>${esc(agency.name)}</strong> · Réf. ${esc(ref)}</span>
-        <span>Code d’authenticité : <strong>${esc(verifyCode)}</strong> · LOGIS PRO AFRICA</span>
+        ${doc.showQrCode ? `<span>Code de vérification : <strong>${esc(verifyCode)}</strong> · LOGIS PRO AFRICA</span>` : ''}
       </footer>
     </article>`
 
@@ -656,34 +675,29 @@
       ? (isCommercial ? `Bail Professionnel OHADA · ${ref}` : `Bail d’Habitation · ${ref}`)
       : `Mandat de Gestion · ${ref}`
 
-      const customTpl = typeof window.getDocumentTemplates === 'function' ? window.getDocumentTemplates() : null
-      const effectiveTitle = isLease && customTpl?.leaseTitle ? customTpl.leaseTitle : docTitle
-      const customHeaderHtml = isLease && customTpl?.leaseHeader ? `<p style="font-size:12px;color:#475569;margin:4px 0 8px">${esc(customTpl.leaseHeader)}</p>` : ''
-      const customClausesHtml = isLease && customTpl?.leaseClauses ? `<section class="ct-clause"><h3>Clauses personnalisées de l’agence</h3><p style="white-space:pre-wrap">${esc(customTpl.leaseClauses)}</p></section>` : ''
-      const customFooterNote = isLease && customTpl?.leaseFooter ? customTpl.leaseFooter : ''
       const body = modal(
       modalTitle,
       `<div class="contract-tools">
          <div class="contract-tools-actions" style="display:flex;gap:8px;flex-wrap:wrap">
            <button type="button" class="btn primary" data-ct-print disabled>${icon('print')} Imprimer / PDF A4</button>
-           ${canWrite() ? `<button type="button" class="btn" data-ct-custom>${icon('settings', 16)} Personnaliser le modèle</button>` : ''}
+           ${canDelete() ? `<button type="button" class="btn" data-ct-custom>${icon('settings', 16)} Personnaliser le modèle</button>` : ''}
          </div>
          <p>Tous les champs ont été pré-remplis automatiquement depuis vos fiches. Cliquez sur les zones surlignées pour ajuster une mention optionnelle avant impression.</p>
          ${complianceBanner}
        </div>
-       ${draft.replace(`<h1>${esc(docTitle)}</h1>`, `<h1>${esc(effectiveTitle)}</h1>${customHeaderHtml}`).replace(`${specialClauseHtml}`, `${specialClauseHtml}${customClausesHtml}`).replace(`<span>Code d’authenticité :`, `${customFooterNote ? `<span>${esc(customFooterNote)}</span>` : ''}<span>Code d’authenticité :`)}
+       ${draft}
        <iframe hidden title="Impression du contrat ${esc(ref)}"></iframe>`,
       900
     )
     const customBtn = body.querySelector('[data-ct-custom]')
-    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal('lease')
+    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal(model, () => window.printContract(resource, id))
 
     const frame = body.querySelector('iframe')
     const printBtn = body.querySelector('[data-ct-print]')
     frame.onload = () => { printBtn.disabled = false }
     frame.srcdoc = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(ref)} — ${esc(docTitle)}</title><link rel="stylesheet" href="/contracts.css"></head><body></body></html>`
 
-    printBtn.onclick = () => {
+    printBtn.onclick = async () => {
       const clone = body.querySelector('.contract-page').cloneNode(true)
       clone.querySelectorAll('[data-edit="inline"]').forEach(node => {
         const text = node.textContent.trim()
@@ -694,6 +708,7 @@
         node.removeAttribute('data-edit')
       })
       frame.contentDocument.body.replaceChildren(clone)
+      await Promise.all(Array.from(clone.querySelectorAll('img'), img => img.decode().catch(() => {})))
       frame.contentWindow.focus()
       frame.contentWindow.print()
     }

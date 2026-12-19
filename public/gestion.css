@@ -633,3 +633,13 @@
     width: 100%;
   }
 }
+
+.lot-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr));
+  gap: 12px;
+  padding: 16px;
+  background: rgba(16,185,129,.05);
+}
+.lot-overview div {display:grid;gap:5px;align-content:start;overflow-wrap:anywhere}
+.lot-overview small {color:var(--logis-muted,#536879)}

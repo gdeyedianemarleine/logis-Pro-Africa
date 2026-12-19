@@ -81,7 +81,7 @@
             <span>${esc(v.type)} · ${esc(properties.get(v.propertyId))}<small>${esc(clients.get(v.clientId))} · Agent : ${esc(v.agent)}</small></span>
             ${badge(v.status)}${icon('chevron',15)}</button>`
         }).join('')||`<div class="vi-empty">${icon('calendar',32)}<p>Aucune visite pour cette sélection.</p>
-          ${filter||query?'<button id="viClear">Effacer les filtres</button>':canWrite()?'<button onclick="editVisit()">Planifier une visite</button>':''}</div>`)
+          ${filter||query?'<button id="viClear">Effacer les filtres</button>':canWrite('visits')?'<button onclick="editVisit()">Planifier une visite</button>':''}</div>`)
       if(el('viClear')) el('viClear').onclick=()=>{filter=query='';renderVisits()}
     }
     refresh()
@@ -109,7 +109,7 @@
     if(!v) return toast('Visite introuvable','error')
     const property=find('properties',v.propertyId), client=find('contacts',v.clientId)
     const linked=v.leaseId&&inspectionType(v.type)&&v.status!=='Annulée'&&
-      (canWrite()||dossier(v.leaseId)[v.type==='Entrée'?'entry':'exit'])
+      (canWrite('visits')||dossier(v.leaseId)[v.type==='Entrée'?'entry':'exit'])
     const body=modal('Visite n° '+v.id,`<div class="vi-detail stack">
       <div class="vi-nav"><h2>${esc(v.type)}</h2>${badge(v.status)}</div>
       <p>${icon('calendar')} ${fmtDate(v.date)} à ${esc(v.time)} · ${v.duration} min</p>
@@ -120,14 +120,14 @@
       ${v.type==='Travaux'&&v.leaseId&&dossier(v.leaseId).quote?`<button class="btn" onclick="editQuote(${v.leaseId})">Consulter le devis de réparation</button>`:''}
       ${linked?`<button class="btn primary" id="viInspection">${icon('clipboard')} État des lieux ${v.type==='Entrée'?'d’entrée':'de sortie'}</button>`:''}
       <div class="vi-actions">
-        ${canDelete()?`<button class="icon-btn" aria-label="Supprimer la visite" id="viDelete">${icon('trash')}</button>`:''}
+        ${canDelete('visits')?`<button class="icon-btn" aria-label="Supprimer la visite" id="viDelete">${icon('trash')}</button>`:''}
         ${v.status!=='Annulée'?`<button class="btn" id="viPrint">${icon('print')} Bon de visite</button>`:''}
-        ${canWrite()?`<button class="btn" id="viEdit">${icon('edit')} Modifier</button>`:''}
+        ${canWrite('visits')?`<button class="btn" id="viEdit">${icon('edit')} Modifier</button>`:''}
       </div></div>`)
-    if(canWrite())body.querySelector('#viEdit').onclick=()=>editVisit(v.id)
+    if(canWrite('visits'))body.querySelector('#viEdit').onclick=()=>editVisit(v.id)
     if(linked) el('viInspection').onclick=()=>editInspection(v.leaseId,v.type==='Entrée'?'Entrée':'Sortie')
     if(el('viPrint')) el('viPrint').onclick=()=>printVisit(v,property,client)
-    if(canDelete())el('viDelete').onclick=()=>{
+    if(canDelete('visits'))el('viDelete').onclick=()=>{
       modal('Supprimer cette visite ?',`<div class="stack"><p>${esc(v.type)} · ${fmtDate(v.date)} à ${esc(v.time)} · ${esc(property.name)}</p>
         <div class="vi-actions"><button class="btn" onclick="openVisit(${v.id})">Annuler</button><button class="btn danger" id="viConfirm">Supprimer</button></div></div>`)
       el('viConfirm').onclick=async e=>{
@@ -140,7 +140,7 @@
   }
 
   window.editVisit = (id=null,leaseId=null,preset=null) => {
-    if(!canWrite())return id?openVisit(id):undefined
+    if(!canWrite('visits'))return id?openVisit(id):undefined
     if(!state.properties.length || !state.contacts.length){
       const missing=!state.contacts.length?'contacts':'properties'
       return modal('Préparer une visite',`<div class="stack"><p>Une visite nécessite un bien et un contact.</p>
@@ -202,7 +202,8 @@
       const button=form.querySelector('[type=submit]')
       button.disabled=true
       try {
-        const saved=await save('visits',data,id)
+        const saved=await saveOrQueue('visits',data,id,'Visite · '+data.date)
+        if(!saved)return closeModal()
         period=saved.date.slice(0,7)
         selected=query=filter=''
         if(page==='visits')renderVisits()

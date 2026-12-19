@@ -25,7 +25,7 @@
 
   function getOwnerPayments(ownerId, ownerPropIds, ownerLeaseIds) {
     return (state.payments || []).filter(p => {
-      if (p.snapshot?.owner?.id === ownerId) return true
+      if (p.snapshot?.owner?.id != null) return p.snapshot.owner.id === ownerId
       if (p.snapshot?.property?.id && ownerPropIds.has(p.snapshot.property.id)) return true
       if (p.leaseId && ownerLeaseIds.has(p.leaseId)) return true
       return false
@@ -48,17 +48,9 @@
     }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.id || 0) - (a.id || 0))
   }
 
-  function estimateCommission(payment, mandatesByProp) {
-    const amount = Number(payment.amount || 0)
-    const snapMandate = payment.snapshot?.mandate
-    if (snapMandate && snapMandate.commission != null) {
-      return Math.round(amount * Number(snapMandate.commission) / 100)
-    }
-    const propId = payment.snapshot?.property?.id || (state.leases || []).find(l => l.id === payment.leaseId)?.propertyId
-    const propMandates = mandatesByProp.get(propId) || []
-    const refDate = payment.date || today()
-    const match = propMandates.find(m => m.start <= refDate && m.end >= refDate) || propMandates[0]
-    return match ? Math.round(amount * Number(match.commission || 0) / 100) : 0
+  function estimateCommission(payment) {
+    // Le taux figé lors de l’encaissement est aussi celui du journal comptable.
+    return Math.round(Number(payment.amount || 0) * Number(payment.snapshot?.mandate?.commission || 0) / 100)
   }
 
   function renderOwnerPortal() {
@@ -88,13 +80,6 @@
     const ownerLeaseIds = new Set(allLeases.map(l => l.id))
     const contactsMap = new Map((state.contacts || []).map(c => [c.id, c]))
 
-    const mandatesByProp = new Map()
-    for (const m of (state.mandates || [])) {
-      if (!ownerPropIds.has(m.propertyId)) continue
-      if (!mandatesByProp.has(m.propertyId)) mandatesByProp.set(m.propertyId, [])
-      mandatesByProp.get(m.propertyId).push(m)
-    }
-
     const activeLeaseByProp = new Map()
     for (const l of allLeases) {
       if (isLeaseActive(l, now)) activeLeaseByProp.set(l.propertyId, l)
@@ -111,7 +96,7 @@
       .filter(p => p.month === month || String(p.date || '').startsWith(month))
       .reduce((s, p) => s + Number(p.amount || 0), 0)
 
-    const totalCommissions = ownerPayments.reduce((s, p) => s + estimateCommission(p, mandatesByProp), 0)
+    const totalCommissions = ownerPayments.reduce((s, p) => s + estimateCommission(p), 0)
     const ownerExpenses = getOwnerExpenses(owner.id, ownerPropIds)
     const ownerChargedExpenses = ownerExpenses
       .filter(e => !e.imputer || e.imputer === 'Propriétaire')

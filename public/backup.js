@@ -30,7 +30,7 @@
     properties: {
       headers: ['name', 'type', 'address', 'city', 'rooms', 'area', 'rent', 'ownerId'],
       example: ['Résidence Lagune A2', 'Appartement', 'Rue des Jardins', 'Abidjan', '3', '85', '250000', '1'],
-      hint: 'Colonnes : name*, type* (Appartement | Villa | Studio | Commerce | Maison | Immeuble), address*, city*, rooms*, area, rent*, ownerId*'
+      hint: 'Colonnes : name*, type* (Appartement | Villa | Studio | Chambre salon | Chambre | Commerce | Maison | Immeuble), address*, city*, rooms*, area, rent*, ownerId*'
     }
   }
 

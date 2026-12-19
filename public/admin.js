@@ -40,7 +40,7 @@
     const area=document.getElementById('content')
     area.innerHTML='<section class="adm"><p>Chargement de l’administration…</p></section>'
     const root=area.firstElementChild
-    let users,agencies,events,byId,activations,workstations=[],tab=firstTab,offset=0,scope=intent.scope||'',loading=false
+    let restrictionLabels={},users,agencies,events,byId,activations,workstations=[],tab=firstTab,offset=0,scope=intent.scope||'',loading=false
     const limit=15
     function draw(){
       root.innerHTML=`<div class="adm-top">
@@ -102,7 +102,7 @@
         }else if(isUser){
           const agency=byId.get(row.agencyId)
           cells.push(`<div class="adm-person"><span class="avatar">${initial(row.name)}</span><div><strong>${esc(row.name)}</strong>${row.id===sessionUser.id?' (vous)':''}<small>${esc(row.login)}</small></div></div>`,
-            esc(agency.name),esc(roles[row.role]),badge(row.active,!agency.active),action('manage','Gérer','edit'))
+            esc(agency.name),esc(roles[row.role])+(row.restrictions?.length?`<small>${row.restrictions.length} restriction(s)</small>`:''),badge(row.active,!agency.active),action('manage','Gérer','edit'))
         }else{
           const n=users.filter(u=>u.agencyId===row.id).length
           cells.push(`<strong>${esc(row.name)}</strong><small>Agence n° ${row.id}</small>`,
@@ -141,7 +141,7 @@
       try{
         const [result,actData,wsData]=await Promise.all([api('admin/overview'),api('admin/activations'),api('admin/workstations')])
         if(!root.isConnected)return
-        ;({users,agencies,events}=result)
+        ;({users,agencies,events,restrictionLabels={}}=result)
         activations=actData.activations||[]
         workstations=wsData.workstations||[]
         byId=new Map(agencies.map(a=>[a.id,a]))
@@ -359,6 +359,14 @@
           ${Object.entries(roles).filter(([k])=>self?k==='superadmin':k!=='superadmin').map(([k,v])=>option(k,v,permissions)).join('')}
         </select></label>
         <small class="adm-permissions">${scopes[permissions]}</small>
+        ${self?'':`<details class="adm-rights" ${u?.restrictions?.length?'open':''}>
+          <summary style="cursor:pointer;font-weight:600">Restreindre les droits de ce compte</summary>
+          <p>Cochez les actions à interdire. Une case vide conserve les droits du rôle.</p>
+          ${Object.entries(restrictionLabels).map(([key,label])=>`<label class="adm-check" style="display:flex;align-items:center;gap:8px;margin:8px 0">
+            <input type="checkbox" name="deny-${key}" style="width:auto" ${u?.restrictions?.includes(key)?'checked':''}> ${esc(label)}
+          </label>`).join('')}
+          <small>Toute restriction bloque le remplacement de la base. Interdire le scanner ou les exports bloque aussi les sauvegardes manuelles.</small>
+        </details>`}
         <label>${u?'Nouveau mot de passe (facultatif)':'Mot de passe'}
           <span class="adm-key"><input name="password" type="password" ${u?'':'required'} minlength="12" maxlength="256" autocomplete="new-password" placeholder="12 caractères minimum">
           ${action('generate','Générer','key')}</span>
@@ -374,7 +382,11 @@
           const name=values.name.trim()
           if(!name)throw Error('Indiquez un nom complet.')
           const data={name}
-          if(!self)data.role=values.role
+          if(!self){
+            data.role=values.role
+            const denied=Object.keys(restrictionLabels).filter(k=>values['deny-'+k])
+            if(JSON.stringify(denied)!==JSON.stringify(u?.restrictions||[]))data.restrictions=denied
+          }
           if(!u){
             data.agencyId=Number(values.agencyId)
             data.login=values.login.trim()
@@ -382,7 +394,7 @@
           }
           if(values.password)data.password=values.password
           if(values.rotate)data.rotateCode=true
-          if(u&&!data.password&&!data.rotateCode&&u.name===name&&(self||u.role===data.role))throw Error('Aucune modification à enregistrer.')
+          if(u&&!data.restrictions&&!data.password&&!data.rotateCode&&u.name===name&&(self||u.role===data.role))throw Error('Aucune modification à enregistrer.')
           if(u&&!confirm('Mettre à jour le compte '+u.login+' et fermer ses sessions ?'+(data.rotateCode?' Son ancien code sera invalidé.':'')))return
           const result=await send('users',data,u?.id)
           if(!form.isConnected)return

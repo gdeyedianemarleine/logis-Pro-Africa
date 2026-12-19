@@ -12,13 +12,19 @@ const DELETE_MATRIX={
   foncier:['properties','lots','developments','mandates'],
   inspecteur:['inspections','visits','tickets']
 }
+const deniedForAccount=key=>Boolean(sessionUser?.restrictions?.includes(key))
+const canExport=()=>Boolean(sessionUser)&&!deniedForAccount('exports')
+const blockedAction=kind=>deniedForAccount('readOnly') || deniedForAccount(kind) ||
+  (['settlements','returns'].includes(kind)&&deniedForAccount('deposits'))
 const canWrite=(kind)=>{
+  if(blockedAction(kind))return false
   if(!sessionUser||sessionUser.role==='viewer')return false
   if(['superadmin','manager'].includes(sessionUser.role))return true
   if(!kind)return true
   return (WRITE_MATRIX[sessionUser.role]||[]).includes(kind)
 }
 const canDelete=(kind)=>{
+  if(blockedAction(kind)||(kind&&deniedForAccount('delete')))return false
   if(!sessionUser)return false
   if(['superadmin','manager'].includes(sessionUser.role))return true
   if(!kind)return false
@@ -28,7 +34,7 @@ const canFinance=()=>['superadmin','manager','comptable'].includes(sessionUser?.
 const canAccounting=()=>['superadmin','manager','comptable'].includes(sessionUser?.role)
 const isAdmin=()=>sessionUser?.role==='superadmin'
 const roleTitle=()=>({superadmin:'Super Admin',agent:'Agent immobilier',manager:'Responsable',viewer:'Lecteur',comptable:'Comptable',caisse:'Caisse',juriste:'Juriste',foncier:'Foncier',inspecteur:'Inspecteur'})[sessionUser?.role]
-const allows=k=>platformRoutes.includes(k)||['updates','sync-cloud','backup','audit','conformite'].includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():k==='enterprise-setup'||k==='settings'?canDelete():true
+const allows=k=>k==='scanner'?!deniedForAccount('scanner'):platformRoutes.includes(k)||['enterprise-setup','updates','sync-cloud','backup','audit','conformite'].includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():k==='settings'?canDelete():true
 function endSession(){
  sessionStream?.close()
  if(signingOut||!sessionUser)return
@@ -38,6 +44,7 @@ function endSession(){
    return
  }
  signingOut=true
+ window.logisOffline?.forgetSession()
  document.body.classList.add('locked')
  el('login').textContent='Session terminée'
  location.reload()
@@ -46,6 +53,7 @@ async function signOut(){
  signingOut=true
  try{
  await api('auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+ window.logisOffline?.forgetSession()
  sessionStream?.close()
  history.replaceState(null,'',location.pathname)
  location.reload()
@@ -57,16 +65,29 @@ function profile(){
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
  ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
  ${canDelete()?'<button class="btn" onclick="go(\'settings\')">'+icon('settings')+' Paramètres de l’agence</button>':''}
+ <button class="btn" onclick="mySyncStatus()">${icon('refresh')} Mes synchronisations</button>
  <button class="btn" onclick="mfaProfile()">${icon('shield')} Double authentification</button>
  <button id="signOut"  class="btn" onclick="signOut()">${icon('off')} Se déconnecter</button></div>`,430)
 }
+async function mySyncStatus(){
+ const user=sessionUser
+ const box=modal('Mes synchronisations','<p>Lecture des opérations locales…</p>')
+ try{
+   const items=await window.logisOffline.listOutbox()
+   if(user!==sessionUser||!box.querySelector('p'))return
+   const active=items.filter(i=>i.status!=='synced')
+   box.innerHTML='<div class="stack"><p>'+ (active.length?'Les opérations en attente seront envoyées automatiquement dès le retour de la connexion.':'Aucune opération en attente sur cet appareil.')+'</p>'+
+     active.map(i=>'<div><strong>'+esc(i.label)+'</strong><p>'+esc(i.status==='error'?'Refusé · '+i.error:'En attente')+'</p></div>').join('')+
+     '<small>'+items.filter(i=>i.status==='synced').length+' opération(s) synchronisée(s) dans l’historique local.</small></div>'
+ }catch{toast('Historique local indisponible.','error')}
+}
 function loginHelp(){
  const b=window.SAAS_BRANDING||{name:'LOGIS PRO AFRICA',email:'contact@logisproafrica.ci',supportEmail:'support@logisproafrica.ci',phone:'+225 07 00 00 00 00'}
- modal('Aide à la connexion',`<div class="stack"><h3>Première connexion</h3><p>Connectez-vous avec votre <strong>identifiant (login)</strong> et le <strong>mot de passe temporaire</strong> généré par le Super Admin. Dès votre première connexion, vous serez guidé pour :</p>
+ modal('Aide à la connexion',`<div class="stack"><h3>Première connexion</h3><p>Connectez-vous avec votre <strong>identifiant</strong> et le <strong>mot de passe temporaire</strong> remis par votre administrateur.</p>
  <ul style="margin:0 0 8px 18px;font-size:13.5px;line-height:1.6">
-  <li>Définir votre mot de passe personnel sécurisé ;</li>
-  <li>Configurer obligatoirement votre entreprise, contacts, adresses, reçus et contrats de bail ;</li>
-  <li>Installer le progiciel adapté à votre système et activer votre poste avec le code unique du Super Admin.</li>
+  <li>Choisissez votre mot de passe personnel.</li>
+  <li>Si vous dirigez une agence, renseignez ses coordonnées pour les reçus et les baux.</li>
+  <li>Si le code d’activation de votre poste est demandé, contactez votre administrateur.</li>
  </ul>
  <h3>Assistance ${esc(b.name)}</h3><p>Contactez le support : <strong>${esc(b.supportEmail||b.email)}</strong> · ${esc(b.phone)}</p>
  <button class="btn primary" onclick="closeModal()">Retour à la connexion</button></div>`,500)
@@ -138,7 +159,7 @@ async function loginPage(demo){
  if(values.otp&&values.otp.trim())payload.otp=values.otp.trim()
  const result=await api('auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
  form.reset()
- await openApp(result.user)
+ await openApp(result.user,result.expiresAt)
  }catch(error){
  message.textContent=error.message
  message.hidden=false
@@ -152,9 +173,24 @@ async function loginPage(demo){
 async function boot(){
  try{
  if(typeof window.loadSaasBranding==='function')await window.loadSaasBranding()
- const {user,demo}=await api('auth/me')
- if(user)await openApp(user)
- else await loginPage(demo)
+ let identity
+ try {
+   identity=await api('auth/me')
+ }catch(error){
+   if(error.status && error.status < 500)throw error
+   const cached=await window.logisOffline?.resumeSession()
+   if(!cached)throw error
+   state=cached.state
+   pollMode=true
+   await openApp(cached.user,cached.expiresAt,true)
+   toast('Mode local · Copie enregistrée sur cet appareil. Les opérations en attente seront envoyées automatiquement.')
+   return
+ }
+ if(identity.user)await openApp(identity.user,identity.expiresAt)
+ else {
+   window.logisOffline?.forgetSession()
+   await loginPage(identity.demo)
+ }
  }catch(err){
  console.error('Boot error:',err)
  el('login').innerHTML='<div class="stack loginRetry">Impossible de charger votre espace.<button class="btn" onclick="location.reload()">Réessayer</button></div>'
@@ -162,14 +198,21 @@ async function boot(){
 }
 el('veil')?.addEventListener('click',()=>typeof toggleMenu==='function'&&toggleMenu())
 el('dismiss')?.addEventListener('click',()=>typeof closeModal==='function'&&closeModal())
-async function openApp(user){
+async function openApp(user,expiresAt,offline=false){
  sessionUser=user
  await start()
+ window.silentCheckUpdates?.()
  el('login').replaceChildren()
  document.body.classList.remove('locked')
  if(page==='dashboard')drawGraph()
- if(typeof window.runMandatoryOnboarding==='function'){
+ if(!offline && typeof window.runMandatoryOnboarding==='function'){
   await window.runMandatoryOnboarding(user)
+ }
+ if(!offline)window.logisOffline?.rememberSession(user,expiresAt)
+ if(offline){
+   const expire=()=>{if(Date.now()>=expiresAt)endSession()}
+   setTimeout(expire,Math.max(0,expiresAt-Date.now()))
+   document.addEventListener('visibilitychange',expire)
  }
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})

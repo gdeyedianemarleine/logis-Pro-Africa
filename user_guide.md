@@ -65,14 +65,25 @@ Pour désactiver la MFA, ouvrez **Mon compte → Double authentification**, puis
 
 ## 2. Gestion des rôles et permissions
 
-ImmoVia applique un contrôle d’accès strict basé sur 4 rôles :
+Le rôle fixe les droits maximaux du compte. Le Super Admin peut retirer certains droits à un utilisateur sans changer les autres comptes de son agence.
 
 | Rôle | Libellé interface | Périmètre & droits |
 | :--- | :--- | :--- |
 | **`superadmin`** | **Super Admin** | Administre la plateforme multi-agences (création/suspension d’agences, gestion des comptes utilisateurs, réinitialisation de mots de passe et codes d’accès, suivi des abonnements, journal de sécurité) ET dispose de tous les droits d’un **Responsable** dans son agence d’affectation (agence n° 1 par défaut). |
-| **`manager`** | **Responsable** | Accès complet à son agence : création, modification et **suppression** des fiches, encaissements **Paystack**, **Rapprochements & Reversements**, **Relevés propriétaires**, **Paramètres de l’agence**, **Journal d’activité** et registre **Conformité**. |
-| **`agent`** | **Agent immobilier** | Crée, consulte et modifie les dossiers courants (Clients, Biens, Baux, Mandats, Lotissements, Lots, Visites, États des lieux, Devis, Cautions/Départs, Encaissements hors Paystack). **Ne peut pas** supprimer de fiches, modifier les paramètres de l’agence, encaisser via Paystack, ni accéder aux Rapprochements, à la Conformité ou au Journal d’activité. |
+| **`manager`** | **Responsable** | Accès complet à son agence : création, modification et **suppression** des fiches, encaissements des loyers, **Rapprochements & Reversements**, **Relevés propriétaires**, **Paramètres de l’agence**, **Journal d’activité** et registre **Conformité**. |
+| **`agent`** | **Agent immobilier** | Crée, consulte et modifie les dossiers courants (Clients, Biens, Baux, Mandats, Lotissements, Lots, Visites, États des lieux, Devis, Cautions/Départs, Encaissements). **Ne peut pas** supprimer de fiches, modifier les paramètres de l’agence, ni accéder aux Rapprochements, à la Conformité ou au Journal d’activité. |
 | **`viewer`** | **Lecteur** | Consultation uniquement (lecture seule sur les dossiers autorisés de l’agence, consultation des reçus et relevés, sans accès aux Rapprochements, à la Conformité ni au Journal d’activité). |
+| **`comptable`** | **Comptable** | Encaissements, dépenses, rapprochements, reversements, caisse et comptabilité. |
+| **`caisse`** | **Caisse** | Paiements, dépôts, décomptes, restitutions, dépenses et caisse. |
+| **`juriste`** | **Juriste** | Mandats, biens, foncier et recouvrement. |
+| **`foncier`** | **Foncier** | Biens, lotissements, lots, mandats, contacts et baux. |
+| **`inspecteur`** | **Inspecteur** | Visites, états des lieux et maintenance. |
+
+### Restrictions individuelles
+
+Dans **Super Admin → Utilisateurs → Gérer**, ouvrez **Restreindre les droits de ce compte** et cochez les opérations à interdire. Pour autoriser les rapprochements sans permettre les reversements, choisissez le rôle Comptable et cochez uniquement **Reversements aux propriétaires**. Enregistrez pour fermer les sessions de ce compte. Le journal de sécurité conserve la modification.
+
+Le blocage des exports désactive les commandes d’export et les routes d’export du serveur. Les données accessibles en consultation restent visibles et copiables. Les restrictions de scanner ou d’export interdisent aussi les sauvegardes manuelles. Toute restriction empêche le remplacement de la base entière. Un appareil déconnecté peut afficher son ancienne copie pendant la durée de la session locale. Le serveur contrôle les droits à la synchronisation.
 
 ### Console Super Admin (rôle `superadmin`)
 
@@ -80,8 +91,16 @@ Depuis le bouton **Super Admin** du menu latéral, le Super Admin accède à :
 - **Vue d’ensemble** : indicateurs SaaS (Revenu mensuel prévu, Agences actives, Comptes actifs, Échéances d’abonnements à suivre), graphique de répartition des abonnements, échéances à horizon 7/14/30/60 jours, dernière activité sécurité.
 - **Agences** : créer une nouvelle agence (espace de données SQLite isolé) ou suspendre/réactiver une agence (l’agence n° 1 est protégée contre la suspension).
 - **Utilisateurs** : créer un compte dans une agence active (génération de mot de passe aléatoire de 24 caractères et affichage unique du **code d’accès personnel**), modifier le nom/rôle, renouveler le code d’accès, révoquer les sessions ou suspendre un compte.
-- **Abonnements** : suivi commercial manuel par agence (Formule, Tarif mensuel FCFA, Statut `Essai` / `Actif` / `Résilié`, Échéance) avec historique révisé. *(Note : ce suivi est purement déclaratif et ne bloque pas l’accès technique ni ne génère de facture).*
+- **Abonnements** permet de gérer les offres et de consulter l’historique de chaque agence. Le revenu mensuel prévisionnel répartit le coût d’un abonnement annuel sur douze mois.
 - **Journal de sécurité** : historique des connexions, échecs de connexion et opérations d’administration (200 derniers événements).
+
+### Valider le forfait annuel et remettre la proforma
+
+1. Dans **Entreprise & Licence**, le responsable de l’agence vérifie la raison sociale, les coordonnées, le RCCM et le NCC. À défaut, la proforma utilise les coordonnées disponibles dans les paramètres de l’agence.
+2. Dans **Super Admin → Abonnements**, choisir l’agence, puis **Annuel · 200 000 FCFA** et le statut **Actif**. Vérifier le signataire habilité et valider. Ce tarif HT inclut l’installation complète, l’activation et le service après-vente pendant un an. Une validation anticipée prolonge l’abonnement annuel actif à partir de sa prochaine échéance.
+3. Le client retrouve **Ma proforma annuelle** sur son tableau de bord, avec l’action **Imprimer / PDF**. Chaque validation conserve les informations de l’entreprise et les conditions de cette date. Aucun débit ni envoi de courriel n’est effectué. La proforma ne remplace ni une preuve de paiement ni une facture normalisée électronique.
+
+L’émetteur est celui de `public/saas-branding.json`. L’exploitant peut configurer les variables serveur `PROFORMA_RCCM`, `PROFORMA_NCC`, `PROFORMA_SIGNATORY` (nom et fonction) et `PROFORMA_SIGNATURE_DATA_URL` (image PNG ou JPEG encodée en URL de données base64, 100 000 caractères au maximum). Utiliser exclusivement une signature autorisée pour diffusion aux clients. En son absence, le document laisse une ligne à signer à la main. Cette image ne constitue pas une signature électronique certifiée.
 
 ---
 
@@ -95,17 +114,23 @@ Tous les modules de gestion disposent d’une barre de recherche instantanée, d
 2. Renseignez : **Nom complet ou raison sociale**, **Profil** (`Locataire`, `Propriétaire` ou `Prospect`), **Téléphone** *(obligatoire)*, et optionnellement **E-mail**, **Adresse**, **Pièce d’identité (type et n°)**.
 3. **Verrouillage de profil :** Un contact déjà associé à un bien, un lotissement ou un bail ne peut plus changer de profil.
 
+Dans l’assistant client ou le formulaire du propriétaire, **Scanner une pièce** permet de relire et corriger le nom, les prénoms, le numéro de pièce, la date et le lieu de naissance et la nationalité. Contrôlez le recto et le verso avant l’enregistrement. L’accès au scanner dépend des droits du compte.
+
 ### 3.2 Biens immobiliers
 
 1. Allez dans **Gestion locative → Biens immobiliers → Ajouter un bien**.
-2. Renseignez : **Nom ou désignation**, **Type** (`Appartement`, `Villa`, `Studio`, `Commerce`, `Maison`, `Immeuble`), **Commune ou ville**, **Adresse**, **Pièces** (entier ≥ 1), **Surface (m²)** *(facultatif)*, **Loyer mensuel (FCFA)** et **Propriétaire** (sélectionné parmi les contacts `Propriétaire`).
-3. Le statut **Loué / Libre** est calculé automatiquement selon l’existence d’un bail actif à la date du jour. Le changement de propriétaire est bloqué tant qu’un bail ou un mandat (même échu) reste associé au bien.
+2. Renseignez : **Nom ou désignation**, **Type** (`Appartement`, `Villa`, `Studio`, `Chambre salon`, `Chambre`, `Commerce`, `Maison`, `Immeuble`), **Commune ou ville**, **Adresse**, **Pièces** (entier ≥ 1), **Surface (m²)** *(facultatif)*, **Loyer mensuel (FCFA)** et **Propriétaire** (sélectionné parmi les contacts `Propriétaire`).
+3. Dans **Propriétaires**, ouvrez le bailleur puis **Ajouter des biens**. Indiquez un type, le nombre de biens identiques et le loyer **par bien**. Par exemple, 3 chambres salon à 80 000 FCFA créent trois fiches numérotées, avec un loyer potentiel total de 240 000 FCFA par mois. Répétez l’opération pour chaque type. Chaque fiche peut recevoir son propre bail.
+4. Pour diviser une ancienne fiche regroupée, ouvrez-la puis sélectionnez **Modifier → Fiche regroupée → Séparer**. Vérifiez que le loyer indiqué est unitaire. Les dossiers existants restent associés à la première unité.
+5. Le statut **Loué / Libre** est calculé automatiquement selon l’existence d’un bail actif à la date du jour. Le changement de propriétaire est bloqué tant qu’un bail ou un mandat (même échu) reste associé au bien.
+
+Les actions **Photo du bien** et **Numériser un document** permettent de joindre jusqu’à quatre images par bien, sans lecture des données d’identité. Dans une série, les pièces sont associées au premier bien. Pour ajouter ou retirer une image, ouvrez la fiche, cliquez sur **Modifier** puis **Gérer les pièces du bien**. La consultation des originaux nécessite l’accès au serveur.
 
 ### 3.3 Mandats de gestion
 
 1. Allez dans **Gestion locative → Mandats de gestion → Nouveau mandat**.
-2. Sélectionnez le **Bien**, la **Commission (%)** (`0` à `100` %), les dates **Date de début** et **Date de fin**, ainsi que les éventuelles **Clauses particulières (imprimées)**.
-3. Un bien ne peut pas avoir deux mandats dont les dates se chevauchent.
+2. Sélectionnez le **Propriétaire**, la **Commission globale (%)** (`0` à `100` %), les dates **Date de début** et **Date de fin**, ainsi que les éventuelles **Clauses particulières (imprimées)**.
+3. Un mandat global couvre tous les biens actuels et futurs du propriétaire, sans chevauchement avec un autre mandat global. Un ancien mandat par bien reste consultable et conserve son périmètre. Le mandat global a priorité pour les nouveaux encaissements couverts par ses dates. Les reçus déjà émis conservent leur commission historique.
 4. Cliquez sur l’icône d’impression (**Document**) pour prévisualiser le projet de **Mandat de gestion locative**, compléter les champs éditables surlignés (RCCM, représentant habilité, modalités d’exclusivité, reddition des comptes, fiscalité HT/TTC, lieu et date) et l’imprimer ou l’enregistrer en PDF.
 
 > **Important :** Un mandat actif couvrant la date d’encaissement est indispensable pour pouvoir **reverser** les loyers au propriétaire dans le module Rapprochements.
@@ -128,7 +153,10 @@ Tous les modules de gestion disposent d’une barre de recherche instantanée, d
 
 1. **Lotissements :** Créez une opération foncière dans **Foncier → Lotissements → Nouveau lotissement** (Nom, Commune ou ville, Surface totale en m², Propriétaire, Référence foncière facultative).
 2. **Lots de terrain :** Ajoutez les parcelles dans **Foncier → Lots de terrain → Ajouter un lot** (Lotissement, N° de lot unique dans le lotissement, Surface en m², Prix de vente en FCFA, Statut `Disponible` / `Réservé` / `Vendu`, Client, Référence foncière).
-3. La somme des surfaces des lots ne peut jamais dépasser la superficie du lotissement. Le passage au statut **Vendu** exige un **Client**, un **Prix positif** et une **Référence foncière**.
+3. Ouvrez une fiche de lotissement pour consulter la surface non découpée et les prix cumulés par statut. **Ajouter un lot** présélectionne ce lotissement. La somme des surfaces des lots ne peut jamais dépasser sa superficie. Le formulaire affiche la surface attribuable et le prix au m².
+4. Choisissez **Réservé** puis le client. Pour libérer une réservation, repassez le lot en **Disponible** et enregistrez. Le client est alors retiré. Une réservation doit être libérée avant de changer le bénéficiaire ou de supprimer la parcelle.
+5. Vérifiez le client, le prix positif et la référence foncière avant de confirmer une vente. Le statut **Vendu** verrouille la fiche, y compris pour la suppression. Le cumul des prix de vente ne constitue pas une preuve d’encaissement.
+6. Dans **Lots de terrain**, combinez les filtres de lotissement et de statut avec la recherche avant d’exporter le résultat.
 
 ---
 
@@ -144,23 +172,21 @@ Tous les modules de gestion disposent d’une barre de recherche instantanée, d
   - les 5 derniers encaissements.
 - La page **Finances → Suivi des loyers** liste tous les baux actifs du mois avec leur échéance, montant dû, montant encaissé, reste dû et statut (`En retard`, `Partiel`, `À venir`, `Soldé`).
 
+#### Loyers par propriétaire
+
+1. Ouvrez **Loyers par propriétaire** et choisissez le mois de référence. Le tableau couvre le mois, le trimestre, le semestre ou l’année civile qui contient ce mois.
+2. Recherchez un nom ou cochez **Avec solde**. Cliquez sur un en-tête pour trier, puis sur le nom pour consulter les échéances et les reçus. Le total inclut toutes les pages de la sélection.
+3. **Reste à encaisser** inclut les échéances futures. **Dont en retard** se limite aux échéances dépassées. Un loyer de mars réglé en avril figure dans **Encaissé sur loyers** en mars et **Entrées de caisse** en avril. Ne cumulez pas ces deux colonnes. Les cautions sont exclues.
+4. Cliquez sur **Exporter Excel** pour obtenir les feuilles filtrables **Propriétaires**, **Échéances** et **Caisse**. Le classeur reflète la sélection au moment de l’export. Les modifications dans Excel ne changent pas les écritures de l’agence.
+
 ### 4.2 Encaisser un loyer & Modes de paiement
 
 1. Cliquez sur **Encaisser un loyer** (depuis le Tableau de bord, *Suivi des loyers*, *Paiements et reçus*, ou la fiche d’un bail).
 2. Choisissez le **Bail**, le **Mois du loyer** et la **Date de paiement** (non future).
 3. L’application calcule automatiquement le montant déjà versé et le **Reste dû**. Saisissez le **Montant (FCFA)** (entier positif ≤ reste dû — les paiements partiels sont acceptés).
-4. Sélectionnez le **Mode de paiement** :
-   - `Espèces`
-   - `Wave`
-   - `Orange Money`
-   - `MTN Money`
-   - `Moov Money`
-   - `Virement`
-   - `Chèque`
-   - `Paystack` *(réservé aux rôles **Responsable** et **Super Admin**)*
-5. Saisissez le **N° de référence** de la transaction (obligatoire pour **Paystack** ; l’unicité est contrôlée par mode de paiement pour Wave, Orange Money, MTN Money, Moov Money, Paystack et Virement afin d’éviter les doublons).
-6. **Vérification Paystack :** Lorsque le mode `Paystack` est choisi, le serveur interroge directement l’API Paystack avant d’enregistrer le reçu : la transaction doit être en statut `success`, en devise `XOF`, pour le montant exact en FCFA et à la même date.
-7. Cliquez sur **Encaisser et générer le reçu**. Une clé d’idempotence empêche les doubles enregistrements accidentels. **Tout encaissement validé est définitif et ne peut être ni modifié ni supprimé.**
+4. Sélectionnez **Espèces**, **Virement** ou **Chèque**. Mobile Money et Paystack sont suspendus pour les nouvelles opérations locatives. Les anciens reçus restent consultables et peuvent être rapprochés.
+5. Saisissez la référence du règlement si disponible. Le logiciel vérifie l’unicité des références de virement renseignées.
+6. Cliquez sur **Encaisser et générer le reçu**. Une clé d’idempotence empêche les doubles enregistrements accidentels. **Tout encaissement validé est définitif et ne peut être ni modifié ni supprimé.**
 
 ### 4.3 Quittances de loyer & Reçus partiels
 
@@ -169,6 +195,18 @@ Chaque encaissement génère un numéro séquentiel (`RL-AAAA-000001`, ou `DEMO-
 - S’il reste un solde à payer, il est intitulé **Reçu de paiement partiel** et mentionne les versements antérieurs et le solde restant.
 - Le montant est automatiquement converti en toutes lettres en francs CFA.
 - Cliquez sur **Imprimer / PDF** puis choisissez « Enregistrer au format PDF » dans la boîte d’impression du navigateur.
+
+Le justificatif s’ouvre dès la confirmation du paiement. Pour le retrouver, ouvrez **Paiements et reçus** et recherchez son numéro ou le nom du locataire. Les formats A5, A4 et ticket de 80 mm sont disponibles.
+
+Dans **Recouvrement**, choisissez **Ventiler FIFO** pour régler plusieurs mois en une fois. Contrôlez les montants proposés, du mois le plus ancien au plus récent. Si un solde a changé, toute la ventilation est annulée. Une fois l’opération confirmée, le sélecteur au-dessus du reçu permet de passer d’un mois à l’autre. Cette opération groupée nécessite une connexion au serveur.
+
+#### En cas de coupure
+
+Après une première connexion en ligne sur un appareil de confiance, conservez l’onglet et la session ouverts. Vous pouvez consulter la dernière copie locale et saisir un règlement en espèces, un chèque ou un virement. Le message **Versement en attente de confirmation** indique que la demande est conservée sur cet appareil. Attendez le reçu numéroté avant de remettre une quittance. Ne saisissez pas deux fois le même versement.
+
+La file locale accepte aussi les nouvelles fiches de clients, prospects, biens, mandats, baux, lotissements et lots disponibles, les visites, tickets, dépenses et nouveaux brouillons de devis ou d’états des lieux. Choisissez des dossiers associés déjà synchronisés. Les modifications, les validations définitives, les réservations et ventes de lots demandent une connexion.
+
+Consultez **Mon compte → Mes synchronisations** pour voir les demandes en attente et les refus du serveur. Gardez l’application ouverte à la reconnexion et reconnectez-vous au même compte si la session a expiré. N’effacez pas les données locales tant que des opérations sont en attente. Avant de mettre à jour une ancienne installation, synchronisez les opérations provisoires existantes. Les anciennes entrées sans identifiant de compte restent sur l’appareil pour éviter de les attribuer à une autre agence.
 
 ### 4.4 Suivi et relances des impayés
 
@@ -234,14 +272,15 @@ Dans **Visites et départs → Cautions et départs**, suivez chaque bail en 6 �
 
 ## 6. Rapprochements & Reversements propriétaires
 
-*(Module réservé aux rôles **Responsable** et **Super Admin**)*
+*(Module réservé aux rôles **Responsable**, **Comptable** et **Super Admin**)*
 
 ### 6.1 Rapprochements & Reversements (`Finances → Rapprochements`)
 
 Ce module permet de contrôler chaque encaissement du mois sélectionné et de suivre les reversements au propriétaire :
 1. **Étape 1 — Rapprocher le paiement :** Cliquez sur un reçu `À rapprocher`. Vérifiez votre relevé bancaire ou Mobile Money, saisissez la date du contrôle, le **montant exact du reçu** et la **référence unique du justificatif**, cochez la case de confirmation et validez **Confirmer le rapprochement**.
-2. **Étape 2 — Enregistrer un reversement :** Une fois rapproché (et si le reçu comporte un **mandat exploitable**), l’application calcule automatiquement la **commission de l’agence** (arrondie au franc CFA) et le **Net disponible à reverser**. Saisissez un ou plusieurs reversements partiels ou total (Date, Montant ≤ disponible, Mode : `Virement`, `Chèque`, `Espèces`, `Wave`, `Orange Money`, `MTN Money`, `Moov Money`, Référence unique) puis cliquez sur **Enregistrer le reversement**.
-3. Les écritures de rapprochement et de reversement sont **définitives** et horodatées. Aucun virement bancaire ou Mobile Money automatique n’est déclenché par ImmoVia : il s’agit d’un suivi comptable et documentaire.
+2. **Étape 2 — Enregistrer un reversement :** Une fois rapproché (et si le reçu comporte un **mandat exploitable**), l’application calcule automatiquement la **commission de l’agence** (arrondie au franc CFA) et le **Net disponible à reverser**. Saisissez un ou plusieurs reversements partiels ou total (Date, Montant ≤ disponible, Mode : `Virement`, `Chèque`, `Espèces`, Référence unique) puis cliquez sur **Enregistrer le reversement**.
+3. Les écritures de rapprochement et de reversement sont **définitives** et horodatées. L’enregistrement ne déclenche aucun transfert bancaire.
+4. Dans la fiche du reçu, cliquez sur **Bordereau propriétaire · Tous les biens**. Le document regroupe les encaissements du mois et les reversements enregistrés pour ces reçus, même effectués plus tard. Le solde déduit les commissions, les charges imputées au propriétaire et les versements déjà effectués.
 
 ### 6.2 Relevés propriétaires (`Finances → Relevés propriétaires`)
 
@@ -318,3 +357,17 @@ ImmoVia peut être installée sur ordinateur et mobile pour un accès rapide en 
 - **iPhone / iPad (Safari) :** Touchez le bouton **Partager** → **Sur l’écran d’accueil** → **Ajouter**.
 
 > **Important :** Une **connexion Internet active** vers le serveur HTTPS reste indispensable pour utiliser ImmoVia. Par sécurité, aucune donnée métier ni aucun encaissement n’est mis en cache localement ; en cas de coupure réseau, un écran bloquant **Connexion indisponible** s’affiche afin d’éviter toute double saisie financière.
+
+## Scanner une pièce d’identité ou un bien
+
+Depuis **Scanner & OCR**, utilisez **Lancer le scan d’identité** ou ouvrez la capture depuis le dossier client. Cadrez la carte sur un fond contrasté avec les quatre angles visibles. Supprimez les reflets et vérifiez la netteté des caractères avant d’ajouter le verso.
+
+- **Caméra / Photo locale** accepte une ou deux images. Le lecteur français fonctionne sans clé API. Sur le Web, attendez que l’application ait chargé ses ressources une première fois avant de passer hors ligne.
+- **Smartphone Android / iOS** sert à relier un second appareil au poste. Sur le téléphone, ouvrez le lien du poste ou saisissez le code temporaire dans `/scanner.html`. Vérifiez l’agence affichée. Photographiez le recto puis sélectionnez **Verso** et faites la seconde prise. Un seul envoi transmet les deux faces au serveur de l’agence. Un nouveau document nécessite une nouvelle session.
+- **Zone MRZ** accepte aussi les lignes imprimées au dos d’une pièce ou le texte copié. Une alerte signale les incohérences détectées. Un contrôle MRZ réussi ne garantit pas l’authenticité de la pièce.
+
+Relisez le numéro, le nom, les prénoms, la date, le lieu de naissance et la nationalité dans les champs modifiables. Corrigez les erreurs avant de préremplir la fiche du locataire ou du propriétaire. Un lieu absent du document doit être saisi séparément.
+
+La lecture des images se fait sur votre appareil. Dans la capture locale ouverte depuis une fiche, la case d’archivage séparé est décochée par défaut. Enregistrer la fiche transmet ses pièces jointes à l’agence. Le terminal appairé et l’archivage envoient les informations au serveur de l’agence. Le réglage de conservation de l’historique porte sur les images des scans, indépendamment des pièces jointes du dossier client. N’archivez que les justificatifs nécessaires.
+
+Pour une façade ou un justificatif, choisissez **Photo bien** ou **Document**. La reconnaissance d’identité reste désactivée pour ces catégories. Le module accepte des photos de documents, sans lecture des fichiers PDF.

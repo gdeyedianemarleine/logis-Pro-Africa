@@ -97,7 +97,9 @@ async function api(path,options){
  const headers=new Headers(options?.headers)
  if(sessionUser)headers.set('X-User-Id',sessionUser.id)
  const base=(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
- const r=await fetch(base+'/api/'+path,{credentials:'include',...options,headers})
+ let r
+ try{r=await fetch(base+'/api/'+path,{credentials:'include',...options,headers})}
+ catch(err){throw Object.assign(Error('Connexion au serveur interrompue.',{cause:err}),{network:true})}
  if(r.headers.get('X-ImmoVia-Sync')==='poll')pollMode=true
  if(r.status===401&&sessionUser)endSession()
  let data={}
@@ -114,24 +116,54 @@ async function write(url,method,data,key){
  try{
  const headers={'Content-Type':'application/json'}
  if(key)headers['Idempotency-Key']=key
- const row=await api(url,{method,headers,body:JSON.stringify(data)})
- try{
+ const trackedCreate=method==='POST'&&key
+ const payment=method==='POST'&&url==='payments'
+ const user=sessionUser
+ const timeout=ms=>typeof AbortSignal.timeout==='function'?AbortSignal.timeout(ms):undefined
+ const row=await api(url,{method,headers,body:JSON.stringify(data),signal:trackedCreate?timeout(45000):undefined})
+ if(payment&&(!row?.id||!row.receipt))throw Object.assign(Error('Confirmation du paiement incomplète.'),{network:true})
+ if(trackedCreate&&!row?.id)throw Object.assign(Error('Confirmation incomplète.'),{network:true})
+ if(!trackedCreate){
  state=await api('state?photos=0')
  cacheCurrentState()
- }catch(err){
- if(method!=='POST'||url!=='payments'||!state)throw err
- state.payments||=[]
- if(!state.payments.some(payment=>payment.id===row.id))state.payments.push(row)
- cacheCurrentState()
  render()
- toast('Paiement encaissé et reçu généré. Actualisation de l’état impossible : '+err.message,'error')
  return row
  }
- render()
+ // Le POST est définitif. Une vue périmée ou indisponible ne doit pas provoquer un second encaissement.
+ if(sessionUser!==user||!state)return row
+ try{
+ const next=await api('state?photos=0',{signal:timeout(5000)})
+ if(sessionUser!==user||!state)return row
+ if(Array.isArray(next?.[url])&&next[url].some(p=>p.id===row.id))state=next
+ }catch(err){
+ if(sessionUser!==user||!state)return row
+ toast('Enregistrement confirmé. Actualisation différée.', 'error')
+ }
+ state[url]||=[]
+ if(!state[url].some(p=>p.id===row.id))state[url].push(row)
+ try{cacheCurrentState();render()}catch(err){console.error('Actualisation après création',err)}
  return row
  }finally{writing--}
 }
 const save=(resource,data,id=null,key=null)=>write(resource+(id?'/'+id:''),id?'PUT':'POST',data,key)
+function transientFailure(err){
+ return err.network || [408,502,503,504].includes(err.status) ||
+   (err.status===409 && /Modification simultanée|État indisponible/i.test(err.message))
+}
+// Les créations sans dépendance locale peuvent attendre la validation serveur.
+// Les modifications, ventes et validations définitives exigent un contrôle en ligne.
+async function saveOrQueue(resource,data,id,label){
+ if(id || (resource==='lots' && data.status!=='Disponible'))return save(resource,data,id)
+ if(!canWrite(resource))throw Error('Droits insuffisants.')
+ const user=sessionUser
+ const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+ try{return await save(resource,data,null,key)}
+ catch(err){
+   if(user!==sessionUser||!transientFailure(err)||!window.logisOffline)throw err
+   await window.logisOffline.enqueue(resource,data,label,key)
+   return null
+ }
+}
 const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
@@ -147,6 +179,7 @@ async function navigate(){
  if(!onPlatform()&&!state){
    try{state=await api('state?photos=0');cacheCurrentState()}
    catch(e){
+     if(e.status && e.status<500)throw e
      const cached=await window.logisOffline?.loadCachedState?.().catch(()=>null)
      if(cached?.state){
        state=cached.state
@@ -172,7 +205,7 @@ function render(){
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>Agence immobilière</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>Gestion locative</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
- <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${link('developments')}${link('lots')}${link('scanner')}${canDelete()?link('enterprise-setup'):''}${isAdmin()?link('sync-cloud')+link('updates')+link('audit')+link('conformite')+link('backup'):''}</nav>
+ <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  el('side').querySelector('nav').scrollTop=navTop
  const isDark=document.documentElement.getAttribute('data-theme')==='dark'
@@ -184,10 +217,10 @@ function render(){
  const [title,,action,subtitle]=nav[page], financial=['payments','dashboard','dues'].includes(page)
  const btnResource=page==='proprietaires'?'contacts':page==='dues'||page==='dashboard'?'payments':page==='patrimoine-pro'?'properties':page==='crm'?'prospects':page==='maintenance'?'tickets':page==='recovery'?'recoveries':page==='cashbox'?'cashboxes':page==='accounting'?'expenses':page
  document.title=title+' · LOGIS PRO AFRICA'
- el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dashboard','dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
+ el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
  ${page==='dashboard'?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
- ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
+ ${!['dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()
@@ -226,9 +259,20 @@ function chooseMonth(){
 }
 function settings(){
  const a=state.agency[0]
- el('content').innerHTML=`<form class="panel stack" id="agencyForm"><h2>Votre agence</h2>${Object.entries({name:'Nom de l’agence',address:'Adresse',phone:'Téléphone',email:'Adresse e-mail',agent:'Agent responsable',license:'Numéro d’agrément'}).map(([k,v])=>`<label>${v}<input type="${k==='email'?'email':'text'}" name="${k}" value="${esc(a[k])}" ${k==='license'?'':'required'}></label>`).join('')}<button class="btn primary">Enregistrer</button></form>
- ${canDelete()?`<section class="panel stack" style="margin-top:16px"><h2>Personnalisation & Outils Agence</h2><div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="btn primary" onclick="openDocumentCustomizerModal('lease')">${icon('file',17)} Personnaliser Contrats & Reçus</button><button type="button" class="btn" onclick="setScannerTab('config');go('scanner')">${icon('camera',17)} Configurer Scanner & OCR</button>${isAdmin()?`<button type="button" class="btn" onclick="openRgpdModal()">${icon('shield',17)} Politique RGPD / ARTCI</button><button type="button" class="btn" onclick="go('backup')">${icon('download',17)} Sauvegardes & Import CSV</button><button type="button" class="btn" onclick="go('conformite')">${icon('clipboard',17)} Registre de conformité</button>`:''}</div></section>`:''}`
- renderTarifs(el('agencyForm'),a.tarifs)
+ el('content').innerHTML=`<form class="panel stack" id="agencyForm"><h2>Votre agence</h2><p id="agencyReadiness" role="status"></p>${Object.entries({name:'Nom de l’agence',address:'Adresse',phone:'Téléphone',email:'Adresse e-mail',agent:'Agent responsable',license:'Numéro d’agrément'}).map(([k,v])=>`<label>${v}${k==='license'?' (facultatif)':' *'}<input type="${k==='email'?'email':'text'}" name="${k}" value="${esc(a[k])}" ${k==='license'?'':'required'}></label>`).join('')}<button class="btn primary">Enregistrer</button></form>
+ ${canDelete()?`<section class="panel stack" style="margin-top:16px"><h2>Documents et entreprise</h2><button class="btn" type="button" onclick="openEnterpriseSetupWizard(1)">Informations de l’entreprise</button><div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="btn primary" onclick="openDocumentCustomizerModal('lease')">${icon('file',17)} Personnaliser Contrats & Reçus</button><button type="button" class="btn" onclick="setScannerTab('config');go('scanner')">${icon('camera',17)} Configurer Scanner & OCR</button>${isAdmin()?`<button type="button" class="btn" onclick="openRgpdModal()">${icon('shield',17)} Politique RGPD / ARTCI</button><button type="button" class="btn" onclick="go('backup')">${icon('download',17)} Sauvegardes & Import CSV</button><button type="button" class="btn" onclick="go('conformite')">${icon('clipboard',17)} Registre de conformité</button>`:''}</div></section>`:''}`
+ const profile=el('agencyForm')
+ const required=[...profile.querySelectorAll('input[required]')]
+ function explainFields(){
+   const missing=required.filter(input=>!input.value.trim()||!input.validity.valid)
+   el('agencyReadiness').textContent=missing.length
+     ? 'Pour enregistrer la fiche, complétez les champs obligatoires (*) · '+missing.map(input=>input.parentElement.textContent.replace(' *','')).join(', ')+'.'+
+       (!profile.elements.phone.value.trim()?' Le téléphone est indispensable à l’encaissement et aux reçus.':'')
+     : 'Champs obligatoires renseignés. Enregistrez toute modification avant le prochain encaissement.'
+ }
+ profile.addEventListener('input',explainFields)
+ explainFields()
+ renderTarifs(profile,a.tarifs)
  if(!canDelete()){
  el('agencyForm').querySelectorAll('input').forEach(i=>i.readOnly=true)
  el('agencyForm').querySelector('button').remove()
@@ -241,7 +285,7 @@ function settings(){
  }
 }
 function help(){
- modal('Centre d’aide',`<div class="stack"><h3>Démarrer</h3>Renseignez les paramètres de l’agence. Ajoutez le propriétaire et le locataire dans Clients, puis le bien, le mandat et le bail.<h3>Encaisser un loyer</h3>Choisissez le mois et le bail dans Suivi des loyers. Vérifiez le montant effectivement reçu avant de valider. Retrouvez le justificatif dans Paiements et reçus. Pour créer un PDF, sélectionnez cette destination lors de l’impression.<h3>Préparer un contrat</h3>Les modèles habitation, bail professionnel OHADA et mandat sont des projets éditables à compléter et à faire valider avant signature.<h3>Comptabilité & Sauvegardes</h3>Les responsables et comptables disposent du journal SYSCOHADA, des dépenses, de la balance générale et des sauvegardes chiffrées AES-256-GCM.<h3>Installer ImmoVia</h3>Utilisez « Installer » dans le menu de Chrome ou Edge, ou « Sur l’écran d’accueil » dans Safari.<h3>Documents légaux</h3><p><a href="/cgu.html" target="_blank">CGU / CGV</a> · <a href="/politique_confidentialite.html" target="_blank">Politique de confidentialité (ARTCI / RGPD)</a> · <a href="/mentions_legales.html" target="_blank">Mentions légales</a> · <a href="/tarifs_saas.html" target="_blank">Tarifs SaaS</a> · <a href="/contact.html" target="_blank">Contact support</a></p></div>`)
+ modal('Centre d’aide',`<div class="stack"><h3>Démarrer</h3>Renseignez les paramètres de l’agence. Ajoutez le propriétaire et le locataire dans Clients, puis le bien, le mandat et le bail.<h3>Encaisser un loyer</h3>Choisissez le mois et le bail dans Suivi des loyers. Vérifiez le montant effectivement reçu avant de valider. Retrouvez le justificatif dans Paiements et reçus. Pour créer un PDF, sélectionnez cette destination lors de l’impression.<h3>Préparer un contrat</h3>Les modèles habitation, bail professionnel OHADA et mandat sont des projets éditables à compléter et à faire valider avant signature.<h3>Comptabilité</h3>Les responsables et comptables peuvent consulter le journal SYSCOHADA, les dépenses et la balance générale.<h3>Documents légaux</h3><p><a href="/cgu.html" target="_blank">CGU / CGV</a> · <a href="/politique_confidentialite.html" target="_blank">Politique de confidentialité (ARTCI / RGPD)</a> · <a href="/mentions_legales.html" target="_blank">Mentions légales</a> · <a href="/tarifs_saas.html" target="_blank">Tarifs SaaS</a> · <a href="/contact.html" target="_blank">Contact support</a></p></div>`)
 }
 function searchAll(){
  if(onPlatform())return saSearch()
@@ -270,7 +314,7 @@ function searchAll(){
 }
 function notifications(){
  const rows=outstanding()
- modal('Notifications',`<div class="stack">${canDelete()?conformiteAlerts():''}${fieldAlerts()}<h3>${fmtMonth(month)} · ${rows.length} loyers à solder</h3>${rows.map(l=>`<button class="match" onclick="${canWrite()?'collect('+l.id+')':'go(\'dues\')'}">${icon('clock')}${esc(state.contacts.find(c=>c.id===l.tenantId)?.name)}<small>${money(l.balance)}</small></button>`).join('')||'Aucun solde en attente.'}</div>`)
+ modal('Notifications',`<div class="stack">${canDelete()?conformiteAlerts():''}${fieldAlerts()}<h3>${fmtMonth(month)} · ${rows.length} loyers à solder</h3>${rows.map(l=>`<button class="match" onclick="${canWrite('payments')?'collect('+l.id+')':'go(\'dues\')'}">${icon('clock')}${esc(state.contacts.find(c=>c.id===l.tenantId)?.name)}<small>${money(l.balance)}</small></button>`).join('')||'Aucun solde en attente.'}</div>`)
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'&&sessionUser&&!el('dialog').open){e.preventDefault();searchAll()}})
 function refreshView(){
@@ -282,7 +326,7 @@ async function start(){
  await navigate()
  if(!onPlatform())window.logisOffline?.syncOutbox?.({silentIfEmpty:true})?.catch(err=>toast('Synchronisation automatique impossible : '+err.message,'error'))
  window.onhashchange=navigate
- if(pollMode){
+ if(pollMode||window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')){
    let busy=false
    const timer=setInterval(async()=>{
      if(busy||writing||document.hidden||!sessionUser)return

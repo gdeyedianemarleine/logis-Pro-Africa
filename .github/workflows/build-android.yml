@@ -2,14 +2,14 @@ name: Build Android
 
 on:
   push:
-    branches: [main, master]
+    branches: ['**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
 
 concurrency:
-  group: build-android-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-android-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -42,7 +42,6 @@ jobs:
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           SDKMAN="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMAN" ]; then
-            yes | "$SDKMAN" --licenses >/dev/null || true
             "$SDKMAN" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           fi
 
@@ -53,6 +52,8 @@ jobs:
         run: npm test
 
       - name: Build Android package
+        env:
+          LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
         run: |
           if [ ! -f scripts/build_android.sh ]; then
             echo "Missing scripts/build_android.sh" >&2
@@ -61,32 +62,24 @@ jobs:
           chmod +x scripts/build_android.sh
           bash scripts/build_android.sh all
 
-      - name: Detect built APK/AAB artifacts
-        id: detect_android
+      - name: Vérifier les produits de test Android
         run: |
-          mkdir -p dist/android
-          FOUND=$(find dist/android mobile/android/app/build/outputs -type f \( -name '*.apk' -o -name '*.aab' \) 2>/dev/null || true)
-          if [ -n "$FOUND" ]; then
-            echo "has_artifacts=true" >> "$GITHUB_OUTPUT"
-            echo "Found Android artifacts:"
-            echo "$FOUND"
-            node scripts/generate_checksums.mjs dist/android
-          else
-            echo "has_artifacts=false" >> "$GITHUB_OUTPUT"
-            echo "No real APK/AAB artifacts were produced by build_android.sh."
-          fi
+          set -euo pipefail
+          test -s dist/android/logis-pro-africa-debug.apk
+          test -s dist/android/logis-pro-africa-release-unsigned.apk
+          test -s dist/android/logis-pro-africa-release.aab
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/android/logis-pro-africa-debug.apk
+          bash scripts/build_verify_android.sh distribution dist/android/logis-pro-africa-release-unsigned.apk dist/android/logis-pro-africa-release.aab
+          node scripts/generate_checksums.mjs dist/android --strict
 
       - name: Upload Android APK/AAB artifacts
-        if: steps.detect_android.outputs.has_artifacts == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-dist
           path: |
             dist/android/*.apk
             dist/android/*.aab
-            mobile/android/app/build/outputs/**/*.apk
-            mobile/android/app/build/outputs/**/*.aab
             dist/reports/SHA256SUMS.txt
             dist/reports/BUILD_MANIFEST.json
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error

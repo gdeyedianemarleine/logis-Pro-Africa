@@ -69,6 +69,23 @@ jobs:
       - name: Run test suite
         run: npm test
 
+      - name: Tester le contrôle du serveur de production
+        run: node --test scripts/build_verify_api.test.mjs
+
+      - name: Tester les reçus, le mode hors ligne et les notifications dans Chrome
+        if: runner.os == 'Linux'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tests" --no-audit --no-fund playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/browser-tests/node_modules"
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          node scripts/test-dashboard-browser.cjs
+          node scripts/test-documents-browser.cjs
+          node scripts/test-payout-browser.cjs
+          node scripts/test-rent-browser.cjs
+          node scripts/test-update-browser.cjs
+          node scripts/test-scanner-browser.cjs
+          node scripts/test-property-capture-browser.cjs
+
       - name: Health smoke check
         shell: bash
         run: |

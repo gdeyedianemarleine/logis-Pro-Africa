@@ -4,39 +4,115 @@
    ========================================================================== */
 ;(() => {
   let latestUpdateInfo = null
-  let bannerDismissed = false
   let updateCheckTimer = null
   let checkingUpdates = false
 
-  function showUpdateBanner(info) {
-    if (!info?.updateAvailable || bannerDismissed) return
-    let bar = el('updateBanner')
-    if (!bar) {
-      bar = document.createElement('div')
-      bar.id = 'updateBanner'
-      bar.style.cssText = 'margin-bottom:16px;padding:12px 16px;border-radius:14px;background:linear-gradient(135deg,#064E3B,#0F172A);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid rgba(212,175,55,0.45);box-shadow:0 6px 20px rgba(6,78,59,0.2)'
-      const ws = el('workspace')
-      if (ws) ws.prepend(bar)
+  const android = () => window.Capacitor?.Plugins?.LogisUpdate
+
+  const ios = () => window.Capacitor?.getPlatform?.() === 'ios'
+  async function checkAppStore() {
+    const bundle = 'com.logisproafrica.app'
+    const country = new Intl.Locale(navigator.language).region || 'CI'
+    const response = await window.Capacitor.Plugins.CapacitorHttp.get({
+      url: 'https://itunes.apple.com/lookup',
+      params: { bundleId: bundle, country },
+      connectTimeout: 8000, readTimeout: 8000, responseType: 'json'
+    })
+    const app = response.data?.results?.find(row => row.bundleId === bundle)
+    const currentVersion = window.LOGIS_MOBILE_VERSION
+    if (response.status !== 200 || !currentVersion || !/^\d+(\.\d+){1,2}$/.test(app?.version) || !Number.isSafeInteger(app.trackId))
+      throw Error('Version App Store indisponible dans cette région. Pour les versions de test, consultez TestFlight.')
+    return {
+      currentVersion, latestVersion: app.version, checkedAt: new Date().toISOString(),
+      updateAvailable: app.version.localeCompare(currentVersion, 'en', { numeric: true }) > 0,
+      appStoreId: app.trackId, releaseNotes: app.releaseNotes
     }
-    bar.innerHTML = `
-      <div style="display:flex;align-items:center;gap:10px;font-size:13.5px">
-        <span class="lp-pill ok" style="background:rgba(16,185,129,0.25);color:#6EE7B7">Nouvelle version v${esc(info.latestVersion)}</span>
-        <span>Une mise à jour de <b>LOGIS PRO AFRICA</b> est disponible (installée : v${esc(info.currentVersion)}).</span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <button type="button" class="btn gold" style="min-height:34px;padding:5px 12px" onclick="go('updates')">Voir & Installer</button>
-        <button type="button" class="icon-btn" style="color:#fff" aria-label="Masquer" onclick="dismissUpdateBanner()">${icon('close', 16)}</button>
-      </div>
-    `
   }
 
-  window.dismissUpdateBanner = () => {
-    bannerDismissed = true
-    el('updateBanner')?.remove()
+  async function checkVersion() {
+    if (ios()) return checkAppStore()
+    const info = await api('updates/check' + (android() ? '?os=Android' : desktop() ? '?os=Windows' : ''))
+    if (!info.ok) throw Error(info.error || 'Service indisponible')
+    if (android()) {
+      const installed = await android().version()
+      info.currentVersion = installed.version
+      info.playStore = installed.playStore
+      info.updateAvailable = Boolean(info.assets?.androidApk && /^\d+\.\d+\.\d+$/.test(info.latestVersion)
+        && info.latestVersion.localeCompare(info.currentVersion, 'en', { numeric: true }) > 0)
+    }
+    return info
   }
+
+  const desktop = () => location.hostname === '127.0.0.1' && /Windows/i.test(navigator.userAgent)
+
+  function showUpdateBanner(info, cfg = {}) {
+    el('updateBanner')?.remove()
+    if (!info?.updateAvailable || !sessionUser) return
+    const apk = info.assets?.androidApk
+    const windows = info.assets?.windowsSetup
+    const verified = asset => /^[0-9a-f]{64}$/i.test(asset?.sha256)
+    let action
+    if (info.refresh) {
+      action = () => location.reload()
+    } else if (ios() && Number.isSafeInteger(info.appStoreId)) {
+      action = 'https://apps.apple.com/app/id' + info.appStoreId
+    } else if (android() && (info.playStore || (verified(apk) && apk.name === 'logis-pro-africa-release.apk'))) {
+      action = () => android().install(info.playStore ? {} : { version: info.latestVersion, sha256: apk.sha256 })
+    } else if (desktop() && verified(windows)) {
+      action = cfg.desktopInstall && isAdmin()
+        ? () => api('updates/install', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ version: info.latestVersion }) })
+        : '/api/downloads/package?os=Windows&arch=64'
+    } else return
+
+    const bar = document.createElement('aside')
+    bar.id = 'updateBanner'
+    bar.setAttribute('role', 'status')
+    bar.style.cssText = 'margin-bottom:16px;padding:12px 14px;border-radius:14px;background:#064e3b;color:white;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'
+    const label = document.createElement('span')
+    label.style.cssText = 'flex:1 1 190px;min-width:0;font-weight:600;overflow-wrap:anywhere'
+    label.textContent = 'Une mise à jour est disponible.'
+    const button = document.createElement(typeof action === 'string' ? 'a' : 'button')
+    button.className = 'btn gold'
+    button.style.cssText = 'min-height:44px;max-width:100%;flex:1 0 auto;justify-content:center;text-decoration:none'
+    button.textContent = 'Mettre à jour'
+    if (typeof action === 'string') {
+      button.href = action
+      if (action.startsWith('/')) button.download = ''
+    } else {
+      button.type = 'button'
+      button.onclick = async () => {
+        if (button.disabled) return
+        if ((info.refresh || desktop()) && !confirm('Enregistrez vos modifications avant de continuer. Mettre à jour maintenant ?')) return
+        button.disabled = true
+        button.setAttribute('aria-busy', 'true')
+        try {
+          await action()
+        } catch (err) {
+          toast(isAdmin() ? err.message : 'Mise à jour interrompue. Réessayez dans un instant.', 'error')
+        } finally {
+          button.disabled = false
+          button.removeAttribute('aria-busy')
+        }
+      }
+    }
+    bar.append(label, button)
+    el('workspace')?.prepend(bar)
+  }
+
+  // Le navigateur propose uniquement une version web effectivement prête.
+  let webUpdateReady = false
+  let previousWorker = navigator.serviceWorker?.controller
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    if (previousWorker && !android() && !ios() && !desktop()) {
+      webUpdateReady = true
+      window.silentCheckUpdates()
+    }
+    previousWorker = navigator.serviceWorker.controller
+  })
 
   window.silentCheckUpdates = async () => {
-    if (!sessionUser || onPlatform()) return
+    if (!sessionUser || navigator.onLine === false) return
     if (checkingUpdates) return
     checkingUpdates = true
     try {
@@ -44,6 +120,8 @@
       if (!cfg.enabled || !cfg.autoCheck) {
         clearInterval(updateCheckTimer)
         updateCheckTimer = null
+        latestUpdateInfo = null
+        el('updateBanner')?.remove()
         return
       }
       clearInterval(updateCheckTimer)
@@ -51,15 +129,19 @@
       updateCheckTimer = setInterval(() => {
         if (navigator.onLine !== false) window.silentCheckUpdates()
       }, intervalHours * 60 * 60 * 1000)
-      const res = await api('updates/check')
+      if (!android() && !ios() && !desktop() && !isAdmin()) {
+        if (webUpdateReady && cfg.notifyUsers) showUpdateBanner({ updateAvailable: true, refresh: true })
+        return
+      }
+      const res = await checkVersion()
       latestUpdateInfo = res
+      if (!res.updateAvailable || !cfg.notifyUsers) el('updateBanner')?.remove()
       if (res.updateAvailable && cfg.notifyUsers) {
-        showUpdateBanner(res)
-        toast(`Nouvelle mise à jour disponible : v${res.latestVersion}`)
+        showUpdateBanner(res, cfg)
       }
     } catch (err) {
       console.error('Échec de la vérification automatique des mises à jour', err)
-      if (navigator.onLine !== false) toast('Vérification des mises à jour impossible : ' + err.message, 'error')
+      // Réessai sur reconnexion ou à la prochaine échéance.
     } finally {
       checkingUpdates = false
     }
@@ -67,9 +149,17 @@
   window.addEventListener('online', () => window.silentCheckUpdates())
 
   window.renderUpdatesCenter = async () => {
+    if (!isAdmin()) return
     el('content').innerHTML = `<div class="lp-card"><small>Chargement du centre de mises à jour…</small></div>`
     let cfg
-    try { cfg = await api('updates/config') } catch (err) {
+    try {
+      cfg = await api('updates/config')
+      if (ios()) {
+        cfg.currentVersion = window.LOGIS_MOBILE_VERSION
+        cfg.channel = 'App Store'
+      }
+      if (android()) cfg.currentVersion = (await android().version()).version
+    } catch (err) {
       el('content').innerHTML = `<div class="lp-card" style="color:var(--logis-danger)">${esc(err.message)}</div>`
       return
     }
@@ -80,13 +170,20 @@
       if (!asset) return ''
       const mb = asset.size ? (asset.size / (1024 * 1024)).toFixed(1) + ' Mo' : '—'
       const dlHref = `/api/downloads/package?os=${encodeURIComponent(osKey)}&arch=64`
+      if (android() && osKey !== 'Android') return ''
+      const trusted = /^[0-9a-f]{64}$/i.test(asset.sha256)
+      const direct = info.updateAvailable && (osKey === 'Android'
+        ? android() && asset.name === 'logis-pro-africa-release.apk'
+        : cfg.desktopInstall && asset === assets.windowsSetup)
       return `<tr>
         <td><b>${esc(label)}</b><small>${esc(asset.name)}</small></td>
         <td>${mb}</td>
-        <td style="font-family:monospace;font-size:11.5px">${asset.sha256 ? esc(asset.sha256.slice(0, 16)) + '…' : 'Vérifié'}</td>
+        <td style="font-family:monospace;font-size:11.5px">${asset.sha256 ? esc(asset.sha256.slice(0, 16)) + '…' : 'Indisponible'}</td>
         <td>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn primary" style="min-height:34px;padding:5px 12px;text-decoration:none" href="${dlHref}" download>${icon('download', 15)} Télécharger</a>
+            ${!trusted ? 'Téléchargement bloqué' : direct
+              ? '<button type="button" class="btn primary" data-install="' + osKey + '">' + (info.playStore ? 'Ouvrir Google Play' : 'Installer la mise à jour') + '</button>'
+              : `<a class="btn primary" style="min-height:34px;padding:5px 12px;text-decoration:none" href="${dlHref}" download>${icon('download', 15)} Télécharger</a>`}
           </div>
         </td>
       </tr>`
@@ -104,7 +201,7 @@
         <div class="lp-toolbar">
           <div>
             <h2>Vérification & Installation des mises à jour</h2>
-            <small>Les installateurs Windows et Android sont distribués directement et vérifiés par empreinte SHA-256.</small>
+            <small>${ios() ? 'Les mises à jour iOS sont distribuées par Apple.' : 'Les installateurs Windows et Android sont vérifiés par empreinte SHA-256.'}</small>
           </div>
           <button type="button" class="btn primary" id="checkUpdatesNowBtn">${icon('refresh', 16)} Vérifier maintenant</button>
         </div>
@@ -115,6 +212,7 @@
               <span>Statut</span>
               <strong>${info.updateAvailable ? `<span class="lp-pill ok">Mise à jour v${esc(info.latestVersion)} prête</span>` : `<span class="lp-pill info">${esc(info.message || 'Votre installation est à jour.')}</span>`}</strong>
             </div>
+            ${info.appStoreId && info.updateAvailable ? `<a class="btn primary" href="https://apps.apple.com/app/id${info.appStoreId}">Mettre à jour dans l’App Store</a>` : ''}
             ${info.releaseNotes ? `<div style="margin-top:8px;white-space:pre-wrap;font-size:13px;color:var(--logis-muted)">${esc(info.releaseNotes)}</div>` : ''}
           </div>
           ${(assets.windowsSetup || assets.windowsPortable || assets.androidApk) ? `
@@ -160,7 +258,7 @@
             <input type="checkbox" name="autoCheck" ${cfg.autoCheck ? 'checked' : ''} style="width:auto;margin:0"> Vérifier automatiquement à la connexion
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-weight:600">
-            <input type="checkbox" name="notifyUsers" ${cfg.notifyUsers ? 'checked' : ''} style="width:auto;margin:0"> Notifier les utilisateurs par bannière & toast
+            <input type="checkbox" name="notifyUsers" ${cfg.notifyUsers ? 'checked' : ''} style="width:auto;margin:0"> Notifier les utilisateurs par bannière
           </label>
         </div>
         <small>Android demande une confirmation avant l’installation d’un APK téléchargé. L’application ne s’installe pas silencieusement.</small>
@@ -168,14 +266,45 @@
       </form>` : ''}
     `
 
+    for (const btn of el('content').querySelectorAll('[data-install]')) {
+      btn.onclick = async () => {
+        const windows = btn.dataset.install === 'Windows'
+        if (info.playStore) {
+          try { await android().install({}) } catch (err) { toast(err.message, 'error') }
+          return
+        }
+        if (!confirm(windows
+          ? 'Enregistrez vos travaux. Le poste sera sauvegardé puis fermé pour installer la mise à jour. Continuer ?'
+          : 'Télécharger la mise à jour et ouvrir l’installateur Android ?')) return
+        btn.disabled = true
+        btn.textContent = 'Téléchargement et contrôle…'
+        try {
+          if (windows) {
+            await api('updates/install', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ version: info.latestVersion }) })
+            btn.textContent = 'Relancez le logiciel après installation'
+          } else {
+            await android().install({ version: info.latestVersion, sha256: assets.androidApk.sha256 })
+          }
+        } catch (err) {
+          toast(err.message, 'error')
+        } finally {
+          if (btn.textContent === 'Téléchargement et contrôle…') {
+            btn.disabled = false
+            btn.textContent = 'Installer la mise à jour'
+          }
+        }
+      }
+    }
+
     el('checkUpdatesNowBtn').onclick = async () => {
       const btn = el('checkUpdatesNowBtn')
       btn.disabled = true
       btn.textContent = 'Vérification…'
       try {
-        latestUpdateInfo = await api('updates/check')
+        latestUpdateInfo = await checkVersion()
         if (latestUpdateInfo.updateAvailable) {
-          showUpdateBanner(latestUpdateInfo)
+          showUpdateBanner(latestUpdateInfo, cfg)
           toast(`Nouvelle version v${latestUpdateInfo.latestVersion} détectée !`)
         } else {
           toast(latestUpdateInfo.message || 'Votre logiciel est déjà à jour.')
@@ -219,6 +348,7 @@
   }
 
   window.downloadVerifiedUpdate = async (downloadUrl, fileName, sha256) => {
+    if (!isAdmin()) return
     toast('Téléchargement et vérification SHA-256 en cours…')
     try {
       const res = await api('updates/download', {
@@ -230,6 +360,4 @@
     } catch (err) { toast(err.message, 'error') }
   }
 
-  // Vérification silencieuse après démarrage de la session
-  setTimeout(() => { if (typeof sessionUser !== 'undefined' && sessionUser) window.silentCheckUpdates() }, 4500)
 })()

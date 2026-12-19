@@ -17,6 +17,15 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// Use the same build tools as the SDK preflight, including Capacitor libraries.
+subprojects {
+    ['com.android.application', 'com.android.library'].each { pluginId ->
+        pluginManager.withPlugin(pluginId) {
+            android.buildToolsVersion = '35.0.0'
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()

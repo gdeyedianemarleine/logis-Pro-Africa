@@ -67,23 +67,26 @@ window.openFinance=id=>{
  <p>Total reversé · ${money(r.paid)}<br><b>Disponible à reverser · ${amount(r.match?r.balance:null)}</b></p>`
  const box=modal('Suivi du reçu '+p.receipt,`<div class="fin-detail stack">${detail}
   <div class="fin-controls"><button class="btn" onclick="showReceipt(${id})">Voir le reçu</button>
+  <button class="btn" id="fin-owner-print">Bordereau propriétaire · Tous les biens</button>
   <button class="btn" id="fin-print">${icon('print')} Imprimer / PDF</button></div>
-  ${canFinance()&&(recon||r.status===2)?`<form class="stack">
+  ${canWrite(recon?'reconciliations':'payouts')&&(recon||r.status===2)?`<form class="stack">
    <h2>${recon?'Rapprocher avec un justificatif':'Enregistrer un reversement effectué'}</h2>
    <div class="fin-pair">
    <label>Date ${recon?'du contrôle':'du versement'}<input type="date" name="date" required min="${p.date}" max="${today()}" value="${today()}"></label>
    <label>Montant ${recon?'constaté':'reversé'} (FCFA)<input type="number" inputmode="numeric" min="1" ${recon?'':`max="${r.balance}" value="${r.balance}"`} name="amount" required></label>
    </div>
-   ${recon?'':`<label>Mode de versement<select name="method">${['Virement','Chèque','Espèces','Wave','Orange Money','MTN Money','Moov Money'].map(m=>'<option>'+m+'</option>').join('')}</select></label>`}
+   ${recon?'':`<label>Mode de versement<select name="method">${['Virement','Chèque','Espèces'].map(m=>'<option>'+m+'</option>').join('')}</select></label>`}
    <label>Référence unique du justificatif<input name="reference" maxlength="160" placeholder="Référence de ligne ou de transaction" required></label>
    <small>Enregistrement définitif par ${esc(sessionUser.login)}. Aucun transfert d’argent ne sera déclenché.</small>
    <label class="fin-check"><input type="checkbox" required> Je confirme avoir vérifié le justificatif et le montant.</label>
    <p role="alert" hidden></p>
    <button class="btn primary">${recon?'Confirmer le rapprochement':'Enregistrer le reversement'}</button>
   </form>`:''}</div>`,630)
+ box.querySelector('#fin-owner-print').onclick=()=>window.printPayoutVoucher('owner:'+r.owner.id,p.date.slice(0,7))
  box.querySelector('#fin-print').onclick=()=>printSheet('Suivi '+p.receipt,`<h1>Suivi des reversements</h1><p>${esc(p.snapshot.agency.name)}</p>${detail}<footer>Ce relevé ne remplace pas les justificatifs de transfert.</footer>`)
  const form=box.querySelector('form')
  if(!form)return
+ const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
  form.onsubmit=async e=>{
    e.preventDefault()
    const data=Object.fromEntries(new FormData(form))
@@ -93,7 +96,7 @@ window.openFinance=id=>{
    if(button.disabled)return
    button.disabled=true
    try{
-     await save(recon?'reconciliations':'payouts',data)
+     await save(recon?'reconciliations':'payouts',data,null,key)
      toast(recon?'Paiement rapproché':'Reversement enregistré')
      if(form.isConnected&&el('dialog').open)openFinance(id)
    }catch(err){

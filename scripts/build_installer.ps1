@@ -63,7 +63,9 @@ if (-not (Test-Path $BundleDir)) {
 
 # 3. Compile setup.iss
 Write-Host "[INFO] Compilation de $IssPath ..."
-& $IsccPath $IssPath
+$Version = (Get-Content (Join-Path $BundleDir 'package.json') -Raw | ConvertFrom-Json).version
+if ($Version -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$') { throw 'Version invalide.' }
+& $IsccPath "/DMyAppVersion=$Version" $IssPath
 if ($LASTEXITCODE -ne 0) {
     throw "La compilation Inno Setup a échoué (code $LASTEXITCODE)."
 }
@@ -72,6 +74,7 @@ if (-not (Test-Path $OutExe)) {
     throw "Installateur attendu introuvable après compilation : $OutExe"
 }
 
+& (Join-Path $PSScriptRoot 'sign_windows.ps1') -Path $OutExe
 $Hash = (Get-FileHash -Path $OutExe -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path "$OutExe.sha256" -Value "$Hash  $(Split-Path -Leaf $OutExe)" -Encoding ASCII
 

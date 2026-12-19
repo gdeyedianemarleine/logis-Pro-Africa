@@ -39,7 +39,7 @@ function frame(){
 function overview({agencies:rows,events,failures,sessions,demo,workstations=[],pendingWorkstations=0}){
  const count=rows.filter(a=>a.active).length
  const clients=rows.filter(active)
- const mrr=clients.reduce((n,a)=>n+a.subscription.amount,0)
+ const mrr=Math.round(clients.reduce((n,a)=>n+a.subscription.amount/(a.subscription.plan==='Annuel'?12:1),0))
  const users=rows.reduce((n,a)=>n+(a.active?a.enabled:0),0)
  const urgent=rows.filter(a=>a.status==='Échu'||pending(a))
  const ranked=[...rows].filter(a=>a.active).sort((a,b)=>b.enabled-a.enabled).slice(0,7)
@@ -132,25 +132,73 @@ function overview({agencies:rows,events,failures,sessions,demo,workstations=[],p
 function edit(a){
  const sub=a.subscription
  const box=modal('Abonnement · '+a.name,`<form id="saForm" class="stack">
+ <label>Offre<select name="offer">
+   <option value="annual">Annuel · 200 000 FCFA</option>
+   <option value="other" ${sub&&sub.plan!=='Annuel'?'selected':''}>Autre formule</option>
+ </select></label>
  <label>Formule<input name="plan" required maxlength="80" value="${esc(sub?.plan)}" placeholder="Nom de l’offre"></label>
- <label>Tarif mensuel (FCFA)<input type="number" required min="0" max="10000000000" name="amount" value="${sub?.amount??''}"></label>
+ <label>Tarif (FCFA)<input type="number" required min="0" max="10000000000" name="amount" value="${sub?.amount??''}"></label>
  <label>Statut commercial<select name="status">${['Essai','Actif','Résilié'].map(k=>`<option ${k===sub?.status?'selected':''}>${k}</option>`).join('')}</select></label>
  <label>Échéance ou fin du contrat<input required type="date" name="renewal" value="${sub?.renewal||''}"></label>
- <small>Suivi manuel. À l’échéance, l’abonnement quitte les prévisions le lendemain. L’accès se gère dans Agences. Aucun paiement ni facture ne sera généré.</small>
+ <label id="saSign">Signataire habilité · nom et fonction<input name="signatory" maxlength="120" minlength="2"></label>
+ <small id="saHint"></small>
  <p role="alert"></p><button class="btn primary">Enregistrer</button></form><div id="saHistory"></div>`,510)
  const form=box.querySelector('form')
  const history=box.querySelector('#saHistory')
- if(sub)api('admin/subscriptions/'+a.id).then(({history:rows})=>{
+ const fields=form.elements
+ const submit=form.querySelector('button')
+ function refresh(){
+   const annual=fields.offer.value==='annual'
+   const validate=annual&&fields.status.value==='Actif'
+   fields.plan.readOnly=fields.amount.readOnly=annual
+   if(annual){
+     fields.plan.value='Annuel'
+     fields.amount.value=200000
+   }else if(fields.plan.value==='Annuel'){
+     fields.plan.value=sub?.plan==='Annuel'?'':sub?.plan||''
+     fields.amount.value=sub?.plan==='Annuel'?'':sub?.amount??''
+   }
+   fields.renewal.disabled=validate
+   fields.renewal.parentElement.hidden=validate
+   fields.signatory.required=validate
+   fields.signatory.parentElement.hidden=!validate
+   const renew=sub?.plan==='Annuel'&&sub.status==='Actif'&&sub.renewal>today()
+   submit.textContent=validate?(renew?'Renouveler pour un an et émettre la proforma':'Valider un an et émettre la proforma'):'Enregistrer'
+   form.querySelector('#saHint').textContent=validate?
+     'Installation complète, activation et SAV inclus. Début le '+fmtDate(renew?sub.renewal:today())+'. La proforma sera disponible dans le tableau de bord du client. Aucun prélèvement automatique.':
+     'L’accès au logiciel se gère dans Agences. Aucun paiement ne sera déclenché.'
+ }
+ fields.offer.onchange=()=>{
+   if(fields.offer.value==='annual')fields.status.value='Actif'
+   refresh()
+ }
+ fields.status.onchange=refresh
+ if(!sub)fields.status.value='Actif'
+ refresh()
+ api('admin/subscriptions/'+a.id).then(({history:rows,signatory,proforma})=>{
+ if(signatory){fields.signatory.value=signatory;fields.signatory.readOnly=true}
  history.innerHTML='<h3>Historique</h3>'+rows.map(s=>`<p>${esc(s.plan)} · ${esc(s.status)} · ${money(s.amount)} · ${fmtDate(s.renewal)}<small>${esc(s.at)} UTC · ${esc(s.actor)}</small></p>`).join('')
+ if(proforma){
+   const view=document.createElement('button')
+   view.className='btn'
+   view.textContent='Proforma '+proforma.reference
+   view.onclick=()=>showSubscriptionProforma(proforma)
+   history.prepend(view)
+ }
  }).catch(e=>history.textContent=e.message)
  form.onsubmit=async e=>{
  e.preventDefault()
  const data=Object.fromEntries(new FormData(form))
+ if(data.offer==='other'&&data.plan.trim()==='Annuel'){
+   form.querySelector('[role=alert]').textContent='Sélectionnez l’offre annuelle.'
+   return
+ }
+ delete data.offer
  data.amount=Number(data.amount);data.revision=sub?.revision||0
  form.querySelector('button').disabled=true
  try{
- await api('admin/subscriptions/'+a.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
- if(form.isConnected){closeModal();renderPlatform()}
+ const saved=await api('admin/subscriptions/'+a.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(form.isConnected){closeModal();renderPlatform();if(saved.proforma)showSubscriptionProforma(saved.proforma)}
  toast('Abonnement enregistré')
  }catch(err){form.querySelector('[role=alert]').textContent=err.message;form.querySelector('button').disabled=false}
  }
@@ -162,7 +210,7 @@ function list(rows){
  select.value=filter
  function draw(){
  const entries=rows.filter(a=>folded(a.name+' '+(a.subscription?.plan||'')).includes(folded(query.trim()))&&(!filter||(filter==='urgent'?a.status==='Échu'||pending(a):a.status===filter)))
- el('saResults').innerHTML=`<div class="saLine saHeader"><span>Agence et formule</span><span>Statut</span><span>Tarif mensuel</span><span>Échéance</span></div>`+entries.map(a=>`<div class="saLine">${badge(a)}${chip(a)}<span>${a.subscription?money(a.subscription.amount):'—'}</span><span>${a.subscription?fmtDate(a.subscription.renewal):'—'}</span><button class="btn" data-id="${a.id}">${a.subscription?'Modifier':'Configurer'}</button></div>`).join('')+`<small>${entries.length} sur ${rows.length} agences · Le statut commercial ne change pas les droits d’accès.</small>`
+ el('saResults').innerHTML=`<div class="saLine saHeader"><span>Agence et formule</span><span>Statut</span><span>Tarif</span><span>Échéance</span></div>`+entries.map(a=>`<div class="saLine">${badge(a)}${chip(a)}<span>${a.subscription?money(a.subscription.amount)+(a.subscription.plan==='Annuel'?' / an':' / mois'):'—'}</span><span>${a.subscription?fmtDate(a.subscription.renewal):'—'}</span><button class="btn" data-id="${a.id}">${a.subscription?'Modifier':'Configurer'}</button></div>`).join('')+`<small>${entries.length} sur ${rows.length} agences · Le statut commercial ne change pas les droits d’accès.</small>`
  }
  draw()
  el('content').querySelector('input').oninput=e=>{query=e.target.value;draw()}
@@ -202,12 +250,39 @@ window.renderPlatform=async()=>{
 }
 async function renderSaasPlans(){
  const {plans}=await api('admin/saas-plans')
- const rows=Object.entries(plans).map(([name,{amount,currency,period,features}])=>`
+ const rows=Object.entries(plans).filter(([,plan])=>plan.period!=='monthly').map(([name,{amount,currency,period,features}])=>`
   <article class="saPlanCard">
    <h3>${esc(name)}</h3>
-   <p class="saPlanPrice">${amount?amount.toLocaleString('fr-FR')+' '+currency+'/'+period:'Sur devis'}</p>
+   <p class="saPlanPrice">${amount?amount.toLocaleString('fr-FR')+' '+currency+'/'+(period==='yearly'?'an':'mois'):'Sur devis'}</p>
    <ul>${features.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
   </article>`).join('')
  el('content').innerHTML=`<section class="saPlans">${rows}</section>`
 }
 })()
+
+// Même document figé lors de la validation, côté agence et côté plateforme.
+function showSubscriptionProforma(doc){
+ const {issuer,client}=doc
+ const party=p=>[p.address,p.phone,p.email,p.rccm&&'RCCM '+p.rccm,p.ncc&&'NCC '+p.ncc].filter(Boolean).map(esc).join(' · ')
+ const html=`<article style="padding:16px;background:white;color:#17243a;border:1px solid #cdd9db;border-radius:12px;overflow-wrap:anywhere;line-height:1.55">
+   <header style="border-bottom:2px solid #064e3b;padding-bottom:12px">
+     ${doc.demo?'<strong>SPÉCIMEN · DÉMONSTRATION</strong>':''}
+     <h2 style="color:#064e3b">PROFORMA · ${esc(doc.reference)}</h2>
+     Émise le ${fmtDate(doc.issuedAt.slice(0,10))} · Côte d’Ivoire
+   </header>
+   <p style="margin:12px 0"><strong>Émetteur · ${esc(issuer.name)}</strong><br>${party(issuer)}</p>
+   <p style="margin:12px 0"><strong>Client · ${esc(client.name)} (agence n° ${esc(client.agencyId)})</strong><br>${party(client)}</p>
+   <section style="padding:12px;background:#ecfdf5;color:#064e3b">
+     <b>Abonnement annuel LOGIS PRO AFRICA</b><br>
+     ${doc.services.map(esc).join(' · ')}<br>
+     Début le ${fmtDate(doc.start)} · Échéance le ${fmtDate(doc.renewal)}<br>
+     <strong>Montant HT · ${money(doc.amount)} (${esc(doc.currency)})</strong>
+   </section>
+   <h3 style="margin-top:14px">Conditions</h3>
+   <ul style="padding-left:18px">${doc.clauses.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>
+   <footer style="border-top:1px solid #cdd9db;padding-top:12px">Signataire habilité · ${esc(issuer.signatory)}
+   ${issuer.signature?`<br><img alt="Signature de l’émetteur" style="max-height:72px;max-width:100%" src="${esc(issuer.signature)}">`:'<br>Signature manuscrite ____________________'}</footer>
+ </article>`
+ const box=modal('Proforma · '+doc.reference,`<div class="stack">${html}<button type="button" class="btn primary" data-print-proforma>Imprimer / PDF</button></div>`,720)
+ box.querySelector('[data-print-proforma]').onclick=()=>printSheet('Proforma-'+doc.reference,html)
+}

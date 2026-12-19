@@ -3,7 +3,7 @@
    & Matrice des Éditions Commerciales / Licences
    ========================================================================== */
 ;(() => {
-  const DRAFT_KEY = 'logis_enterprise_wizard_draft_v3'
+  const draftKey = () => JSON.stringify(['logis_enterprise_wizard_draft_v4', window.LOGIS_API_BASE || localStorage.getItem('logis_api_base') || '', sessionUser.agencyId, sessionUser.id])
 
   const FALLBACK_EDITIONS = {
     Standard: {
@@ -26,19 +26,19 @@
       limits: { maxUsers: 5, maxAgencies: 1, maxProperties: 250 },
       features: {
         accountingFull: true, multiUser: true, multiAgency: false,
-        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: true,
+        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: false,
         aiLevel: 'standard', externalApi: false, ownerPortal: true, tenantPortal: true, customReports: false
       }
     },
     Business: {
       code: 'Business',
       name: 'Business',
-      tagline: 'Cabinet multi-agences, IA avancée & API Mobile Money',
+      tagline: 'Cabinet multi-agences et rapports avancés',
       recommendedPriceXof: 145000,
       limits: { maxUsers: 25, maxAgencies: 5, maxProperties: 1500 },
       features: {
         accountingFull: true, multiUser: true, multiAgency: true,
-        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: true,
+        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: false,
         aiLevel: 'advanced', externalApi: true, ownerPortal: true, tenantPortal: true, customReports: true
       }
     },
@@ -50,7 +50,7 @@
       limits: { maxUsers: null, maxAgencies: null, maxProperties: null },
       features: {
         accountingFull: true, multiUser: true, multiAgency: true,
-        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: true,
+        androidApk: true, pwa: true, cloudSync: true, mobileMoneyApi: false,
         aiLevel: 'enterprise', externalApi: true, ownerPortal: true, tenantPortal: true, customReports: true
       }
     }
@@ -239,7 +239,7 @@
   function saveDraft(cfg, step) {
     try {
       const safe = stripSecrets(cfg)
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      localStorage.setItem(draftKey(), JSON.stringify({
         savedAt: new Date().toISOString(),
         step,
         config: safe
@@ -249,7 +249,7 @@
 
   function loadDraft() {
     try {
-      const raw = localStorage.getItem(DRAFT_KEY)
+      const raw = localStorage.getItem(draftKey())
       if (!raw) return null
       const parsed = JSON.parse(raw)
       if (parsed && parsed.config) return parsed
@@ -258,7 +258,7 @@
   }
 
   function clearDraft() {
-    try { localStorage.removeItem(DRAFT_KEY) } catch {}
+    try { localStorage.removeItem(draftKey()) } catch {}
   }
 
   function formatNumberPreview(prefix, yearFormat, pad, sep) {
@@ -350,7 +350,7 @@
     const edMap = editions || FALLBACK_EDITIONS
     const names = ['Standard', 'Pro', 'Business', 'Enterprise'].filter(n => edMap[n])
     const rows = [
-      { label: 'Tarif indicatif / mois', render: (e) => `<strong>${typeof money === 'function' ? money(e.recommendedPriceXof || 0) : (e.recommendedPriceXof + ' FCFA')}</strong>` },
+      { label: 'Forfait annuel HT', render: () => '<strong>200 000 FCFA / an</strong>' },
       { label: 'Utilisateurs max', render: (e) => fmtLimit(e.limits?.maxUsers) },
       { label: 'Agences max', render: (e) => fmtLimit(e.limits?.maxAgencies) },
       { label: 'Biens gérés max', render: (e) => fmtLimit(e.limits?.maxProperties) },
@@ -360,7 +360,7 @@
       { label: 'Application Android APK', render: (e) => fmtBoolCell(e.features?.androidApk) },
       { label: 'PWA Mobile Offline', render: (e) => fmtBoolCell(e.features?.pwa) },
       { label: 'Synchronisation Cloud', render: (e) => fmtBoolCell(e.features?.cloudSync) },
-      { label: 'API Mobile Money (Wave/OM/MTN)', render: (e) => fmtBoolCell(e.features?.mobileMoneyApi) },
+      { label: 'Mobile Money (suspendu)', render: (e) => fmtBoolCell(e.features?.mobileMoneyApi) },
       { label: 'Niveau IA LOGIS AI', render: (e) => `<span class="lp-pill info">${esc(e.features?.aiLevel || 'basic')}</span>` },
       { label: 'API Externe & Webhooks', render: (e) => fmtBoolCell(e.features?.externalApi) },
       { label: 'Portail Propriétaire (LOGIS Owner)', render: (e) => fmtBoolCell(e.features?.ownerPortal) },
@@ -420,12 +420,20 @@
 
   async function persistConfig(cfg) {
     const payload = stripSecrets(cfg)
+    // L’assistant ne doit pas écraser les modifications récentes de l’éditeur.
+    delete payload.documentTemplates
     const res = await requestApi('enterprise/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     })
+    if (res?.agencyProfile && typeof state!=='undefined' && state?.agency) {
+      state.agency[0]=res.agencyProfile
+      delete res.agencyProfile
+      window.cacheLogisState?.()
+    }
     cachedConfig = mergeConfig(FALLBACK_CONFIG, res?.config || res || payload)
+    updateDocumentSettings(cachedConfig)
     return cachedConfig
   }
 
@@ -505,6 +513,12 @@
     const data = cachedConfig ? { config: cachedConfig, licenseInfo: cachedLicenseInfo, editions: cachedEditions } : await loadServerData()
     const draft = loadDraft()
     let working = draft ? mergeConfig(data.config, draft.config) : deepClone(data.config)
+    const technical = typeof isAdmin === 'function' && isAdmin()
+    const steps = technical ? STEP_LABELS : [...STEP_LABELS.slice(0, 5), { id: 6, short: 'Résumé', title: '6. Votre entreprise' }]
+    if (!technical) {
+      working.backup = deepClone(data.config.backup)
+      working.ai = deepClone(data.config.ai)
+    }
     let step = initialStep || draft?.step || working.wizard?.lastStep || 1
     step = Math.max(1, Math.min(6, Number(step) || 1))
     const licInfo = data.licenseInfo
@@ -583,7 +597,7 @@
         working.numbering.prefixes.receipt = getVal('pref_receipt') || 'REC-'
         working.numbering.prefixes.quittance = getVal('pref_quittance') || 'QUIT-'
         working.numbering.prefixes.statement = getVal('pref_statement') || 'REV-'
-      } else if (step === 6) {
+      } else if (step === 6 && technical) {
         working.backup.autoBackupEnabled = getChk('bkp_auto')
         working.backup.frequency = getVal('bkp_freq') || 'daily'
         working.backup.retentionDays = Number(getVal('bkp_retention')) || 30
@@ -778,6 +792,22 @@
         `
       }
 
+      if (!technical) {
+        const rows = [
+          ['Raison sociale', working.legal.companyName, 2],
+          ['Adresse', working.location.address, 3],
+          ['Téléphone', working.location.phone, 3],
+          ['Devise', working.financial.currency, 5]
+        ]
+        return `<section class="lp-card stack">
+          <h3>Vos informations</h3>
+          ${rows.map(([label, value, number]) => `
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+              <div style="flex:1 1 160px;min-width:0;overflow-wrap:anywhere"><small>${label}</small><br><strong>${esc(value || 'À compléter')}</strong></div>
+              <button type="button" class="btn" data-wiz-step="${number}" aria-label="Modifier · ${label}">Modifier</button>
+            </div>`).join('')}
+        </section>`
+      }
       // Step 6: Sauvegardes, Licence & Rapport final
       const report = computeVerificationReport(working, licInfo)
       return `
@@ -839,30 +869,31 @@
 
     function drawWizard() {
       const pct = Math.round((step / 6) * 100)
-      const currentMeta = STEP_LABELS[step - 1]
-      const body = modal('Assistant de configuration entreprise — LOGIS PRO AFRICA', `
+      const currentMeta = steps[step - 1]
+      const body = modal(technical ? 'Assistant de configuration entreprise — LOGIS PRO AFRICA' : 'Votre entreprise', `
         <div class="stack" style="gap:14px" id="enterpriseWizardRoot">
           <div class="stack" style="gap:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px">
+            <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;align-items:center;font-size:12.5px">
               <strong>${esc(currentMeta.title)}</strong>
-              <span style="color:var(--logis-muted)">Étape ${step} / 6 · ${pct}% (brouillon sauvegardé localement)</span>
+              <span style="color:var(--logis-muted)">Étape ${step} / 6 · ${pct}%</span>
             </div>
             <div class="lp-bar-track"><div class="lp-bar-fill" style="width:${pct}%"></div></div>
             <div class="lp-tabs">
-              ${STEP_LABELS.map(s => `
+              ${steps.map(s => `
                 <button type="button" class="lp-tab ${step === s.id ? 'active' : ''}" data-wiz-step="${s.id}">${s.id}. ${esc(s.short)}</button>
               `).join('')}
             </div>
           </div>
 
+          <small data-wiz-required role="status"></small>
           <div id="wizStepFields" class="stack" style="gap:14px">${renderStepBody()}</div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--logis-border);padding-top:12px">
-            <div style="display:flex;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
               ${step > 1 ? '<button type="button" class="btn" id="wizPrevBtn">Précédent</button>' : ''}
               <button type="button" class="btn" id="wizResetDraftBtn" title="Effacer le brouillon local">Réinitialiser brouillon</button>
             </div>
-            <div style="display:flex;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn" id="wizSaveDraftBtn">Enregistrer l’étape</button>
               ${step < 6
                 ? '<button type="button" class="btn primary" id="wizNextBtn">Suivant</button>'
@@ -874,11 +905,19 @@
 
       const root = body.querySelector('#enterpriseWizardRoot')
 
-      root.addEventListener('input', () => {
+      function showMissingFields() {
+        const missing = []
+        if (!working.legal?.companyName?.trim()) missing.push('raison sociale (étape 2)')
+        if (!working.location?.address?.trim()) missing.push('adresse (étape 3)')
+        if (!working.location?.phone?.trim()) missing.push('téléphone (étape 3, indispensable pour encaisser)')
+        root.querySelector('[data-wiz-required]').textContent = missing.length
+          ? 'À compléter pour la configuration initiale — ' + missing.join(', ')
+          : 'Les champs requis pour la configuration initiale sont renseignés.'
+      }
+      showMissingFields()
+      for (const event of ['input', 'change']) root.addEventListener(event, () => {
         readCurrentStepIntoWorking(root)
-      })
-      root.addEventListener('change', () => {
-        readCurrentStepIntoWorking(root)
+        showMissingFields()
       })
 
       root.querySelectorAll('[data-wiz-step]').forEach(btn => {
@@ -949,7 +988,7 @@
           readCurrentStepIntoWorking(root)
           try {
             await persistConfig(working)
-            if (typeof toast === 'function') toast('Configuration enregistrée sur le serveur.')
+            if (typeof toast === 'function') toast('Informations enregistrées.')
             if (el('enterpriseConfigPage')) window.renderEnterpriseConfig()
           } catch (err) {
             if (typeof toast === 'function') toast(err.message, 'error')
@@ -977,7 +1016,7 @@
           try {
             await persistConfig(working)
             clearDraft()
-            if (typeof toast === 'function') toast('Configuration entreprise finalisée et sauvegardée.')
+            if (typeof toast === 'function') toast('Informations de l’entreprise enregistrées.')
             if (typeof closeModal === 'function') closeModal()
             if (el('enterpriseConfigPage')) window.renderEnterpriseConfig()
             if (typeof onComplete === 'function') onComplete(working)
@@ -1233,101 +1272,158 @@
   // =========================================================================
   // 3. PERSONNALISATION LIBRE DES CONTRATS DE BAIL & REÇUS DE LOYER
   // =========================================================================
-  window.getDocumentTemplates = () => {
-    const def = {
-      leaseTitle: 'CONTRAT DE BAIL À USAGE D’HABITATION',
-      leaseHeader: '',
-      leaseClauses: '',
-      leaseFooter: 'Fait en deux exemplaires originaux pour valoir ce que de droit.',
-      receiptTitle: 'QUITTANCE & REÇU DE LOYER',
-      receiptHeader: '',
-      receiptFooter: 'Cette quittance annule tous les reçus provisoires délivrés antérieurement pour la même période.',
-      receiptAccentColor: '#064E3B',
-      showLogo: true,
-      showStamp: true,
-      showQrCode: true
-    }
-    return { ...def, ...(cachedConfig?.documentTemplates || window.__logisDocTemplates || {}) }
+  const documentTypes = {
+    lease: 'Bail d’habitation',
+    commercial: 'Bail commercial',
+    mandate: 'Mandat',
+    receipt: 'Quittance de loyer',
+    partial: 'Reçu de paiement partiel',
+    deposit: 'Caution et avance',
+    advance: 'Avance sur loyer',
+    payout: 'Reversement',
+    settlement: 'Décompte de sortie'
   }
 
-  window.openDocumentCustomizerModal = async (focus = 'lease') => {
-    const data = cachedConfig ? { config: cachedConfig } : await loadServerData()
-    const cfg = deepClone(data.config || FALLBACK_CONFIG)
-    const tpl = { ...window.getDocumentTemplates(), ...(cfg.documentTemplates || {}) }
-    const isLease = focus === 'lease'
-    const box = modal(isLease ? 'Personnaliser les Contrats de bail' : 'Personnaliser les Reçus & Quittances de loyer', `
-      <form id="docCustomForm" class="stack" style="gap:14px">
-        <div class="lp-tabs">
-          <button type="button" class="lp-tab ${isLease ? 'active' : ''}" id="dcTabLease">Contrats de bail</button>
-          <button type="button" class="lp-tab ${!isLease ? 'active' : ''}" id="dcTabReceipt">Reçus &amp; Quittances</button>
-        </div>
-        <div class="lp-grid-2">
-          <label>Titre du contrat de bail
-            <input name="leaseTitle" maxlength="160" value="${esc(tpl.leaseTitle)}">
-          </label>
-          <label>Titre du reçu / quittance de loyer
-            <input name="receiptTitle" maxlength="160" value="${esc(tpl.receiptTitle)}">
-          </label>
-        </div>
-        <div class="lp-grid-2">
-          <label>En-tête personnalisé (Contrats)
-            <textarea name="leaseHeader" rows="2" maxlength="600" placeholder="Ex : Agrément ministériel n° …, RCCM …, mentions d’en-tête">${esc(tpl.leaseHeader)}</textarea>
-          </label>
-          <label>En-tête personnalisé (Reçus de loyer)
-            <textarea name="receiptHeader" rows="2" maxlength="600" placeholder="Ex : Agence immobilière agréée — Horaires d’ouverture">${esc(tpl.receiptHeader)}</textarea>
-          </label>
-        </div>
-        <label>Clauses personnalisées ajoutées automatiquement aux contrats de bail
-          <textarea name="leaseClauses" rows="4" maxlength="6000" placeholder="Saisissez vos clauses spécifiques (pénalités, entretien, règlement intérieur…)">${esc(tpl.leaseClauses)}</textarea>
-        </label>
-        <div class="lp-grid-2">
-          <label>Pied de page des contrats
-            <textarea name="leaseFooter" rows="2" maxlength="600">${esc(tpl.leaseFooter)}</textarea>
-          </label>
-          <label>Pied de page des reçus de loyer
-            <textarea name="receiptFooter" rows="2" maxlength="600">${esc(tpl.receiptFooter)}</textarea>
-          </label>
-        </div>
-        <div class="lp-grid-2" style="align-items:center">
-          <label>Couleur d’accentuation des documents
-            <input type="color" name="receiptAccentColor" value="${esc(tpl.receiptAccentColor || '#064E3B')}" style="height:40px;padding:3px">
-          </label>
-          <div class="stack" style="gap:6px">
-            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showLogo" ${tpl.showLogo ? 'checked' : ''} style="width:auto"> Afficher le logo sur les documents</label>
-            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showStamp" ${tpl.showStamp ? 'checked' : ''} style="width:auto"> Afficher le cachet / signature</label>
-            <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="showQrCode" ${tpl.showQrCode ? 'checked' : ''} style="width:auto"> Afficher le code de vérification</label>
+  function updateDocumentSettings({ documentTemplates, branding }) {
+    if (!state || !documentTemplates) return
+    state.documentSettings = { agencyId: sessionUser.agencyId, documentTemplates, branding }
+    window.cacheLogisState?.()
+  }
+
+  function agencySettings() {
+    const cfg = state?.documentSettings
+    return cfg && cfg.agencyId === sessionUser?.agencyId ? cfg : {}
+  }
+
+  window.getDocumentTemplates = () => agencySettings().documentTemplates || {}
+
+  function formatDocument(kind, tpl, brand) {
+    const color = /^#[0-9a-f]{6}$/i.test(tpl.receiptAccentColor) ? tpl.receiptAccentColor : '#064E3B'
+    const image = (src, alt) => /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(src || '')
+      ? `<img alt="${alt}" src="${esc(src)}" style="display:block;max-width:100%;max-height:54px;object-fit:contain">` : ''
+    const notes = (...lines) => lines.filter(Boolean).map(line =>
+      `<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-block:6px;font-size:12px">${esc(line)}</div>`).join('')
+    const logo = tpl.showLogo !== false ? image(brand.logoDataUrl, 'Logo') : ''
+    const stamp = tpl.showStamp !== false ? image(brand.stampDataUrl, 'Cachet') + image(brand.signatureDataUrl, 'Signature') : ''
+    return {
+      color,
+      title: tpl[kind + 'Title'] || documentTypes[kind],
+      header: logo + notes(brand.documentHeaderNote, tpl[kind + 'Header']),
+      footer: notes(tpl[kind + 'Footer'], brand.documentFooterNote) + stamp,
+      clauses: tpl[kind + 'Clauses'] || '',
+      showQrCode: tpl.showQrCode !== false
+    }
+  }
+
+  window.agencyDocument = kind => {
+    const { documentTemplates = {}, branding = {} } = agencySettings()
+    return formatDocument(kind, documentTemplates, branding)
+  }
+
+  window.openDocumentCustomizerModal = async (focus = 'lease', onSaved) => {
+    if (!canDelete()) return toast('Édition réservée au responsable de l’agence.', 'error')
+    const current = sessionUser
+    let cfg
+    try { cfg = await requestApi('enterprise/config') }
+    catch (err) { return toast(err.message, 'error') }
+    if (current !== sessionUser) return
+    const tpl = cfg.documentTemplates || {}
+    const options = Object.entries(documentTypes).map(([key, label]) =>
+      `<option value="${key}" ${key === focus ? 'selected' : ''}>${label}</option>`).join('')
+    const box = modal('Modèles de documents de l’agence', `
+      <form id="docCustomForm" class="stack">
+        <label>Document à personnaliser<select name="kind">${options}</select></label>
+        <div id="docFields" class="stack"></div>
+        <fieldset class="stack">
+          <legend>Style commun à tous les documents</legend>
+          <label>Couleur d’accent<input type="color" name="receiptAccentColor" value="${esc(tpl.receiptAccentColor || '#064E3B')}"></label>
+          ${[['showLogo','Logo'],['showStamp','Cachet et signature'],['showQrCode','Code de vérification si disponible']].map(([key, label]) =>
+            `<label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="${key}" ${tpl[key] !== false ? 'checked' : ''} style="width:auto">${label}</label>`).join('')}
+          <div class="lp-grid-2">
+            <label>Logo de l’agence<input type="file" data-image="logoDataUrl" accept="image/png,image/jpeg,image/webp"></label>
+            <label>Cachet de l’agence<input type="file" data-image="stampDataUrl" accept="image/png,image/jpeg,image/webp"></label>
           </div>
-        </div>
-        <div style="display:flex;justify-content:flex-end;gap:10px">
+        </fieldset>
+        <div id="docPreview" style="padding:14px;background:white;color:#142434;overflow-wrap:anywhere"></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn" onclick="closeModal()">Annuler</button>
           <button type="submit" class="btn primary">${icon('check', 16)} Enregistrer mes modèles</button>
         </div>
-      </form>
-    `, 740)
-
+      </form>`, 740)
     const form = box.querySelector('#docCustomForm')
+    const changes = {}
+    const branding = {}
+    function preview() {
+      const kind = form.elements.kind.value
+      const doc = formatDocument(kind, { ...tpl, ...changes }, { ...cfg.branding, ...branding })
+      const pane = form.querySelector('#docPreview')
+      pane.style.borderTop = '4px solid ' + doc.color
+      pane.innerHTML = `<small>Aperçu · ${esc(state.agency[0].name)}</small>${doc.header}
+        <h3 style="color:${doc.color}">${esc(doc.title)}</h3>
+        <p style="white-space:pre-wrap">${esc(doc.clauses || 'Les montants et références sont renseignés automatiquement.')}</p>${doc.footer}`
+    }
+    function selectType() {
+      const kind = form.elements.kind.value
+      const values = { ...tpl, ...changes }
+      const field = (name, label, max = 600) => `<label>${label}<textarea name="${name}" rows="${max === 6000 ? 5 : 2}" maxlength="${max}">${esc(values[name] || '')}</textarea></label>`
+      form.querySelector('#docFields').innerHTML = `
+        <label>Titre<input name="${kind}Title" maxlength="160" value="${esc(values[kind+'Title'] || '')}"></label>
+        ${field(kind+'Header', 'En-tête')}
+        ${['lease','commercial','mandate'].includes(kind) ? field(kind+'Clauses', 'Clauses additionnelles', 6000) : ''}
+        ${field(kind+'Footer', 'Pied de page')}`
+      preview()
+    }
+    form.elements.kind.onchange = selectType
+    form.oninput = e => {
+      const input = e.target
+      if (!input.name || input.name === 'kind') return
+      changes[input.name] = input.type === 'checkbox' ? input.checked : input.value
+      preview()
+    }
+    selectType()
+    const images = form.querySelectorAll('[data-image]')
+    const submit = form.querySelector('[type=submit]')
+    for (const input of images) input.onchange = async () => {
+      const file = input.files[0]
+      if (!file) return
+      submit.disabled = true
+      images.forEach(field => { field.disabled = true })
+      try {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+          throw new Error('Choisissez un fichier PNG, JPEG ou WebP de 8 Mo maximum.')
+        }
+        branding[input.dataset.image] = await compressImageToDataUrl(file, 220)
+        preview()
+      } catch (error) {
+        input.value = ''
+        toast(error.message, 'error')
+      } finally {
+        images.forEach(field => { field.disabled = false })
+        submit.disabled = false
+      }
+    }
     form.onsubmit = async e => {
       e.preventDefault()
-      const fd = new FormData(form)
-      cfg.documentTemplates = {
-        leaseTitle: String(fd.get('leaseTitle') || '').trim(),
-        leaseHeader: String(fd.get('leaseHeader') || '').trim(),
-        leaseClauses: String(fd.get('leaseClauses') || '').trim(),
-        leaseFooter: String(fd.get('leaseFooter') || '').trim(),
-        receiptTitle: String(fd.get('receiptTitle') || '').trim(),
-        receiptHeader: String(fd.get('receiptHeader') || '').trim(),
-        receiptFooter: String(fd.get('receiptFooter') || '').trim(),
-        receiptAccentColor: String(fd.get('receiptAccentColor') || '#064E3B'),
-        showLogo: form.elements.showLogo.checked,
-        showStamp: form.elements.showStamp.checked,
-        showQrCode: form.elements.showQrCode.checked
-      }
+      const button = form.querySelector('[type=submit]')
+      button.disabled = true
       try {
-        await persistConfig(cfg)
-        window.__logisDocTemplates = cfg.documentTemplates
-        toast('Modèles de contrats et reçus personnalisés enregistrés !')
-        closeModal()
+        const result = await requestApi('enterprise/config', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ documentTemplates: changes, branding })
+        })
+        if (sessionUser !== current) return
+        updateDocumentSettings(result)
+        if (cachedConfig) {
+          cachedConfig.documentTemplates = result.documentTemplates
+          cachedConfig.branding = result.branding
+        }
+        toast('Modèles enregistrés pour cette agence.')
+        if (form.isConnected) {
+          closeModal()
+          onSaved?.()
+        }
       } catch (err) {
+        button.disabled = false
         toast(err.message, 'error')
       }
     }

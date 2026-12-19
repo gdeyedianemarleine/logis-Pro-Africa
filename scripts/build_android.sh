@@ -22,7 +22,7 @@ Usage: ./scripts/build_android.sh [debug|release|bundle|all] [--skip-install] [-
 
 Options:
   debug | release | bundle | all   Cible de build Gradle (defaut: debug)
-  --skip-install                   Ignore npm install dans mobile/
+  --skip-install                   Ignore npm ci dans mobile/
   --check-only                     Verifie uniquement les prerequis locaux
   -h, --help                       Affiche cette aide
 EOF
@@ -120,8 +120,9 @@ fi
 if JAVA_BIN="$(resolve_java_bin)"; then
   JAVA_VER="$("${JAVA_BIN}" -version 2>&1 | head -n 1 || true)"
   log_ok "Java detecte : ${JAVA_VER} (${JAVA_BIN})"
-  if [[ ! "${JAVA_VER}" =~ \"(21|22|23|24)\. ]]; then
-    log_warn "Capacitor 7 + Android SDK 35 recommande JDK 21 (Temurin / OpenJDK 21)."
+  if [[ ! "${JAVA_VER}" =~ \"(21|22|23)\. || ! -x "$(dirname "$JAVA_BIN")/javac" ]]; then
+    log_miss "Capacitor 7 exige un JDK complet. Utilisez JDK 21."
+    MISSING+=("JDK 21")
   fi
 else
   log_miss "Java / JDK introuvable (definissez JAVA_HOME ou installez JDK 21)."
@@ -133,6 +134,12 @@ if SDK_PATH="$(resolve_android_sdk)"; then
   export ANDROID_HOME="${SDK_PATH}"
   export ANDROID_SDK_ROOT="${SDK_PATH}"
   log_ok "Android SDK detecte : ${SDK_PATH}"
+  if [[ ! -f "$SDK_PATH/platforms/android-35/android.jar" ]]; then
+    MISSING+=("platforms;android-35")
+  fi
+  if [[ ! -x "$SDK_PATH/build-tools/35.0.0/aapt2" ]]; then
+    MISSING+=("build-tools;35.0.0")
+  fi
 else
   log_miss "Android SDK introuvable (ANDROID_HOME / ANDROID_SDK_ROOT non defini ou SDK incomplet)."
   MISSING+=("Android SDK (ANDROID_HOME / ANDROID_SDK_ROOT)")
@@ -149,7 +156,7 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
   done
   echo ""
   echo " Actions recommandees :"
-  echo "  1. Installez JDK 17 (OpenJDK / Eclipse Temurin 17) et definissez JAVA_HOME."
+  echo "  1. Installez JDK 21 (OpenJDK / Eclipse Temurin 21) et definissez JAVA_HOME."
   echo "  2. Installez Android SDK (Android Studio ou cmdline-tools) et definissez ANDROID_HOME."
   echo "  3. Consultez mobile/README_ANDROID.md pour la procedure complete."
   echo ""
@@ -166,35 +173,24 @@ fi
 # 4. Installation des dependances Capacitor et synchronisation
 cd "${MOBILE_DIR}"
 
-if [[ "${SKIP_INSTALL}" -eq 0 && ! -d "${MOBILE_DIR}/node_modules" ]]; then
+if [[ "${SKIP_INSTALL}" -eq 0 ]]; then
   log_info "Installation des dependances Capacitor dans mobile/..."
-  npm install
-  if [[ $? -ne 0 ]]; then
-    log_miss "Échec de l'installation npm"
-    exit 1
-  fi
+  npm ci
 fi
 
-# Vérifier si le projet Android existe, sinon l'initialiser
-if [[ ! -d "${ANDROID_DIR}" ]]; then
-  log_info "Initialisation de la plateforme Android (npx cap add android)..."
-  npx cap add android
-  if [[ $? -ne 0 ]]; then
-    log_miss "Échec de l'initialisation de la plateforme Android"
-    exit 1
-  fi
-  # Vérifier que android/ a bien été créé
-  if [[ ! -d "${ANDROID_DIR}" ]]; then
-    log_miss "Le répertoire Android n'a pas été créé après npx cap add"
-    exit 1
-  fi
+# Never regenerate the native app without its update plugin and manifest.
+if [[ ! -f "${ANDROID_DIR}/app/src/main/java/com/logisproafrica/app/LogisUpdatePlugin.java" ]]; then
+  log_miss "Projet Android incomplet. Restaurez mobile/android depuis le dépôt."
+  exit 1
 fi
 
 log_info "Synchronisation des ressources web et plugins (npx cap sync android)..."
 npx cap sync android
-if [[ $? -ne 0 ]]; then
-  log_warn "La synchronisation a échoué, continuons quand même..."
-fi
+node ../scripts/mobile-config.mjs android
+verify_assets() {
+  "$JAVA_BIN" "$SCRIPT_DIR/build_verify_android_assets.java" "$REPO_ROOT/public" "$ANDROID_DIR/app/src/main/assets/public" "$@"
+}
+verify_assets
 
 # 5. Compilation Gradle
 GRADLEW="${ANDROID_DIR}/gradlew"
@@ -207,14 +203,17 @@ chmod +x "${GRADLEW}"
 GRADLE_TASKS=()
 case "${MODE}" in
   debug)   GRADLE_TASKS=("assembleDebug") ;;
-  release) GRADLE_TASKS=("assembleRelease") ;;
+  release) GRADLE_TASKS=("-PdirectApk" "assembleRelease") ;;
   bundle)  GRADLE_TASKS=("bundleRelease") ;;
-  all)     GRADLE_TASKS=("assembleDebug" "assembleRelease" "bundleRelease") ;;
+  all)     GRADLE_TASKS=("-PdirectApk" "assembleDebug" "assembleRelease") ;;
 esac
 
 cd "${ANDROID_DIR}"
 log_info "Execution Gradle : ${GRADLE_TASKS[*]}"
 "${GRADLEW}" "${GRADLE_TASKS[@]}"
+if [[ "$MODE" == all ]]; then
+  "${GRADLEW}" bundleRelease
+fi
 
 # 6. Copie des artefacts reels vers dist/android/
 COPIED=0
@@ -223,6 +222,7 @@ copy_if_exists() {
   local src="$1"
   local dest="$2"
   if [[ -f "${src}" ]]; then
+    verify_assets "$src"
     mkdir -p "${DIST_DIR}"
     cp -f "${src}" "${dest}"
     local sha
@@ -245,8 +245,10 @@ if [[ "${MODE}" == "bundle" || "${MODE}" == "all" ]]; then
   copy_if_exists "${ANDROID_DIR}/app/build/outputs/bundle/release/app-release.aab" "${DIST_DIR}/logis-pro-africa-release.aab"
 fi
 
-if [[ "${COPIED}" -eq 0 ]]; then
-  log_miss "Aucun artefact reel trouve apres Gradle. Verifiez les logs Gradle ci-dessus."
+expected=1
+if [[ "$MODE" == all ]]; then expected=3; fi
+if [[ "$COPIED" -ne "$expected" ]]; then
+  log_miss "Nombre de paquets inattendu après Gradle : $COPIED sur $expected. Vérifiez les sorties APK/AAB."
   exit 1
 fi
 

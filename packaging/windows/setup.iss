@@ -4,7 +4,9 @@
 ; =============================================================================
 
 #define MyAppName "LOGIS PRO AFRICA"
+#ifndef MyAppVersion
 #define MyAppVersion "3.0.0"
+#endif
 #define MyAppPublisher "LOGIS PRO AFRICA"
 #define MyAppURL "https://logispro.africa"
 #define MyAppExeName "LogisProAfrica.cmd"
@@ -183,7 +185,9 @@ begin
     begin
       EnvFile := ExpandConstant('{localappdata}\LogisProAfrica\.env');
 
-      // Generate MFA_KEY and VAULT_KEY
+      // Never rotate encryption keys on an upgrade.
+      if not FileExists(EnvFile) then
+      begin
       GenerateKeys(MfaKey, VaultKey);
 
       EnvLines := '# LOGIS PRO AFRICA V3.0 - Local AI Configuration' + #13#10 +
@@ -192,10 +196,14 @@ begin
         'FREELLMAPI_PORT=9090' + #13#10 +
         'MFA_KEY=' + MfaKey + #13#10 +
         'VAULT_KEY=' + VaultKey + #13#10;
-      SaveStringToFile(EnvFile, EnvLines, False);
+      if (Length(MfaKey) <> 64) or (Length(VaultKey) <> 64) then
+        RaiseException('Génération des clés impossible.');
+      if not SaveStringToFile(EnvFile, EnvLines, False) then
+        RaiseException('Enregistrement de la configuration impossible.');
+      end;
 
       // Register freeLLMAPI auto-start task if the user selected it
-      if IsTaskSelected('freellmapi_autostart') then
+      if WizardIsTaskSelected('freellmapi_autostart') then
       begin
         FreeLLMAPIPath := ExpandConstant('{app}\freeLLMAPI');
         TaskName := 'LogisProAfrica-freeLLMAPI';

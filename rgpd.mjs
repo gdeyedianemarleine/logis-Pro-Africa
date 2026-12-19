@@ -246,7 +246,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       check(!openSettlement, 'Anonymisation impossible : un décompte de sortie présente un solde non réglé.', 409)
 
       const anonymized = {
-        ...contact,
+        id:contact.id,role:contact.role,
         name: 'Contact anonymisé #' + id,
         phone: '00000000',
         email: '',

@@ -212,7 +212,7 @@
                     <div style="display:flex;gap:6px">
                       ${canWrite() && t.status !== 'Terminé' ? `<button type="button" class="btn" style="min-height:32px;padding:4px 10px" onclick="advanceTicketStatus(${t.id})">${t.status === 'En cours' ? 'Clôturer' : 'Démarrer'}</button>` : ''}
                       ${canWrite() ? `<button type="button" class="icon-btn" title="Modifier" onclick="openTicketForm(${t.id})">${icon('edit', 16)}</button>` : ''}
-                      ${canDelete() ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteTicket(${t.id})">${icon('trash', 16)}</button>` : ''}
+                      ${canDelete('tickets') ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteTicket(${t.id})">${icon('trash', 16)}</button>` : ''}
                     </div>
                   </td>
                 </tr>`
@@ -328,7 +328,7 @@
         notes: fd.notes
       }
       try {
-        await save('tickets', payload, current?.id || null)
+        if(!await saveOrQueue('tickets',payload,current?.id,'Maintenance · '+payload.title))return closeModal()
         closeModal()
         toast(current ? 'Ticket mis à jour.' : 'Ticket de maintenance créé.')
       } catch (err) { toast(err.message, 'error') }
@@ -367,7 +367,7 @@
     const totalToday = todayPayments.reduce((s, p) => s + p.amount, 0)
     const totalMobile = byMethod['Wave'] + byMethod['Orange Money'] + byMethod['MTN Money'] + byMethod['Moov Money'] + byMethod['Paystack']
     const totalExp = todayExpenses.reduce((s, e) => s + e.amount, 0)
-    const canManageCash = ['superadmin', 'manager', 'comptable', 'caisse'].includes(sessionUser?.role)
+    const canManageCash = canWrite('cashboxes')
 
     el('content').innerHTML = `
       <div class="lp-kpis">
@@ -621,7 +621,7 @@
                 <td><b style="color:var(--logis-danger)">${money(a.totalDue)}</b></td>
                 <td>
                   <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    ${canWrite() ? `<button type="button" class="btn primary" style="min-height:34px;padding:5px 10px" onclick="openFifoModal(${a.lease.id})">Ventiler FIFO</button>` : ''}
+                    ${canWrite('payments') ? `<button type="button" class="btn primary" style="min-height:34px;padding:5px 10px" onclick="openFifoModal(${a.lease.id})">Ventiler FIFO</button>` : ''}
                     ${canWrite() ? `<button type="button" class="btn" style="min-height:34px;padding:5px 10px" onclick="openRecoveryForm(${a.lease.id})">Relancer / Promesse</button>` : ''}
                     <button type="button" class="icon-btn" title="Lettre de relance A4" onclick="printReminderLetter(${a.lease.id})">${icon('print', 16)}</button>
                   </div>
@@ -660,6 +660,9 @@
   window.setRecoveryBucket = b => { recoveryBucketFilter = b; renderRecovery() }
 
   window.openFifoModal = leaseId => {
+    if (!canWrite('payments')) return
+    leaseId = Number(leaseId)
+    if (!state.agency[0]?.phone) return collect(leaseId)
     const item = computeAllArrears().find(a => a.lease.id === leaseId)
     if (!item) return toast('Aucun arriéré sur ce bail.')
     const box = modal(`Encaissement & Ventilation FIFO — ${item.tenant.name}`, `
@@ -674,7 +677,7 @@
           </label>
           <label>Mode de paiement
             <select name="method">
-              ${['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Virement', 'Chèque'].map(m => `<option>${m}</option>`).join('')}
+              ${['Espèces', 'Virement', 'Chèque'].map(m => `<option>${m}</option>`).join('')}
             </select>
           </label>
         </div>
@@ -682,7 +685,7 @@
           <label>Date d’encaissement
             <input type="date" name="date" required value="${today()}" max="${today()}">
           </label>
-          <label>Référence (Mobile Money / Virement)
+          <label>Référence de règlement
             <input name="reference" placeholder="Optionnel pour espèces">
           </label>
         </div>
@@ -718,27 +721,36 @@
     box.querySelector('#fifoAmount').oninput = renderPrev
     renderPrev()
 
-    box.querySelector('#fifoForm').onsubmit = async e => {
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('')
+    const form = box.querySelector('#fifoForm')
+    const submit = form.querySelector('[type=submit]')
+    const user = sessionUser
+    form.onsubmit = async e => {
       e.preventDefault()
-      const fd = Object.fromEntries(new FormData(e.target))
-      const rows = calcFifo(fd.amount)
-      if (!rows.length) return toast('Montant invalide.', 'error')
+      if (submit.disabled) return
+      const fd = Object.fromEntries(new FormData(form))
+      const allocations = calcFifo(fd.amount).map(({month,applied})=>({month,applied}))
+      if (!allocations.length) return toast('Montant invalide.', 'error')
+      submit.disabled = true
+      writing++
       try {
-        for (let idx = 0; idx < rows.length; idx++) {
-          const r = rows[idx]
-          const ref = fd.reference ? (rows.length > 1 ? `${fd.reference}-${idx + 1}` : fd.reference) : ''
-          await save('payments', {
-            leaseId,
-            month: r.month,
-            amount: r.applied,
-            date: fd.date,
-            method: fd.method,
-            reference: ref
-          })
-        }
-        closeModal()
-        toast(`${rows.length} encaissement(s) ventilé(s) avec succès.`)
-      } catch (err) { toast(err.message, 'error') }
+        const pending = await window.logisOffline?.listOutbox?.()
+        if (pending?.some(i=>i.kind==='payments' && i.status==='pending' && i.data.leaseId===leaseId))
+          throw Error('Un versement pour ce bail attend une confirmation. Attendez la synchronisation.')
+        const {payments} = await api('payments/fifo', {
+          method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':key},
+          body:JSON.stringify({...fd,amount:Number(fd.amount),leaseId,allocations})
+        })
+        if (!state || sessionUser!==user) return
+        if (!payments?.length) throw Error('Réponse incomplète. Réessayez dans cette fenêtre.')
+        for (const p of payments) if (!state.payments.some(row=>row.id===p.id)) state.payments.push(p)
+        cacheCurrentState()
+        showReceipt(payments[0].id, payments[0], payments)
+        render()
+      } catch (err) {
+        submit.disabled = false
+        toast(err.network ? 'Connexion interrompue. Réessayez dans cette même fenêtre pour retrouver les reçus.' : err.message, 'error')
+      } finally { writing-- }
     }
   }
 
@@ -825,7 +837,7 @@
           ${item.unpaidMonths.map(u => `<tr><td>${fmtMonth(u.month)}</td><td>${money(u.due)}</td><td>${money(u.paid)}</td><td><b>${money(u.balance)}</b></td></tr>`).join('')}
         </tbody>
       </table>
-      <p>Nous vous invitons à bien vouloir régulariser cette situation sous huit (8) jours ouvrés par espèces, virement bancaire ou Mobile Money, ou à prendre contact avec notre service recouvrement.</p>
+      <p>Nous vous invitons à bien vouloir régulariser cette situation sous huit (8) jours ouvrés par espèces, virement bancaire ou chèque, ou à prendre contact avec notre service recouvrement.</p>
       <p style="margin-top:34px">La Direction / Service Recouvrement<br><b>${esc(ag.name || '')}</b></p>
       <script>window.print()</script></body></html>`)
     w.document.close()

@@ -2,6 +2,7 @@ name: Automated Release
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -17,101 +18,59 @@ on:
         type: boolean
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+  group: stable-releases
+  cancel-in-progress: false
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+env:
+  LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
 
 jobs:
   determine-version:
-    name: Determine Version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.set-version.outputs.version }}
-      is-prerelease: ${{ steps.set-version.outputs.isPrerelease }}
-      is-tag: ${{ steps.set-version.outputs.isTag }}
-      release-exists: ${{ steps.check-existing-release.outputs.exists }}
-      release-title: ${{ steps.set-title.outputs.title }}
-      release-notes: ${{ steps.set-notes.outputs.notes }}
+      version: ${{ steps.version.outputs.value }}
+      publish: ${{ steps.version.outputs.publish }}
+      android: ${{ steps.version.outputs.android }}
+      windows: ${{ steps.version.outputs.windows }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set version from tag or input
-        id: set-version
-        run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-            IS_PRERELEASE="false"
-            IS_TAG="true"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
-            IS_TAG="false"
-            IS_PRERELEASE="${{ inputs.prerelease }}"
-          else
-            VERSION=$(node -p "require('./package.json').version")
-            IS_TAG="false"
-            IS_PRERELEASE="false"
-          fi
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "isPrerelease=${IS_PRERELEASE}" >> $GITHUB_OUTPUT
-          echo "isTag=${IS_TAG}" >> $GITHUB_OUTPUT
-
-      - name: Check whether this release already exists
-        id: check-existing-release
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.set-version.outputs.version }}
+          REQUESTED: ${{ inputs.version }}
+          ANDROID_READY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASS != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASS != '' }}
+          WINDOWS_READY: ${{ secrets.WINDOWS_PFX_BASE64 != '' && secrets.WINDOWS_PFX_PASSWORD != '' }}
         run: |
-          TAG="v${VERSION}"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
-            if [[ "${GITHUB_REF}" != "refs/tags/${TAG}" ]]; then
-              echo "Release ${TAG} already exists. Use a new version, or run this workflow from the exact ${TAG} tag." >&2
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then REQUESTED="${GITHUB_REF_NAME#v}"; fi
+          VERSION=$(node scripts/release-version.mjs "$REQUESTED")
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "android=$ANDROID_READY" >> "$GITHUB_OUTPUT"
+          echo "windows=$WINDOWS_READY" >> "$GITHUB_OUTPUT"
+          echo "Signatures configurées pour Android ($ANDROID_READY) et Windows ($WINDOWS_READY)." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$ANDROID_READY" == true || "$WINDOWS_READY" == true ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Publication suspendue. Vérifier les signatures Android et Windows et LOGIS_API_BASE dans les paramètres Actions." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF_TYPE" == tag ]]; then
+              echo "::error::Configuration de signature ou origine API incomplète."
               exit 1
             fi
-            echo "Release ${TAG} already exists for this exact tag; leaving its published assets unchanged."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Configuration incomplète. Seules les compilations de test sont lancées."
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Set release title
-        id: set-title
-        run: |
-          TITLE="LOGIS PRO AFRICA v${{ steps.set-version.outputs.version }}"
-          echo "title=${TITLE}" >> $GITHUB_OUTPUT
-
-      - name: Set release notes from changelog
-        id: set-notes
-        run: |
-          VERSION="${{ steps.set-version.outputs.version }}"
-          CHANGELOG="CHANGELOG.md"
-          NOTES=""
-
-          if [[ -f "$CHANGELOG" ]]; then
-            NOTES=$(awk -v ver="## v${VERSION}" '
-              $0 == ver { found=1; next }
-              /^## / && $0 != ver { exit }
-              found && !/^## / { print }
-            ' "$CHANGELOG" | sed 's/^/- /' | head -50 || true)
-          fi
-
-          if [[ -z "$NOTES" ]]; then
-            NOTES=$(printf '%s\n' "Automated release v${VERSION} for LOGIS PRO AFRICA." "- Windows portable bundle (ZIP) & installer" "- Android APK/AAB files" "- SHA256 checksums verified")
-          fi
-
-          {
-            echo "notes<<RELEASE_NOTES_EOF"
-            echo "$NOTES"
-            echo "RELEASE_NOTES_EOF"
-          } >> "$GITHUB_OUTPUT"
 
   verify:
     name: Verify Tests & Syntax
     needs: determine-version
-    if: needs.determine-version.outputs.release-exists != 'true'
+    if: needs.determine-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -126,22 +85,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Validate version format
-        run: |
-          VERSION="${{ needs.determine-version.outputs.version }}"
-          if ! echo "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
-            echo "Invalid semver version: ${VERSION}" >&2
-            exit 1
-          fi
-          echo "Version validated: ${VERSION}"
-
       - name: Run test suite
         run: npm test
 
   build-windows:
     name: Build Windows Artifacts
-    needs: [verify]
+    needs: [verify, determine-version]
+    if: needs.determine-version.outputs.windows == 'true'
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.determine-version.outputs.version }}
     defaults:
       run:
         shell: pwsh
@@ -159,10 +112,18 @@ jobs:
         run: npm ci
 
       - name: Build Windows bundle
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: |
-          if (Test-Path '.\scripts\build_windows.ps1') {
-            .\scripts\build_windows.ps1 -TrySEA
-          }
+          .\scripts\build_windows.ps1 -TrySEA
+
+      - name: Verify portable files and smoke test launcher
+        run: |
+          node scripts/build_verify_assets.mjs dist/windows/LogisProAfrica/public
+          if ($LASTEXITCODE -ne 0) { throw 'Ressources Windows incomplètes.' }
+          .\dist\windows\LogisProAfrica\LogisProAfrica.exe --headless --data-dir "$env:RUNNER_TEMP\logis-test" --exit-after 1500
+          if ($LASTEXITCODE -ne 0) { throw 'Le lanceur Windows ne démarre pas.' }
 
       - name: Install Inno Setup
         run: |
@@ -175,10 +136,14 @@ jobs:
           }
 
       - name: Build Windows installer
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: |
-          if (Test-Path '.\scripts\build_installer.ps1') {
-            .\scripts\build_installer.ps1
-          }
+          .\scripts\build_installer.ps1
+
+      - name: Verify Windows signatures
+        run: .\scripts\build_verify_windows.ps1
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
@@ -188,11 +153,12 @@ jobs:
             dist/windows/*.zip
             dist/windows/*.exe
             dist/windows/*.sha256
-          if-no-files-found: warn
+          if-no-files-found: error
 
   build-android:
     name: Build Android Artifacts
-    needs: [verify]
+    needs: [verify, determine-version]
+    if: needs.determine-version.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -217,12 +183,14 @@ jobs:
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           SDKMAN="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMAN" ]; then
-            yes | "$SDKMAN" --licenses >/dev/null || true
             "$SDKMAN" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           fi
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install Capacitor before loading signing credentials
+        run: npm ci --prefix mobile
 
       - name: Configure Android release signing
         env:
@@ -237,9 +205,11 @@ jobs:
               exit 1
             fi
           done
+          umask 077
           KEYSTORE_PATH="${RUNNER_TEMP}/logis-pro-africa-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
+          ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH" bash scripts/build_verify_android.sh key
           echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
 
       - name: Build Android APK / AAB
@@ -250,7 +220,11 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           chmod +x scripts/build_android.sh
-          bash scripts/build_android.sh all
+          bash scripts/build_android.sh all --skip-install
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/logis-pro-africa-release.keystore"
 
       - name: Verify signed Android release artifacts
         run: |
@@ -258,11 +232,9 @@ jobs:
           AAB="dist/android/logis-pro-africa-release.aab"
           test -s "$APK"
           test -s "$AAB"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
-          AAB_VERIFY="$(jarsigner -verify -verbose "$AAB" 2>&1)"
-          printf '%s\n' "$AAB_VERIFY" | grep -qi 'jar verified.'
+          bash scripts/build_verify_android.sh distribution "$APK" "$AAB"
+          bash scripts/build_verify_android.sh apk "$APK"
+          bash scripts/build_verify_android.sh bundle "$AAB"
 
       - name: Upload Android release artifacts
         uses: actions/upload-artifact@v4
@@ -276,11 +248,14 @@ jobs:
   create-release:
     name: Create & Publish Release
     needs: [determine-version, verify, build-windows, build-android]
-    if: needs.determine-version.outputs.release-exists != 'true'
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-android.result == 'success') &&
+      (needs.determine-version.outputs.windows != 'true' || needs.build-windows.result == 'success') &&
+      (needs.determine-version.outputs.android != 'true' || needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -291,13 +266,14 @@ jobs:
           node-version: '24'
 
       - name: Download Windows artifacts
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: release-windows
           path: dist/windows
-          if-no-files-found: warn
 
       - name: Download Android artifacts
+        if: needs.build-android.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: release-android
@@ -308,58 +284,36 @@ jobs:
           mkdir -p dist/reports
           node scripts/generate_checksums.mjs dist/windows dist/android --out-dir dist/reports --version "${{ needs.determine-version.outputs.version }}"
 
-      - name: Collect all release files
-        id: collect-files
-        run: |
-          mkdir -p dist/release-assets
-          find dist/windows dist/android dist/reports -type f \( -name '*.zip' -o -name '*.exe' -o -name '*.apk' -o -name '*.aab' -o -name '*.sha256' -o -name 'SHA256SUMS.txt' -o -name 'BUILD_MANIFEST.json' \) -exec cp -n {} dist/release-assets/ \; 2>/dev/null || true
-
-      - name: Create and publish GitHub Release
+      - name: Publish verified binaries for this exact commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.determine-version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          TAG="v${{ needs.determine-version.outputs.version }}"
-          IS_PRERELEASE="${{ needs.determine-version.outputs.is-prerelease }}"
-
-          NOTES_FILE=$(mktemp)
-          cat <<'NOTES_EOF' > "$NOTES_FILE"
-          ${{ needs.determine-version.outputs.release-notes }}
-          NOTES_EOF
-
-          PRERELEASE_FLAG=""
-          if [ "$IS_PRERELEASE" = "true" ]; then
-            PRERELEASE_FLAG="--prerelease"
-          fi
-
-          shopt -s nullglob
-          RELEASE_FILES=(dist/release-assets/*)
-          echo "Creating release ${TAG} with ${#RELEASE_FILES[@]} file(s)"
-
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
-            if [[ "${GITHUB_REF}" == "refs/tags/${TAG}" ]]; then
-              echo "Release ${TAG} was created while this workflow ran; preserving its published assets."
+          set -euo pipefail
+          TAG="v$VERSION"
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]; then
+            HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [[ "$HEAD_SHA" != "$GITHUB_SHA" ]]; then
+              echo "Un commit plus récent est en attente, publication ignorée."
               exit 0
             fi
-            echo "Release ${TAG} already exists. Refusing to replace assets from a different ref." >&2
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Publication déjà présente, conservation des fichiers existants."
+            exit 0
+          fi
+          if [[ "$GITHUB_REF_TYPE" != tag ]] && git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
+            echo "Tag déjà réservé." >&2
             exit 1
           fi
-
-          gh release create "$TAG" \
-            $PRERELEASE_FLAG \
-            --title "${{ needs.determine-version.outputs.release-title }}" \
-            --notes-file "$NOTES_FILE" \
-            "${RELEASE_FILES[@]}"
-
-          echo "Release ${TAG} created and published successfully"
-
-  notify-clients:
-    name: Notify Clients (Update Check)
-    needs: [create-release]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Update client notification record
-        run: |
-          VERSION="${{ needs.determine-version.outputs.version }}"
-          echo "Release v${VERSION} published and clients will be notified on next update check"
-          # The updater-service.mjs on client machines will detect this new release
-          # via their periodic checks against GitHub Releases API
+          shopt -s nullglob
+          files=(dist/windows/* dist/android/*)
+          (( ${#files[@]} > 0 ))
+          if [[ -d dist/android ]]; then node scripts/build_verify_api.mjs; fi
+          sha256sum --check dist/reports/SHA256SUMS.txt
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --target "$GITHUB_SHA" "${flags[@]}" \
+            --title "LOGIS PRO AFRICA $TAG" --generate-notes \
+            "${files[@]}" dist/reports/SHA256SUMS.txt dist/reports/BUILD_MANIFEST.json

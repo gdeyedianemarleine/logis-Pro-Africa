@@ -96,6 +96,8 @@ test('API intégration complète : santé, sécurité, RBAC, comptabilité SYSCO
 
     const plans = await callApp(app, 'GET', '/api/admin/saas-plans', { cookie: adminCookie })
     assert.equal(plans.status, 200)
+    assert.equal(plans.json.plans.Annuel.amount, 200000)
+    assert.equal(plans.json.plans.Annuel.period, "yearly")
     assert.equal(plans.json.plans.Essentiel.amount, 25000)
     assert.equal(plans.json.plans.Pro.amount, 45000)
 
@@ -155,7 +157,7 @@ test('API intégration complète : santé, sécurité, RBAC, comptabilité SYSCO
 
     const goodExp = await callApp(app, 'POST', '/api/expenses', {
       cookie: comptaCookie,
-      body: { date: today, category: 'Entretien & Réparations', imputer: 'Propriétaire', amount: 25000, method: 'Wave', reference: 'FAC-2026-001', vendor: 'Artisan Ivoire', propertyId: firstProp.id }
+      body: { date: today, category: 'Entretien & Réparations', imputer: 'Propriétaire', amount: 25000, method: 'Virement', reference: 'FAC-2026-001', vendor: 'Artisan Ivoire', propertyId: firstProp.id }
     })
     assert.equal(goodExp.status, 201)
     assert.equal(goodExp.json.ownerId, firstProp.ownerId)
@@ -264,8 +266,12 @@ test('API intégration complète : santé, sécurité, RBAC, comptabilité SYSCO
     })
     assert.equal(signupBad.status, 422)
 
+    const unavailable = await callApp(app, 'POST', '/api/signup', {
+      body: { agenceName: 'Cocody Immo', responsable: 'Jean Kouadio', email: 'contact@cocodyimmo.ci', telephone: '+225 07 00 11 22', ville: 'Abidjan', plan: 'annuel', paymentMethod: 'mobile-money', cgu: true, confidentialite: true }
+    })
+    assert.equal(unavailable.status, 422)
     const signupOk = await callApp(app, 'POST', '/api/signup', {
-      body: { agenceName: 'Cocody Immo', responsable: 'Jean Kouadio', email: 'contact@cocodyimmo.ci', telephone: '+225 07 00 11 22', ville: 'Abidjan', plan: 'pro', paymentMethod: 'mobile-money', cgu: true, confidentialite: true }
+      body: { agenceName: 'Cocody Immo', responsable: 'Jean Kouadio', email: 'contact@cocodyimmo.ci', telephone: '+225 07 00 11 22', ville: 'Abidjan', plan: 'annuel', paymentMethod: 'virement', cgu: true, confidentialite: true }
     })
     assert.equal(signupOk.status, 200)
     assert.equal(signupOk.json.status, 'success')
@@ -692,4 +698,403 @@ test('La route de sauvegarde planifiée exige le secret Cron', async () => {
     if (previousVaultKey === undefined) delete process.env.VAULT_KEY
     else process.env.VAULT_KEY = previousVaultKey
   }
+})
+
+test('Foncier · surfaces, réservation nominative, concurrence et vente définitive', async () => {
+  const app = await application(':memory:')
+  try {
+    const login = await callApp(app, 'POST', '/api/auth/login', {
+      body: { login:'admin', code:'IMMO-DEMO-2026', password:'ImmoVia!2026' }
+    })
+    assert.equal(login.status, 200)
+    const cookie = extractCookie(login.headers)
+    const request = async (method, path, body, expected=200) => {
+      const response = await callApp(app, method, '/api/'+path, {cookie, body})
+      assert.equal(response.status, expected, method+' '+path+' '+(response.json?.error||''))
+      return response.json
+    }
+    const project = await request('POST','developments',
+      {name:'Baie',city:'Dabou',area:500.5,ownerId:27},201)
+    const parcel = {developmentId:project.id,number:'A-1',area:250.25,status:'Disponible',price:9_000_000}
+    const lot = await request('POST','lots',parcel,201)
+    const path = 'lots/'+lot.id
+    await request('POST','lots',{...parcel,number:' a-1 '},422)
+    await request('POST','lots',{...parcel,number:'B',area:250.26},422)
+    await request('POST','lots',{...parcel,number:'B'},201)
+    await request('PATCH','developments/'+project.id,{area:500},422)
+    await request('PATCH',path,{clientId:35},422)
+    await request('PATCH',path,{status:'Réservé'},422)
+    const reserved = await request('PATCH',path,{status:'Réservé',clientId:35,expectedRevision:lot.revision})
+    await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:lot.revision},409)
+    await request('PATCH',path,{clientId:36},409)
+    await request('DELETE',path,undefined,409)
+    await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:reserved.revision})
+    await request('PATCH',path,{status:'Réservé',clientId:36})
+    await request('PATCH',path,{status:'Vendu'},422)
+    await request('PATCH',path,{status:'Vendu',reference:'TF-1',price:0},422)
+    await request('PATCH',path,{status:'Vendu',reference:'TF-1',clientId:35},409)
+    const sold = await request('PATCH',path,{status:'Vendu',reference:'TF-1'})
+    assert.equal(sold.clientId,36)
+    await request('PUT',path,{...parcel,clientId:35,status:'Vendu',reference:'TF-2'},409)
+    await request('PATCH',path,{status:'Disponible',clientId:null},409)
+    await request('DELETE',path,undefined,409)
+    assert.deepEqual(await request('GET',path),sold)
+  } finally { app.close() }
+})
+
+test('Un versement partiel puis le solde donnent deux pièces définitives et des écritures équilibrées', async () => {
+  const app = await application(':memory:')
+  try {
+    const login = await callApp(app, 'POST', '/api/auth/login', {
+      body: { login: 'admin', code: 'IMMO-DEMO-2026', password: 'ImmoVia!2026' }
+    })
+    const cookie = extractCookie(login.headers)
+    const create = async (kind, body) => {
+      const result = await callApp(app, 'POST', '/api/' + kind, { cookie, body })
+      assert.equal(result.status, 201, kind + ' : ' + result.json?.error)
+      return result.json.id
+    }
+    const date = new Date().toISOString().slice(0, 10)
+    const month = date.slice(0, 7)
+    const dates = {start: month + '-01', end: (Number(date.slice(0,4))+1) + '-12-31'}
+    const ownerId = await create('contacts', {name:'Bailleur', role:'Propriétaire', phone:'0123456789'})
+    const tenantId = await create('contacts', {name:'Preneur', role:'Locataire', phone:'0123456788', idFrontImage:'data:image/png;base64,AAAA'})
+    const propertyId = await create('properties', {name:'Villa', type:'Villa', address:'Cocody', city:'Abidjan', rooms:3, rent:100000, ownerId})
+    const leaseId = await create('leases', {...dates, propertyId, tenantId, rent:100000, deposit:0, advance:0, dueDay:5})
+    const mandateId = await create('mandates', {...dates, ownerId, scope:'owner_all', commission:7.5})
+    const pay = (key, fields={}) => callApp(app, 'POST', '/api/payments', {
+      cookie, headers:{'idempotency-key':key},
+      body:{leaseId, month, date, method:'Virement', reference:'W123', amount:40000, ...fields}
+    })
+    const [a,b] = await Promise.all([pay('partial'), pay('partial')])
+    assert.deepEqual([a.status,b.status].sort(), [200,201])
+    assert.deepEqual(a.json,b.json)
+    const first = a.json
+    assert.equal(first.snapshot.balance,60000)
+    assert.equal(first.snapshot.mandate.id,mandateId)
+    assert.equal(first.snapshot.tenant.idFrontImage,undefined)
+    assert.equal((await pay('partial',{amount:50000})).status,409)
+    assert.equal((await pay('duplicate',{reference:' w 123 '})).status,409)
+    assert.equal((await pay('final',{reference:'W456',amount:60001})).status,409)
+    const final = await pay('final',{reference:'W456',amount:60000})
+    assert.equal(final.status,201)
+    assert.equal(final.json.id,first.id+1)
+    assert.notEqual(final.json.receipt,first.receipt)
+    assert.equal(final.json.snapshot.balance,0)
+    assert.deepEqual((await pay('partial')).json,first)
+    assert.equal((await callApp(app,'DELETE','/api/payments/'+first.id,{cookie})).status,405)
+    const report = await callApp(app,'GET','/api/accounting?from='+date+'&to='+date,{cookie})
+    assert.equal(report.status,200)
+    for (const payment of [first,final.json]) {
+      const entries = report.json.entries.filter(e=>e.piece===payment.receipt)
+      assert.equal(entries.reduce((s,e)=>s+e.debit,0),payment.amount)
+      assert.equal(entries.reduce((s,e)=>s+e.credit,0),payment.amount)
+      assert.equal(entries.find(e=>e.account==='706100').credit,payment.amount*0.075)
+    }
+  } finally {
+    app.close()
+  }
+})
+
+test('Mobile Money suspendu sans perdre les reçus historiques ni effectuer de requête Paystack', async t => {
+  const app = await application(':memory:')
+  try {
+    const login = await callApp(app,'POST','/api/auth/login',{
+      body:{login:'admin', code:'IMMO-DEMO-2026', password:'ImmoVia!2026'}
+    })
+    const cookie = extractCookie(login.headers)
+    const {json:state} = await callApp(app,'GET','/api/state',{cookie})
+    const date = new Date().toISOString().slice(0,10)
+    const month = date.slice(0,7)
+    const lease = state.leases.find(l=>l.start.slice(0,7)<=month && l.end.slice(0,7)>=month &&
+      !state.payments.some(p=>p.leaseId===l.id && p.month===month))
+    assert.ok(lease)
+    const verify = t.mock.method(globalThis,'fetch',async()=>{throw Error('Indisponible')})
+    const suspended=['Wave','Orange Money','MTN Money','Moov Money',' Paystack ']
+    for (const method of suspended) {
+      const post = (kind,data)=>callApp(app,'POST','/api/'+kind,{
+        cookie, body:{date,amount:100,method,reference:'rent-1',...data}
+      })
+      assert.equal((await post('payments',{leaseId:lease.id,month})).status,422)
+      assert.equal((await post('expenses',{category:'Assurance',imputer:'Agence',vendor:'Test'})).status,422)
+      assert.equal((await post('deposits',{leaseId:lease.id})).status,422)
+    }
+    assert.equal(verify.mock.callCount(),0)
+    const history = await callApp(app,'GET','/api/payments',{cookie})
+    assert.deepEqual(history.json,state.payments)
+    const legacy = state.payments.find(p=>p.method==='Wave')
+    assert.ok(legacy)
+    const match = await callApp(app,'POST','/api/reconciliations',{
+      cookie,body:{date,paymentId:legacy.id,amount:legacy.amount,reference:'bank-1'}
+    })
+    assert.equal(match.status,201)
+    const transfer = method=>callApp(app,'POST','/api/payouts',{
+      cookie,body:{date,paymentId:legacy.id,amount:100,reference:'bank-2',method}
+    })
+    for(const method of suspended)assert.equal((await transfer(method)).status,422)
+    assert.equal((await transfer('Virement')).status,201)
+  } finally {
+    app.close()
+  }
+})
+
+test('Arriérés FIFO : une transaction pour deux mois, sans doublon après coupure', async () => {
+  const app=await application(':memory:')
+  try {
+    const login=await callApp(app,'POST','/api/auth/login',{
+      body:{login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'}
+    })
+    const cookie=extractCookie(login.headers)
+    const state=async()=>(await callApp(app,'GET','/api/state',{cookie})).json
+    const initial=await state()
+    const date=new Date().toISOString().slice(0,10)
+    const lease=initial.leases.find(l=>l.id===16)
+    const allocations=[]
+    for(let d=new Date(lease.start);d.toISOString().slice(0,7)<date.slice(0,7);d.setUTCMonth(d.getUTCMonth()+1)){
+      const month=d.toISOString().slice(0,7)
+      if(!initial.payments.some(p=>p.month===month&&p.leaseId===lease.id))allocations.push({month,applied:lease.rent})
+    }
+    assert.ok(allocations.length>=2)
+    allocations.length=2
+    allocations[1].applied=100
+    const payload={leaseId:lease.id,date,method:'Virement',reference:'M-123',amount:lease.rent+100,allocations}
+    const post=patch=>callApp(app,'POST','/api/payments/fifo',{
+      cookie,headers:{'idempotency-key':'fifo-test'},body:{...payload,...patch}
+    })
+    for(const method of ['Wave','Orange Money','MTN Money','Moov Money','Paystack'])
+      assert.equal((await post({method})).status,422)
+    assert.equal((await post({amount:lease.rent+200})).status,409)
+    assert.equal((await state()).payments.length,initial.payments.length)
+    const result=await post()
+    assert.equal(result.status,201,result.json.error)
+    assert.deepEqual(result.json.payments.map(p=>p.snapshot.balance),[0,lease.rent-100])
+    assert.deepEqual((await post()).json,result.json)
+    assert.equal((await post({reference:'other'})).status,409)
+    assert.equal((await state()).payments.length,initial.payments.length+2)
+  }finally{app.close()}
+})
+
+test('Patrimoine · séries louables séparément, mandat global et contrats historiques', async () => {
+  const app=await application(':memory:')
+  try {
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'agence',password:'EssaiAgence!2026'}})
+    assert.equal(login.status,200)
+    const cookie=extractCookie(login.headers)
+    const api=async (kind,body,status=201,key,method='POST')=>{
+      const result=await callApp(app,method,'/api/'+kind,{cookie,body,headers:key?{'idempotency-key':key}:{}})
+      assert.equal(result.status,status,kind+' '+(result.json?.error||''))
+      return result.json
+    }
+    const get=kind=>api(kind,undefined,200,null,'GET')
+    const legacy=(await get('mandates'))[0]
+    const old=await api('mandates/'+legacy.id,{notes:'Avenant'},200,null,'PATCH')
+    assert.equal(old.propertyId,legacy.propertyId)
+    assert.equal(old.scope,'property')
+    const contact=(name,role='Locataire')=>api('contacts',{name,phone:'0700000000',role})
+    const ownerId=(await contact('Awa','Propriétaire')).id
+    const date=new Date().toISOString().slice(0,10)
+    const dates={start:date.slice(0,7)+'-01',end:(Number(date.slice(0,4))+1)+'-12-31'}
+    const mandate=await api('mandates',{...dates,ownerId,commission:8})
+    const property={name:'Résidence',city:'Dabou',address:'Rue 1',rooms:2,ownerId,rent:80000,type:'Chambre salon',unitCount:2,splitUnits:true}
+    const first=await api('properties',property,201,'serie')
+    assert.equal((await api('properties',property,200,'serie')).id,first.id)
+    await api('properties',{...property,unitCount:3},409,'serie')
+    await api('properties',{...property,unitCount:501},422)
+    await api('properties',property,409)
+    const units=(await get('properties')).filter(p=>p.ownerId===ownerId)
+    assert.equal(units.length,2)
+    assert.notEqual(units[0].name,units[1].name)
+    await api('mandates',{...dates,propertyId:first.id,commission:3},422)
+    for(const p of units){
+      assert.equal(p.unitCount,1)
+      const tenantId=(await contact('Locataire '+p.id)).id
+      const lease={...dates,tenantId,propertyId:p.id,rent:p.rent,deposit:0,advance:0,dueDay:5}
+      await api('leases',{...lease,deposit:p.rent*3},422)
+      const leaseId=(await api('leases',lease)).id
+      const paid=await api('payments',{leaseId,date,month:date.slice(0,7),amount:p.rent,method:'Espèces'},201,'receipt-'+p.id)
+      assert.equal(paid.snapshot.mandate.id,mandate.id)
+      assert.equal(paid.snapshot.property.id,p.id)
+    }
+    const grouped=await api('properties',{...property,splitUnits:false,type:'Studio'})
+    await api('properties/'+grouped.id,{splitUnits:true},200,null,'PATCH')
+    await api('properties/'+grouped.id,{splitUnits:true},409,null,'PATCH')
+    assert.equal((await get('properties')).filter(p=>p.ownerId===ownerId).length,4)
+  } finally {app.close()}
+})
+
+test('Abonnement annuel : validation admin, proforma immuable et renouvellement à la date anniversaire', async () => {
+  const app = await application(':memory:')
+  try {
+    const login = async body => extractCookie((await callApp(app, 'POST', '/api/auth/login', { body })).headers)
+    const admin = await login({login:'admin',password:'ImmoVia!2026',code:'IMMO-DEMO-2026'})
+    const cookie = await login({login:'agence',password:'EssaiAgence!2026'})
+    const clientDoc = async () => (await callApp(app, 'GET', '/api/subscription/receipt', { cookie })).json
+    const path = '/api/admin/subscriptions/1'
+    const {subscription,proforma} = await clientDoc()
+    assert.equal(proforma, null)
+    const legal = {companyName:'Société exemple',ncc:'TEST-01',rccm:'TEST-02'}
+    const profile = await callApp(app, 'PUT', '/api/enterprise/config', { cookie, body:{legal} })
+    assert.equal(profile.status, 200)
+    const annual = {plan:'Annuel',status:'Actif',amount:200000,revision:subscription.revision,signatory:'TEST UNIQUEMENT'}
+    const validate = (body, actor=admin) => callApp(app, 'PUT', path, {cookie:actor,body})
+    assert.equal((await validate(annual,cookie)).status,403)
+    assert.equal((await validate({...annual,amount:1})).status,422)
+    const saved = await validate({...annual,client:{name:'Ne pas utiliser'},renewal:'1999-01-01'})
+    assert.equal(saved.status,200)
+    const doc = saved.json.proforma
+    assert.equal(doc.amount,200000)
+    assert.equal(doc.currency,'XOF')
+    assert.equal(doc.client.name,legal.companyName)
+    assert.equal(doc.client.ncc,legal.ncc)
+    assert.equal(doc.client.rccm,legal.rccm)
+    assert.equal(doc.start,doc.issuedAt.slice(0,10))
+    assert.equal(Number(doc.renewal.slice(0,4)),Number(doc.start.slice(0,4))+1)
+    assert.equal((await validate(annual)).status,409)
+    await callApp(app, 'PUT', '/api/enterprise/config', {cookie,body:{legal:{companyName:'Nouveau nom'}}})
+    assert.deepEqual((await clientDoc()).proforma,doc)
+    assert.equal((await clientDoc()).receipt,null)
+    const renewal = await validate({...annual,revision:saved.json.revision})
+    assert.equal(renewal.json.proforma.start,doc.renewal)
+    assert.notEqual(renewal.json.proforma.reference,doc.reference)
+    assert.equal(renewal.json.proforma.client.name,'Nouveau nom')
+  } finally { app.close() }
+})
+
+test('Les modèles de documents sont persistants, modifiables par les responsables et isolés par agence', async () => {
+  const dir = mkdtempSync(join(tmpdir(),'logis-documents-'))
+  const path = join(dir,'agency.sqlite')
+  let app = await application(path)
+  async function login(body) {
+    const result = await callApp(app, 'POST', '/api/auth/login', { body })
+    assert.equal(result.status, 200)
+    return extractCookie(result.headers)
+  }
+  async function saveModel(cookie, documentTemplates) {
+    return callApp(app, 'PUT', '/api/enterprise/config', { cookie, body: { documentTemplates } })
+  }
+  try {
+    const admin = await login({ login:'admin', code:'IMMO-DEMO-2026', password:'ImmoVia!2026' })
+    const first = await login({ login:'agence', code:'AGENCE-DEMO-2026', password:'EssaiAgence!2026' })
+    async function addUser(role, loginId) {
+      const body = { agencyId:2, login:loginId, name:'Équipe test', role, password:'DocumentSecure!2026' }
+      const created = await callApp(app,'POST','/api/admin/users',{cookie:admin,body})
+      assert.equal(created.status,200)
+      return login({login:loginId,code:created.json.code,password:body.password})
+    }
+    const second = await addUser('manager','resp.docs')
+    const agent = await addUser('agent','agent.docs')
+    assert.equal((await saveModel(agent,{leaseTitle:'Interdit'})).status,403)
+    assert.equal((await saveModel(first,{leaseTitle:'Bail A',showLogo:false})).status,200)
+    assert.equal((await saveModel(first,{depositTitle:'Caution A',receiptAccentColor:'red;'})).status,200)
+    assert.equal((await saveModel(second,{leaseTitle:'Bail B',advanceHeader:'En-tête B'})).status,200)
+    app.close()
+    app = await application(path)
+    const a = (await callApp(app,'GET','/api/state?photos=0',{cookie:first})).json.documentSettings
+    const b = (await callApp(app,'GET','/api/state?photos=0',{cookie:agent})).json.documentSettings
+    assert.equal(a.agencyId,1)
+    assert.equal(b.agencyId,2)
+    assert.equal(a.documentTemplates.leaseTitle,'Bail A')
+    assert.equal(a.documentTemplates.showLogo,false)
+    assert.equal(a.documentTemplates.depositTitle,'Caution A')
+    assert.equal(a.documentTemplates.receiptAccentColor,'#064E3B')
+    assert.equal(a.documentTemplates.advanceHeader,'')
+    assert.equal(b.documentTemplates.leaseTitle,'Bail B')
+    assert.equal(b.documentTemplates.advanceHeader,'En-tête B')
+    assert.notEqual(b.documentTemplates.depositTitle,'Caution A')
+  } finally {
+    app.close()
+    rmSync(dir,{recursive:true,force:true})
+  }
+})
+
+test('Pièces scannées · identité structurée, conservation, anonymisation et galerie de biens', async () => {
+  const app=await application(':memory:')
+  try {
+    const session=await callApp(app,'POST','/api/auth/login',{body:{login:'agence',password:'EssaiAgence!2026'}})
+    assert.equal(session.status,200)
+    const cookie=extractCookie(session.headers)
+    async function request(method,path,body,status=200){
+      const result=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(result.status,status,method+' '+path+' '+(result.json?.error||''))
+      return result.json
+    }
+    const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const identity={name:'Aya Konan',firstName:'Aya',lastName:'Konan',birthDate:'1993-02-06',birthPlace:'Bouaké',nationality:'Ivoirienne',idType:'CNI',idNumber:'CI2345',idFrontImage:image,idBackImage:image}
+    const contact=await request('POST','contacts',{...identity,role:'Locataire',phone:'0751234567'},201)
+    const changed=await request('PATCH','contacts/'+contact.id,{email:'aya@example.com'})
+    for(const [key,value] of Object.entries(identity))assert.equal(changed[key],value)
+    await request('PATCH','contacts/'+contact.id,{birthDate:'1997-02-31'},422)
+    await request('POST','rgpd/anonymize/'+contact.id,{})
+    const anonymous=await request('GET','contacts/'+contact.id)
+    for(const key of Object.keys(identity))assert.notEqual(anonymous[key],identity[key])
+    const attachments=[{category:'photo',image},{category:'document',image}]
+    const p=await request('POST','properties',{ownerId:27,name:'Galerie',rent:30000,address:'Rue du centre',city:'Bouaké',rooms:1,type:'Studio',attachments},201)
+    const slim=(await request('GET','state?photos=0')).properties.find(x=>x.id===p.id)
+    assert.equal(slim.attachmentCount,2)
+    assert.equal(slim.attachments,undefined)
+    await request('PATCH','properties/'+p.id,{rent:40000})
+    assert.deepEqual((await request('GET','properties/'+p.id)).attachments,attachments)
+    await request('PATCH','properties/'+p.id,{attachments:[{category:'id_card',image}],attachmentRevision:p.attachmentRevision},422)
+    await request('PATCH','properties/'+p.id,{attachments:[],attachmentRevision:p.attachmentRevision})
+    await request('PATCH','properties/'+p.id,{attachments,attachmentRevision:p.attachmentRevision},409)
+  } finally { app.close() }
+})
+
+test('Restrictions individuelles du compte, révocation de session et conservation des justificatifs', async () => {
+  const app=await application(':memory:')
+  try {
+    const login=async body=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login({login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
+    const request=(cookie,method,path,body)=>callApp(app,method,'/api/'+path,{cookie,body})
+    const overview=async()=>(await request(admin,'GET','admin/overview')).json
+    const before=await overview()
+    const manager=before.users.find(u=>u.login==='agence')
+    const path='admin/users/'+manager.id
+    const restrictions=['payments','expenses','payouts','lots','delete','scanner','exports']
+    const managerLogin=()=>login({login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'})
+    const initial=await managerLogin()
+    const pairing=await request(initial,'POST','scanner/sessions',{category:'id_card'})
+    assert.equal(pairing.status,201)
+    const image='data:image/png;base64,AAAA'
+    const contact=await request(admin,'POST','contacts',{name:'Test pièces',role:'Prospect',phone:'0123456789',idFrontImage:image})
+    assert.equal(contact.status,201)
+    const contactPath='contacts/'+contact.json.id
+    assert.equal((await request(initial,'GET',contactPath)).json.idFrontImage,image)
+    assert.equal((await request(initial,'PUT',path,{restrictions})).status,403)
+    assert.equal((await request(admin,'PUT',path,{restrictions:['inconnu']})).status,422)
+    assert.equal((await request(admin,'PUT','admin/users/'+before.users.find(u=>u.role==='superadmin').id,{restrictions})).status,409)
+    assert.equal((await request(admin,'PUT',path,{restrictions})).status,200)
+    assert.equal((await request(initial,'GET','state')).status,401)
+    assert.equal((await request('','GET','scanner/pair/'+pairing.json.token)).status,403)
+    const restricted=await managerLogin()
+    assert.deepEqual((await request(restricted,'GET','auth/me')).json.user.restrictions,restrictions)
+    const state=(await request(restricted,'GET','state')).json
+    assert.ok(state.payments.length)
+    assert.equal(state.contacts.find(c=>c.id===contact.json.id).idFrontImage,undefined)
+    assert.equal((await request(restricted,'GET',contactPath)).json.idFrontImage,undefined)
+    for(const resource of ['payments','payments/fifo','payouts','expenses','lots']) {
+      assert.equal((await request(restricted,'POST',resource,{})).status,403,resource)
+    }
+    for(const resource of ['backup/export','rgpd/export/'+contact.json.id,'rgpd/'+contactPath+'/export','scanner/config']) {
+      assert.equal((await request(restricted,'GET',resource)).status,403,resource)
+    }
+    assert.equal((await request(restricted,'DELETE',contactPath)).status,403)
+    assert.equal((await request(restricted,'PATCH',contactPath,{idFrontImage:''})).status,403)
+    const edit=await request(restricted,'PATCH',contactPath,{name:'Nouvelle identité'})
+    assert.equal(edit.status,200)
+    assert.equal(edit.json.idFrontImage,undefined)
+    assert.equal((await request(admin,'GET',contactPath)).json.idFrontImage,image)
+    assert.equal((await request(admin,'PUT',path,{restrictions:['readOnly']})).status,200)
+    const readOnly=await managerLogin()
+    assert.equal((await request(readOnly,'PATCH',contactPath,{name:'Interdit'})).status,403)
+    assert.equal((await request(readOnly,'GET','accounting')).status,200)
+    assert.equal((await request(admin,'PUT',path,{restrictions:[]})).status,200)
+    const restored=await managerLogin()
+    assert.equal((await request(restored,'DELETE',contactPath)).status,200)
+    assert.ok((await overview()).events.some(e=>e.target==='agence'&&e.action.includes('Restrictions du compte')))
+  } finally { app.close() }
 })

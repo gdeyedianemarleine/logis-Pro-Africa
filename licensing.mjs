@@ -49,7 +49,7 @@ export const EDITIONS = Object.freeze({
       androidApk: true,
       pwa: true,
       cloudSync: true,
-      mobileMoneyApi: true,
+      mobileMoneyApi: false,
       aiLevel: 'standard',
       externalApi: false,
       ownerPortal: true,
@@ -60,7 +60,7 @@ export const EDITIONS = Object.freeze({
   Business: Object.freeze({
     code: 'Business',
     name: 'Business',
-    tagline: 'Cabinet multi-agences, IA avancée & API Mobile Money',
+    tagline: 'Cabinet multi-agences et rapports avancés',
     recommendedPriceXof: 145000,
     limits: Object.freeze({
       maxUsers: 25,
@@ -74,7 +74,7 @@ export const EDITIONS = Object.freeze({
       androidApk: true,
       pwa: true,
       cloudSync: true,
-      mobileMoneyApi: true,
+      mobileMoneyApi: false,
       aiLevel: 'advanced',
       externalApi: true,
       ownerPortal: true,
@@ -99,7 +99,7 @@ export const EDITIONS = Object.freeze({
       androidApk: true,
       pwa: true,
       cloudSync: true,
-      mobileMoneyApi: true,
+      mobileMoneyApi: false,
       aiLevel: 'enterprise',
       externalApi: true,
       ownerPortal: true,
@@ -178,8 +178,15 @@ export const DEFAULT_ENTERPRISE_CONFIG = Object.freeze({
     leaseTitle: 'CONTRAT DE BAIL À USAGE D’HABITATION',
     leaseHeader: '',
     leaseClauses: '',
-    leaseFooter: 'Fait en deux exemplaires originaux pour valoir ce que de droit.',
-    receiptTitle: 'QUITTANCE & REÇU DE LOYER',
+    leaseFooter: '',
+    receiptTitle: 'QUITTANCE DE LOYER',
+    partialTitle: 'REÇU DE PAIEMENT PARTIEL',
+    commercialTitle: 'Contrat de bail à usage professionnel et commercial',
+    mandateTitle: 'Mandat de gestion locative',
+    depositTitle: 'Reçu de caution et avance sur loyers',
+    advanceTitle: 'Reçu d’avance sur loyer',
+    payoutTitle: 'Bordereau de reversement',
+    settlementTitle: 'Décompte de sortie',
     receiptHeader: '',
     receiptFooter: 'Cette quittance annule tous les reçus provisoires délivrés antérieurement pour la même période.',
     receiptAccentColor: '#064E3B',
@@ -671,13 +678,15 @@ export function sanitizeEnterpriseConfig(input = {}, current = DEFAULT_ENTERPRIS
       const iTpl = (input && typeof input.documentTemplates === 'object' && input.documentTemplates) || {}
       const cTpl = (current && typeof current.documentTemplates === 'object' && current.documentTemplates) || DEFAULT_ENTERPRISE_CONFIG.documentTemplates
       return {
-        leaseTitle: cleanStr(iTpl.leaseTitle, cTpl.leaseTitle ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.leaseTitle, 160),
-        leaseHeader: cleanStr(iTpl.leaseHeader, cTpl.leaseHeader ?? '', 600),
+        ...Object.fromEntries(['lease','commercial','mandate','receipt','partial','deposit','advance','payout','settlement']
+          .flatMap(kind => ['Title','Header','Footer'].map(suffix => {
+            const field = kind + suffix
+            const fallback = cTpl[field] ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates[field] ?? ''
+            return [field, cleanStr(iTpl[field], fallback, suffix === 'Title' ? 160 : 600)]
+          }))),
         leaseClauses: cleanStr(iTpl.leaseClauses, cTpl.leaseClauses ?? '', 6000),
-        leaseFooter: cleanStr(iTpl.leaseFooter, cTpl.leaseFooter ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.leaseFooter, 600),
-        receiptTitle: cleanStr(iTpl.receiptTitle, cTpl.receiptTitle ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.receiptTitle, 160),
-        receiptHeader: cleanStr(iTpl.receiptHeader, cTpl.receiptHeader ?? '', 600),
-        receiptFooter: cleanStr(iTpl.receiptFooter, cTpl.receiptFooter ?? DEFAULT_ENTERPRISE_CONFIG.documentTemplates.receiptFooter, 600),
+        commercialClauses: cleanStr(iTpl.commercialClauses, cTpl.commercialClauses ?? '', 6000),
+        mandateClauses: cleanStr(iTpl.mandateClauses, cTpl.mandateClauses ?? '', 6000),
         receiptAccentColor: cleanHexColor(iTpl.receiptAccentColor, cTpl.receiptAccentColor ?? '#064E3B'),
         showLogo: cleanBool(iTpl.showLogo, cTpl.showLogo ?? true),
         showStamp: cleanBool(iTpl.showStamp, cTpl.showStamp ?? true),

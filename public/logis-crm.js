@@ -170,6 +170,7 @@
       lastName: prefill.lastName || '',
       firstName: prefill.firstName || '',
       birthDate: prefill.birthDate || '',
+      birthPlace: prefill.birthPlace || '',
       // Step 2
       phone: prefill.phone || '',
       whatsapp: prefill.whatsapp || '',
@@ -259,6 +260,9 @@
       role: w.role || 'Locataire',
       phone
     }
+    for(const field of ['firstName','lastName','birthPlace']){
+      if(String(w[field]||'').trim())payload[field]=clip500(w[field])
+    }
     if (email) payload.email = clip500(email)
     if (address) payload.address = address
     if (identity) payload.identity = identity
@@ -309,6 +313,8 @@
       if (val('lastName') !== undefined) wiz.lastName = val('lastName')
       if (val('firstName') !== undefined) wiz.firstName = val('firstName')
       if (val('birthDate') !== undefined) wiz.birthDate = val('birthDate')
+      if (val('birthPlace') !== undefined) wiz.birthPlace = val('birthPlace')
+      if (val('nationality') !== undefined) wiz.nationality = val('nationality')
     } else if (wiz.step === 2) {
       if (val('phone') !== undefined) wiz.phone = val('phone')
       if (chk('sameWhatsapp') !== undefined) wiz.sameWhatsapp = chk('sameWhatsapp')
@@ -322,6 +328,7 @@
     } else if (wiz.step === 4) {
       if (val('idType') !== undefined) wiz.idType = val('idType')
       if (val('idNumber') !== undefined) wiz.idNumber = val('idNumber')
+      if (val('idExpiry') !== undefined) wiz.idExpiry = val('idExpiry')
     } else if (wiz.step === 5) {
       if (val('guarantorName') !== undefined) wiz.guarantorName = val('guarantorName')
       if (val('guarantorPhone') !== undefined) wiz.guarantorPhone = val('guarantorPhone')
@@ -421,10 +428,11 @@
     if (w.step === 1) {
       const isSoc = w.civilite === 'Société'
       stepBody = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35)">
+        ${allows('scanner')?`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35)">
           <div style="font-size:12.5px"><b>Scan rapide CNI / Passeport</b><br><span style="color:var(--logis-muted)">Pré-remplissez automatiquement via smartphone Android/iOS, caméra ou MRZ</span></div>
           <button type="button" class="btn primary" id="wizScanIdBtn" style="min-height:36px;padding:6px 12px">${icon('camera', 15)} Scanner une pièce</button>
         </div>
+`:''}
         <div class="lp-grid-3">
           <label>Type de client *
             <select name="role">
@@ -447,6 +455,10 @@
           <label>${isSoc ? 'Représentant légal (optionnel)' : 'Prénom(s) *'}
             <input name="firstName" ${isSoc ? '' : 'required'} placeholder="${isSoc ? 'Ex : Jean-Marc Touré' : 'Ex : Aya Nadège'}" value="${esc(w.firstName)}">
           </label>
+        </div>
+        <div class="lp-grid-2">
+          <label>Lieu de naissance<input name="birthPlace" value="${esc(w.birthPlace)}"></label>
+          <label>Nationalité<input name="nationality" maxlength="80" value="${esc(w.nationality)}"></label>
         </div>
         <div id="wizDupSlot">${renderDuplicateAlert(dupMatches)}</div>
       `
@@ -501,6 +513,11 @@
             <input name="idNumber" placeholder="Ex : CI001234567" value="${esc(w.idNumber)}">
           </label>
         </div>
+        <label>Date d’expiration<input type="date" name="idExpiry" value="${esc(w.idExpiry)}"></label>
+        <div class="lp-grid-2">${['idFrontImage','idBackImage'].map((key,i)=>
+          allows('scanner')&&/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w[key])?
+            `<div><img src="${esc(w[key])}" alt="${i?'Verso':'Recto'}" style="width:100%;max-height:200px;object-fit:contain">
+            <button type="button" class="btn" data-remove="${key}">Retirer le ${i?'verso':'recto'}</button></div>`:'').join('')}</div>
         <small style="color:var(--logis-muted)">Ces références apparaîtront sur la fiche client et les contrats de bail générés.</small>
       `
     } else if (w.step === 5) {
@@ -509,10 +526,10 @@
           <div class="lp-grid-2">
             <label>Canal de reversement privilégié
               <select name="payoutMethod">
-                ${['Virement', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Chèque', 'Espèces'].map(m => `<option value="${m}" ${w.payoutMethod === m ? 'selected' : ''}>${m}</option>`).join('')}
+                ${['Virement', 'Chèque', 'Espèces'].map(m => `<option value="${m}" ${w.payoutMethod === m ? 'selected' : ''}>${m}</option>`).join('')}
               </select>
             </label>
-            <label>IBAN / RIB ou Numéro Mobile Money
+            <label>IBAN / RIB
               <input name="payoutAccount" placeholder="Ex : CI93 CI00... ou +225 07..." value="${esc(w.payoutAccount)}">
             </label>
           </div>
@@ -562,6 +579,8 @@
           </div>
           <div class="lp-sim-row"><span>Type de client</span><strong>${esc(payload.role)}</strong></div>
           <div class="lp-sim-row"><span>Nom complet</span><strong>${esc(payload.name)}</strong></div>
+          ${w.birthPlace?`<div class="lp-sim-row"><span>Lieu de naissance</span><span>${esc(w.birthPlace)}</span></div>`:''}
+          ${w.nationality?`<div class="lp-sim-row"><span>Nationalité</span><span>${esc(w.nationality)}</span></div>`:''}
           ${w.birthDate ? `<div class="lp-sim-row"><span>Date de naissance</span><span>${fmtDate(w.birthDate)}</span></div>` : ''}
 
           <div class="lp-sim-row" style="border-top:1px dashed var(--logis-border);padding-top:8px">
@@ -621,6 +640,12 @@
 
     const form = box.querySelector('#tenantWizardForm')
 
+    form.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{
+      syncWizardInputsFromDom(form)
+      wiz[button.dataset.remove]=''
+      renderWizardModal()
+    })
+
     // Step indicator jumps
     box.querySelectorAll('.wiz-step-btn, .wiz-jump-btn').forEach(btn => {
       btn.onclick = () => {
@@ -643,6 +668,7 @@
           openIdScannerModal({
             category: 'id_card',
             title: 'Scanner une carte d’identité — Pré-remplissage client',
+            onCancel:()=>{wiz=savedState;renderWizardModal()},
             onExtracted: (fields, frontImg, backImg) => {
               wiz = {
                 ...savedState,
@@ -650,6 +676,7 @@
                 lastName: fields.lastName || savedState.lastName,
                 firstName: fields.firstName || savedState.firstName,
                 birthDate: fields.birthDate || savedState.birthDate,
+                birthPlace: fields.birthPlace || savedState.birthPlace,
                 idType: fields.idType || savedState.idType,
                 idNumber: fields.idNumber || savedState.idNumber,
                 idExpiry: fields.expiryDate || fields.idExpiry || savedState.idExpiry,
@@ -757,7 +784,8 @@
       renderWizardModal()
       try {
         const payload = buildTenantPayload(wiz)
-        const created = await save('contacts', payload)
+        const created = await saveOrQueue('contacts',payload,null,'Client · '+payload.name)
+        if(!created){wiz.saving=false;return closeModal()}
         wiz.saving = false
         wiz.createdContact = created || { id: 0, ...payload }
         toast(`Client (${payload.role}) créé avec succès`)
@@ -771,7 +799,7 @@
   }
 
   window.openClientWizard = (prefill = {}) => {
-    if (!canWrite()) return toast('Droits insuffisants pour créer un client.', 'error')
+    if (!canWrite('contacts')) return toast('Droits insuffisants pour créer un client.', 'error')
     wiz = createEmptyWizard(prefill)
     renderWizardModal()
   }
@@ -851,7 +879,7 @@
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                     ${canConvert ? `<button type="button" class="btn primary" style="min-height:32px;padding:4px 10px;font-size:12px" title="Convertir en locataire" onclick="convertProspectToTenant(${p.id})">${icon('check', 14)} Convertir</button>` : ''}
                     ${canWrite() ? `<button type="button" class="icon-btn" title="Modifier" onclick="openProspectForm(${p.id})">${icon('edit', 16)}</button>` : ''}
-                    ${canDelete() ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteProspect(${p.id})">${icon('trash', 16)}</button>` : ''}
+                    ${canDelete('prospects') ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteProspect(${p.id})">${icon('trash', 16)}</button>` : ''}
                   </div>
                 </td>
               </tr>`
@@ -890,7 +918,7 @@
                     ${p.notes ? `<div style="font-size:12px;color:var(--logis-muted)">${esc(p.notes.slice(0, 80))}${p.notes.length > 80 ? '…' : ''}</div>` : ''}
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">
                       ${canConvert ? `<button type="button" class="btn primary" style="min-height:30px;padding:3px 9px;font-size:11.5px" onclick="convertProspectToTenant(${p.id})">${icon('check', 13)} Convertir en locataire</button>` : ''}
-                      ${canDelete() ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteProspect(${p.id})">${icon('trash', 14)}</button>` : ''}
+                      ${canDelete('prospects') ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteProspect(${p.id})">${icon('trash', 14)}</button>` : ''}
                     </div>
                   </div>
                 `
@@ -1072,7 +1100,7 @@
       const submitBtn = form.querySelector('[type="submit"]')
       submitBtn.disabled = true
       try {
-        await save('prospects', payload, id || null)
+        if(!await saveOrQueue('prospects',payload,id,'Prospect · '+payload.name))return closeModal()
         closeModal()
         toast(current ? 'Prospect mis à jour' : 'Prospect enregistré')
       } catch (err) {
@@ -1160,7 +1188,7 @@
   }
 
   window.deleteProspect = async id => {
-    if (!canDelete()) return toast('Droits insuffisants.', 'error')
+    if (!canDelete('prospects')) return toast('Droits insuffisants.', 'error')
     const p = ((state && state.prospects) || []).find(x => x.id === id)
     if (!p) return
     if (!confirm(`Supprimer le prospect « ${p.name} » ?`)) return
