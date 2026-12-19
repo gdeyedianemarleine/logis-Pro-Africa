@@ -69,7 +69,14 @@ try{
       const persisted=after.caseFiles.find(r=>r.id===row.id)
       assert.equal(persisted.originEx,e.id)
       assert.equal(persisted.stage,'approved')
-      assert.equal(persisted.revision,2)
+      // Pour l’annonce du lot déjà vendu, le visa déclenche le retrait obligatoire.
+      const revision=e.id==='EX290'?3:2
+      assert.equal(persisted.revision,revision)
+      if(e.id==='EX290'){
+        assert.equal(persisted.withdrawalRequired.kind,'caseFiles')
+        assert.equal(persisted.withdrawalRequired.id,row.id)
+        assert.ok(Number.isFinite(Date.parse(persisted.withdrawalRequired.stamp)))
+      }
       assert.deepEqual(persisted.details,row.details)
       assert.deepEqual(persisted.metrics,approved.metrics)
       if(ui)assert.deepEqual(await ui.read(row),persisted)
@@ -77,10 +84,10 @@ try{
       if(applying){
         const path='case-applications/'+row.id
         const before=await post('state?photos=0')
-        const {preview}=await post(path,{action:'preview',expectedRevision:2})
+        const {preview}=await post(path,{action:'preview',expectedRevision:revision})
         const unchanged=await post('state?photos=0')
         for(const key of ['lots','caseFiles','contacts','properties','tickets','payments'])assert.deepEqual(unchanged[key],before[key])
-        const request={action:'apply',expectedRevision:2,confirmation:String(row.id),token:preview.token}
+        const request={action:'apply',expectedRevision:revision,confirmation:String(row.id),token:preview.token}
         await post(path,{...request,confirmation:''},'POST',422)
         await post(path,{...request,expectedRevision:1},'POST',409)
         await post(path,{...request,token:'expired'},'POST',409)
@@ -91,12 +98,12 @@ try{
         app.close();app=null;app=await application(db)
         const latest=await post('state?photos=0')
         const file=latest.caseFiles.find(r=>r.id===row.id)
-        assert.equal(file.revision,3)
+        assert.equal(file.revision,revision+1)
         assert.deepEqual(file.application,applied.application)
         if(ui)assert.deepEqual(await ui.read(file),file)
         await (await import('./assert-'+group+'.mjs')).verify(file,latest,before)
         Object.assign(result,{applied:true,outcome:preview.result,changes:preview.changes})
-        const close={action:'close',confirmation:String(row.id),expectedRevision:3,note:'Référence du suivi'}
+        const close={action:'close',confirmation:String(row.id),expectedRevision:revision+1,note:'Référence du suivi'}
         await post(path,{...close,note:''},'POST',422)
         assert.equal((await post(path,close)).application.closed.note,close.note)
         assert.ok((await post(path,close)).replay)
@@ -106,7 +113,7 @@ try{
         await input.after?.()
         result.executed=true
       }
-      Object.assign(result,{ok:true,browser:!!ui,metrics:persisted.metrics,revision:applying?3:persisted.revision})
+      Object.assign(result,{ok:true,browser:!!ui,metrics:persisted.metrics,revision:applying?revision+1:revision})
     }catch(error){result.error=error.message;process.exitCode=1}
     finally{await input?.cleanup?.();app?.close();app=null}
     results.push(result)

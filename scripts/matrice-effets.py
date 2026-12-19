@@ -25,7 +25,7 @@ def gather(folder):
         for obj in json.loads((proof/folder/(group+'.json')).read_text()):
             code=obj['id']
             assert code not in evidence and code in expected,code
-            assert obj['ok'] and obj['applied'] and obj['revision']==3 and obj['browser']==(folder=='web'),code
+            assert obj['ok'] and obj['applied'] and obj['revision']==(4 if code=='EX290' else 3) and obj['browser']==(folder=='web'),code
             evidence[code]=(group,obj)
     assert set(evidence)==expected
     return evidence

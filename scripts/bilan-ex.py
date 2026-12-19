@@ -144,10 +144,10 @@ for e in catalog:
     tests=[]
     if k in forms:
         item,source=forms[k]
-        assert item['ok'] and item['browser'] and item['revision']==2 and item['caseType']==e['caseType'],k
+        assert item['ok'] and item['browser'] and item['revision']==(3 if k=='EX290' else 2) and item['caseType']==e['caseType'],k
         scope='Contrôle avec visa'
         action='Tableau de bord → '+e['caseType']+' → soumission → auto-visa refusé → second compte → rejeu refusé → redémarrage → réouverture'
-        observed=' · '.join(str(a)+' = '+str(b) for a,b in item['metrics'].items()) or 'Révision 2 relue avec les détails enregistrés'
+        observed=' · '.join(str(a)+' = '+str(b) for a,b in item['metrics'].items()) or f"Révision {item['revision']} relue avec les détails enregistrés"
         tests.append(source+' · '+k)
         if k in effects:
             scope='Opération exécutée'

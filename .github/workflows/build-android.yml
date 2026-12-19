@@ -54,6 +54,7 @@ jobs:
           test -x "$CHROMIUM_PATH"
           export GEO_BROWSER=1
           npm test
+          NODE_ENV=test EX_APPLY=1 node scripts/verify-ex.mjs sales EX290
 
       - name: Build Android package
         # La version candidate ne crée ni tag ni publication.
@@ -136,7 +137,7 @@ jobs:
       - name: Contrôler les sources, l’identité et les variantes
         run: |
           set -euo pipefail
-          test "$(git ls-files -s -- mobile public scripts | sha256sum | cut -d' ' -f1)" = 9578f6087cf0b833cd4906dfb21d38e2671953a0c27022bdb98e99f246debdb8
+          test "$(git ls-files -s -- mobile public scripts | sha256sum | cut -d' ' -f1)" = e3b5362f599bbf6d60b427b76eecef2f3eca3ace414f1f2061734c9d325cfbe8
           test "$(cat scripts/build_android_signer.sha256)" = 146d325562d71ee1e27565395d41ef08bc01764a22b0b1ecc42c4c1c85b75a37
           apk=dist/android/logis-pro-africa-release-unsigned.apk
           aab=dist/android/logis-pro-africa-release.aab
