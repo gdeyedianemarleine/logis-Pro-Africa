@@ -25,7 +25,13 @@ trap report EXIT
 ./gradlew -PdirectApk :app:assembleDebugAndroidTest 2>&1 | tee "$logs/build.log"
 phase="installation du système"
 sdkmanager "emulator" "$image"
-echo no | avdmanager create avd -n logis -k "$image" -d pixel_5
+# Les versions récentes d’avdmanager et de l’émulateur utilisent des répertoires par défaut différents.
+export ANDROID_AVD_HOME="$logs/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd -n logis -k "$image" -p "$ANDROID_AVD_HOME/logis.avd" -d pixel_5
+test -s "$ANDROID_AVD_HOME/logis.avd/config.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s/logis.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/logis.ini"
+emulator -list-avds | grep -x logis
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 phase="démarrage de la machine virtuelle"
 adb start-server
