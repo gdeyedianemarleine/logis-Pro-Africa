@@ -191,7 +191,10 @@
       return {line,row,errors}
     })
     const invalid=entries.filter(e=>e.errors.length).length
-    return {entries,invalid,rows:invalid?[]:entries.map(e=>e.row),remaining:left/100}
+    const rows=invalid?[]:entries.map(e=>e.row)
+    const payload=JSON.stringify({rows,batchId:'0'.repeat(36)})
+    if(new TextEncoder().encode(payload).length>128*1024)fail('Import supérieur à 128 Ko. Répartissez les lots entre plusieurs fichiers.')
+    return {entries,invalid,rows,remaining:left/100}
   }
   globalThis.logisLotImport=Object.freeze({csv,read,preview,template})
 
@@ -279,7 +282,10 @@
         if(box.isConnected)closeModal()
         toast(response.count+' lot(s) importés.')
       }catch(e){
-        get('notice').textContent=e.message
+        get('notice').textContent=e.message.replace(/^Ligne (\d+) · /, (prefix,index)=>{
+          const source=result?.entries[Number(index)-2]
+          return source?'Ligne '+source.line+' · ':prefix
+        })
       }finally{
         pending=false;get('source').disabled=get('project').disabled=false;draw()
       }

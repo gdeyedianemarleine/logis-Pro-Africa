@@ -52,3 +52,7 @@ test('EX243 · limites du lot et formats refusés avant toute écriture',async()
   await assert.rejects(read(new File(['abc'],'abc.xls')),/Formats/)
   await assert.rejects(read(new File(['abc'],'abc.xlsx')),/XLSX/)
 })
+test('EX243 · contrôle du poids de la requête UTF-8 avant envoi',()=>{
+  const rows=Array.from({length:200},(_,i)=>'A;'+i+';1;100;;;'+ 'é'.repeat(400))
+  assert.throws(()=>inspect(rows.join('\n')),/128 Ko/)
+})

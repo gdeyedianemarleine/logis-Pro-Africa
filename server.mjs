@@ -1388,6 +1388,7 @@ async function respond(req,res){
         check(can('contacts','read',user),'Droits insuffisants.',403)
         const images=store.scanImages(rest[0])
         check(images,'Scan introuvable.',404)
+        store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','scanner_scans',?,?)").run(String(Number(rest[0])),user.login)
         return json(images)
       }
       if(method==='GET' && !rest.length){
