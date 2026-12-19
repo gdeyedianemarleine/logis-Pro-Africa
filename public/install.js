@@ -96,45 +96,85 @@
   }
   offer()
 
-  // Une actualisation demandée par la personne peut démarrer sur le cache précédent.
-  // Seule cette navigation, encore vierge de toute saisie, peut être reprise une fois.
+  // Ne jamais remplacer une page où la personne a commencé à travailler.
+  // Le nouveau cache est déjà prêt pour la prochaine ouverture de tous les onglets.
   const freshReload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload'
-  let edited=false,restarted=false
-  for(const name of ['input','change','submit','pointerdown','keydown'])
-    document.addEventListener(name,event=>{if(event.isTrusted)edited=true},true)
-  function activate(){
-    const withinStart=performance.now()<45000
-    if(!freshReload||!withinStart||edited||restarted||document.hidden||
-      document.querySelector('dialog[open], form :focus, [contenteditable]:focus')||
-      typeof writing!=='undefined'&&writing){
-      if(typeof toast==='function')toast('Mise à jour prête. Enregistrez votre travail avant d’actualiser.')
-      return
+  let restarted=false,checking=false,ready=false
+  // Les saisies suivent leurs champs. Une connexion terminée, une modale fermée
+  // ou une page remplacée ne bloquent pas la prochaine actualisation de l’accueil.
+  const edited=new WeakSet()
+  for(const name of ['input','change','submit','paste','drop','compositionstart'])
+    document.addEventListener(name,event=>{
+      if(event.target instanceof Element)edited.add(event.target)
+    },true)
+  function canRefresh(){
+    const start=freshReload&&performance.now()<45000
+    const signedIn=typeof sessionUser!=='undefined'&&!!sessionUser
+    const home=signedIn&&typeof page!=='undefined'&&['dashboard','platform'].includes(page)
+    const login=!signedIn&&document.querySelector('#signIn')
+    if(!start&&!home&&!login)return false
+    if(restarted||document.hidden||navigator.onLine===false||
+      typeof writing!=='undefined'&&writing||
+      document.querySelector('dialog[open], [contenteditable]:focus, input:focus, textarea:focus, select:focus'))return false
+    // Même les remplissages automatiques ou par script sans événement de saisie.
+    for(const field of document.querySelectorAll('form, [contenteditable], input:not([type=hidden]), textarea, select')){
+      if(field.disabled||field.closest('dialog:not([open])')||signedIn&&field.closest('#login'))continue
+      if(edited.has(field))return false
+      if(field.tagName==='SELECT'){
+        if([...field.options].some(o=>o.defaultSelected&&!o.selected))return false
+      }else if(['checkbox','radio'].includes(field.type)){
+        if(field.checked!==field.defaultChecked)return false
+      }else if(field.value!==field.defaultValue)return false
     }
+    return true
+  }
+  async function activate(){
+    const notify=()=>{
+      ready=true
+      if(typeof toast==='function')toast('Mise à jour prête. Enregistrez votre travail avant d’actualiser.')
+    }
+    if(!canRefresh())return notify()
     try{
+      if(typeof sessionUser!=='undefined'&&sessionUser&&window.logisOffline?.listOutbox){
+        const queue=await window.logisOffline.listOutbox()
+        if(queue.some(item=>item.status!=='synced')||!canRefresh())return notify()
+      }
       const key='logis_pwa_refresh_at'
-      if(Date.now()-Number(sessionStorage.getItem(key))<5000)return
+      if(Date.now()-Number(sessionStorage.getItem(key))<5000)return notify()
       sessionStorage.setItem(key,String(Date.now()))
       restarted=true
       location.reload()
-    }catch{ /* Le prochain chargement utilisera déjà les nouveaux fichiers. */ }
+    }catch{notify()}
   }
   async function check(force=false){
-    if(!registration||navigator.onLine===false||!force&&Date.now()-lastCheck<60000)return
+    if(!registration||checking||registration.installing||navigator.onLine===false||
+      document.hidden||!force&&Date.now()-lastCheck<10000)return
+    checking=true
     lastCheck=Date.now()
-    try{await registration.update()}catch{}
+    try{await registration.update()}catch{}finally{checking=false}
   }
   async function prepare(){
     if(native||!window.isSecureContext)return
     try{
       const workers=navigator.serviceWorker
       if(!workers?.register)return
-      const active=workers.controller
-      if(active)workers.addEventListener('controllerchange',activate)
+      // La première prise de contrôle prépare le hors-ligne, ce n’est pas une mise à jour.
+      let previous=workers.controller
+      workers.addEventListener('controllerchange',()=>{
+        const next=workers.controller
+        if(previous&&next&&next!==previous)activate()
+        previous=next
+      })
       registration=await workers.register('/sw.js',{updateViaCache:'none'})
-      if(active)check(true)
+      if(previous)check(true)
+      window.addEventListener('hashchange',()=>{
+        if(ready)setTimeout(()=>{if(canRefresh())activate()},1000)
+      })
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
+      window.addEventListener('focus',()=>check())
+      window.addEventListener('pageshow',e=>{if(e.persisted)check(true)})
       window.addEventListener('online',()=>check(true))
-      setInterval(()=>{if(!document.hidden)check()},30*60*1000)
+      setInterval(()=>check(),60000)
     }catch{
       // Le stockage privé ou désactivé n’empêche jamais la connexion en ligne.
     }

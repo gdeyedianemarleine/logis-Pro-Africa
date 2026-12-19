@@ -2,7 +2,8 @@
 // Les équipements et les pièces de service ne comptent pas comme pièces principales.
 ;(() => {
   const types=['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble','Villa duplex','Villa triplex','Duplex','Triplex']
-  const residential=types.filter(x=>!['Commerce','Immeuble'].includes(x))
+  // Même classification que les contrats et le simulateur des frais d’entrée.
+  const residential=types.filter(x=>x!=='Commerce')
   const labels={
     rooms:'Pièces principales',salons:'Salons',bedrooms:'Chambres',kitchens:'Cuisines',bathrooms:'Douches / salles d’eau',
     toilets:'WC séparés',terraces:'Terrasses',frontYards:'Cours avant',backYards:'Cours arrière',garages:'Garages',gardens:'Jardins',pools:'Piscines'

@@ -27,15 +27,27 @@
   const fold=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase()
   function holds(lot,files=[],date){
     const issues=[],origins=[]
+    if(lot.status==='Inactif')issues.push('Lot inactif après division. Sélectionnez un lot enfant.')
     for(const c of files||[]){
       if(c.stage==='archived'||!c.details)continue
       const d=c.details
       if(c.caseType==='landOrigin'&&d.cadastre&&d.commune&&d.seller)origins.push(c)
       if(c.linkedId===lot.developmentId&&c.caseType==='landPlan'&&d.dispute==='Oui'&&
         d.phase&&fold(d.phase)===fold(lot.phaseCode))issues.push('Litige sur la tranche '+lot.phaseCode+'.')
+      // Un gel manuel peut être levé indépendamment du dossier de contestation.
+      // Chaque périmètre reste opposable à la commercialisation jusqu’à sa clôture.
+      if(c.caseType==='landDispute'&&c.linkedId===lot.developmentId&&['review','approved'].includes(c.stage)
+        &&String(d.ids||'').split(';').map(fold).some(id=>/^\d+$/.test(id)&&Number(id)===lot.id))
+        issues.push('Lot situé dans un périmètre contesté. Vérifiez les dossiers de litige ouverts.')
       if(c.linkedId!==lot.id)continue
-      if(c.caseType==='urbanCheck'&&d.blocks&&d.block&&!d.blocks.split(';').map(fold).includes(fold(d.block)))
-        issues.push('Îlot absent du périmètre approuvé.')
+      if(c.caseType==='urbanCheck'){
+        const presented=fold(d.block),actual=fold(lot.blockCode)
+        const allowed=String(d.blocks||'').split(';').map(fold)
+        if(d.blocks&&[presented,actual].some(code=>code&&!allowed.includes(code)))
+          issues.push('Îlot absent du périmètre approuvé.')
+        else if(presented&&actual&&presented!==actual)issues.push('Îlot présenté différent de la fiche du lot.')
+        if(d.lot&&fold(d.lot)!==fold(lot.number))issues.push('Numéro du lot différent de celui de l’ADU.')
+      }
       // La division ou la vente ferait disparaître le lot promis, même avant la date d’effet.
       if(c.caseType==='lotEligibility'&&c.stage==='approved'&&['Partenaire','Compensation'].includes(d.allocation)&&(!d.end||d.end>=date))
         issues.push('Affectation réservée · '+d.allocation+(d.start>date?' à compter du '+d.start:'')+'.')

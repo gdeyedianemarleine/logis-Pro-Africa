@@ -12,6 +12,9 @@
   const area=n=>fmt(n)+' m²', money=n=>fmt(Math.round(n))+' FCFA'
   const related=(ctx,type)=> (ctx.state.caseFiles||[]).filter(c=>c.caseType===type && c.stage!=='archived' && c.id!==ctx.id && c.details)
   const lots=ctx=>(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id&&l.status!=='Inactif')
+  // Une promesse en cours de visa bloque aussi les lots secondaires d’un regroupement.
+  const reworkBlocked=(lot,files,today)=>globalThis.logisOptionLock?.(lot,files,today).length||
+    files.some(c=>c.caseType==='deedClosing'&&c.linkedId===lot.id&&['review','approved'].includes(c.stage))
   const definition=(module,id,title,link,fields,check)=>({module,id,title,link,fields,evaluate(d,ctx){
     for(const [key,label,type] of fields)if(['number','decimal'].includes(type)&&d[key]!=null&&
       (!(d[key]>=0)||d[key]>Number.MAX_SAFE_INTEGER||type==='number'&&!Number.isInteger(d[key])))
@@ -399,7 +402,7 @@
         if(!row||source.some(l=>l.id===row.id))errors.push('Lot absent du lotissement ou répété · '+number)
         else source.push(row)
       }
-      if(d.promise==='Oui'||source.some(l=>l.status!=='Disponible'||l.freeze||globalThis.logisOptionLock?.(l,ctx.state.caseFiles,ctx.today).length))errors.push('Opération interdite sur un lot engagé.')
+      if(d.promise==='Oui'||source.some(l=>l.status!=='Disponible'||l.freeze||reworkBlocked(l,ctx.state.caseFiles||[],ctx.today)))errors.push('Opération interdite sur un lot engagé.')
       const values=names(d.output).map(s=>/^\d+(?:[.,]\d{1,2})?$/.test(s)?Number(s.replace(',','.')):NaN)
       if(values.some(n=>!(n>0)))return {errors:[...errors,'Surface de sortie invalide.'],metrics:{}}
       if(d.action==='Division'?(numbers.length||values.length<2):(!numbers.length||values.length!==1))errors.push('Nombre de lots incompatible avec cette opération.')
@@ -565,7 +568,7 @@
       if(d.change==='Projet de division'){
         if(!lot.usageType||lot.usageType==='Compensation')errors.push('Vérifiez l’affectation du parent. Une compensation ne peut être divisée ici.')
         const files=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id)
-        if(globalThis.logisOptionLock?.(lot,files,ctx.today).length||files.some(c=>c.caseType==='deedClosing'&&c.linkedId===lot.id&&['review','approved'].includes(c.stage)))
+        if(reworkBlocked(lot,files,ctx.today))
           errors.push('Une option, une promesse ou un blocage actif interdit la division.')
         let sum=0
         for(const entry of (d.children||'').split(';')){

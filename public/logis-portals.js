@@ -499,15 +499,15 @@
         <section class="lp-card">
           <div class="lp-toolbar">
             <div>
-              <h3 style="margin:0">${icon('receipt', 16)} Quittances récentes</h3>
+              <h3 style="margin:0">${icon('receipt', 16)} Justificatifs récents</h3>
               <small style="color:var(--logis-muted)">Téléchargement et impression en 1 clic</small>
             </div>
-            <span class="lp-pill info">${tenantPayments.length} reçu(s)</span>
+            <span class="lp-pill info">${tenantPayments.length} justificatif(s)</span>
           </div>
           <div class="lp-table-wrap">
             <table class="lp-table">
               <thead>
-                <tr><th>Reçu / Période</th><th>Date & Mode</th><th>Montant</th><th></th></tr>
+                <tr><th>Référence / Période</th><th>Date & Mode</th><th>Montant</th><th></th></tr>
               </thead>
               <tbody>
                 ${tenantPayments.slice(0, 12).map(p => `
@@ -516,10 +516,10 @@
                     <td>${safeDate(p.date)}<small style="display:block;color:var(--logis-muted)">${esc(p.method || '—')}</small></td>
                     <td><b>${money(p.amount || 0)}</b></td>
                     <td style="text-align:right">
-                      <button type="button" class="btn" style="min-height:32px;padding:4px 10px" data-receipt-id="${p.id}">${icon('receipt', 14)} Quittance</button>
+                      <button type="button" class="btn" style="min-height:32px;padding:4px 10px" data-receipt-id="${p.id}">${icon('receipt', 14)} Justificatif</button>
                     </td>
                   </tr>
-                `).join('') || '<tr><td colspan="4" style="text-align:center;padding:22px;color:var(--logis-muted)">Aucune quittance enregistrée pour ce locataire.</td></tr>'}
+                `).join('') || '<tr><td colspan="4" style="text-align:center;padding:22px;color:var(--logis-muted)">Aucun justificatif enregistré pour ce locataire.</td></tr>'}
               </tbody>
             </table>
           </div>

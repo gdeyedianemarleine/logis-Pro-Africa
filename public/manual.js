@@ -3,7 +3,7 @@
   const chapters = [
     ['Prise en main', 'Retrouvez vos outils et choisissez le bon espace.', [
       ['dashboard','Commencer sa journée','Vérifiez le nom de l’agence et la période du tableau de bord. Sélectionnez un mois pour suivre son activité. Sur téléphone, ouvrez Menu pour changer de rubrique. Sur ordinateur, Ctrl + K lance la recherche générale.'],
-      ['dashboard','Organiser ses favoris','Ouvrez Mes raccourcis puis Personnaliser. Choisissez les rubriques que vous utilisez le plus et vérifiez les raccourcis affichés. Un favori ouvre un écran avec les permissions de votre compte.'],
+      ['dashboard','Organiser ses favoris','Ouvrez Mes raccourcis puis Personnaliser. Choisissez la couleur de votre espace, la densité des tableaux sur ordinateur et les animations. Enregistrez pour conserver vos choix sur cet appareil. Choisissez les rubriques que vous utilisez le plus et vérifiez les raccourcis affichés. Un favori ouvre un écran avec les permissions de votre compte.'],
       ['dashboard','Apprendre par la vidéo ou la voix','Ouvrez Démonstration vidéo pour suivre le parcours guidé. Dans Assistant vocal, écrivez « Ouvre les clients » ou choisissez Dicter, puis Comprendre. Vérifiez la proposition avant de confirmer. La transcription en ligne peut transmettre votre voix au service vocal. Évitez toute donnée confidentielle.'],
       ['dashboard','Travailler à plusieurs','Utilisez votre propre compte. Un lecteur consulte les données. Les actions dépendent du métier, du service souscrit et des restrictions du compte. Si un bouton manque, faites vérifier ces trois éléments par le responsable. Déconnectez-vous avant de quitter un poste partagé.'],
       ['settings','Préparer les documents','Dans Paramètres, vérifiez la raison sociale et le téléphone de l’agence avant le premier reçu. Contrôlez le logo et les mentions du document à l’aperçu avant de remettre un exemplaire au client.','agency'],
@@ -85,7 +85,7 @@
     box.setAttribute('aria-labelledby','lpManualTitle')
     box.innerHTML=`
       <div class="lm-head">
-        <div class="lm-line"><div><small>LOGIS PRO AFRICA · 3.0.11 · ${roleTitle()}</small><h2 id="lpManualTitle">Manuel de prise en main</h2></div>
+        <div class="lm-line"><div><small>LOGIS PRO AFRICA · 3.0.12 · ${roleTitle()}</small><h2 id="lpManualTitle">Manuel de prise en main</h2></div>
         <button type="button" data-close aria-label="Fermer le manuel">✕</button></div>
         <div class="lm-filter"><input type="search" aria-label="Rechercher dans le manuel" placeholder="Rechercher dans le manuel…">
         <select aria-label="Thème du manuel"><option value="">Tous les thèmes</option>${themes.map(t=>`<option value="${t.i}">${t.name}</option>`).join('')}</select></div>
@@ -115,7 +115,7 @@
         if(!cards.length)return ''
         count+=cards.length
         return `<section class="lm-chapter">
-          <div class="lm-label">LOGIS PRO AFRICA · Manuel 3.0.11 · ${String(i+1).padStart(2,'0')}</div>
+          <div class="lm-label">LOGIS PRO AFRICA · Manuel 3.0.12 · ${String(i+1).padStart(2,'0')}</div>
           <h3>${name}</h3><p>${desc}</p>
           ${cards.map(([key,title,text,write])=>`<article>
           <div class="lm-label">${nav[key][0]}${write&&!canWrite(write)?' · Consultation':''}</div>

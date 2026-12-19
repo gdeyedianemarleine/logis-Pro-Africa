@@ -143,3 +143,49 @@ test('Publications séparées : chaque client récupère sa dernière version st
   assert.equal(windows.latestVersion, '3.1.7')
   assert.equal(windows.assets.windowsSetup.sha256, 'a'.repeat(64))
 })
+
+test('Détection native partagée, revalidation ETag et installation sans cache',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,0,1)})
+  const events=[]
+  let latest='v8.1.0'
+  const fetcher=async(url,{headers})=>{
+    events.push({url,etag:headers['If-None-Match']})
+    if(headers['If-None-Match']===latest)return new Response(null,{status:304})
+    return Response.json([{tag_name:latest,assets:[
+      {name:'logis-pro-africa-release.apk',digest:'sha256:'+'f'.repeat(64)},
+      {name:'LogisProAfrica_Setup.exe',digest:'sha256:'+'b'.repeat(64)}
+    ]}],{headers:{ETag:latest}})
+  }
+  const check=(os='Android',config={})=>checkGithubUpdates(config,fetcher,os,{cached:true})
+  const checks=await Promise.all(Array.from({length:32},(_,i)=>check(i%2?'Windows':'Android')))
+  assert.equal(events.length,1)
+  assert.ok(checks.every(r=>r.latestVersion==='8.1.0'))
+  checks[0].assets.windowsSetup.sha256='bad'
+  assert.equal((await check('Windows')).assets.windowsSetup.sha256,'b'.repeat(64))
+  t.mock.timers.tick(120001)
+  assert.equal((await check()).latestVersion,'8.1.0')
+  assert.equal(events[1].etag,'v8.1.0')
+  latest='v8.1.1'
+  assert.equal((await check()).latestVersion,'8.1.0')
+  assert.equal((await checkGithubUpdates({},fetcher,'Windows')).latestVersion,'8.1.1')
+  assert.equal(events[2].etag,undefined)
+  assert.equal((await check('Android',{githubRepo:'different'})).latestVersion,'8.1.1')
+  assert.equal(events[3].etag,undefined)
+  t.mock.timers.tick(120001)
+  assert.equal((await check()).latestVersion,'8.1.1')
+  assert.equal(events.length,5)
+})
+
+test('Une limite GitHub suspend les contrôles natifs jusqu’à la reprise autorisée',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,0,1)})
+  let requests=0
+  const fetcher=async()=>++requests===1?new Response(null,{status:429,headers:{'Retry-After':'300'}}):Response.json([])
+  const check=()=>checkGithubUpdates({},fetcher,'Android',{cached:true})
+  await assert.rejects(check(),/429/)
+  t.mock.timers.tick(299999)
+  await assert.rejects(check(),/429/)
+  assert.equal(requests,1)
+  t.mock.timers.tick(1)
+  assert.equal((await check()).updateAvailable,false)
+  assert.equal(requests,2)
+})

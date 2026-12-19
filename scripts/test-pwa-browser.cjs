@@ -31,12 +31,26 @@ async function main(){
   let browser
   try{
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
-    const page=await browser.newPage({viewport:{width:375,height:812}})
+    const context=await browser.newContext({viewport:{width:375,height:812}})
+    const page=await context.newPage()
     page.setDefaultTimeout(12000)
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     page.on('dialog',d=>d.dismiss())
     page.on('console',m=>{if(process.env.DEBUG_PWA)console.log(m.text().slice(0,100))})
+    // Déclencher le vrai rappel périodique sans attendre une minute en CI.
+    await page.addInitScript(()=>{
+      const schedule=window.setInterval.bind(window)
+      const callbacks=[]
+      window.setInterval=(fn,ms,...args)=>{
+        if(ms===60000)callbacks.push(()=>fn(...args))
+        return schedule(fn,ms,...args)
+      }
+      window.tickMinute=async()=>{await Promise.all(callbacks.map(run=>run()))}
+      window.addEventListener('DOMContentLoaded',()=>{
+        navigator.serviceWorker.addEventListener('controllerchange',()=>window.claims=(window.claims||0)+1)
+      })
+    })
     await page.goto(url)
     await page.waitForFunction(()=>navigator.serviceWorker.controller)
     await page.waitForSelector('#signIn')
@@ -80,9 +94,19 @@ async function main(){
     })
     assert.equal(await update(),'redundant')
     assert.ok(await page.evaluate(()=>caches.has('logis-pro-shell-A')))
+    assert.equal(await page.evaluate(()=>caches.has('logis-pro-shell-B')),false)
     version='C'
     corrupt=false
-    assert.equal(await update(),'activated')
+    // Premier onglet encore ouvert, sans controller à l’arrivée et sans actualisation.
+    await page.evaluate(async()=>{
+      window.claims=0
+      const now=Date.now
+      Date.now=()=>now()+60000
+      try{await window.tickMinute()}finally{Date.now=now}
+    })
+    await page.waitForFunction(()=>window.claims===1)
+    await page.waitForFunction(async()=>!(await caches.has('logis-pro-shell-A')))
+    assert.ok(await page.evaluate(()=>caches.has('logis-pro-shell-C')))
     assert.equal(await page.inputValue('#login-login'),'saisie conservée')
     const keys=await page.evaluate(async()=>{
       await fetch('/api/auth/me')
@@ -99,12 +123,38 @@ async function main(){
     await page.context().setOffline(true)
     await page.reload({waitUntil:'domcontentloaded'})
     await page.waitForSelector('#login .loginRetry, #login [data-pwa-install]')
+    // Une interruption n'efface ni le dernier déploiement complet ni la saisie.
+    version='E'
+    await page.evaluate(async()=>{window.claims=0;await window.tickMinute()})
+    assert.ok(await page.evaluate(()=>caches.has('logis-pro-shell-D')))
+    await page.evaluate(()=>{
+      const field=document.createElement('textarea')
+      field.id='unsaved'
+      document.body.append(field)
+      field.value='brouillon conservé'
+    })
+    await page.context().setOffline(false)
+    await page.waitForFunction(()=>window.claims===1)
+    assert.equal(await page.inputValue('#unsaved'),'brouillon conservé')
+    assert.ok(await page.evaluate(()=>caches.has('logis-pro-shell-E')))
+    // Deux onglets sur le même cache. Seul celui qui est vierge doit redémarrer.
+    const idle=await page.context().newPage()
+    idle.on('pageerror',e=>errors.push(e.message))
+    await idle.goto(url)
+    await idle.waitForSelector('#signIn')
+    await idle.evaluate(()=>navigator.serviceWorker.ready.then(()=>true))
+    version='F'
+    files.set('/index.html',Buffer.from(index.replace('data-deployment="D"','data-deployment="F"')))
+    await idle.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+    await idle.waitForSelector('html[data-deployment="F"]',{state:'attached'})
+    assert.equal(await page.inputValue('#unsaved'),'brouillon conservé')
+    await idle.close()
     assert.deepEqual(errors,[])
     const other=await browser.newPage({serviceWorkers:'block',userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'})
     await other.goto(url)
     await other.click('[data-pwa-install]')
     assert.match(await other.innerText('#installGuide strong'),/iPhone/)
-    console.log('Installation, refus, guide iOS, déploiement partiel rejeté, saisie préservée et interface hors ligne vérifiés.')
+    console.log('Installation, refus, guide iOS, déploiement partiel rejeté, détection automatique au premier plan et à la reconnexion, saisies et interface hors ligne vérifiés.')
   }finally{await browser?.close();server.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
