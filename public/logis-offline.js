@@ -719,9 +719,15 @@
   async function showMySync() {
     const owner=scope()
     const root=modal('Mes synchronisations','<div class="stack" data-mine>Lecture des opérations locales…</div>').querySelector('[data-mine]')
+    let sequence=0
+    root.refreshOperations=()=>renderMySync(root,owner,++sequence,()=>sequence)
+    return root.refreshOperations()
+  }
+
+  async function renderMySync(root,owner,ticket,latest) {
     try{
       const all=await listOutbox()
-      if(!stillActive(owner)||!root.isConnected)return
+      if(ticket!==latest()||!stillActive(owner)||!root.isConnected)return
       const rows=all.filter(i=>i.status!=='synced')
       const pending=rows.filter(i=>i.status==='pending').length
       const age=oldestFailure(rows)
@@ -744,11 +750,11 @@
           if(action?.compare)await openConflict(action.compare)
           if(action?.discard && confirm('Retirer cette intention de cet appareil ? Aucun changement ne sera fait sur le lot.')){
             await deleteOutboxItem(action.discard)
-            if(root.isConnected)await showMySync()
+            if(root.isConnected)await root.refreshOperations()
           }
         }catch(err){notify(err.message,'error')}
       }
-    }catch{root.textContent='Historique local indisponible.'}
+    }catch{if(ticket===latest()&&stillActive(owner))root.textContent='Historique local indisponible.'}
   }
 
   async function showFieldQueue(container,kind){
@@ -858,6 +864,8 @@
   }
 
   function refreshSyncCenterIfOpen() {
+    // La liste personnelle peut être ouverte avant la fin de la reprise réseau.
+    if(typeof document!=='undefined')document.querySelector?.('dialog[open] [data-mine]')?.refreshOperations?.()
     if (typeof el === 'function' && el('logisSyncRoot')) {
       window.renderSyncCenter()
     }
