@@ -513,10 +513,10 @@ const renderPriorities=(()=>{
       return
     }
     slot.querySelector('#openSubReceiptBtn').onclick=()=>{
-      const brand=window.SAAS_BRANDING||{name:'LOGIS AFRICA PRO',email:'',phone:'',address:''}
+      const brand=window.SAAS_BRANDING||{name:'LOGIS PRO AFRICA',email:'',phone:'',address:''}
       const html=`<div style="border:2px solid #064E3B;border-radius:12px;padding:20px;background:#fff;color:#0f172a">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:2px solid #064E3B;padding-bottom:12px;margin-bottom:16px">
-          <div><h2 style="margin:0;color:#064E3B">${esc(brand.name||'LOGIS AFRICA PRO')}</h2><small>${esc(brand.address||'')} · ${esc(brand.phone||'')} · ${esc(brand.email||'')}</small></div>
+          <div><h2 style="margin:0;color:#064E3B">${esc(brand.name||'LOGIS PRO AFRICA')}</h2><small>${esc(brand.address||'')} · ${esc(brand.phone||'')} · ${esc(brand.email||'')}</small></div>
           <div style="text-align:right"><strong>REÇU D’ABONNEMENT SAAS</strong><br><code>${esc(r.reference)}</code></div>
         </div>
         <p><strong>Client / Agence :</strong> ${esc(ag?.name||'Mon agence')} (Agence n° ${ag?.id||sessionUser.agencyId})<br><strong>Date d’émission :</strong> ${fmtDate(String(r.issuedAt).slice(0,10))}<br><strong>Statut :</strong> ${esc(r.status)}</p>
@@ -524,7 +524,7 @@ const renderPriorities=(()=>{
           <thead><tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Formule souscrite</th><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Périodicité</th><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Prochaine échéance</th><th style="text-align:right;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Montant</th></tr></thead>
           <tbody><tr><td style="padding:8px;border:1px solid #cbd5e1"><strong>${esc(r.plan)}</strong></td><td style="padding:8px;border:1px solid #cbd5e1">${esc(r.period)}</td><td style="padding:8px;border:1px solid #cbd5e1">${fmtDate(r.renewal)}</td><td style="padding:8px;border:1px solid #cbd5e1;text-align:right;font-weight:800;color:#064E3B">${money(r.amount)}</td></tr></tbody>
         </table>
-        <p style="font-size:12px;color:#475569">Ce reçu officiel atteste de la souscription active de votre espace sur ${esc(brand.name||'LOGIS AFRICA PRO')}.</p>
+        <p style="font-size:12px;color:#475569">Ce reçu officiel atteste de la souscription active de votre espace sur ${esc(brand.name||'LOGIS PRO AFRICA')}.</p>
       </div>`
       const box=modal('Reçu d’abonnement · '+r.reference,`<div class="stack">${html}<div style="display:flex;justify-content:flex-end;gap:10px"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn primary" id="printSubRecBtn">${icon('print',16)} Imprimer / PDF</button></div></div>`,700)
       box.querySelector('#printSubRecBtn').onclick=()=>printSheet('Recu-Abonnement-'+r.reference,html)
