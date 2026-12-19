@@ -1,0 +1,2 @@
+# Conserver les octets produits par scripts/generate-ex-catalog.mjs sur tous les postes.
+/public/ex-catalog.js text eol=lf
