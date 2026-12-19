@@ -19,9 +19,33 @@
     return Math.abs(sum/2)
   }
   const surface=polygons=>polygons.reduce((total,rings)=>total+ringArea(rings[0])-rings.slice(1).reduce((sum,r)=>sum+ringArea(r),0),0)
-  function validateRing(points){
+  function projectedPoint(p){
+    if(!Array.isArray(p)||p.length!==2||!p.every(n=>Number.isFinite(n)&&Math.abs(n)<1e9))
+      throw Error('Coordonnée projetée invalide.')
+    return p.slice()
+  }
+  function parseMetric(crs,text){
+    const reference=String(crs||'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,' ')
+    if(!/^(?:UTM (?:29|30|31)N|EPSG:326(?:29|30|31)|LOCAL M)$/.test(reference))
+      throw Error('Système projeté en mètres obligatoire. Sélectionnez une référence adaptée au relevé.')
+    const rows=String(text||'').trim().split(/[;\n]+/).map(r=>r.trim()).filter(Boolean)
+    const codes=[],points=[]
+    for(const row of rows){
+      const [code,...coords]=row.split(/\s+/)
+      if(!/^[a-z0-9_-]{1,24}$/i.test(code)||coords.length!==2||!coords.every(v=>/^-?\d+(?:[.,]\d+)?$/.test(v)))
+        throw Error('Format attendu par ligne : code Est Nord, par exemple B01 20 25.')
+      codes.push(code.toUpperCase())
+      points.push(coords.map(n=>Number(n.replace(',','.'))))
+    }
+    if(new Set(codes).size!==codes.length)throw Error('Deux bornes portent le même code.')
+    if(points.length)points.push(points[0])
+    return {crs:reference,codes,ring:validateRing(points,true)}
+  }
+  const distance=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1])
+  const sides=ring=>ring.slice(1).map((p,i)=>distance(p,ring[i]))
+  function validateRing(points,metric=false){
     if(!Array.isArray(points)||points.length<4||points.length>501)throw Error('Contour attendu de 3 à 500 sommets et retour au point de départ.')
-    const ring=points.map(checkPoint)
+    const ring=points.map(metric?projectedPoint:checkPoint)
     if(!same(ring[0],ring.at(-1)))throw Error('Anneau non fermé. Répétez la première coordonnée à la fin.')
     const n=ring.length-1
     const overlap=(a,b,c,d)=>Math.max(Math.min(a,b),Math.min(c,d))<=Math.min(Math.max(a,b),Math.max(c,d))
@@ -40,7 +64,12 @@
   }
   function readFile(source,background=false){
     const shapes=[],errors=[]
+    let points=0
+    source=source.replace(/^\uFEFF/,'')
+    if(source.length>1048576)throw Error('Fichier supérieur à 1 Mo.')
     const add=(type,coordinates)=>{
+      points+=type==='LineString'?coordinates?.length||0:type==='Polygon'?coordinates?.[0]?.length||0:0
+      if(points>3000)throw Error('Limite locale de 3 000 points.')
       try{
         if(type==='LineString'&&background){
           if(!Array.isArray(coordinates)||coordinates.length<2||coordinates.length>500)throw Error('Ligne invalide.')
@@ -67,8 +96,10 @@
       }
     }else{
       const input=JSON.parse(source)
-      if(input?.crs&&!/CRS84|4326/.test(input.crs?.properties?.name||''))throw Error('Convertissez le fichier en WGS84.')
+
       function walk(g,depth=0){
+        if(g?.crs&&!/^(?:EPSG:4326|OGC:CRS84|CRS84|urn:ogc:def:crs:(?:OGC:1\.3:CRS84|EPSG::4326))$/i.test(g.crs?.properties?.name||''))
+          throw Error('Convertissez le fichier en WGS84.')
         if(depth>12)throw Error('Trop de géométries imbriquées.')
         switch(g?.type){
           case 'FeatureCollection':return g.features.forEach(f=>walk(f,depth+1))
@@ -102,7 +133,7 @@
     const gaps=clip.difference(mother,covered)
     return {gaps,conflicts,outside,unassigned:surface(gaps),overlap:surface(conflicts),area:ringArea(parent)}
   }
-  const blank=()=>({rings:[],base:[],markers:{},gps:null,report:[]})
+  const blank=()=>({rings:[],base:[],markers:{},gps:null,report:[],crs:'',codes:[]})
   const markerKey=(index,vertex)=>index+'-'+vertex
   const tasks=data=>Object.entries(data.markers).filter(([,m])=>m.missing).map(([key])=>key)
   const markerName=key=>{
@@ -112,7 +143,7 @@
   function model(data){
     const origin=data.rings[0]?.[0]||data.gps?.point||data.base[0]?.[0]
     if(!origin)return null
-    const transform=ring=>ring.map(p=>project(p,origin))
+    const transform=ring=>ring.map(p=>data.crs?[p[0]-origin[0],p[1]-origin[1]]:project(p,origin))
     const rings=data.rings.map(transform),base=data.base.map(transform)
     const analysis=rings.length?analyse(rings[0],rings.slice(1)):null
     return {origin,rings,base,analysis}
@@ -120,10 +151,14 @@
   function renderSvg(view,data,{selected='',anonymous=false,date,zoom=1}={}){
     if(!view)return ''
     const {rings,base,analysis,origin}=view
-    const gps=!anonymous&&data.gps?project(data.gps.point,origin):null
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date))date=new Date().toISOString().slice(0,10)
+    const gps=!anonymous&&!data.crs&&data.gps?project(data.gps.point,origin):null
     // Les couches personnelles et les fonds ne sont jamais inclus dans l’export.
     const bounds=(rings.length?rings:anonymous?[]:base).flat()
-    if(gps&&!rings.length)bounds.push(gps)
+    if(gps&&!rings.length){
+      const r=data.gps.accuracy
+      bounds.push([gps[0]-r,gps[1]-r],[gps[0]+r,gps[1]+r])
+    }
     if(!bounds.length)return ''
     const x=bounds.map(p=>p[0]),y=bounds.map(p=>p[1])
     const scale=Math.min(680/Math.max(1,Math.max(...x)-Math.min(...x)),380/Math.max(1,Math.max(...y)-Math.min(...y)))*zoom
@@ -194,7 +229,7 @@
     if(data.rings.length>101||rings.flat().length>3000)throw Error('Limite locale de 100 lots et 3 000 points, fond compris.')
     if(!rings.length)return
     const origin=rings[0][0]
-    if(rings.some(r=>r.some(p=>Math.hypot(...project(p,origin))>50000)))throw Error('Emprise de plus de 50 km. Vérifiez les axes et le système de coordonnées.')
+    if(rings.some(r=>r.some(p=>(data.crs?distance(p,origin):Math.hypot(...project(p,origin)))>50000)))throw Error('Emprise de plus de 50 km. Vérifiez les axes et le système de coordonnées.')
   }
   function assignGeometry(data,target,shapes,selected=0){
     if(!shapes.length)throw Error('Aucune géométrie compatible.')
@@ -216,24 +251,42 @@
     }
     checkExtent(data)
   }
+  function addMetric(data,target,crs,text,selected=0){
+    const parsed=parseMetric(crs,text)
+    if(data.rings.length||data.base.length||data.gps){
+      if(data.crs!==parsed.crs)throw Error('Ne mélangez pas deux systèmes de référence sur une même carte.')
+    }
+    if(target==='base')throw Error('Le fond local exige une carte WGS84.')
+    const index=target==='compare'?selected:data.rings.length
+    if(target==='compare' && parsed.codes.join('|')!==data.codes?.[index]?.join('|'))throw Error('Reprenez les codes des bornes dans le même ordre.')
+    const taken=new Set((data.codes||[]).flatMap((codes,i)=>i===index?[]:codes))
+    if(parsed.codes.some(c=>taken.has(c)))throw Error('Un code de borne existe déjà dans ce relevé.')
+    const next={...data,crs:parsed.crs,markers:{...data.markers},rings:data.rings.slice(),codes:(data.codes||[]).slice()}
+    assignGeometry(next,target,[parsed.ring],selected)
+    next.codes[index]=parsed.codes
+    Object.assign(data,next)
+  }
   function changes(data){
     return Object.entries(data.markers).filter(([,m])=>m.previous)
       .sort(([a],[b])=>a.localeCompare(b,'fr',{numeric:true})).map(([key,m])=>{
       const [index,vertex]=key.split('-').map(Number)
       const current=data.rings[index][vertex]
-      return {key,previous:m.previous,current,meters:Math.hypot(...project(current,m.previous))}
+      return {key,previous:m.previous,current,meters:data.crs?distance(m.previous,current):Math.hypot(...project(current,m.previous))}
     })
   }
-  Object.assign(globalThis.surveyTools,{assignGeometry,changes})
+  Object.assign(globalThis.surveyTools,{assignGeometry,changes,parseMetric,addMetric,sides})
   if(typeof window==='undefined')return
   window.openSurvey=async projectRecord=>{
     if(!sessionUser||!canWrite('developments'))return toast('Accès réservé aux gestionnaires du lotissement.','error')
     const user=sessionUser
     const base=window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||''
-    const key=JSON.stringify([base.replace(/\/+$/,''),user.agencyId,user.id,user.login,projectRecord.id])
+    const account=JSON.stringify([base.replace(/\/+$/,''),user.agencyId,user.id,user.login])
+    const key=JSON.stringify([...JSON.parse(account),projectRecord.id])
     const box=modal('Cartographie · '+projectRecord.name,'<div class="survey-panel">Ouverture de la carte locale…</div>',1060)
     const root=box.querySelector('.survey-panel')
-    const active=()=>root.isConnected&&sessionUser===user&&el('dialog').open
+    const active=()=>root.isConnected&&sessionUser===user&&canWrite('developments')&&el('dialog').open&&
+      (localStorage.getItem('logis_active_account_v1')||account)===account&&
+      base===(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'')
     let data,view,selected='0-0',zoom=1,busy=false
     try{
       data=await storage(key)||blank()
@@ -250,16 +303,27 @@
       <p class="survey-note">Enregistrement sur cet appareil uniquement, pour votre compte. Les calculs sont indicatifs et ne modifient aucun lot.</p>
       <fieldset>
       <div class="survey-tools">
-        <label>Importer en WGS84<select data-target>
+        <label>Destination du relevé<select data-target>
           <option value="parent">Terrain et éventuels lots suivants</option>
           <option value="plots">Ajouter des lots</option>
           <option value="base">Fond vectoriel local autorisé</option>
           <option value="compare">Nouvelle campagne du contour sélectionné</option>
         </select></label>
-        <label>GeoJSON ou KML<input data-file type="file" accept=".json,.geojson,.kml"></label>
+        <label>GeoJSON ou KML · WGS84<input data-file type="file" accept=".json,.geojson,.kml"></label>
         ${button('gps','Relever ma position GPS')}
       </div>
       <small>Longitude puis latitude. Polygones simples fermés, 1 Mo maximum. Pour le fond, les lignes sont aussi admises. Pour comparer, conservez l’ordre et le premier sommet.</small>
+      <details data-metric>
+        <summary>Saisir des bornes en mètres</summary>
+        <label>Système projeté obligatoire<select data-crs>
+          <option value="">Choisir le système du relevé</option><option value="EPSG:32629">WGS 84 / UTM 29N</option>
+          <option value="EPSG:32630">WGS 84 / UTM 30N</option><option value="EPSG:32631">WGS 84 / UTM 31N</option>
+          <option value="LOCAL M">Repère local en mètres</option>
+        </select></label>
+        <label>Une ligne par borne · code Est Nord<textarea data-coordinates rows="5" maxlength="24000" placeholder="A 0 0&#10;B 20 0&#10;C 20 25&#10;D 0 25"></textarea></label>
+        <small>Le contour se ferme automatiquement. Conservez le même repère pour tous les lots. Le GPS et les fonds WGS84 nécessitent une carte séparée.</small>
+        ${button('metric','Ajouter le contour à la destination choisie')}
+      </details>
       <p role="alert"></p>
       <div class="survey-work">
         <div>
@@ -280,6 +344,9 @@
           <div data-gps></div>
         </div>
       </div>
+      <details><summary>Côtés et surfaces par contour</summary><div data-lengths></div></details>
+      <p>Ce plan reste indicatif. Seul un dossier de bornage accompagné du visa professionnel peut être soumis à la direction.</p>
+      ${state.caseFiles && canWrite('caseFiles')?button('visa','Préparer le contrôle de bornage'):''}
       <div data-history></div>
       <details><summary>Sources et rapport d’importation</summary><div data-report></div></details>
       <div class="survey-tools">${button('back','Retour au lotissement')}${button('clear','Effacer cette carte locale')}</div>
@@ -298,8 +365,20 @@
       <small>${data.rings.length-1} lot(s) simulé(s) · Fiche du lotissement ${area(projectRecord.area)}. Le non-classé peut inclure des voiries ou des équipements.</small>
       ${a.outside.map(item=>`<p>Lot ${item.index+1} · ${area(item.area)} hors de la parcelle mère</p>`).join('')}`:''
       const keys=data.rings.flatMap((r,i)=>r.slice(0,-1).map((_,j)=>markerKey(i,j)))
+      q('[data-lengths]').innerHTML=(view?.rings||[]).map((ring,n)=>{
+        const codes=data.codes?.[n]||ring.slice(1).map((_,i)=>'B'+(i+1))
+        const legend=sides(ring).map((m,i)=>esc(codes[i])+'–'+esc(codes[(i+1)%codes.length])+' · '+format(m)+' m')
+        return '<p><strong>'+(n?'Lot '+n:'Terrain')+' · '+area(ringArea(ring))+'</strong><br>'+legend.join(' / ')+'</p>'
+      }).join('')
+      q('[data-cmd=gps]').disabled=q('[data-file]').disabled=!!data.crs
+      q('[data-crs]').value=data.crs||''
+      q('[data-crs]').disabled=!!data.crs
+      q('[data-metric]').hidden=!data.crs&&!!view
       const picker=q('[data-selected]')
-      picker.innerHTML=keys.map(k=>`<option value="${k}">${markerName(k)}</option>`).join('')
+      picker.innerHTML=keys.map(k=>{
+        const [i,j]=k.split('-')
+        return `<option value="${k}">${markerName(k)}${data.crs?' · '+esc(data.codes[i][j]):''}</option>`
+      }).join('')
       if(!keys.includes(selected))selected=keys[0]||'0-0'
       picker.value=selected
       picker.disabled=!keys.length
@@ -308,7 +387,7 @@
       const p=data.rings[i]?.[j], pos=q('[data-position]')
       q('[data-marker-actions]').hidden=!p
       q('[data-cmd=missing]').textContent=marker.missing?'Marquer la borne réimplantée':'Déclarer la borne disparue'
-      pos.innerHTML=p?`<p>Longitude, latitude<br><strong>${pointText(p)}</strong></p>
+      pos.innerHTML=p?`<p>${data.crs?'Est, nord (m) · '+esc(data.crs):'Longitude, latitude'}<br><strong>${pointText(p)}</strong></p>
         <p>Est, nord depuis B1 du terrain<br>${view.rings[i][j].map(n=>format(n)+' m').join(' · ')}</p>
         ${marker.photo&&allows('scanner')?`<img alt="Cliché de ${markerName(selected)}" src="${esc(marker.photo)}">${button('removePhoto','Retirer le cliché')}`:''}`:''
       q('[data-tasks]').innerHTML=tasks(data).map(k=>`<button type="button" class="g-link" data-marker="${k}">Réimplanter · ${markerName(k)} · ${esc(data.markers[k].taskDate||"")}</button>`).join('')
@@ -319,13 +398,13 @@
       q('[data-history]').innerHTML=moved.length?`<details open><summary>Comparaison par numéro de sommet</summary>
         ${moved.map(m=>`<p>${markerName(m.key)} · ${pointText(m.previous)} → ${pointText(m.current)} · <strong>${format(m.meters)} m</strong></p>`).join('')}</details>`:''
       const report=q('[data-report]')
-      report.textContent=data.report.join(' · ')+(view?' — Projection équirectangulaire locale, origine '+pointText(view.origin):'')
+      report.textContent=data.report.join(' · ')+(data.crs?' — Coordonnées sources en mètres · '+data.crs:view?' — Projection équirectangulaire locale, origine '+pointText(view.origin):'')
       for(const [idx,ring] of data.rings.entries()){
         const row=document.createElement('p')
         row.textContent=(idx?'Lot '+idx:'Terrain')+' · '+ring.map(p=>p.join(', ')).join(' / ')
         report.append(row)
       }
-      for(const cmd of ['zoom','resetZoom','export']){
+      for(const cmd of ['zoom','resetZoom','export','visa']){
         const btn=q('[data-cmd='+cmd+']')
         if(btn)btn.disabled=!a
       }
@@ -337,13 +416,15 @@
       issue('')
       try{
         const next=structuredClone(data)
-        if(await change(next)===false||!active())return
+        const done=await change(next)
+        if(done===false||!active())return
         const projection=model(next)
         await storage(key,next)
         if(!active())return
         next.revision=(data.revision||0)+1
         data=next
         view=projection
+        if(typeof done==='function')done()
         draw()
       }catch(err){issue(err.message||'Échec de l’enregistrement local.')}
       finally{busy=fieldset.disabled=false}
@@ -367,8 +448,7 @@
         if(target==='compare'&&!confirm('Les bornes seront comparées dans l’ordre fourni. Confirmez-vous la correspondance des sommets ?'))return false
         assignGeometry(next,target,result.shapes,Number(selected.split('-')[0]))
         next.report=[today()+' · '+result.shapes.length+' objets importés · '+result.errors.length+' incompatibles. '+warnings,...next.report].slice(0,20)
-        if(target==='parent')q('[data-target]').value='plots'
-        zoom=1
+        return ()=>{if(target==='parent')q('[data-target]').value='plots';zoom=1}
       })
     }
     const photo=q('[data-photo]')
@@ -377,6 +457,7 @@
       event.target.value=''
       if(!file)return
       update(async next=>{
+        if(!allows('scanner')||!/^image\/(png|jpeg|webp)$/i.test(file.type))throw Error('Choisissez un cliché JPEG, PNG ou WebP.')
         if(file.size>20*1024*1024)throw Error('La photographie dépasse 20 Mo.')
         const {dataUrl}=await window.compressPhoto80(file,1280)
         next.markers[selected]={...next.markers[selected],photo:dataUrl}
@@ -384,17 +465,46 @@
     }
     q('[data-selected]').onchange=e=>{selected=e.target.value;draw()}
     root.onclick=e=>{
-      if(busy)return
+      if(busy||!active())return
       const hit=e.target.closest('[data-marker],[data-cmd]')
       if(!hit)return
       if(hit.dataset.marker){selected=hit.dataset.marker;draw();return}
       switch(hit.dataset.cmd){
+        case 'metric':return update(next=>{
+          const target=q('[data-target]').value
+          if(target==='compare'&&!confirm('Remplacer ce contour pour comparer les bornes par code ?'))return false
+          addMetric(next,target,q('[data-crs]').value,q('[data-coordinates]').value,Number(selected.split('-')[0]))
+          next.report=[today()+' · Saisie en mètres · '+next.crs,...next.report].slice(0,20)
+          return ()=>{q('[data-coordinates]').value='';q('[data-target]').value='plots';zoom=1}
+        })
+        case 'visa':{
+          if(!state.caseFiles||!canWrite('caseFiles'))return
+          const index=Number(selected.split('-')[0])
+          const ring=data.crs?data.rings[index]:view?.rings[index]
+          if(!ring)return issue('Ajoutez un contour avant de préparer le contrôle.')
+          const points=ring.slice(0,-1).map((p,i)=>{
+            const code=data.codes?.[index]?.[i]||'B'+(i+1)
+            const xy=data.crs?p:p.map(n=>n.toFixed(3))
+            return code+' '+xy.join(' ')
+          }).join('; ')
+          if(points.length>500)return issue('Ce contour dépasse les 500 caractères de la fiche de contrôle. Faites contrôler le plan complet séparément.')
+          window.newCaseFile('landSurvey')
+          const f=document.querySelector('.case-form')?.elements
+          if(f){
+            f.linkedId.value=projectRecord.id
+            f.crs.value=data.crs||'Projection locale indicative (m), origine WGS84 '+pointText(view.origin)
+            f.points.value=points
+            f.source.value='Capture mobile'
+            f.linkedId.dispatchEvent(new Event('input',{bubbles:true}))
+          }
+          return
+        }
         case 'back':return showRecord('developments',projectRecord.id)
         case 'zoom':zoom=Math.min(64,zoom*2);return draw()
         case 'resetZoom':zoom=1;return draw()
         case 'clear':
           if(confirm('Effacer les contours, clichés, tâches et coordonnées de ce lotissement sur cet appareil ?'))
-            update(next=>{Object.assign(next,blank());selected='0-0';zoom=1;q('[data-target]').value='parent'})
+            update(next=>{Object.assign(next,blank());return ()=>{selected='0-0';zoom=1;q('[data-target]').value='parent';q('[data-coordinates]').value=''}})
           return
         case 'missing':return update(next=>{
           const marker=next.markers[selected]??={}
@@ -405,7 +515,9 @@
         case 'removePhoto':return update(next=>{delete next.markers[selected].photo})
         case 'gps':return update(async next=>{
           if(!navigator.geolocation)throw Error('Géolocalisation indisponible sur cet appareil.')
-          const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:15000}))
+          const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,
+            e=>reject(Error(e.code===1?'Autorisez la localisation dans les réglages du navigateur.':'Position indisponible. Réessayez à ciel ouvert.')),
+            {enableHighAccuracy:true,maximumAge:0,timeout:15000}))
           const point=checkPoint([pos.coords.longitude,pos.coords.latitude])
           if(!active()||!confirmZone(point))return false
           if(!Number.isFinite(pos.coords.accuracy)||pos.coords.accuracy<0)throw Error('Rayon de précision GPS indisponible.')

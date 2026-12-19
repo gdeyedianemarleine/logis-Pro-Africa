@@ -29,3 +29,11 @@
 .survey-panel details{padding:10px 0;border-top:1px solid var(--logis-border,#d3dbe3)}
 .survey-panel summary{cursor:pointer;font-weight:600}
 @media(max-width:760px){.survey-work{grid-template-columns:minmax(0,1fr)}.survey-tools button{flex-grow:1}.survey-panel [data-report]{font-size:12px}}
+.survey-panel [data-metric] label{margin:10px 0}
+.survey-panel [data-coordinates]{display:block;box-sizing:border-box;width:100%;min-width:0;resize:vertical;padding:10px;border:1px solid var(--logis-border,#ced8df);border-radius:10px;color:inherit;background:var(--logis-surface,#fff);font:14px/1.5 monospace}
+.survey-panel [data-metric] small{display:block;margin-bottom:10px}
+.survey-panel [data-lengths]{font-variant-numeric:tabular-nums}
+.survey-panel [data-lengths] p{padding:10px;background:#15998312;border-radius:10px}
+.survey-panel .survey-work>*{min-width:0}
+.survey-panel [data-tasks] button{min-width:0;white-space:normal;text-align:left}
+.survey-panel input[type=file]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

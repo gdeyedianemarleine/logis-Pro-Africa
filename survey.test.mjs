@@ -83,3 +83,38 @@ test('EX218–220 · fond vectoriel local, échelle, nord, date et absence de m�
   assert.match(svg,/\d+ m<\/text>/)
   assert.doesNotMatch(svg,/privé|data-marker|#046fe2|#96a6b3|metadata|https:/)
 })
+
+test('EX202/205/207–210 · contour métrique, codes uniques, côtés et sources UTM',()=>{
+  const {addMetric,sides}=surveyTools
+  const text='A 380000 550000;B 380020 550000;C 380020 550025;D 380000 550025'
+  const d=blank()
+  for(const crs of ['','EPSG:4326','DEGRÉS'])assert.throws(()=>addMetric(d,'parent',crs,text),/obligatoire/)
+  assert.throws(()=>addMetric(d,'parent','UTM 30N',text.replace('B','a')),/même code/)
+  assert.throws(()=>addMetric(d,'parent','LOCAL M','A 0 0;B 20 25;C 20 0;D 0 25'),/croisé/)
+  addMetric(d,'parent','EPSG:32630',text)
+  const v=model(d)
+  assert.deepEqual(sides(v.rings[0]),[20,25,20,25])
+  assert.equal(v.analysis.area,500)
+  assert.deepEqual(d.rings[0][0],[380000,550000])
+  assert.throws(()=>addMetric(d,'plots','EPSG:32629',text),/mélangez/)
+  assert.throws(()=>addMetric(d,'plots','EPSG:32630',text),/déjà/)
+  assert.throws(()=>addMetric(d,'compare','EPSG:32630',text.replace('A','X')),/ordre/)
+  addMetric(d,'compare','EPSG:32630',text.replace('380020','380023'))
+  assert.equal(changes(d)[1].meters,3)
+})
+
+test('EX203/205 · contrôle WGS84 imbriqué, octet initial et limite de points',()=>{
+  assert.deepEqual(readFile('\ufeff'+geo(parent)).shapes,[parent])
+  const nested=JSON.parse(geo(parent))
+  nested.geometry.crs={properties:{name:'EPSG:14326'}}
+  assert.throws(()=>readFile(JSON.stringify(nested)),/WGS84/)
+  assert.throws(()=>readFile(geo(Array(3001).fill([-4,5]))),/3 000/)
+})
+
+test('EX219/220 · les références privées et les balises ne peuvent pas contaminer le plan public',()=>{
+  const data=blank()
+  surveyTools.addMetric(data,'parent','LOCAL M','NomPrive 0 0;B 20 0;C 20 25;D 0 25')
+  const svg=renderSvg(model(data),data,{anonymous:true,date:'<script>privé</script>'})
+  assert.doesNotMatch(svg,/script|nomprive|privé|metadata|data:/i)
+  assert.match(svg,/Plan indicatif · \d{4}-\d{2}-\d{2}/)
+})

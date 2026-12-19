@@ -11,7 +11,7 @@ import './public/case-identity.js'
 import './public/scan-engine.js'
 import {PAYMENT_METHODS,financeSchema,validateFinance,verifyOperatorArchive} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
-import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,validateLogis} from './logis-domain.mjs'
+import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,deskKey,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
@@ -42,7 +42,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='backup' ? 8*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
+  const maxKb = kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -400,6 +400,10 @@ function validate(kind,r,old,actor,role) {
   }
   if (kind === 'leases') {
     check(r.start < r.end,'La fin doit suivre la date de début.')
+    if(!old||['start','end','propertyId'].some(k=>r[k]!==old[k])){
+      const conflicts=globalThis.logisLeaseConflicts(r,list('caseFiles'))
+      check(!conflicts.length,conflicts.join(' · '),409)
+    }
     check(!list(kind).some(x=>x.id !== r.id && x.propertyId === r.propertyId &&
       x.start <= r.end && x.end >= r.start),'Un contrat existe déjà sur cette période pour ce bien.')
   }
@@ -671,7 +675,7 @@ function controlCase(row,old,data,actor,userId){
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
   if(old){
-    if(old.caseType==='originalLoan'&&old.authorId!==userId){
+    if(['originalLoan','originalVault'].includes(old.caseType)&&old.authorId!==userId){
       check(!data.details?.locker,'Casier réservé au dépositaire.',403)
       if(old.details.locker)row.details={...old.details,locker:old.details.locker}
     }
@@ -778,6 +782,10 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     }
     if(kind==='caseFiles'){
       controlCase(row,old,data,actor,userId)
+      if(row.caseType==='salesSelection'&&row.stage==='archived'){
+        db.prepare("DELETE FROM client_links WHERE json_extract(summary,'$.selectionId')=? OR label=?")
+          .run(row.id,'Sélection · dossier n° '+row.id)
+      }
       const withdrawn=row.caseType==='tenantWithdrawal'&&row.stage==='approved'
       if(withdrawn||(row.caseType==='tenantApplication'&&row.stage==='archived')){
         const source=withdrawn?row.details.file:row.id
@@ -799,7 +807,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(kind==='developments')row.planRevision=(old?.planRevision??0)+Number(!old ||
       ['planVersion','ownerId','area','city','village','reference','regime','visa','roadArea','facilityArea','sourceRef'].some(k=>old[k]!==row[k]))
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
-    if(kind==='payments'||kind==='expenses')assignCashDesk(row,old,{list,check,actor,userId})
+    if(['payments','expenses','payouts'].includes(kind))assignCashDesk(row,old,{list,check,actor,userId})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
@@ -1180,9 +1188,20 @@ async function respond(req,res){
     const {token,code}=await body(req,kind)
     const owner=tokenStore(token)
     const digest=linkDigest(token,code)
-    const report=owner?.db.prepare('SELECT summary FROM client_links WHERE digest=? AND expires>?').get(digest,Date.now())
+    const report=owner?.db.prepare('SELECT id,contact,summary FROM client_links WHERE digest=? AND expires>?').get(digest,Date.now())
     check(report,'Partage indisponible ou code incorrect.',404)
-    const {label,lines,expires}=JSON.parse(report.summary)
+    const {label,lines,expires,selectionId,selectedLots}=JSON.parse(report.summary)
+    if(selectionId){
+      const files=owner.list('caseFiles')
+      const stock=new Map(owner.list('lots').map(r=>[r.id,r]))
+      const valid=files.some(f=>f.id===selectionId&&f.caseType==='salesSelection'&&f.stage==='approved'&&f.linkedId===report.contact)
+        &&selectedLots.every(({id,price})=>stock.get(id)?.price===price&&globalThis.prospectSales.available(stock.get(id),{caseFiles:files},day(Date.now())))
+      if(!valid){
+        owner.db.prepare('DELETE FROM client_links WHERE id=?').run(report.id)
+        check(false,'Partage indisponible ou code incorrect.',404)
+      }
+    }
+    owner.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','client_links',?,'Destinataire du lien')").run(report.id)
     return json({label,lines,expires})
   }
   if(kind==='verify-receipt'&&method==='GET'&&!rest.length){
@@ -1368,7 +1387,7 @@ async function respond(req,res){
     if(noScanner&&['idFrontImage','idBackImage','attachments'].includes(key))return undefined
     if(hideDetails&&['bank','bankIban','bankAccountNumber'].includes(key)&&typeof value==='string'&&value)
       return '••••'+(value.length>4?value.slice(-4):'')
-    if(value?.caseType==='originalLoan' && value.authorId!==user.id && value.details?.locker)
+    if(['originalLoan','originalVault'].includes(value?.caseType) && value.authorId!==user.id && value.details?.locker)
       return {...value,details:{...value.details,locker:undefined}}
     return value
   }
@@ -1422,32 +1441,42 @@ async function respond(req,res){
     check(Number.isSafeInteger(contact)&&Number.isSafeInteger(source)&&[1,24,72].includes(hours),'Paramètres de partage invalides.')
     check(!store.get('contacts',contact).anonymizedAt,'Contact anonymisé.',403)
     let expires=Date.now()+hours*3600000
-    const lines=[]
+    const lines=[], metadata={}
     if(access==='Bailleur'||access==='Locataire'){
       const lease=store.get('leases',source)
       const payments=store.list('payments').filter(p=>p.leaseId===source &&
         (access==='Bailleur'?p.snapshot?.owner?.id:p.snapshot?.tenant?.id)===contact)
       check(payments.length && (access!=='Locataire'||lease.tenantId===contact),'Aucun reçu autorisé pour cette sélection.',403)
+      payments.sort((a,b)=>b.month.localeCompare(a.month)||b.id-a.id)
       for(const p of payments)lines.push([p.month,p.receipt,p.amount.toLocaleString('fr-FR')+' FCFA'])
+      const total=payments.reduce((sum,p)=>sum+p.amount,0)
+      check(Number.isSafeInteger(total),'Montant cumulé hors plage.')
+      lines.push(['Total des reçus',total.toLocaleString('fr-FR')+' FCFA'])
     }else if(access==='Acquéreur'){
       const lot=store.get('lots',source)
       check(lot.clientId===contact&&['Réservé','Vendu'].includes(lot.status),'Lot non attribué à cet acquéreur.',403)
       const statement=globalThis.prospectSales.buyerStatement(contact,{caseFiles:store.list('caseFiles')})
       const credited=statement.lines.filter(r=>r.lotId===source).reduce((sum,r)=>sum+r.value,0)
       check(Number.isSafeInteger(credited)&&credited>=0,'Imputations à contrôler.',409)
+      const deeds=store.list('caseFiles').filter(f=>f.caseType==='deedClosing'&&f.linkedId===source&&f.stage==='approved'&&f.details.buyer===contact)
+      const stage=deeds.some(f=>f.details.transfer)?'Mutation justifiée au dossier':
+        deeds.some(f=>f.details.act)?'Acte signé au dossier':'À confirmer auprès du notaire'
       lines.push(['Lot',lot.number],['État commercial',lot.status],['Prix convenu',lot.price.toLocaleString('fr-FR')+' FCFA'],
         ['Imputations visées',credited.toLocaleString('fr-FR')+' FCFA'],
         ['Écart indicatif à rapprocher',(lot.price-credited).toLocaleString('fr-FR')+' FCFA'],
-        ['Formalités','À confirmer auprès du notaire'])
+        ['Formalités',stage])
     }else if(access==='Sélection'){
       const file=store.get('caseFiles',source)
       check(file.caseType==='salesSelection'&&file.stage==='approved'&&file.linkedId===contact,'Sélection non autorisée.',403)
       expires=Math.min(expires,Date.parse(file.details.expires+'T00:00:00Z')+86400000)
       check(expires>Date.now(),'Sélection expirée.',409)
+      metadata.selectionId=source
+      metadata.selectedLots=[]
       const cases={caseFiles:store.list('caseFiles')}
       for(const id of globalThis.prospectSales.list(file.details.lots)){
         const lot=store.get('lots',Number(id))
         check(globalThis.prospectSales.available(lot,cases,day(Date.now())),'Sélection à actualiser.',409)
+        metadata.selectedLots.push({id:lot.id,price:lot.price})
         lines.push(['Lot '+lot.number,lot.price.toLocaleString('fr-FR')+' FCFA'])
       }
       lines.push(['Disponibilité indicative','À confirmer en agence'])
@@ -1457,14 +1486,15 @@ async function respond(req,res){
       check(safe&&file.details.candidate===contact&&!store.list('caseFiles').some(c=>
         c.caseType==='tenantWithdrawal'&&c.stage==='approved'&&c.details.file===source),
         'Candidature non partageable.',403)
+      metadata.applicationId=source
       lines.push(...Object.entries(safe))
     }else check(false,'Type de partage non autorisé.')
-    const label=access==='Candidature'?'Synthèse de candidature':access+' · dossier n° '+source
+    const label={Candidature:'Synthèse de candidature',Bailleur:'Espace propriétaire',Locataire:'Espace locataire',Acquéreur:'Espace acquéreur',Sélection:'Sélection de lots'}[access]
     const token=user.agencyId+'.'+randomBytes(32).toString('hex')
     const code=String(randomInt(10000000,100000000))
     const summary={label,expires,lines}
     const result=db.prepare('INSERT INTO client_links(contact,label,digest,expires,summary) VALUES(?,?,?,?,?)')
-      .run(contact,label,linkDigest(token,code),expires,JSON.stringify(access==='Candidature'?{...summary,applicationId:source}:summary))
+      .run(contact,label,linkDigest(token,code),expires,JSON.stringify({...summary,...metadata}))
     db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('create','client_links',?,?)").run(String(result.lastInsertRowid),user.login)
     res.statusCode=201
     return json({token,code,id:result.lastInsertRowid,...summary})
@@ -1552,6 +1582,8 @@ async function respond(req,res){
     if(id==='scans'){
       if(method==='GET' && rest.length===1){
         check(can('contacts','read',user),'Droits insuffisants.',403)
+        check(can('caseFiles','write',user)||!globalThis.logisPacket.quarantined(store.list('caseFiles'),Number(rest[0])),
+          'Pièce en quarantaine.',403)
         const images=store.scanImages(rest[0])
         check(images,'Scan introuvable.',404)
         store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','scanner_scans',?,?)").run(String(Number(rest[0])),user.login)
@@ -1559,7 +1591,9 @@ async function respond(req,res){
       }
       if(method==='GET' && !rest.length){
         check(can('contacts','read',user),'Droits insuffisants.',403)
-        return json({scans:store.listScans()})
+        const scans=store.listScans()
+        const files=can('caseFiles','write',user)?null:store.list('caseFiles')
+        return json({scans:files?scans.filter(r=>!globalThis.logisPacket.quarantined(files,r.id)):scans})
       }
       if(method==='DELETE' && rest.length===1){
         check(can('contacts','del',user),'Droits insuffisants.',403)
@@ -1754,6 +1788,8 @@ async function respond(req,res){
     })
 
     if(id==='export' && !rest.length){
+      check(!store.list('caseFiles').some(f=>['originalVault','originalLoan'].includes(f.caseType)&&
+        f.details?.locker&&f.authorId!==user.id),'Cet export contient un casier réservé à un autre dépositaire. La sauvegarde automatique reste active.',403)
       if(method==='GET'){
         return json(backupSvc.createSnapshot({ actor: user.login }))
       }
@@ -1852,7 +1888,12 @@ async function respond(req,res){
     const {documentTemplates,branding}=store.getEnterpriseConfig()
     records.documentSettings={agencyId:user.agencyId,documentTemplates,branding}
     if(can('conformite','read',user))records.conformite=store.conformite('GET',undefined,undefined,user).rows
-    if(!can('reconciliations','read',user))for(const k of Object.keys(financeSchema))delete records[k]
+    if(!can('reconciliations','read',user)){
+      for(const cash of records.cashboxes)if(cash.status==='Ouverte')
+        cash.cashPayouts=records.payouts.filter(p=>p.method==='Espèces'&&p.date===cash.date&&deskKey(p.cashDesk)===deskKey(cash.desk))
+          .reduce((sum,p)=>sum+p.amount,0)
+      for(const k of Object.keys(financeSchema))delete records[k]
+    }
     if (new URL(req.url,'http://localhost').searchParams.get('photos')==='0') {
       for(const property of records.properties)if(property.attachments){
         property.attachmentCount=property.attachments.length

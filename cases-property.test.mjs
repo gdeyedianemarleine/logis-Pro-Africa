@@ -204,3 +204,71 @@ test('EX378, EX391–395 · dommages, historique de garantie et excédent d’av
  assert.equal(amount(m['Avance à régulariser']),2000)
  assert.equal(amount(m['Reste fournisseur']),0)
 })
+
+test('EX136, EX138 · blocage d’un bail sur fermeture ou fusion approuvée, bornes incluses',()=>{
+  const closure=row('chargeClosure',{start:'2026-04-01',end:'2026-04-07'})
+  const merge=row('unitMerge',{effective:'2026-05-01',second:2},1,13)
+  const check=(propertyId,start,end,files=[closure,merge])=>logisLeaseConflicts({propertyId,start,end},files)
+  assert.match(check(1,'2026-03-01','2026-04-01')[0],/fermé/)
+  assert.match(check(1,'2026-04-07','2026-04-15')[0],/fermé/)
+  assert.deepEqual(check(1,'2026-04-08','2026-04-30'),[])
+  for(const id of [1,2])assert.match(check(id,'2026-04-08','2026-05-01')[0],/fusion/)
+  assert.deepEqual(check(3,'2026-01-01','2026-12-31'),[])
+  for(const stage of ['review','draft','archived'])assert.deepEqual(check(1,'2026-01-01','2026-12-31',[{...closure,stage},{...merge,stage}]),[])
+  const address={site:'A',building:'B'}
+  bad(/bâtiment/,'unitMerge',{second:5,target:'AB',effective:'2026-03-01',visa:'OK'},{caseFiles:[row('unitAddress',address),row('unitAddress',{...address,site:'X'},5,13)]})
+})
+test('EX121–126, EX129, EX133 · entrée commune, échéances du parking et matériels',()=>{
+  const d={site:'Cour',building:'A',door:'01',entrance:'Sud',use:'Logement',bedrooms:2,toilets:1,built:90,living:70,basis:'Bâtie'}
+  const ctx={caseFiles:[row('unitAddress',d,9)]}
+  assert.equal(ok('unitAddress',{...d,building:'B'},ctx)['Unités sur cette entrée'],'2')
+  assert.equal(ok('unitAddress',{...d,site:'Autre'},ctx)['Unités sur cette entrée'],'1')
+  const parking={reference:'P',kind:'Parking',mode:'Location séparée',separateLease:7}
+  const leases=[{id:7,propertyId:2,start:'2026-01-01',end:'2026-12-31',dueDay:12,rent:10000}]
+  assert.match(ok('unitAnnex',parking,{leases})['Échéancier indépendant'],/le 12/)
+  bad(/déjà/,'unitAnnex',parking,{leases,caseFiles:[row('unitAnnex',parking,5)]})
+  const item={inventory:'A',serial:'S',item:'Ventilateur',checked:'2026-02-01'}
+  bad(/série/,'unitEquipment',{...item,inventory:'B'},{caseFiles:[row('unitEquipment',item,9)]})
+  bad(/vidange/,'unitSiteVisit',{observed:'2026-01-01',access:'Difficile',water:'Signalée',last:'2026-02-01',interval:30})
+})
+test('EX137, EX377 · vacance prévisionnelle et date libre après travaux contigus',()=>{
+  const ctx={caseFiles:[row('chargeClosure',{start:'2026-09-08',end:'2026-09-09'},5),row('chargeClosure',{start:'2026-08-25',end:'2026-09-07'},5,13)]}
+  const result=ok('leaseNotice',{received:'2026-07-01',departure:'2026-08-31'},ctx)
+  assert.equal(result['Vacance prévisionnelle'],'2026-09-01')
+  assert.equal(result['Première date hors travaux'],'2026-09-10')
+})
+test('EX362, EX366–369, EX372 · échéance unique, avance, version archivée et révision en cours de mois',()=>{
+  const policy={version:'V1',advance:0,deposit:0,profile:'Habitation plafonnée'}
+  bad(/version/,'leaseEntryPolicy',{...policy,version:'V2'},{caseFiles:[{...row('leaseEntryPolicy',policy),stage:'archived',approvedBy:'Manager'}]})
+  const term={period:'2026-04-01',occupied:30,basis:'Jours calendaires',waived:'Non',charges:0,prepaid:120000}
+  const context={record:{...record,dueDay:7},state,today:'2026-06-01',stage:'approved'}
+  const check=()=>caseTools.review(caseTools.find('leaseTermCheck'),term,context)
+  assert.equal(check().metrics.Échéance,'2026-04-07')
+  assert.equal(check().metrics.Terme,'BAIL-1-2026-04')
+  assert.equal(amount(check().metrics['Solde à appeler']),0)
+  const revision=row('leaseRevision',{effective:'2026-04-16',rent:180000})
+  assert.equal(amount(ok('leaseTermCheck',term,{caseFiles:[revision]})['Loyer proratisé']),150000)
+  bad(/calendaire/,'leaseTermCheck',{...term,basis:'30 jours'},{caseFiles:[revision]})
+})
+test('EX373 · mutation en milieu de mois et anciens reçus payés tardivement',()=>{
+  const d={owner:9,effective:'2026-03-16',deed:'M'}
+  const data={properties:[{id:5,ownerId:8}],contacts:[{id:9,role:'Propriétaire'}],payments:[
+    {leaseId:1,month:'2026-03',date:'2026-04-15',amount:500,snapshot:{owner:{id:8}}},
+    {leaseId:1,month:'2026-03',date:'2026-04-16',amount:300,snapshot:{owner:{id:9}}}
+  ]}
+  const m=ok('leaseLandlordChange',d,data)
+  assert.match(m['Mois de mutation selon les reçus'],/8 · 500.*9 · 300/)
+  assert.match(m['Prorata de mutation'],/convention/)
+  bad(/acte/,'leaseLandlordChange',d,{...data,caseFiles:[row('leaseLandlordChange',{...d,owner:7,effective:'2026-02-01'})]})
+})
+test('EX384–385, EX388–390 · jours de bail, bonne porte, délai d’urgence et créneau',()=>{
+  const ctx={leases:[{id:2,propertyId:1,start:'2026-01-01',end:'2026-01-05'}],caseFiles:[row('unitAddress',{site:'S',building:'B',door:'08'})]}
+  const ticket={reference:'T1',reported:'2026-01-01',priority:'Critique',leaseId:2,slot:'14h'}
+  bad(/bail/,'chargeTicket',{...ticket,leaseId:3},ctx)
+  bad(/bail/,'chargeTicket',{...ticket,reported:'2026-01-06'},ctx)
+  const m=ok('chargeTicket',ticket,ctx)
+  assert.equal(m.Porte,'S / B / RDC / 08')
+  assert.equal(m.Accès,'14h')
+  assert.equal(m['Date cible indicative'],ticket.reported)
+  bad(/jours/,'chargeOccupancy',{start:'2026-01-01',end:'2026-01-30',occupied:6,bill:30000,provisions:0},ctx)
+})

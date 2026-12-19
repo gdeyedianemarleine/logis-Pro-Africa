@@ -71,6 +71,37 @@
     return selected.filter(Boolean)
   }
 
+  // L’issue d’une affaire est rattachée à sa fiche immuable. Les demandes
+  // complémentaires n’ajoutent aucune conversion au canal d’origine.
+  function outcome(row,files){
+    return files.find(c=>c.caseType==='salesOutcome'&&same(c.linkedId,row.linkedId)&&same(c.details.source,row.id)&&
+      (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))?.details.result||row.details.result
+  }
+  function campaignReport(files){
+    const groups=new Map()
+    for(const row of files){
+      if(row.caseType!=='salesOpportunity'||!(row.stage==='approved'||row.stage==='archived'&&row.approvedBy))continue
+      const d=row.details,id=JSON.stringify([d.channel,key(d.campaign)])
+      if(!groups.has(id))groups.set(id,{channel:d.channel,campaign:d.campaign,all:new Set(),won:new Set()})
+      const group=groups.get(id)
+      group.all.add(key(d.reference))
+      if(outcome(row,files)==='Convertie')group.won.add(key(d.reference))
+    }
+    return Array.from(groups.values(),g=>({channel:g.channel,campaign:g.campaign,count:g.all.size,won:g.won.size,
+      percent:Math.round(g.won.size*1000/g.all.size)/10}))
+  }
+  define(15,'salesOutcome','Clôturer une affaire commerciale','contacts',[
+    ['source','N° du contrôle d’origine','number'],['result','Issue',['Convertie','Perdue']],
+    ['date','Date de décision','date'],['proof','Justification ou référence de la vente','text']
+  ],(d,ctx,error)=>{
+    const source=approvedFor(ctx,'salesOpportunity').find(c=>same(c.id,d.source))
+    if(!source||outcome(source,ctx.state.caseFiles)!=='En cours')return error('Affaire ouverte introuvable pour ce client.')
+    if(d.date<source.details.opened||d.date>ctx.today||
+      historical(ctx,'salesMessage').some(c=>same(c.linkedId,ctx.record.id)&&key(c.details.opportunity)===key(source.details.reference)&&c.details.received>d.date))
+      error('Décision future ou antérieure aux demandes reçues.')
+    return {'Origine':source.details.channel+' · '+source.details.campaign,'Affaire':source.details.reference,'Issue':d.result}
+  })
+
   define(15,'salesOpportunity','Origine et suivi d’une affaire','contacts',[
     reference,['channel','Origine',['WhatsApp','Appel','Site','Agence','Apporteur']],
     ['campaign','Campagne ou apporteur','text'],['opened','Premier contact','date'],
@@ -79,12 +110,13 @@
   ],(d,ctx,error)=>{
     if(!d.messages) error('Saisissez au moins un message.')
     if(d.opened>ctx.today || d.target<d.opened) error('Dates de prospection incohérentes.')
+    if(historical(ctx,'salesOpportunity').some(c=>key(c.details.reference)===key(d.reference)))error('Référence d’affaire déjà utilisée dans l’historique.')
     const remaining=days(ctx.today,d.target)
-    const group=approved(ctx,'salesOpportunity').map(c=>c.details)
-      .filter(x=>x.channel===d.channel && key(x.campaign)===key(d.campaign)).concat(d)
-    const converted=new Set(group.filter(x=>x.result==='Convertie').map(x=>key(x.reference)))
-    return {'Délai d’achat':remaining<0?'Date dépassée':remaining<30?'Moins de 30 jours':remaining+' jours',
-      'Affaires converties, fiche incluse':converted.size+' / '+new Set(group.map(x=>key(x.reference))).size}
+    const group=campaignReport([...(ctx.state.caseFiles||[]).filter(c=>!same(c.id,ctx.id)),
+      {caseType:'salesOpportunity',stage:'approved',details:d}]).find(g=>g.channel===d.channel&&key(g.campaign)===key(d.campaign))
+    return {'Origine':d.channel+' · '+d.campaign,
+      'Délai d’achat':remaining<0?'Date dépassée':remaining<30?'Moins de 30 jours':remaining+' jours',
+      'Affaires converties, fiche incluse':group.won+' / '+group.count}
   })
 
   // Une demande complémentaire conserve son identifiant de source et la même affaire.
@@ -93,9 +125,10 @@
     ['channel','Canal',['WhatsApp','Appel','Site','Agence','Courriel']],['summary','Objet de la demande','text']
   ],(d,ctx,error)=>{
     const source=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))
-    if(!source || source.details.result!=='En cours')error('Affaire ouverte introuvable pour ce client.')
+    if(!source || outcome(source,ctx.state.caseFiles)!=='En cours')error('Affaire ouverte introuvable pour ce client.')
     if(d.received>ctx.today||d.received<source?.details.opened)error('Date de réception incohérente.')
-    const n=approvedFor(ctx,'salesMessage').filter(x=>key(x.details.opportunity)===key(d.opportunity)).length
+    if(historical(ctx,'salesMessage').some(c=>key(c.details.reference)===key(d.reference)))error('Demande déjà rattachée à une affaire.')
+    const n=historyFor(ctx,'salesMessage').filter(x=>key(x.details.opportunity)===key(d.opportunity)).length
     return {'Affaire':source?.details.reference,'Total des demandes':(source?.details.messages||0)+n+1}
   })
 
@@ -109,7 +142,7 @@
     const match=c=>key(c.details.opportunity)===key(d.opportunity)
     const opened=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))?.details.opened
     if(!opened)return error('Affaire introuvable pour ce client.')
-    if(approvedFor(ctx,'salesResponse').some(match))return error('Première réponse déjà enregistrée.')
+    if(historyFor(ctx,'salesResponse').some(match))return error('Première réponse déjà enregistrée.')
     if(![d.arrival,d.time,d.start,d.end].every(v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))||d.start>=d.end)return error('Horaires invalides.')
     if(d.answered+d.time<opened+d.arrival||d.answered>ctx.today||days(opened,d.answered)>3660)return error('Période de réponse invalide ou supérieure à dix ans.')
     const week=list(d.week), holidays=list(d.holidays)
@@ -146,7 +179,7 @@
   })
 
   function candidates(lot,state,today,channel){
-    if(!available(lot,state,today))return []
+    if(!available(lot,state,today)||!(lot.price>0&&lot.area>0)||!['Téléphone','Courriel'].includes(channel))return []
     const city=key(state.developments?.find(p=>same(p.id,lot.developmentId))?.city)
     if(!city)return []
     const files=state.caseFiles||[]
@@ -155,7 +188,8 @@
     return (state.contacts||[]).filter(p=>{
       const prefs=preferences.filter(c=>same(c.linkedId,p.id))
       if(!prefs.length||prefs.some(c=>c.stage!=='approved'||c.details.commercial!=='Oui'||!(c.details.effective<=today)))return false
-      if(!p[channel==='Courriel'?'email':'phone'])return false
+      if(p.anonymizedAt||p.mergedInto||!String(p[channel==='Courriel'?'email':'phone']||'').trim())return false
+      if(files.some(c=>c.caseType==='buyerSearch'&&c.stage!=='archived'&&same(c.linkedId,p.id)&&c.details.paused==='Oui'))return false
       const own=searches.filter(c=>same(c.linkedId,p.id))
       return !own.some(c=>c.details.paused==='Oui') && own.some(({details:r})=>r.paused==='Non'&&list(r.cities).includes(city)&&r.minimum<=lot.area&&lot.price<=r.budget)
     }).map(p=>p.id)
@@ -166,10 +200,12 @@
     const prior=approvedFor(ctx,'salesListing').find(c=>same(c.id,d.listing))?.details.published
     if(!(ctx.record.price>0&&ctx.record.price<prior))return error('Prix précédent supérieur requis sur le même lot.')
     if(!available(ctx.record,ctx.state,ctx.today))return error('Lot indisponible.')
+    if(approvedFor(ctx,'salesPriceDrop').some(c=>c.details.listing===d.listing&&c.details.channel===d.channel))
+      error('Une relance est déjà active pour cette annonce et ce canal.')
     const ids=candidates(ctx.record,ctx.state,ctx.today,d.channel)
     return {'Baisse':money(prior-ctx.record.price),'Candidats à vérifier dans l’atelier CRM':ids.length,'Envoi':'Aucun'}
   })
-  globalThis.prospectSales={available,candidates,list}
+  globalThis.prospectSales={available,candidates,list,campaignReport,outcome}
 
   define(15,'salesListing','Prix par canal et retrait des annonces','lots',[
     ['channel','Canal','text'],['published','Prix annoncé (FCFA)','number'],['connector','Retrait intégré',yesNo]
@@ -200,7 +236,7 @@
     if(d.previous && !tours.some(t=>includesLot(t,ctx.record.id) && key(t.details.reference)===key(d.previous)
       && t.details.status==='Effectuée' && t.details.date+t.details.end<=d.date+d.start)) error('Visite initiale non effectuée ou introuvable.')
     const sector=l=>[l.developmentId,l.phaseCode,l.blockCode].filter(Boolean).join(' / ')
-    return {'Circuit':selected.sort((a,b)=>sector(a).localeCompare(sector(b),'fr',{numeric:true})).map(l=>sector(l)+' · lot '+l.number).join(' → '),
+    return {'Rendez-vous':d.meeting,'Circuit':selected.sort((a,b)=>sector(a).localeCompare(sector(b),'fr',{numeric:true})).map(l=>sector(l)+' · lot '+l.number).join(' → '),
       'Visites réalisées':d.status==='Effectuée'?selected.length:0,
       'Même frein, tournée incluse':d.barrier==='Aucun'?'—':1+tours.filter(t=>t.details.barrier===d.barrier).length}
   })

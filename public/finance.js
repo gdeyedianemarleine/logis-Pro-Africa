@@ -35,7 +35,7 @@ window.renderFinance=()=>{
   const rows=all.filter(r=>(!filter||r.status===+filter)&&fold([r.owner.name,r.tenant.name,r.property.name,r.p.receipt,r.p.reference,r.match?.reference,...r.transfers.map(x=>x.reference)].join(' ')).includes(fold(query.trim())))
   const sum=f=>rows.reduce((s,r)=>s+f(r),0)
   el('fin-results').innerHTML=`
-   <div class="fin-stats">${stat('À rapprocher',sum(r=>r.match?0:r.p.amount))}${stat('Commissions sur reçus rapprochés',sum(r=>r.match?r.fee||0:0))}${stat('Reversé',sum(r=>r.paid))}${stat('Disponible à reverser',sum(r=>r.match?r.balance||0:0))}</div>
+   <div class="fin-stats">${stat('À rapprocher',sum(r=>r.match?0:r.p.amount))}${stat('Commissions sur reçus rapprochés',sum(r=>r.match?r.fee||0:0))}${stat('Reversé',sum(r=>r.paid))}${stat('Net des reçus avant dépenses',sum(r=>r.match?r.balance||0:0))}</div>
    ${rows.map(r=>`<button class="fin-line" data-payment="${r.p.id}">
     <span>${esc(r.owner.name)}<small>${esc(r.property.name)}</small></span>
     <span>${esc(r.p.receipt)}<small>${fmtDate(r.p.date)} · ${esc(r.p.method)}</small></span>
@@ -64,7 +64,7 @@ window.openFinance=id=>{
  <p>${r.mandate?`Mandat n° ${r.mandate.id} · Commission ${r.mandate.commission} % · ${money(r.fee)}<br>Net propriétaire · ${money(r.net)}`:'Aucun mandat sur le reçu. Reversement bloqué.'}</p>
  ${r.match?history('Rapprochement',r.match):'<p>Paiement non rapproché</p>'}
  ${r.transfers.map((x,i)=>history('Reversement n° '+x.id,x)).join('')}
- <p>Total reversé · ${money(r.paid)}<br><b>Disponible à reverser · ${amount(r.match?r.balance:null)}</b></p>`
+ <p>Total reversé · ${money(r.paid)}<br><b>Reste sur ce reçu avant dépenses · ${amount(r.match?r.balance:null)}</b></p>`
  const box=modal('Suivi du reçu '+p.receipt,`<div class="fin-detail stack">${detail}
   <div class="fin-controls"><button class="btn" onclick="showReceipt(${id})">Voir le reçu</button>
   <button class="btn" id="fin-owner-print">Bordereau propriétaire · Tous les biens</button>
@@ -72,12 +72,12 @@ window.openFinance=id=>{
   ${canWrite(recon?'reconciliations':'payouts')&&(recon||r.status===2)?`<form class="stack">
    <h2>${recon?'Rapprocher avec un justificatif':'Enregistrer un reversement effectué'}</h2>
    <div class="fin-pair">
-   <label>Date ${recon?'du contrôle':'du versement'}<input type="date" name="date" required min="${p.date}" max="${today()}" value="${today()}"></label>
+   <label>Date ${recon?'du contrôle':'du versement'}<input type="date" name="date" required min="${r.match?.date||p.date}" max="${today()}" value="${today()}"></label>
    <label>Montant ${recon?'constaté':'reversé'} (FCFA)<input type="number" inputmode="numeric" min="1" ${recon?'':`max="${r.balance}" value="${r.balance}"`} name="amount" required></label>
    </div>
    ${recon?'':`<label>Mode de versement<select name="method">${['Virement','Chèque','Espèces'].map(m=>'<option>'+m+'</option>').join('')}</select></label>`}
    <label>Référence unique du justificatif<input name="reference" maxlength="160" placeholder="Référence de ligne ou de transaction" required></label>
-   <small>Enregistrement définitif par ${esc(sessionUser.login)}. Aucun transfert d’argent ne sera déclenché.</small>
+   <small>Enregistrement définitif par ${esc(sessionUser.login)}. Aucun transfert d’argent ne sera déclenché. ${recon?'':'Le montant est aussi limité au solde rapproché de ce propriétaire après dépenses, tous biens confondus.'}</small>
    <label class="fin-check"><input type="checkbox" required> Je confirme avoir vérifié le justificatif et le montant.</label>
    <p role="alert" hidden></p>
    <button class="btn primary">${recon?'Confirmer le rapprochement':'Enregistrer le reversement'}</button>

@@ -27,7 +27,7 @@ export const logisChoices = Object.freeze({
 })
 
 const deskName = value => (value || 'Principal').normalize('NFKC').trim().replace(/\s+/g,' ')
-const deskKey = value => deskName(value).toLocaleUpperCase('fr')
+export const deskKey = value => deskName(value).toLocaleUpperCase('fr')
 
 // Affectation exclusivement côté serveur. Les écritures antérieures sans guichet
 // restent affectées au principal et ne sont jamais comptées à plusieurs guichets.
@@ -107,7 +107,8 @@ export function validateLogis(kind, row, old, { get, list, check, actor, userId 
     row.totalReceipts = totalReceipts
     row.totalExpenses = totalExpenses
     row.cashExpenses = cashExpenses
-    row.theoreticalBalance = row.openingBalance + expectedCash - cashExpenses
+    row.cashPayouts = (list('payouts')||[]).filter(p=>sameDesk(p)&&p.method==='Espèces').reduce((s,p)=>s+p.amount,0)
+    row.theoreticalBalance = row.openingBalance + expectedCash - cashExpenses - row.cashPayouts
     row.receiptCount = dayPayments.length
     row.expenseCount = dayExpenses.length
 

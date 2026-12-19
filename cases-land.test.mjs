@@ -272,3 +272,84 @@ test('EX143 · le filtre de l’écran des dossiers retrouve le village par les 
     assert.equal(nodes['[data-list]'].innerHTML.includes('data-id="87"'),name!=='inconnu')
   }
 })
+
+test('EX181, EX182, EX184, EX185, EX196, EX197, EX198 et EX199 · membres, exploitant, immatriculation et cession indépendants',()=>{
+  const d={village:'Mopoyem',boundary:'Reconnue',kind:'Collectif',group:'Famille A',certificate:'CF-1',
+    members:'Aya; Ali',membersDate:today,holders:'Ali; Aya',operator:'Moussa',objection:'Aucune',registration:'En cours',opinion:'AV-1'}
+  const review=patch=>run('ruralRights',{...d,...patch})
+  const {metrics,errors}=review({})
+  assert.deepEqual(errors,[])
+  assert.match(metrics['Demandeurs au '+today],/Famille A.*Aya.*Ali/)
+  assert.equal(metrics.Exploitant,'Moussa')
+  assert.equal(metrics['Titulaires déclarés'],'Ali; Aya')
+  assert.equal(metrics['Certificat rural'],'Collectif')
+  assert.equal(metrics['Immatriculation distincte'],'En cours')
+  assert.match(review({membersDate:'2026-01-11'}).errors[0],/liste datée/)
+  assert.match(review({boundary:'Incertaine'}).errors[0],/Limite/)
+  assert.match(review({kind:'Individuel'}).errors[0],/type de certificat/)
+  assert.match(review({members:'Aya;AYA;Ali'}).errors[0],/plusieurs fois/)
+  assert.match(review({holders:'Ali'}).metrics['Membres absents du certificat'],/AYA/)
+  assert.match(review({registration:'Achevée',registrationRef:'cf-1'}).errors[0],/immatriculation/)
+  assert.deepEqual(review({registration:'Achevée',registrationRef:'TF-22'}).errors,[])
+  assert.equal(review({opinion:''}).metrics.Cession,'Suspendue')
+  assert.match(run('ruralRights',d,{record:{...project,regime:'Urbain'}}).errors[0],/urbain/)
+})
+
+test('EX194 et EX195 · opposition ouverte et conciliation partielle maintiennent le blocage malgré un avis',()=>{
+  const d={village:'V',boundary:'Reconnue',kind:'Individuel',certificate:'C',members:'A',membersDate:today,holders:'A',
+    operator:'B',registration:'En cours',opinion:'Avis 1'}
+  for(const objection of ['Ouverte','Accord partiel']){
+    const {errors,metrics}=run('ruralRights',{...d,objection})
+    assert.match(errors[0],/Opposition/)
+    assert.equal(metrics.Cession,'Suspendue')
+    if(objection==='Accord partiel')assert.match(metrics.Opposition,/solde en litige/)
+  }
+  assert.deepEqual(run('ruralRights',{...d,objection:'Résolue'}).errors,[])
+})
+
+test('EX186, EX187 et EX188 · ventilation réelle des cultures pendant les saisons qui se chevauchent',()=>{
+  const d={operator:'Ali',crop:'Cacao',area:6500,agreement:'A1',start:'2025-12-01',end:'2026-04-01',share:15,rent:7000}
+  const prior=[{...d,crop:'Café',area:3500,end:'2026-01-01'},{...d,crop:'Hévéa',area:3000,start:'2026-01-02'}]
+  const check=patch=>run('ruralUse',{...d,...patch},{state:{caseFiles:prior.map(details=>({caseType:'ruralUse',linkedId:7,stage:'approved',details}))}})
+  const {errors,metrics}=check({})
+  assert.deepEqual(errors,[])
+  assert.equal(amount(metrics['Surface maximale simultanée']),10000)
+  assert.match(metrics['Cultures au début de l’usage'],/CAFÉ.*CACAO/)
+  assert.doesNotMatch(metrics['Cultures au début de l’usage'],/HÉVÉA/)
+  assert.equal(metrics['Part de récolte'],'15 %')
+  assert.equal(amount(metrics['Loyer financier']),7000)
+  assert.match(check({area:6501}).errors[0],/simultanées/)
+  assert.match(check({start:'2026-04-02'}).errors[0],/inversées/)
+  assert.match(check({crop:'Café'}).errors[0],/déjà/)
+})
+
+test('EX183, EX189, EX190, EX191, EX192, EX193 et EX200 · seule la dernière version signée visée entre au bordereau',()=>{
+  const caseFiles=[]
+  const ctx={state:{caseFiles},record:{...project,regime:'Rural'}}
+  const add=(caseType,details,stage='approved')=>caseFiles.push({caseType,details,linkedId:7,id:caseFiles.length+1,stage})
+  const request={parcel:'P',request:'E1',filed:'2026-01-02',plannedStart:'2026-01-09',plannedEnd:'2026-01-15',neighbors:'Ali; Aya'}
+  const pv={request:'E1',visit:'2026-01-03',actors:'Jean: Géomètre',neighbors:'Ali: représenté; Aya: absente',report:'PV-1',version:1,signed:'Oui',
+    start:'2026-01-05',end:today,result:'Déclarations recueillies'}
+  add('ruralRequest',request)
+  const review=patch=>run('ruralInquiry',{...pv,...patch},ctx)
+  assert.match(review({visit:'2026-01-01'}).errors[0],/suivre/)
+  assert.match(review({actors:'Jean: Géomètre; JEAN: Témoin'}).errors[0],/qualité/)
+  assert.match(review({neighbors:'Ali: présent'}).errors[0],/AYA/)
+  assert.match(review({neighbors:'Ali: présent; Aya: inconnu'}).errors[0],/présence/)
+  pv.neighbors='Ali: représenté; Aya: absent'
+  assert.deepEqual(review({}).errors,[])
+  add('ruralInquiry',pv)
+  assert.match(review({}).errors[0],/version/)
+  add('ruralInquiry',{...pv,version:2,report:'PV-2'})
+  add('ruralInquiry',{...pv,version:3,report:'PROVISOIRE',signed:'Non'},'review')
+  for(const claimant of ['Assa','Aya'])add('ruralClaim',{parcel:'P',claimant,right:'Usage',proof:claimant,filed:today})
+  add('urbanDeed',{reference:'ACD-1'})
+  const packet=run('ruralPacket',{request:'E1',recipient:'Commission'},ctx)
+  assert.deepEqual(packet.errors,[])
+  assert.equal(packet.metrics['Procès-verbal signé'],'PV-2 v2')
+  assert.equal(packet.metrics['Publicité réelle'],'2026-01-05 au '+today)
+  assert.equal(packet.metrics.Qualités,pv.actors)
+  assert.equal(packet.metrics.Riverains,pv.neighbors)
+  assert.match(packet.metrics['Droits revendiqués sans arbitrage'],/Assa.*Aya/)
+  assert.doesNotMatch(JSON.stringify(packet.metrics),/PROVISOIRE|ACD-1|PV-1/)
+})

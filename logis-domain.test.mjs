@@ -280,3 +280,73 @@ test('EX403, EX404, EX405, EX407, EX408, EX409 et EX411 • API de contrôle de 
   assert.equal(after.caseFiles.filter(c=>c.caseType==='operatorArchive').length,4)
   for(const k of ['payments','reconciliations','payouts','lots'])assert.deepEqual(after[k],before[k],k)
 })
+
+test('EX401, EX415, EX418, EX421–423, EX428, EX432, EX433, EX437 et EX438 • deux loyers, mandat modifié, charges et reversements',async t=>{
+  const {app,req}=await agencyApp()
+  t.after(()=>app.close())
+  const day=new Date().toISOString().slice(0,10)
+  const previous=new Date(Date.parse(day)-86400000).toISOString().slice(0,10)
+  const period={start:previous,end:(Number(day.slice(0,4))+1)+'-12-31'}
+  const create=async(kind,body,key)=>{
+    const res=await req('POST','/api/'+kind,body,key)
+    assert.equal(res.status,201,kind+' · '+res.data.error)
+    return res.data
+  }
+  const report=async()=>{
+    const result=await req('GET','/api/accounting?from='+previous+'&to='+day)
+    assert.equal(result.status,200)
+    return result.data
+  }
+  const {id:ownerId}=await create('contacts',{name:'Bailleur du Parc',phone:'0101010101',role:'Propriétaire'})
+  const mandate=await create('mandates',{...period,ownerId,commission:10})
+  const open={date:day,desk:'Guichet du Parc',openingBalance:5000,status:'Ouverte'}
+  const desk=await create('cashboxes',open)
+  const rent=async(name,date,method)=>{
+    const {id:tenantId}=await create('contacts',{name:'Preneur '+name,phone:name==='Parc A'?'0202020202':'0303030303',role:'Locataire'})
+    const {id:propertyId}=await create('properties',{name,type:'Villa',city:'Abidjan',address:'Cocody',rooms:2,ownerId,rent:100000})
+    const {id:leaseId}=await create('leases',{...period,tenantId,propertyId,rent:100000,deposit:0,advance:0,dueDay:1})
+    return create('payments',{leaseId,date,month:date.slice(0,7),amount:100000,method,reference:name,agent:'Direction'},'paiement-'+name)
+  }
+  const a=await rent('Parc A',previous,'Virement')
+  const update=await req('PATCH','/api/mandates/'+mandate.id,{commission:7.5})
+  assert.equal(update.status,200,update.data.error)
+  const b=await rent('Parc B',day,'Espèces')
+  assert.equal(b.snapshot.mandate.id,a.snapshot.mandate.id)
+  assert.equal(a.snapshot.mandate.commission,10)
+  assert.equal(b.snapshot.mandate.commission,7.5)
+  const owner=r=>r.ownerBalances.find(o=>o.ownerId===ownerId)
+  assert.equal(owner(await report()).confirmedBalance,0)
+  const transfer=(p,amount,reference,date=day)=>({paymentId:p.id,method:'Espèces',date,amount,reference})
+  const denied=async(body,status)=>{
+    const r=await req('POST','/api/payouts',body)
+    assert.equal(r.status,status,r.data.error)
+  }
+  await denied(transfer(a,50000,'Sans contrôle'),422)
+  for(const p of [a,b])await create('reconciliations',{date:day,reference:'Contrôle '+p.receipt,paymentId:p.id,amount:p.amount})
+  await denied(transfer(a,100,'Antidaté',previous),422)
+  await create('expenses',{date:day,amount:10000,method:'Espèces',category:'Autre',imputer:'Propriétaire',propertyId:a.snapshot.property.id,reference:'Entretien 1',vendor:'Entretien',agent:'Direction'})
+  assert.equal(owner(await report()).confirmedBalance,172500)
+  const paid=await create('payouts',transfer(a,90000,'RV-1'),'payout-a')
+  assert.equal(paid.cashDesk,open.desk)
+  assert.equal(paid.commission,10000)
+  const replay=await req('POST','/api/payouts',transfer(a,90000,'RV-1'),'payout-a')
+  assert.equal(replay.data.id,paid.id)
+  await denied(transfer(b,500,' rv - 1 '),409)
+  await denied(transfer(b,82501,'RV-2'),409)
+  await create('payouts',{...transfer(b,82500,'RV-2'),method:'Virement'})
+  const final=await report()
+  const balance=owner(final)
+  assert.equal(balance.collected,200000)
+  assert.equal(balance.commissions,17500)
+  assert.equal(balance.ownerExpenses,10000)
+  assert.equal(balance.payouts,172500)
+  assert.equal(balance.netAvailable,0)
+  assert.equal(balance.confirmedBalance,0)
+  const income=final.entries.filter(e=>[a.receipt,b.receipt].includes(e.piece)&&e.account==='706100')
+  assert.equal(income.reduce((s,e)=>s+e.credit,0),17500)
+  assert.equal(final.trialBalance.totals.debit,final.trialBalance.totals.credit)
+  const closed=await req('PUT','/api/cashboxes/'+desk.id,{...open,status:'Clôturée',countedBalance:5000})
+  assert.equal(closed.status,200)
+  assert.equal(closed.data.cashPayouts,90000)
+  assert.equal(closed.data.variance,0)
+})

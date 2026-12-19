@@ -1,4 +1,4 @@
-import { PAYMENT_METHODS } from './finance.mjs'
+import { PAYMENT_METHODS, confirmedOwnerBalances } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
 
 export const expenseSchema = Object.freeze({
@@ -504,8 +504,9 @@ export function buildAccountingReport(state, options = {}) {
   )
 
   // Owner balances
+  const confirmed = confirmedOwnerBalances(state,to)
   const ownerBalances = [...ownerMap.values()]
-    .map(o => ({ ...o, netAvailable: o.collected - o.commissions - o.payouts - o.ownerExpenses }))
+    .map(o => ({ ...o, confirmedBalance:confirmed.get(o.ownerId)||0, netAvailable: o.collected - o.commissions - o.payouts - o.ownerExpenses }))
     .sort((a, b) => b.collected - a.collected || b.netAvailable - a.netAvailable || a.ownerName.localeCompare(b.ownerName))
 
   // Aged Receivables at `today`
