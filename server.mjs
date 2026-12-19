@@ -15,6 +15,7 @@ import './public/cases-finance.js'
 import './public/cases-land.js'
 import './public/cases-property.js'
 import './public/cases-sales.js'
+import './public/lease-occupancy.js'
 import './public/case-identity.js'
 import './public/scan-engine.js'
 import {PAYMENT_METHODS,financeSchema,validateFinance,verifyOperatorArchive,rejectedChecks,projectCheckReturns} from './finance.mjs'
@@ -518,7 +519,9 @@ function validate(kind,r,old,actor,role) {
     const deposit = linked('deposits',r.id)
     if (deposit) check(r.deposit>=deposit.amount,'Dépôt inférieur au montant déjà reçu.',409)
     check(r.dueDay >= 1 && r.dueDay <= 28, 'Échéance du 1 au 28.')
-    const propertyType = get('properties',r.propertyId).type
+    const leasedUnit=get('properties',r.propertyId)
+    if(old?.propertyId!==r.propertyId)check(!(leasedUnit.unitCount>1),'Séparez la série en biens individuels avant de créer un bail.')
+    const propertyType = leasedUnit.type
     const isResidential = globalThis.propertyLayout.residential.includes(propertyType)
     if (isResidential) {
       check(r.deposit <= 2*r.rent && r.advance <= 2*r.rent,'Pour les biens résidentiels, le dépôt et l’avance sont limités chacun à deux mois de loyer.')
@@ -526,11 +529,14 @@ function validate(kind,r,old,actor,role) {
     if (old) for (const p of list('payments')) if (p.leaseId === r.id)
       check(old.tenantId === r.tenantId && old.rent === r.rent && old.propertyId === r.propertyId && covers(r,p.month),
         'Modification incompatible avec les reçus déjà émis.')
-    check(!list('leases').some(l => l.tenantId === r.tenantId && l.id !== r.id && l.start <= r.end && l.end >= r.start),
-      'Ce locataire a déjà un bail qui se chevauche avec les dates sélectionnées.')
+    const other=globalThis.leaseOccupancy.conflict({leases:list('leases'),caseFiles:list('caseFiles')},r)
+    check(!other,'Un seul bien par locataire à la fois. Un autre bail couvre cette période'+
+      (other?' du '+other.start+' au '+other.end+' inclus.':'.'))
   }
   const propertyId = kind === 'properties' ? r.id : r.propertyId
   if (kind === 'properties') {
+    if(old&&r.unitCount>1&&old.unitCount!==r.unitCount)
+      check(!list('leases').some(l=>l.propertyId===r.id),'Un bien avec un bail ne peut pas devenir une série.',409)
     if (old && r.ownerId && old.ownerId !== r.ownerId) {
       const hasActiveLease = list('leases').some(l => l.propertyId === r.id && active(l))
       check(!hasActiveLease, 'Impossible de changer de propriétaire : ce bien a un bail en cours.',409)

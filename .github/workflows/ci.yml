@@ -86,6 +86,19 @@ jobs:
           node scripts/test-scanner-browser.cjs
           node scripts/test-property-capture-browser.cjs
 
+      - name: Scanner, justificatifs et baux dans Chrome sous Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/browser-tests" --no-audit --no-fund playwright@1.62.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = "$env:RUNNER_TEMP/browser-tests/node_modules"
+          $env:CHROMIUM_PATH = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe"
+          foreach ($scenario in 'scanner-duplex','client-faces','client-verification','client-alerts','lease-occupancy') {
+            node "scripts/test-$scenario-browser.cjs"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
       - name: Health smoke check
         shell: bash
         run: |

@@ -2,12 +2,16 @@
 ;(() => {
   const base = '/ocr/'
   const labels = {idNumber:'N° de pièce',lastName:'Nom',firstName:'Prénoms',birthDate:'Date de naissance',birthPlace:'Lieu de naissance',nationality:'Nationalité'}
-  async function recognize(images, progress = () => {}) {
+  async function recognize(images, progress = () => {}, signal) {
+    const cancelled=()=>new DOMException('Lecture annulée.', 'AbortError')
+    if(signal?.aborted)throw cancelled()
     if (!images.length) return []
     const simd = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))
-    let worker, timer
+    let worker, timer, abort
     let expired = false
     const timeout = new Promise((_,reject) => {
+      abort=()=>{ expired=true;reject(cancelled()) }
+      signal?.addEventListener('abort',abort,{once:true})
       timer = setTimeout(() => {
         expired = true
         reject(Error('Lecture trop longue. Recadrez la pièce ou utilisez la saisie manuelle.'))
@@ -30,7 +34,11 @@
           const url = URL.createObjectURL(image)
           try {
             photo.src = url
-            await photo.decode()
+            try { await photo.decode() }
+            catch { throw Error('Face '+(results.length+1)+' illisible. Essayez une image JPEG ou PNG.') }
+            if (expired) return
+            if (!photo.naturalWidth || !photo.naturalHeight || photo.naturalWidth * photo.naturalHeight > 64000000)
+              throw Error('Image trop grande ou illisible. Recadrez la pièce.')
             const ratio = Math.min(1, 2000/Math.max(photo.naturalWidth,photo.naturalHeight))
             source = document.createElement('canvas')
             source.width = Math.max(1,Math.round(photo.naturalWidth*ratio))
@@ -42,12 +50,17 @@
           } finally { URL.revokeObjectURL(url) }
         }
         const {data} = await worker.recognize(source)
+        if (expired) return
         results.push({text:data.text.slice(0,4000),confidence:data.confidence/100})
       }
       return results
     }
     try { return await Promise.race([read(),timeout]) }
-    finally { clearTimeout(timer); await worker?.terminate() }
+    finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort',abort)
+      await worker?.terminate()
+    }
   }
 
   function extract(pages) {

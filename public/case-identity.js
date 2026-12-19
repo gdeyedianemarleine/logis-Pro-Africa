@@ -1,13 +1,5 @@
-// Vue logique. Les identifiants des contacts, des contrats et des reçus restent immuables.
 ;(()=>{
-  function decisions(files){
-    const splits=new Map()
-    for(const c of files)if(c.caseType==='identitySplit'&&(c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))
-      splits.set(c.details.unionId,c)
-    return files.filter(c=>c.caseType==='identityUnion'&&(c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))
-      .map(c=>({union:c,split:splits.get(c.id),active:c.stage==='approved'&&!splits.has(c.id)}))
-  }
-  globalThis.identityDecisions=decisions
+  const decisions=globalThis.identityDecisions
   globalThis.logisCases.push({
     id:'identityUnion',module:2,title:'Regrouper deux fiches clients après visa',link:'contacts',
     fields:[['secondary','N° de la fiche secondaire','number'],['proof','Contrôle de concordance','text'],['consent','Concordance vérifiée',['Non','Oui']]],
@@ -22,6 +14,9 @@
       }
       if(decisions(ctx.state.caseFiles).some(({union:c,active})=>active&&c.id!==ctx.id&&
         [ctx.record.id,d.secondary].some(id=>[c.linkedId,c.details.secondary].includes(id))))errors.push('Fiche déjà rapprochée. Faites viser la dissociation avant une nouvelle demande.')
+      const involved=(ctx.state.leases||[]).filter(l=>[ctx.record.id,d.secondary].includes(l.tenantId))
+      if(globalThis.leaseOccupancy.overlap(involved,()=>ctx.record.id))
+        errors.push('Ces fiches ont des baux simultanés. Vérifiez les périodes avant de les regrouper.')
       return {errors,metrics:{'Fiche de référence':'#'+ctx.record.id,'Fiche associée':'#'+d.secondary,
         'Effet':'Regroupement dans la recherche de dossiers. Les contrats et les reçus originaux restent inchangés. La dissociation exige un second dossier visé.'}}
     }

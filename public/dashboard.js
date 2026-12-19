@@ -387,6 +387,7 @@ const renderPriorities=(()=>{
  const byDate=(a,b)=>a.date.localeCompare(b.date)
  const pageSize=3
  return rows=>{
+  window.mountClientAlerts?.()
   if(state.transactionOnly)return injectSubscriptionReceiptBanner()
   const root=el('dash-priorities')
   const now=today(), current=now.startsWith(month)

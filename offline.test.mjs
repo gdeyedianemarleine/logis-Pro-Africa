@@ -377,3 +377,16 @@ test('Reprise · fin d’une ancienne session sans invalider le nouveau compte a
   assert.equal(ctx.localStorage.getItem(key),'nouveau compte')
   await assert.rejects(offline.enqueue('visits',{agent:'Terrain'},'Visite'),/Session/)
 })
+
+test('Hors ligne · bloquer un second bail en attente sur la même période sans empêcher la reprise',async()=>{
+  const ctx={navigator:{onLine:false},window:{addEventListener(){}},setTimeout,clearTimeout,toast(){}}
+  vm.runInNewContext(offlineScript,ctx)
+  const {enqueue,listOutbox}=ctx.window.logisOffline
+  const queue=(id,values)=>enqueue('leases',{tenantId:1,propertyId:2,start:'2027-01-01',end:'2027-06-30',...values},'Bail',id)
+  await queue('first')
+  await queue('first')
+  await assert.rejects(queue('second',{propertyId:3}),/bail en attente/)
+  await assert.rejects(queue('third',{tenantId:5}),/bail en attente/)
+  await queue('next',{start:'2027-07-01',end:'2027-12-31'})
+  assert.equal((await listOutbox()).length,2)
+})

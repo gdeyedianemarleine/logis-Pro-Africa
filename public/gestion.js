@@ -149,31 +149,86 @@
     </div>`
   }
   const profiles=[owner,tenant,'Prospect']
+  const canSeeIdentity=()=>allows('scanner')&&!deniedForAccount('contacts')
+  const canSeeFiles=()=>Array.isArray(state.caseFiles)&&!deniedForAccount('caseFiles')
+  const documentFilters={
+    expired:'Pièce expirée',soon:'Expiration sous 30 jours',missing:'Identité incomplète',
+    packet:'Justificatif à faire viser',review:'Contrôle à finaliser',valid:'Dossier validé'
+  }
+  // Une fiche peut cumuler plusieurs alertes. Les profils CRM partagent parfois les mêmes identifiants.
+  function clientAlerts(){
+    if(!canSeeIdentity()||!window.clientDocumentStatus)return null
+    const files=canSeeFiles(),byClient=new Map(), statuses=new Map()
+    const now=today(),limit=new Date(Date.parse(now)+30*86400000).toISOString().slice(0,10)
+    if(files)for(const f of state.caseFiles){
+      if(!byClient.has(f.linkedId))byClient.set(f.linkedId,[])
+      byClient.get(f.linkedId).push(f)
+    }
+    for(const row of state.contacts){
+      const status=clientDocumentStatus(row,{caseFiles:byClient.get(row.id)||[]},now)
+      if(!status.eligible)continue
+      const alerts=[]
+      if(status.expired)alerts.push('expired')
+      else if(row.idExpiry&&row.idExpiry<=limit)alerts.push('soon')
+      if(status.missing.length||(!status.expired&&status.errors.length))alerts.push('missing')
+      if(files){
+        if(!status.packets.length)alerts.push('packet')
+        else if(status.valid)alerts.push('valid')
+        else if(!status.errors.length)alerts.push('review')
+      }
+      statuses.set(row,alerts)
+    }
+    const filters=Object.keys(documentFilters).filter(k=>files||!['packet','review','valid'].includes(k))
+    const counts=Object.fromEntries(filters.map(k=>[k,0]))
+    for(const alerts of statuses.values())for(const k of alerts)counts[k]++
+    function buttons(dashboard){
+      const items=filters.filter(k=>!dashboard||k!=='valid'&&counts[k])
+      if(!items.length)return ''
+      return `<div class="client-alerts" role="group" aria-label="Pièces des clients">
+        ${dashboard?'<strong>Pièces à suivre</strong>':'<button type="button" data-doc-filter="">Tous les dossiers</button>'}
+        ${items.map(k=>`<button type="button" data-doc-filter="${k}">${documentFilters[k]} <b>${counts[k]}</b></button>`).join('')}
+      </div>`
+    }
+    function badge(row){
+      if(!statuses.has(row))return ''
+      const alerts=statuses.get(row)
+      const text=alerts.map(k=>['expired','soon'].includes(k)?documentFilters[k]+' · '+fmtDate(row.idExpiry):documentFilters[k])
+      return `<button type="button" data-doc-status="${alerts[0]||'ok'}">${text.join(' / ')||'Identité renseignée'} →</button>`
+    }
+    return {filters,statuses,buttons,badge}
+  }
+  window.mountClientAlerts=()=>{
+    const root=document.querySelector('#content .np-board')||document.querySelector('#content .dash-quick-bar')
+    const html=root&&clientAlerts()?.buttons(true)
+    if(!html)return
+    root.insertAdjacentHTML('afterend',html)
+    root.nextElementSibling.onclick=e=>{
+      const key=e.target.closest('[data-doc-filter]')?.dataset.docFilter
+      if(!key||!canSeeIdentity())return
+      view={r:'contacts',query:'',filter:'',offset:0,documents:key}
+      go('contacts')
+    }
+  }
   function clientDocuments(row,editable){
-    if(row.anonymizedAt||![owner,tenant].includes(row.role))return ''
-    const scan=allows('scanner')
-    const checks=state.caseFiles?.filter(f=>f.linkedId===row.id&&['documentPacket','clientVerification'].includes(f.caseType)&&f.stage!=='archived')||[]
-    const packets=checks.filter(f=>f.caseType==='documentPacket'&&f.stage==='approved')
-    const expired=row.idExpiry&&row.idExpiry<today()
-    const missing=[!row.idType&&'type',!row.idNumber&&'numéro',!row.idFrontImage&&'recto',
-      !/^passeport$/i.test(row.idType)&&!row.idBackImage&&'verso'].filter(Boolean)
-    const valid=!missing.length&&checks.some(f=>f.caseType==='clientVerification'&&f.stage==='approved'&&
-      f.details.revision===(row.identityRevision||1)&&packets.some(p=>p.id===f.details.packet))
-    const writer=state.caseFiles&&canWrite('caseFiles')&&scan
+    if(row.anonymizedAt||![owner,tenant].includes(row.role)||!canSeeIdentity())return ''
+    const files=canSeeFiles()
+    const checks=files?state.caseFiles.filter(f=>f.linkedId===row.id&&['documentPacket','clientVerification'].includes(f.caseType)):[]
+    const {packets,expired,valid,errors}=clientDocumentStatus(row,{caseFiles:checks},today())
+    const writer=files&&canWrite('caseFiles')
     const stages={draft:'Brouillon',review:'Visa attendu',approved:'Visé'}
     return `<section class="g-hint client-docs">
       <strong>Justificatifs · ${esc(row.role)}</strong>
-      <p>Identité · ${!scan?'Accès réservé':expired?'Pièce expirée':missing.length?'À compléter ('+missing.join(', ')+')':'Pièce renseignée'}</p>
-      <p>Documents administratifs · ${!state.caseFiles?'Contrôle réservé aux responsables':packets.length?packets.length+' dossier(s) visé(s)':'Aucun dossier visé'}</p>
-      ${state.caseFiles?`<p>Validation interne · ${expired?'À renouveler':valid?'Dossier validé':'À contrôler'}</p>
+      <p>Identité · ${errors.length?esc(errors.join(' ')):'Pièce renseignée'}</p>
+      <p>Documents administratifs · ${!files?'Contrôle réservé aux responsables':packets.length?packets.length+' dossier(s) visé(s)':'Aucun dossier visé'}</p>
+      ${files?`<p>Validation interne · ${expired?'À renouveler':valid?'Dossier validé':'À contrôler'}</p>
       <small>Enregistrez les documents dans le scanner, puis joignez leurs faces au dossier. Après le premier visa, comparez les pièces aux originaux et soumettez le contrôle à un autre responsable.</small>`:''}
       <div class="g-actions">
-      ${scan&&editable?action('completeID','Compléter l’identité','edit'):''}
-      ${scan?action('scanAdmin','Scanner un justificatif','camera'):''}
+      ${editable?action('completeID','Compléter l’identité','edit'):''}
+      ${writer?action('scanAdmin','Scanner un justificatif','camera'):''}
       ${writer?action('packet','Joindre un document','file'):''}
-      ${writer&&packets.length&&!expired&&!missing.length?action('verifyClient','Contrôler le dossier','shield'):''}
+      ${writer&&packets.length&&!errors.length&&!valid?action('verifyClient','Contrôler le dossier','shield'):''}
       </div>
-      ${checks.map(f=>`<button type="button" class="btn" data-control="${f.id}">N° ${f.id} · ${f.caseType==='documentPacket'?esc(f.details.reference||'Document'):'Identité et justificatif'} · ${f.caseType==='clientVerification'&&f.stage!=='draft'&&(f.details.revision!==(row.identityRevision||1)||expired||!packets.some(p=>p.id===f.details.packet))?'À revoir':stages[f.stage]}</button>`).join('')}
+      ${checks.filter(f=>f.stage!=='archived').map(f=>`<button type="button" class="btn" data-control="${f.id}">N° ${f.id} · ${f.caseType==='documentPacket'?esc(f.details.reference||'Document'):'Identité et justificatif'} · ${f.caseType==='clientVerification'&&f.stage!=='draft'&&!clientDocumentStatus(row,{caseFiles:checks},today(),f).valid?'À revoir':stages[f.stage]}</button>`).join('')}
     </section>`
   }
   let view={}
@@ -182,13 +237,15 @@
     const {columns,filter,fields}=schemas[r], panel=document.getElementById('content')
     const clients=r==='contacts'?[...state.contacts,...(allows('crm')?state.prospects||[]:[])
       .filter(p=>p.stage!=='Converti').map(p=>({id:p.id,name:p.name,role:'Prospect',phone:p.phone,email:p.email,crmStage:p.stage}))]:null
+    const docs=clients&&clientAlerts()
+    if(!docs?.filters.includes(view.documents))view.documents=''
     let options=getField(r,filter)?.options || [...new Set(state[r].map(x=>value(r,x,filter)))]
     if(r==='lots'&&state.lots.some(l=>l.status==='Inactif')&&!options.includes('Inactif'))options=[...options,'Inactif']
     if(!options.includes(view.filter)) view.filter=''
     panel.innerHTML=`<section class="g-panel">
       ${r==='contacts'?`<div class="client-groups" role="group" aria-label="Profils clients">
         ${['',...profiles].map(role=>`<button type="button" data-profile="${role}">${role?role+'s':'Tous'} <b>${clients.filter(x=>!role||x.role===role).length}</b></button>`).join('')}
-      </div>`:''}
+      </div>${docs?.buttons(false)||''}`:''}
       <div class="g-tools">
         <input type="search" aria-label="Rechercher" placeholder="Rechercher…" value="${esc(view.query)}">
         ${r==='contacts'?'':`<select aria-label="${label(r,filter)}"><option value="">${label(r,filter)} · Tous</option>
@@ -232,6 +289,11 @@
       view.offset=0
       draw()
     }
+    if(r==='contacts')for(const b of panel.querySelectorAll('[data-doc-filter]'))b.onclick=()=>{
+      view.documents=b.dataset.docFilter
+      view.offset=0
+      draw()
+    }
     let rows
     function draw() {
       const query=normalize(view.query.trim())
@@ -241,6 +303,12 @@
         (!stock?.value || (x.status==='Disponible' && marketable(x)===(stock.value==='yes'))) && (!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
         (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')+' '+(attributes.get(x.id)?.former||'')).includes(query))).reverse()
       if(r==='contacts'){
+        for(const b of panel.querySelectorAll('[data-doc-filter]')){
+          const key=b.dataset.docFilter
+          b.setAttribute('aria-pressed',String(key===view.documents))
+          if(key)b.querySelector('b').textContent=rows.filter(x=>docs.statuses.get(x)?.includes(key)).length
+        }
+        if(view.documents)rows=rows.filter(x=>docs.statuses.get(x)?.includes(view.documents))
         rows.sort((a,b)=>profiles.indexOf(a.role)-profiles.indexOf(b.role)||a.name.localeCompare(b.name,'fr'))
         for(const b of panel.querySelectorAll('[data-profile]'))b.setAttribute('aria-pressed',String(b.dataset.profile===view.filter))
       }
@@ -263,7 +331,7 @@
       results.innerHTML=rows.length?`<div class="g-scroll"><table class="g-grid">
         <thead><tr>${columns.map(k=>`<th>${label(r,k)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${rows.slice(start,end).map(x=>`<tr data-id="${x.id}" ${x.crmStage?'data-crm="1"':''} tabindex="0">
-          ${columns.map(k=>`<td data-label="${label(r,k)}">${display(r,x,k)}${k==='role'&&x.crmStage?' · CRM · '+esc(x.crmStage):''}</td>`).join('')}
+          ${columns.map(k=>`<td data-label="${label(r,k)}">${display(r,x,k)}${docs&&k==='name'?docs.badge(x):''}${k==='role'&&x.crmStage?' · CRM · '+esc(x.crmStage):''}</td>`).join('')}
           <td>${contract(r)?action('print','Document','print'):icon('chevron',16)}</td>
         </tr>`).join('')}</tbody></table></div>
         <div class="g-tail"><span>${start+1}–${end} sur ${rows.length}</span>
@@ -515,15 +583,20 @@
     const area=form.querySelector('[data-captures]')
     if(!area)return changes
     const person=r==='contacts'
+    const owner=sessionUser
+    const active=()=>sessionUser===owner&&canWrite(r)
     const current={...initial}
-    let attachments=initial.attachments||[]
+    if(person&&!initial.id)for(const key of ['idFrontImage','idBackImage']){
+      if(current[key])changes[key]=current[key]
+    }
+    let attachments=[...(initial.attachments||[])]
     let revision=initial.attachmentRevision||0
     let lastCompression=''
     const render=()=>{
       area.innerHTML=`<div class="g-actions">
-        ${person?action('id_card','Scanner une pièce','camera'):
+        ${person?action('id_card','Scanner une pièce','camera')+logisIdentityFaces.actions(current):
           action('photo','Photo du bien','camera')+action('document','Numériser un document','file')}
-        </div>${person?'':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
+        </div>${person?'<small>La photo remplace uniquement la face choisie. Le scan complet permet aussi la lecture des champs.</small>':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
         ${lastCompression?`<small role="status">Dernier ajout · ${esc(lastCompression)}</small>`:''}
         <div class="g-list">${captureImages(person?identityFaces(current):propertyImages(attachments),true)}</div>`
     }
@@ -533,17 +606,19 @@
       render()
     }
     const restore=()=>{
+      if(!active())return
       modal((initial.id?'Modifier':'Ajouter')+' · '+schemas[r].title,'',620).append(form)
     }
     area.onclick=async e=>{
       const button=e.target.closest('button')
-      if(!button)return
-      const {action:category,removeImage:key}=button.dataset
+      if(!button||!active()||!allows('scanner'))return
+      const {action:category,removeImage:key,scanFace:target}=button.dataset
       if(category==='load'){
         button.disabled=true
         try{
           const full=await api('properties/'+initial.id)
-          attachments=full.attachments||[]
+          if(!active()||!allows('scanner'))return
+          attachments=[...(full.attachments||[])]
           revision=full.attachmentRevision||0
           render()
         }catch(err){button.disabled=false;toast(err.message,'error')}
@@ -557,27 +632,37 @@
       }
       if(!person && attachments.length>=4)return toast('Retirez une image avant d’en ajouter une autre.','error')
       openIdScannerModal({
-        category,title:button.textContent.trim(),onCancel:restore,
+        category:target?'document':category,title:button.textContent.trim(),onCancel:restore,
         onExtracted:(fields,front,back,compressionInfo)=>{
+          if(!active())return
           restore()
-          lastCompression=compressionInfo||''
+          if(!allows('scanner'))return
           if(!person){
             const image=front||fields.imageDataUrl
             if(!image)return toast('Aucune image reçue.','error')
+            lastCompression=compressionInfo||''
             attachments.push({category,image})
             return storeAttachments()
           }
           const controls=form.elements
-          for(const key of ['lastName','firstName','birthDate','birthPlace','nationality','idType','idNumber','address','email','phone']){
-            if(fields[key])controls[key].value=fields[key]
+          const record={...current,idNumber:controls.idNumber.value,idType:controls.idType.value}
+          const patch=logisIdentityFaces.changes(record,fields,front,back,target)
+          if(!patch)return
+          lastCompression=compressionInfo||''
+          for(const key of ['idFrontImage','idBackImage']){
+            if(Object.hasOwn(patch,key))changes[key]=current[key]=patch[key]
           }
-          if(fields.expiryDate||fields.idExpiry)controls.idExpiry.value=fields.expiryDate||fields.idExpiry
-          if(fields.firstName||fields.lastName)
-            controls.name.value=[controls.firstName.value,controls.lastName.value].filter(Boolean).join(' ')
-          if(fields.idFrontImage||front)changes.idFrontImage=current.idFrontImage=fields.idFrontImage||front
-          if(fields.idBackImage||back)changes.idBackImage=current.idBackImage=fields.idBackImage||back
+          if(!target){
+            for(const key of ['lastName','firstName','birthDate','birthPlace','nationality','idType','idNumber','address','email','phone']){
+              if(fields[key]||Object.hasOwn(patch,key))controls[key].value=fields[key]||patch[key]
+            }
+            if(fields.expiryDate||fields.idExpiry||Object.hasOwn(patch,'idExpiry'))
+              controls.idExpiry.value=fields.expiryDate||fields.idExpiry||''
+            if(fields.firstName&&fields.lastName||!controls.name.value.trim()&&(fields.firstName||fields.lastName))
+              controls.name.value=[controls.firstName.value,controls.lastName.value].filter(Boolean).join(' ')
+          }
           render()
-          toast('Vérifiez les informations lues avant d’enregistrer.')
+          toast(target?'Photo ajoutée. Enregistrez pour confirmer le changement.':'Vérifiez les informations lues avant d’enregistrer.')
         }
       })
     }
@@ -720,6 +805,7 @@
       preview()
     }
     if(r==='leases') {
+      leaseOccupancy.bind(form,id)
       if(fromProject){
         form.elements.propertyId.disabled=true
         form.elements.tenantId.disabled=true

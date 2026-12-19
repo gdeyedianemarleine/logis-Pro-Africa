@@ -86,3 +86,20 @@ test('Appels de loyer · une erreur d’écriture pendant la restauration annule
   assert.deepEqual(sync('2026-02-15'),current)
   assert.equal(db.prepare("SELECT count(*) n FROM audit WHERE action='restore'").get().n,0)
 })
+
+test('Restauration · un seul bien par locataire, y compris après rapprochement visé',t=>{
+  const {service}=fixture(t)
+  const original=service.createSnapshot()
+  const add=(lease,caseFiles=[])=>edit(original,data=>{
+    data.records.leases.push({...data.records.leases[0],id:2,propertyId:6,start:'2026-02-28',end:'2026-03-31',...lease})
+    data.records.caseFiles=caseFiles
+  })
+  const union={id:1,caseType:'identityUnion',stage:'approved',linkedId:2,details:{secondary:3}}
+  for(const mode of ['dry-run','replace']){
+    for(const snapshot of [add({}),add({tenantId:3},[union]),add({tenantId:3,propertyId:5}),add({tenantId:'2'})]){
+      assert.throws(()=>service.restoreSnapshot(snapshot,{mode}),/simultanés|invalide/)
+      assert.deepEqual(service.createSnapshot().data.records.leases,original.data.records.leases)
+    }
+  }
+  assert.equal(service.restoreSnapshot(add({start:'2026-03-01'})).ok,true)
+})

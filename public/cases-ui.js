@@ -214,6 +214,11 @@
       rent:property.rent,projectRef:draftRef(current)
     }))
   }
+  function stageLabel(row){
+    if(row.caseType!=='clientVerification'||row.stage!=='approved')return stages[row.stage]
+    const contact=state.contacts.find(c=>c.id===row.linkedId)
+    return contact&&clientDocumentStatus(contact,state,today(),row).valid?'Visé':'À revoir · visa historique'
+  }
   function editor(def,row,initial){
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
@@ -239,22 +244,47 @@
       <div class="case-actions">${canWrite('caseFiles')&&!row?.execution?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
       </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
-    if(def.id==='clientVerification'){
+    const verification=def.id==='clientVerification'
+    if(verification){
       const client=form.elements.linkedId,revision=form.elements.revision
       revision.readOnly=true
       const select=document.createElement('select')
       select.name='packet'
       form.elements.packet.replaceWith(select)
-      const refresh=()=>{
+      const notice=document.createElement('small')
+      notice.setAttribute('role','status')
+      select.closest('fieldset').after(notice)
+      const reset=(text,identity)=>{
+        form.elements.consistent.value=''
+        if(identity)form.elements.original.value=''
+        form.elements.category.value=''
+        form.elements.evidence.value=''
+        notice.textContent=text
+      }
+      const refresh=event=>{
         const contact=state.contacts.find(c=>c.id===Number(client.value))
-        if(!read)revision.value=contact?(contact.identityRevision||1):''
-        const saved=row?.details.packet??initial?.details?.packet
-        select.innerHTML='<option value="">Choisir un justificatif visé…</option>'+state.caseFiles
-          .filter(c=>c.caseType==='documentPacket'&&c.linkedId===contact?.id&&(c.stage==='approved'||(read&&c.id===saved)))
-          .map(c=>option(c.id,'N° '+c.id+' · '+c.details.reference+' · v'+c.details.version,saved)).join('')
+        const previous=revision.value
+        if(!read)revision.value=contact?(contact.identityRevision??1):''
+        const saved=event?undefined:row?.details.packet??initial?.details?.packet
+        const packets=contact?clientDocumentStatus(contact,state,today()).packets:[]
+        const unavailable=saved&&!packets.some(p=>p.id===saved)
+        select.innerHTML='<option value="">Choisir un justificatif visé…</option>'+
+          packets.map(c=>option(c.id,'N° '+c.id+' · '+c.details.reference+' · v'+(c.details.version??1),saved)).join('')+
+          (read&&unavailable?option(saved,'N° '+saved+' · À revoir',saved):'')
+        if(!read){
+          if(event||previous&&previous!==revision.value)reset('Vérifiez de nouveau l’identité et le justificatif du client sélectionné.',true)
+          else if(unavailable)reset('Le justificatif précédent est indisponible ou remplacé. Sélectionnez la version active.')
+          if(contact&&!packets.length)notice.textContent='Faites viser un justificatif administratif pour ce client avant de soumettre ce contrôle.'
+        }
+        if(event)update()
       }
       refresh()
       client.addEventListener('change',refresh)
+      select.addEventListener('change',()=>{
+        if(!read&&(form.elements.consistent.value||form.elements.evidence.value))
+          reset('Justificatif modifié. Confirmez sa nature, sa référence et sa concordance.')
+        update()
+      })
     }
     bindExecution(node,form,def,row)
     const get=(key,i)=>form.querySelectorAll('fieldset')[i].querySelector('[name="'+key+'"]').value
@@ -264,9 +294,12 @@
       const record=state[def.link].find(r=>r.id===Number(get('linkedId',0)))
       if(!record)return out.textContent='Sélectionnez la fiche à contrôler.'
       try{
-        const result=['approved','archived'].includes(stage)?{metrics:row.metrics,errors:[]}:
+        const result=(!verification&&stage==='approved'||stage==='archived')?{metrics:row.metrics,errors:[]}:
           caseTools.review(def,details(),{record,id:row?.id,state,nextDate:get('nextDate',1)||undefined,stage:stage==='review'?'approved':'review',today:today()})
-        out.innerHTML=`<div class="case-stats">${metrics(result.metrics)}</div>`+
+        const approve=form.querySelector('button[value=approved]')
+        if(verification&&approve)approve.disabled=!!result.errors.length
+        out.innerHTML=(verification&&stage==='approved'?'<strong>'+stageLabel(row)+'</strong>':'')+
+          `<div class="case-stats">${metrics(result.metrics)}</div>`+
           (result.errors.length?'<ul>'+result.errors.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>':'')
       }catch(e){out.textContent=e.message}
     }
@@ -290,7 +323,7 @@
       doc.body.style.cssText='font:14px/1.45 system-ui;margin:28px;overflow-wrap:anywhere'
       line('h1',def.title)
       line('h2',state.agency[0].name+' · Dossier n° '+row.id)
-      line('p',stages[stage]+' · Données déclarées. Aucun titre ni acte officiel.')
+      line('p',stageLabel(row)+' · Données déclarées. Aucun titre ni acte officiel.')
       line('p',title(state[def.link].find(r=>r.id===row.linkedId),def.link))
       line('h3','Pièce ou copie de référence')
       line('p',row.evidence||'Non fournie')
@@ -376,7 +409,7 @@
         if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
         if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stages[r.stage]}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }

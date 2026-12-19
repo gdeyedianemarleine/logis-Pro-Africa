@@ -1,5 +1,6 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
+import './public/lease-occupancy.js'
 import { createRentCalls } from './rent-calls.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
@@ -616,6 +617,17 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     check(mode === 'dry-run' || mode === 'replace', 'Mode de restauration invalide (dry-run ou replace).')
     const envelope = verify(input, passphrase)
     check(String(envelope.agencyId)===String(agencyId),'Sauvegarde destinée à une autre agence.',403)
+    // Même contrôle pour la simulation et le remplacement, avant toute suppression.
+    const {leases=[],caseFiles=[]}=envelope.data.records
+    const positive=n=>Number.isSafeInteger(n)&&n>0
+    const date=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
+    for(const l of leases)check(positive(l.tenantId)&&positive(l.propertyId)&&date(l.start)&&date(l.end)&&l.start<l.end,
+      'Bail n° '+l.id+' invalide. Vérifiez le locataire, le bien et les dates.')
+    const tenant=globalThis.leaseOccupancy.tenantIndex(caseFiles)
+    for(const [label,key] of [['locataire',l=>tenant(l.tenantId)],['bien',l=>l.propertyId]]){
+      const pair=globalThis.leaseOccupancy.overlap(leases,key)
+      if(pair)fail('Restauration impossible. Baux n° '+pair[0].id+' et n° '+pair[1].id+' simultanés pour le même '+label+'.')
+    }
     const scans=checkLinkedScans(db,envelope.data)
     const currentCounts = readCurrentCounts()
     const backupCounts = computeDataCounts(envelope.data, allowedKinds)
