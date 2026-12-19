@@ -13,21 +13,23 @@
 }
 
 body.locked { background: var(--eda-bg); }
-body.locked > :not(#login, dialog, #toasts),
+body.locked > :not(#login):not(dialog):not(#toasts),
 body:not(.locked) > #login { display: none; }
 
 #login {
+  min-height: 100vh;
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr 48%;
   background: var(--eda-bg);
 }
 
-.loginRetry { margin: auto; grid-column: 1 / -1; }
+.loginRetry { margin: auto; grid-column: 1 / -1; grid-row: 1 / -1; padding: 16px; }
 
 .loginPanel {
   display: flex;
   flex-direction: column;
+  padding: 22px 28px 24px;
   padding: clamp(22px, 4vh, 52px) clamp(28px, 4vw, 76px) 24px;
   background: #ffffff;
 }

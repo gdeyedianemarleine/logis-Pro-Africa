@@ -8,7 +8,10 @@ const assets=new URL('android/app/src/main/assets/public/',import.meta.url)
 await rm(reference,{recursive:true,force:true})
 await cp(original,reference,{recursive:true})
 const polyfills=await readFile(new URL('node_modules/core-js-bundle/minified.js',import.meta.url),'utf8')
-await writeFile(new URL('webview-compat.js',reference),polyfills+ `
+const pako=await readFile(new URL('node_modules/pako/dist/pako_inflate.min.js',import.meta.url),'utf8')
+const dom=await readFile(new URL('webview-compat.js',import.meta.url),'utf8')
+await cp(new URL('node_modules/pako/LICENSE',import.meta.url),new URL('pako.LICENSE.txt',reference))
+await writeFile(new URL('webview-compat.js',reference),[polyfills,pako,dom].join('\n;\n')+ `
 ;if (self.crypto && !crypto.randomUUID) crypto.randomUUID=function(){
   const bytes=crypto.getRandomValues(new Uint8Array(16))
   bytes[6]=(bytes[6]&15)|64

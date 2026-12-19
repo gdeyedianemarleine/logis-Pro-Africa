@@ -69,7 +69,20 @@ app=com.logisproafrica.app.test
 adb logcat -c
 adb shell am start -W -n "$app/com.logisproafrica.app.MainActivity" | tee "$results/start.txt"
 grep -q '^Status: ok' "$results/start.txt"
-sleep 8
+phase="affichage hors ligne du terminal Android"
+# Le processus peut rester actif sur un écran vide si la WebView ne lit pas le JavaScript.
+ready=false
+for attempt in {1..10}; do
+  if timeout 30 adb shell uiautomator dump /sdcard/logis-launch.xml >/dev/null &&
+     adb exec-out cat /sdcard/logis-launch.xml > "$results/launch.xml" &&
+     grep -Fq "package=\"$app\"" "$results/launch.xml" &&
+     grep -Fq 'Scanner le QR du PC' "$results/launch.xml" &&
+     ! grep -Fq 'text="Chargement…"' "$results/launch.xml"; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
 adb exec-out screencap -p > "$results/launch.png"
 adb logcat -d -b crash > "$results/crash.log"
 if grep -Fq "Process: $app," "$results/crash.log"; then
@@ -77,6 +90,10 @@ if grep -Fq "Process: $app," "$results/crash.log"; then
   exit 1
 fi
 adb shell pidof "$app"
+if [[ "$ready" != true ]]; then
+  echo "::error::La WebView n’affiche pas le bouton Scanner le QR du PC hors ligne"
+  exit 1
+fi
 adb shell am force-stop "$app"
 phase="contrôle recto verso et visa dans la WebView"
 adb shell am instrument -w com.logisproafrica.app.test.test/androidx.test.runner.AndroidJUnitRunner | tee "$logs/test.log" "$results/instrumentation.log"
