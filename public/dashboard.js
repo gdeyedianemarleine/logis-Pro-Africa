@@ -492,7 +492,7 @@ const renderOwnerBook=(()=>{
  return ()=>{
   const root=el('owner-panel')
   const key=[sessionUser.agencyId,sessionUser.id,month].join('/')
-  if(prefs.key!==key)prefs={key,anchor:month,length:1,search:'',sort:'balance',dir:-1,offset:0,openOnly:false}
+  if(prefs.key!==key)prefs={key,anchor:month,cutoff:today(),length:1,search:'',sort:'balance',dir:-1,offset:0,openOnly:false}
   const size=8
   root.innerHTML=`<div class="owner-heading"><div><h2>Loyers par propriétaire</h2>
     <p data-interval></p></div>
@@ -501,8 +501,10 @@ const renderOwnerBook=(()=>{
      <label>Période<select data-period>${[[1,'Mois'],[3,'Trimestre'],[6,'Semestre'],[12,'Année']].map(([n,v])=>`<option value="${n}" ${prefs.length===n?'selected':''}>${v}</option>`).join('')}</select></label>
      <label>Mois de référence<input type="month" min="1900-01" max="9999-12" data-anchor value="${prefs.anchor}"></label>
      <label>Propriétaire<input type="search" placeholder="Rechercher un nom" data-search value="${esc(prefs.search)}"></label>
+     <label>Arrêté du taux<input type="date" required max="${today()}" value="${prefs.cutoff}" data-cutoff></label>
      <label class="owner-check"><input type="checkbox" data-open ${prefs.openOnly?'checked':''}> Avec solde</label>
     </div>
+    <div data-recovery aria-live="polite"></div>
     <div class="owner-sheet" tabindex="0" role="region" aria-label="Loyers en francs CFA">
      <table><thead><tr>${cols.map(([k,label])=>`<th><button data-sort="${k}">${label}<span></span></button></th>`).join('')}</tr></thead>
      <tbody></tbody><tfoot></tfoot></table>
@@ -514,7 +516,7 @@ const renderOwnerBook=(()=>{
   let months,all,filtered
   function recalculate(){
    months=ownerBook.period(prefs.anchor,prefs.length)
-   all=ownerBook.calculate(state,months,today())
+   all=ownerBook.calculate(state,months,today(),prefs.cutoff)
    find('[data-interval]').textContent=fmtMonth(months[0])+(months.length>1?' – '+fmtMonth(months.at(-1)):'')+' · FCFA'
    prefs.offset=0
    draw()
@@ -528,6 +530,7 @@ const renderOwnerBook=(()=>{
     b.parentElement.setAttribute('aria-sort',!current?'none':prefs.dir>0?'ascending':'descending')
     b.querySelector('span').textContent=current?(prefs.dir>0?' ↑':' ↓'):''
    })
+   find('[data-recovery]').innerHTML=window.recoverySummary(filtered,months,prefs.cutoff)
    const page=filtered.slice(prefs.offset,prefs.offset+size)
    const fields=row=>cols.slice(1).map(([k,label])=>`<td data-label="${label}" class="${k}">${format(row[k])}</td>`).join('')
    find('tbody').innerHTML=page.map(r=>`<tr><th scope="row"><button data-owner="${r.id}">${esc(r.name)} ›</button></th>${fields(r)}</tr>`).join('')||'<tr><td colspan="6">Aucun propriétaire pour cette sélection.</td></tr>'
@@ -542,6 +545,7 @@ const renderOwnerBook=(()=>{
   function detail(row){
    const box=modal(row.name,`<div class="owner-detail">
     <strong>Reste à encaisser · ${money(row.balance)}</strong>
+    ${window.recoverySummary([row],months,prefs.cutoff)}
     <h3>Échéances</h3>
     ${row.lines.map(l=>`<div><b>${esc(l.property)} · ${esc(l.tenant)}</b>
       <small>${fmtMonth(l.month)} · Échéance du ${fmtDate(l.dueDate)}</small>
@@ -554,6 +558,11 @@ const renderOwnerBook=(()=>{
    box.querySelectorAll('[data-receipt]').forEach(b=>b.onclick=()=>showReceipt(+b.dataset.receipt))
   }
   find('[data-period]').onchange=e=>{prefs.length=Number(e.target.value);recalculate()}
+  find('[data-cutoff]').onchange=e=>{
+   if(!e.target.validity.valid){e.target.value=prefs.cutoff;return}
+   prefs.cutoff=e.target.value
+   recalculate()
+  }
   find('[data-anchor]').onchange=e=>{
    if(!e.target.validity.valid||!/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){e.target.value=prefs.anchor;return}
    prefs.anchor=e.target.value

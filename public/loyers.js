@@ -601,7 +601,8 @@
 
     const model = isFull ? 'receipt' : 'partial'
     const doc = window.agencyDocument(model)
-    const docTitle = doc.title
+    const duplicate = confirmed?.id !== Number(id)
+    const docTitle = doc.title + (duplicate ? ' · Duplicata' : '')
     const statusBadge = isFull
       ? '<span class="lp-paper-status full">PAYÉ INTÉGRALEMENT</span>'
       : '<span class="lp-paper-status partial">PAIEMENT PARTIEL — SOLDE DÛ</span>'
@@ -745,7 +746,7 @@
       showReceipt(row.id, row, group)
     }
     const customBtn = box.querySelector('[data-custom]')
-    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal(model, () => showReceipt(p.id, p, group))
+    if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal(model, () => showReceipt(p.id, confirmed, group))
 
     const paperEl = box.querySelector('[data-receipt-paper]')
     box.querySelectorAll('[data-format]').forEach(btn => {

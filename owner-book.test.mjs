@@ -47,3 +47,31 @@ test('Classeur Excel filtrable et noms de propriétaires conservés en texte',()
     assert.match(sheet,/<t xml:space="preserve">=ANCIEN &amp; Cie<\/t>/)
   }
 })
+
+test('Recouvrement à date d’arrêté par terme, indépendant des dates de caisse',()=>{
+  const {recovery}=context.window.ownerBook
+  const reconciliations=[
+    {paymentId:1,date:'2026-01-03',amount:80000},
+    {paymentId:2,date:'2026-02-03',amount:30000},
+    {paymentId:3,date:'2026-01-30',amount:60000}
+  ]
+  const rows=(date,n=1,checks=reconciliations)=>calculate({...data,reconciliations:checks},period('2026-01',n),'2026-03-01',date)
+  assert.equal(recovery(rows('2026-01-04')).label,'Non applicable')
+  assert.equal(recovery(rows('2026-01-05')).rate,0)
+  assert.equal(recovery(rows('2026-02-02')).confirmed,0)
+  assert.equal(recovery(rows('2026-02-03')).rate,0.375)
+  assert.equal(recovery(rows('2026-02-04',3)).payable,80000)
+  const quarter=rows('2026-02-05',3)
+  const total=recovery(quarter)
+  assert.equal(total.confirmed,90000)
+  assert.equal(total.payable,160000)
+  assert.equal(total.rate,0.5625)
+  assert.equal(recovery([quarter[1]]).rate,0.75)
+  assert.equal(recovery(rows('2026-02-05',3,[])).confirmed,0)
+  assert.equal(recovery(rows('2026-02-05',3,[...reconciliations,...reconciliations])).confirmed,90000)
+  assert.equal(recovery(rows('2026-02-05',3,[{paymentId:2,date:'2026-02-03',amount:1}])).confirmed,0)
+  assert.equal(recovery(calculate(data,['2026-01'],'2026-03-01')).label,'Accès restreint')
+  const bytes=workbook(quarter,period('2026-01',3),'Agence')
+  const xml=new TextDecoder().decode(context.fflate.unzipSync(bytes)['xl/worksheets/sheet1.xml'])
+  for(const text of ['Taux de recouvrement','2026-02-05','Net exigible','Confirmé imputé','37,5'])assert.ok(xml.includes(text),text)
+})

@@ -64,6 +64,7 @@ updates:['Mises à jour','download','','Vérification GitHub Releases, notificat
 'sync-cloud':['Offline & Sync','refresh','','Cache local IndexedDB, file d’attente Outbox et synchronisation PWA.'],
 statements:['Relevés propriétaires','bank','Imprimer / PDF','Loyers reçus par date d’encaissement et commissions estimées.'],
 proprietaires:['Propriétaires','users','Ajouter un propriétaire','Gérez vos propriétaires et leurs biens.'],
+caseFiles:['Contrôles métier','shield','','Dossiers, pièces et visas internes de votre agence.'],
 developments:['Lotissements','map','Nouveau lotissement','Organisez vos opérations foncières.'],
 lots:['Lots de terrain','lots','Ajouter un lot','Gérez les parcelles, réservations et ventes.'],
 settings:['Paramètres','settings','','Informations utilisées pour vos reçus et contrats.']}
@@ -205,7 +206,7 @@ function render(){
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>Agence immobilière</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>Gestion locative</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
- <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
+ <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  el('side').querySelector('nav').scrollTop=navTop
  const isDark=document.documentElement.getAttribute('data-theme')==='dark'
@@ -220,7 +221,7 @@ function render(){
  el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
  ${page==='dashboard'?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!['caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()
@@ -234,6 +235,7 @@ function render(){
  else if(page==='patrimoine-pro')renderPatrimoinePro()
  else if(page==='crm')renderCrm()
  else if(page==='portals')renderPortals()
+ else if(page==='caseFiles')renderCaseFiles()
  else if(page==='reports')renderReportsCenter()
  else if(page==='scanner')renderScannerCenter()
  else if(page==='enterprise-setup')renderEnterpriseConfig()
@@ -291,6 +293,12 @@ function searchAll(){
  if(onPlatform())return saSearch()
  modal('Recherche globale','<input type="search" id="q" placeholder="Nom, téléphone, bien, reçu…" autocomplete="off"><div id="matches"></div>')
  const input=el('q')
+ if(state.contacts?.length){
+   const compare=document.createElement('button')
+   compare.textContent='Comparer des fiches clients'
+   compare.onclick=()=>openClientMatch(input.value)
+   input.after(compare)
+ }
  input.focus()
  const clean=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
  input.oninput=()=>{
@@ -393,4 +401,5 @@ function renderStatement(){
  <p>Total perçu · ${money(sum)}<br>Commissions calculées · ${money(fees)}</p>
  <h2>${missing?'Mandat à vérifier avant reversement':'Net estimé à reverser · '+money(sum-fees)}</h2>
  <small>Les commissions sont arrondies par reçu au franc CFA, selon le mandat enregistré à la date du paiement. Hors taxes, frais et reversements déjà effectués. Ce relevé indicatif ne prouve aucun transfert.</small></section>`
+ window.mountOwnerRecovery?.(el('content').querySelector('.statement'), ownerId, month)
 }

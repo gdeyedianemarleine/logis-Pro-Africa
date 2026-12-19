@@ -713,9 +713,12 @@ test('Foncier · surfaces, réservation nominative, concurrence et vente défini
       assert.equal(response.status, expected, method+' '+path+' '+(response.json?.error||''))
       return response.json
     }
+    const client=await request('PATCH','contacts/35',{birthName:'Koffi',usageName:'Aya',postalAddress:'BP 10',landmark:'Après le marché'})
+    assert.equal(client.landmark,'Après le marché')
+    assert.equal(client.birthName,'Koffi')
     const project = await request('POST','developments',
       {name:'Baie',city:'Dabou',area:500.5,ownerId:27},201)
-    const parcel = {developmentId:project.id,number:'A-1',area:250.25,status:'Disponible',price:9_000_000}
+    const parcel = {developmentId:project.id,number:'A-1',usageType:'Commercialisable',area:250.25,status:'Disponible',price:9_000_000}
     const lot = await request('POST','lots',parcel,201)
     const path = 'lots/'+lot.id
     await request('POST','lots',{...parcel,number:' a-1 '},422)
@@ -724,21 +727,47 @@ test('Foncier · surfaces, réservation nominative, concurrence et vente défini
     await request('PATCH','developments/'+project.id,{area:500},422)
     await request('PATCH',path,{clientId:35},422)
     await request('PATCH',path,{status:'Réservé'},422)
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('POST','mandates',{ownerId:27,start:'2020-01-01',end:'2099-12-31',commission:5,landRight:'Réservation et vente'},201)
+    const projectPath='developments/'+project.id
+    await request('PATCH',projectPath,{roadArea:0.01},422)
+    await request('PATCH',projectPath,{planVersion:'V1',regime:'Urbain',sourceRef:'TF-007',visa:'VISA-1'})
+    const revised=await request('PATCH',projectPath,{planVersion:'V2'})
+    assert.equal(revised.visa,undefined)
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('PATCH',projectPath,{visa:'VISA-2'})
     const reserved = await request('PATCH',path,{status:'Réservé',clientId:35,expectedRevision:lot.revision})
     await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:lot.revision},409)
     await request('PATCH',path,{clientId:36},409)
+    await request('PATCH',path,{price:1},409)
     await request('DELETE',path,undefined,409)
     await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:reserved.revision})
     await request('PATCH',path,{status:'Réservé',clientId:36})
     await request('PATCH',path,{status:'Vendu'},422)
     await request('PATCH',path,{status:'Vendu',reference:'TF-1',price:0},422)
     await request('PATCH',path,{status:'Vendu',reference:'TF-1',clientId:35},409)
+    await request('PATCH',projectPath,{planVersion:'V3',visa:'VISA-3'})
+    await request('PATCH',path,{status:'Vendu',reference:'TF-1'},409)
+    await request('PATCH',path,{status:'Disponible',clientId:null})
+    await request('PATCH',path,{freeze:'Litige'})
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('PATCH',path,{freeze:null,status:'Vendu',clientId:35,reference:'TF-1'},409)
+    await request('PATCH',path,{freeze:null})
+    await request('PATCH',path,{status:'Réservé',clientId:36})
     const sold = await request('PATCH',path,{status:'Vendu',reference:'TF-1'})
     assert.equal(sold.clientId,36)
     await request('PUT',path,{...parcel,clientId:35,status:'Vendu',reference:'TF-2'},409)
     await request('PATCH',path,{status:'Disponible',clientId:null},409)
     await request('DELETE',path,undefined,409)
     assert.deepEqual(await request('GET',path),sold)
+    const extra=await request('POST','developments',{name:'Rive',city:'Dabou',area:1000,ownerId:27},201)
+    const zone={...parcel,developmentId:extra.id,blockCode:'A',number:'12 bis',idufci:'CI-001',cadastralRef:'00012'}
+    const first=await request('POST','lots',zone,201)
+    assert.equal(first.cadastralRef,'00012')
+    await request('POST','lots',{...zone,blockCode:'B',idufci:'ci-001'},409)
+    await request('POST','lots',{...zone,blockCode:'B',idufci:'CI-002'},201)
+    await request('POST','lots',{...zone,number:'12 ter',idufci:null,usageType:'Espace vert'},422)
+    await request('POST','lots',{...zone,number:'12 ter',idufci:null,usageType:'Espace vert',price:0},201)
   } finally { app.close() }
 })
 
@@ -1097,4 +1126,103 @@ test('Restrictions individuelles du compte, révocation de session et conservati
     assert.equal((await request(restored,'DELETE',contactPath)).status,200)
     assert.ok((await overview()).events.some(e=>e.target==='agence'&&e.action.includes('Restrictions du compte')))
   } finally { app.close() }
+})
+
+test('Contrôles métiers • cycle, double visa, refus des lectures et verrou de révision',async()=>{
+  const app=await application(':memory:')
+  try{
+    const req=async(cookie,method,path,body,status=200)=>{
+      const res=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(res.status,status,path+' '+(res.json?.error||''))
+      return res.json
+    }
+    const login=async(login,password,code)=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body:{login,password,code}})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
+    const add=async role=>{
+      const user={role,agencyId:1,login:'check.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',user)
+      return login(user.login,user.password,code)
+    }
+    const manager=await add('manager'),agent=await add('agent')
+    const initial={caseType:'clientProfile',linkedId:1,stage:'draft',details:{}}
+    const draft=await req(admin,'POST','caseFiles',initial,201)
+    const path='caseFiles/'+draft.id
+    await req(agent,'GET',path,null,403)
+    await req(agent,'POST','caseFiles',initial,403)
+    assert.equal((await req(agent,'GET','state')).caseFiles,undefined)
+    await req(admin,'POST','caseFiles',{...initial,linkedId:999999},404)
+    await req(admin,'PATCH',path,{stage:'review',expectedRevision:1},422)
+    const submit={stage:'review',expectedRevision:1,evidence:'PJ-001',details:{mobile:'0701020304',purpose:'Visite d’achat',identity:'Non demandée'}}
+    await req(admin,'PATCH',path,submit)
+    await req(admin,'PATCH',path,submit,409)
+    const visa={stage:'approved',expectedRevision:2}
+    await req(admin,'PATCH',path,visa,403)
+    await req(manager,'PATCH',path,{...visa,evidence:'autre'},409)
+    const approved=await req(manager,'PATCH',path,visa)
+    assert.equal(approved.history.length,3)
+    assert.equal(approved.approvedBy,'check.manager')
+    await req(manager,'DELETE',path,null,403)
+    await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3},422)
+    await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3,closure:'Fin de visite, PJ-002'})
+    await req(manager,'PATCH',path,{stage:'draft',expectedRevision:4},409)
+  } finally {app.close()}
+})
+
+test('Registre • 25 modules, schémas de saisie et enregistrement par agence',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const snapshot=(await callApp(app,'GET','/api/state',{cookie})).json
+    const modules=new Set(), ids=new Set()
+    for(const def of globalThis.logisCases){
+      assert.ok(!ids.has(def.id),def.id)
+      ids.add(def.id)
+      modules.add(def.module)
+      const record=snapshot[def.link]?.[0]
+      assert.ok(record,def.link)
+      const details={}
+      for(const [key,label,type] of def.fields){
+        assert.ok(label && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(key),def.id+' '+key)
+        assert.ok(!Object.hasOwn(details,key),def.id+' '+key)
+        details[key]=Array.isArray(type)?type[0]:type==='date'?'2026-01-01':type==='text'?'Essai':1
+      }
+      const ctx={record,state:snapshot,id:null,stage:'review',today:'2026-01-01'}
+      const result=caseTools.review(def,details,ctx)
+      assert.ok(Array.isArray(result.errors)&&result.metrics,def.id)
+      const body={caseType:def.id,linkedId:record.id,details,stage:'draft'}
+      const output=await callApp(app,'POST','/api/caseFiles',{cookie,body})
+      assert.equal(output.status,201,def.id+' '+output.json?.error)
+      assert.deepEqual(output.json.details,details)
+    }
+    assert.deepEqual([...modules].sort((a,b)=>a-b),Array.from({length:25},(_,i)=>i+1))
+    const after=(await callApp(app,'GET','/api/state',{cookie})).json
+    assert.equal(after.caseFiles.length,ids.size)
+    assert.deepEqual(after.payments,snapshot.payments)
+    assert.deepEqual(after.lots,snapshot.lots)
+  }finally{app.close()}
+})
+
+test('EX242 • import atomique, numéro de ligne et reprise du même fichier',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const count=async()=>(await callApp(app,'GET','/api/lots',{cookie})).json.length
+    const before=await count()
+    const lot={developmentId:1,number:'ZZ-01',area:100,price:100000,status:'Disponible'}
+    const submit=number=>callApp(app,'POST','/api/lots/import',{cookie,body:{batchId:'test-lots-00000001',rows:[lot,{...lot,number}]}})
+    const failed=await submit('ZZ-01')
+    assert.equal(failed.status,422)
+    assert.match(failed.json.error,/Ligne 3/)
+    assert.equal(await count(),before)
+    assert.equal((await submit('ZZ-02')).status,201)
+    assert.equal((await submit('ZZ-02')).json.replay,true)
+    assert.equal((await submit('ZZ-03')).status,409)
+    assert.equal(await count(),before+2)
+  }finally{app.close()}
 })
