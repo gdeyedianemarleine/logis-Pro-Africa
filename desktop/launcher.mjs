@@ -597,7 +597,7 @@ export async function main() {
 
     // 4. Boot application(dbPath, false)
     const { application } = await import('../server.mjs')
-    appHandle = await application(dbPath, false, createDesktopInstaller(APP_ROOT, dirs, shutdown))
+    appHandle = await application(dbPath, false, createDesktopInstaller(APP_ROOT, dirs, shutdown), true)
 
     httpServer = createServer((req, res) => {
       appHandle.respond(req, res).catch((err) => {

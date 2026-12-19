@@ -114,6 +114,7 @@ async function loginPage(demo){
  <small>Après votre première connexion, vous devrez changer votre mot de passe, configurer votre entreprise et activer votre poste.</small></details>
  <div role="alert" id="loginError" hidden></div>
  <button type="submit" class="btn primary loginSubmit">Se connecter ${icon('arrow',20)}</button>
+ ${window.scannerTerminalEntry?.()||''}
  ${demo?`<div class="loginOr">Explorer la démo</div><div class="demoTypes"><button type="button" id="demoAgency" class="btn">${icon('building',18)} Agence</button><button type="button" id="demoButton" class="btn">${icon('admin',18)} Super Admin</button></div>`:''}
  </form>
  <div class="loginContactBar">
@@ -172,6 +173,8 @@ async function loginPage(demo){
  if(demo)el('demoButton').onclick=()=>submit({otp:form.elements.otp.value,login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
 }
 async function boot(){
+ const terminal=window.scannerTerminalEntry?.()||''
+ if(terminal)el('login').innerHTML='<div class="stack loginRetry">Ouverture de votre espace…'+terminal+'</div>'
  try{
  if(typeof window.loadSaasBranding==='function')await window.loadSaasBranding()
  let identity
@@ -194,7 +197,7 @@ async function boot(){
  }
  }catch(err){
  console.error('Boot error:',err)
- el('login').innerHTML='<div class="stack loginRetry">Impossible de charger votre espace.<button class="btn" onclick="location.reload()">Réessayer</button></div>'
+ el('login').innerHTML='<div class="stack loginRetry">Impossible de charger votre espace.<button class="btn" onclick="location.reload()">Réessayer</button>'+terminal+'</div>'
  }
 }
 el('veil')?.addEventListener('click',()=>typeof toggleMenu==='function'&&toggleMenu())

@@ -31,10 +31,12 @@ async function run(){
     await first.context().setOffline(true)
     await first.evaluate(row=>logisOffline.submitField('visits',{...row,notes:'Version du terrain'},row.id,'Visite'),visit)
     await second.evaluate(row=>save('visits',{...row,notes:'Version du bureau'},row.id),visit)
-    await first.context().setOffline(false)
-    await first.waitForFunction(async()=> (await logisOffline.listOutbox()).some(x=>x.conflict))
+    // Laisser la fenêtre ouverte pendant la reprise. Le conflit doit apparaître
+    // sans fermer et rouvrir la liste manuellement.
     await first.evaluate(()=>mySyncStatus())
-    await first.waitForSelector('[data-mine] [data-compare]',{timeout:3000}).catch(async error=>{console.error(await first.innerText('#modalBody'),errors);throw error})
+    assert.match(await first.innerText('[data-mine]'),/En attente/)
+    await first.context().setOffline(false)
+    await first.waitForSelector('[data-mine] [data-compare]').catch(async error=>{console.error(await first.innerText('#modalBody'),errors);throw error})
     assert.match(await first.innerText('[data-mine]'),/Anomalie la plus ancienne/)
     await first.click('[data-mine] [data-compare]')
     await first.waitForSelector('[data-choice=remote]')

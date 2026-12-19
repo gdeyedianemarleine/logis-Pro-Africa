@@ -543,7 +543,7 @@ test('Non-régressions métier, sécurité, CORS mobile, licences et SYSCOHADA',
       body: { category: 'id_card', target: 'wizard' }
     })
     assert.equal(vSess.status, 201)
-    assert.ok(vSess.json.pin)
+    assert.ok(!vSess.json.pin && vSess.json.qrText.endsWith('#token='+vSess.json.token))
   } finally {
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k]

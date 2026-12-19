@@ -115,7 +115,8 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
     // 1. Page mobile /scanner.html servie en 200 OK
     const page = await req('GET', '/scanner.html', undefined, false)
     assert.equal(page.status, 200)
-    assert.ok(page.raw.includes('TERMINAL MOBILE'))
+    assert.match(page.raw,/<title>Scanner mobile/i)
+    assert.match(page.raw,/id="fileInput"/)
 
     // 2. Connexion manager
     const login = await req('POST', '/api/auth/login', {
@@ -138,16 +139,18 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
     // 4. Création d'une session d'appairage smartphone (Desktop)
     const sess = await req('POST', '/api/scanner/sessions', { category: 'id_card', target: 'wizard' })
     assert.equal(sess.status, 201)
-    assert.equal(sess.data.pin.length, 6)
+    assert.match(sess.data.token,/^[a-f0-9]{64}$/)
+    assert.equal('pin' in sess.data,false)
 
-    // 5. Le smartphone Android/iOS vérifie la session sans cookie admin (via PIN)
-    const mobileInfo = await req('GET', '/api/scanner/pair/' + sess.data.pin, undefined, false)
+    // 5. Le smartphone Android/iOS vérifie la session sans cookie admin (via jeton)
+    const mobileInfo = await req('GET', '/api/scanner/pair/' + sess.data.token, undefined, false)
     assert.equal(mobileInfo.status, 200)
-    assert.equal(mobileInfo.data.pin, sess.data.pin)
+    assert.equal('pin' in mobileInfo.data,false)
+    assert.equal('token' in mobileInfo.data,false)
 
     // 6. Le smartphone envoie une CNI (MRZ + image JPEG valide)
     const mrz = 'IDCIVCI0048291<0<<<<<<<<<<<<<<\n9208153F3208151CIV<<<<<<<<<<<6\nKOUASSI<<AYA<NADEGE<<<<<<<<<<<'
-    const up = await req('POST', '/api/scanner/pair/' + sess.data.pin + '/upload', {
+    const up = await req('POST', '/api/scanner/pair/' + sess.data.token + '/upload', {
       category: 'id_card',
       label: 'CNI Aya Kouassi',
       mrzText: mrz,
@@ -159,7 +162,7 @@ test('Intégration API Scanner : config, appairage smartphone Android/iOS, uploa
     assert.equal(up.data.extracted.fields.birthDate, '1992-08-15')
 
     // 7. Une seconde tentative d'upload sur le même QR Code est refusée (usage unique, 409)
-    const replayUp = await req('POST', '/api/scanner/pair/' + sess.data.pin + '/upload', {
+    const replayUp = await req('POST', '/api/scanner/pair/' + sess.data.token + '/upload', {
       category: 'id_card',
       mrzText: mrz,
       rawText: mrz
@@ -194,7 +197,7 @@ test('createScannerSessionManager : persistance SQLite inter-requêtes', () => {
     const m1 = createScannerSessionManager(db)
     const created = m1.createSession({ agencyId: 1, userId: 2, actor: 'Aminata', category: 'id_card' })
     const m2 = createScannerSessionManager(db)
-    const resolved = m2.resolveSession(created.pin)
+    const resolved = m2.resolveSession(created.token)
     assert.ok(resolved)
     assert.equal(resolved.token, created.token)
     assert.equal(resolved.status, 'waiting')
@@ -209,4 +212,82 @@ test('createScannerSessionManager : persistance SQLite inter-requêtes', () => {
   } finally {
     db.close()
   }
+})
+
+const principal = {agencyId:1,userId:2,actor:'Aminata'}
+for (const mode of ['mémoire','SQLite']) {
+  test('Appairage '+mode+' · réservation unique, annulation privée et expiration stricte',t=>{
+    const db = mode==='SQLite' ? new DatabaseSync(':memory:') : null
+    t.after(()=>db?.close())
+    t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,0,1)})
+    const a=createScannerSessionManager(db)
+    const b=db?createScannerSessionManager(db):a
+    const {token}=a.createSession(principal)
+    assert.match(token,/^[a-f0-9]{64}$/)
+    const other=a.createSession(principal)
+    assert.notEqual(token,other.token)
+    if(db){
+      const row=db.prepare('SELECT token FROM scanner_sessions LIMIT 1').get()
+      assert.notEqual(row.token,token)
+      assert.notEqual(row.token,other.token)
+      assert.equal(a.resolveSession(row.token),null)
+    }
+    for(const invalid of ['ABC123',token.slice(0,-1),token+' ',null,{},[token]]){
+      assert.equal(a.resolveSession(invalid),null)
+      assert.equal(b.completeSession(invalid,{scanId:3}),null)
+      assert.equal(b.cancelSession(invalid,1,2),false)
+    }
+    assert.equal(a.cancelSession(token,2,2),false)
+    assert.equal(a.cancelSession(token,1,3),false)
+    assert.equal(b.cancelSession(other.token,1,2),true)
+    assert.equal(a.resolveSession(other.token),null)
+    assert.equal(a.completeSession(other.token,{scanId:2}),null)
+    const claim=a.claimSession(token)
+    assert.ok(claim)
+    assert.equal(b.claimSession(token),null)
+    assert.equal(b.completeSession(token,{scanId:3}),null)
+    assert.equal(b.completeClaim(token,other.token,{scanId:3}),null)
+    const pending=b.resolveSession(token)
+    assert.equal('claimHash' in pending,false)
+    pending.status='waiting'
+    assert.equal(a.claimSession(token),null)
+    const stored=a.completeClaim(token,claim,{scanId:4})
+    assert.equal(stored.status,'received')
+    stored.result.scanId=9
+    assert.equal(b.completeClaim(token,claim,{scanId:8}),null)
+    assert.equal(b.completeSession(token,{scanId:2}),null)
+    assert.deepEqual(a.resolveSession(token).result,{scanId:4})
+    assert.equal(a.cancelSession(token,1,2),true)
+    assert.equal(b.resolveSession(token),null)
+    const x=a.createSession({...principal,ttlMinutes:1})
+    const y=a.createSession({...principal,ttlMinutes:3})
+    t.mock.timers.tick(179999)
+    const reservation=b.claimSession(y.token)
+    assert.ok(reservation)
+    assert.equal(b.resolveSession(x.token).status,'waiting')
+    t.mock.timers.tick(1)
+    assert.equal(b.completeClaim(y.token,reservation,{scanId:6}),null)
+    assert.equal(b.claimSession(x.token),null)
+    assert.equal(a.resolveSession(x.token),null)
+    if(db)assert.equal(db.prepare('SELECT COUNT(*) AS n FROM scanner_sessions').get().n,0)
+  })
+}
+
+test('Migration SQLite · révoque les anciennes sessions par PIN et préserve les documents',t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  db.exec(`CREATE TABLE scanner_sessions(token TEXT PRIMARY KEY,pin TEXT UNIQUE NOT NULL,expiresAt INTEGER);
+    CREATE INDEX scanner_sessions_pin ON scanner_sessions(pin);
+    CREATE INDEX scanner_sessions_exp ON scanner_sessions(expiresAt);
+    CREATE TABLE scanner_scans(id INTEGER PRIMARY KEY,label TEXT);
+    INSERT INTO scanner_scans VALUES(1,'CNI');`)
+  const legacy='f'.repeat(40)
+  db.prepare('INSERT INTO scanner_sessions VALUES(?,?,?)').run(legacy,'ABC123',Date.now()+60000)
+  const manager=createScannerSessionManager(db)
+  assert.equal(manager.resolveSession('ABC123'),null)
+  assert.equal(manager.resolveSession(legacy),null)
+  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions)').all().some(r=>r.name==='pin'),false)
+  const fresh=manager.createSession(principal)
+  assert.ok(createScannerSessionManager(db).resolveSession(fresh.token))
+  assert.equal(db.prepare('SELECT label FROM scanner_scans WHERE id=1').get().label,'CNI')
 })
