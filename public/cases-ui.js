@@ -384,7 +384,8 @@
     if(!rows){root.textContent='Accès réservé à la direction sans restriction de dossier.';return}
     const sector=r=>String(r.reviewSector||r.details?.sector||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('fr')
     const sectors=[...new Set(rows.map(sector).filter(Boolean))].sort()
-    const due=r=>globalThis.logisCadastre?.due(r,today())||r.nextDate&&r.nextDate<=today()&&['draft','review'].includes(r.stage)
+    const pending=globalThis.logisCadastre?.dependencies?.(rows,today())||new Set()
+    const due=r=>pending.has(r.id)||globalThis.logisCadastre?.due(r,today())||r.nextDate&&r.nextDate<=today()&&['draft','review'].includes(r.stage)
     root.innerHTML=`<section class="panel stack case-center">
       <div class="case-stats"></div>
       ${canWrite('caseFiles')?`<div class="case-actions"><select aria-label="Contrôle à ouvrir" data-kind>${choices()}</select><button class="btn primary" data-new>Nouveau contrôle</button></div>`:''}
@@ -423,7 +424,7 @@
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
         if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search)&&
           !(r.caseType==='cadAlias'&&globalThis.logisCadastre?.aliasMatches(search,r.details)))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}${r.caseType==='cadAlias'?'<small>'+esc([r.details.former,r.details.plan,r.details.start,r.details.end].filter(Boolean).join(' · '))+'</small>':''}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}${r.caseType==='cadAlias'?'<small>'+esc([r.details.former,r.details.plan,r.details.start,r.details.end].filter(Boolean).join(' · '))+'</small>':''}</span><span>${pending.has(r.id)?'À réexaminer · contrôle échu':stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }

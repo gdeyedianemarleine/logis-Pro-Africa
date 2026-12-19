@@ -132,10 +132,11 @@
         const dueDate = scheduled < l.start ? l.start : scheduled>l.end?l.end:scheduled
         if (dueDate > now) continue
         const paid = collected.get(l.id+'/'+ym)||0
-        const balance = Math.max(0, l.rent - paid)
+        const rent=state.rentTerms?.[l.id+'/'+ym]?.amount??l.rent
+        const balance = Math.max(0, rent - paid)
         if (balance > 0) {
           const daysLate = Math.max(0, Math.floor((Date.parse(now + 'T12:00:00Z') - Date.parse(dueDate + 'T12:00:00Z')) / 86400000))
-          unpaidMonths.push({ month: ym, due: l.rent, paid, balance, daysLate })
+          unpaidMonths.push({ month: ym, due: rent, paid, balance, daysLate })
           totalDue += balance
           if (daysLate > maxDaysLate) maxDaysLate = daysLate
         }

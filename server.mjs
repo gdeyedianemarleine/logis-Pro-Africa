@@ -1,6 +1,6 @@
 import './public/property-layout.js'
 import {versionedWorker} from './shell-version.mjs'
-import {createRentCalls} from './rent-calls.mjs'
+import {createRentCalls,approvedRentTerms} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
 import {applyMerge} from './property-merge.mjs'
 import {applyOwnerTransfer,ownerForTerm} from './owner-transfer.mjs'
@@ -578,7 +578,9 @@ function validate(kind,r,old,actor,role) {
       if(old)check(['developmentId','blockCode','number','area','usageType','freeze','idufci','phaseCode','cadastralRef'].every(k=>old[k]===r[k]),
         'Enregistrez les modifications du lot avant la transaction.',409)
       const issues=logisLand.reasons(project,r,list('mandates'),today())
-      issues.push(...logisOptionLock(r,list('caseFiles'),today()))
+      const controls=list('caseFiles')
+      if(logisCadastre.ruralHold(project,controls))issues.push('Avis compétent visé requis pour ce programme rural.')
+      issues.push(...logisOptionLock(r,controls,today()))
       check(!issues.length,issues.join(' · '),409)
     }
   }
@@ -658,12 +660,13 @@ function receive(r,token,payload,sameTransfer) {
       'Référence déjà enregistrée pour ce mode de paiement. Vérifiez le reçu existant.',409)
   }
   const paid=paidByMonth(r.leaseId,r.month).get(r.month)||0
-  const balance = lease.rent - paid - r.amount
+  const term=approvedRentTerms(list('caseFiles'),[lease])[lease.id+'/'+r.month]
+  const balance = (term?.amount??lease.rent) - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
   const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
   const mandate = mandates.find(m=>m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))
     ?? mandates.find(m=>m.propertyId===property.id && (!m.ownerId||m.ownerId===property.ownerId) && m.scope!=='owner_all') ?? null
-  r.snapshot = {lease,property,mandate,balance,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
+  r.snapshot = {lease,property,mandate,balance,...(term?{term}:{}),agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
   r.verificationToken=agencyId+'.'+randomBytes(32).toString('hex')
   r.receipt = 'RL-' + r.date.slice(0,4) + '-' + String(seq).padStart(6,'0')
@@ -686,6 +689,7 @@ function arrears(data,key,user) {
   check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
   const lease=get('leases',leaseId)
   const today=new Date().toISOString().slice(0,10)
+  const terms=approvedRentTerms(list('caseFiles'),[lease])
   const paid=paidByMonth(lease.id)
   const rows=[]
   let remaining=amount
@@ -695,7 +699,7 @@ function arrears(data,key,user) {
     const due=month+'-'+String(lease.dueDay).padStart(2,'0')
     check(lease.start<=today && due<=today && covers(lease,month),'Les arriérés ont changé. Actualisez la ventilation.',409)
     cursor.setUTCMonth(cursor.getUTCMonth()+1)
-    const applied=Math.min(remaining,lease.rent-(paid.get(month)||0))
+    const applied=Math.min(remaining,(terms[lease.id+'/'+month]?.amount??lease.rent)-(paid.get(month)||0))
     if(applied<=0)continue
     const plan=allocations[rows.length]
     check(plan?.month===month && plan?.applied===applied,'Solde modifié. Actualisez les arriérés.',409)
@@ -840,6 +844,9 @@ function controlCase(row,old,data,actor,userId){
       row.approvedBy=actor
     }else if(old.approvedBy)row.approvedBy=old.approvedBy
   }
+  if(old&&logisCadastre.restriction(old)&&(row.stage==='archived'||logisCadastre.restriction(old)!==logisCadastre.restriction(row))){
+    check(logisCadastre.release(old,list('caseFiles')),'Une mainlevée visée et rattachée à cette restriction est requise.',409)
+  }
   if(row.stage==='archived' && old.stage==='approved'){
     check(typeof data.closure==='string' && data.closure.trim().length>=3 && data.closure.length<=500,
       'Renseignez la décision de clôture et sa référence.')
@@ -859,6 +866,13 @@ function controlCase(row,old,data,actor,userId){
     check(row.evidence,'Référence justificative obligatoire.')
     const context=state()
     projectCheckReturns(context)
+    if(['salesOption','salesListing','salesOffer','deedClosing','landTransfer'].includes(row.caseType)){
+      const ids=new Set([row.linkedId,...globalThis.prospectSales.list(row.details.others).map(Number)])
+      const programs=new Set(context.lots.filter(l=>ids.has(l.id)).map(l=>l.developmentId))
+      check(!context.developments.some(p=>programs.has(p.id)&&logisCadastre.ruralHold(p,context.caseFiles)),
+        'Avis compétent visé requis pour ce programme rural.',409)
+      check(!logisCadastre.dependencies([...context.caseFiles,{...row,id:row.id||-1}],today()).has(row.id||-1),'Contrôle cadastral à renouveler.',409)
+    }
     if(row.caseType==='checkDeposit'&&row.details.result==='Rejeté'){
       for(const kind of ['reconciliations','payouts'])check(!context[kind].some(r=>r.paymentId===row.linkedId),
         'Chèque déjà rapproché ou reversé. Rejet bloqué.',409)
@@ -1660,6 +1674,26 @@ async function respond(req,res,localTerminal=false){
       return {...value,details:{...value.details,locker:undefined}}
     return value
   }
+  if(kind==='delegated-task'){
+    check(method==='GET','Lecture seule.',405)
+    hitLimit(req,'task-delegation',60)
+    const unavailable='Délégation indisponible.'
+    const agencyId=Number(id),grantId=Number(rest[0])
+    check(rest.length===1&&Number.isSafeInteger(grantId)&&Number.isSafeInteger(agencyId)&&
+      auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active,unavailable,404)
+    const issuer=storeFor({agencyId})
+    const files=issuer.list('caseFiles')
+    const grant=files.find(f=>f.id===grantId&&f.caseType==='taskDelegation'&&f.stage==='approved'&&f.approvedBy)
+    const d=grant?.details, date=day(Date.now())
+    check(d&&d.recipient===user.id&&d.agency===user.agencyId&&d.substitute===user.login&&
+      !user.restrictions?.some(r=>r!=='readOnly')&&d.start<=date&&date<=d.end,unavailable,404)
+    const review=caseTools.review(caseTools.find('taskDelegation'),d,{state:{caseFiles:files},today:date,id:grant.id})
+    check(!review.errors.length,unavailable,404)
+    const task=files.find(f=>f.id===d.task)
+    issuer.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','caseFiles',?,?)").run(task.id,user.login)
+    // Projection fermée. Aucun champ libre, lien, nom de client ni pièce du dossier source.
+    return json({task:task.id,stage:task.stage,nextDate:task.nextDate||null,end:d.end})
+  }
   if(kind==='workstations'){
     if(id==='register' && method==='POST' && !rest.length){
       const data=await body(req,'agency')
@@ -1887,6 +1921,20 @@ async function respond(req,res,localTerminal=false){
       }
       if(method==='GET' && !rest.length){
         check(can('contacts','read',user),'Droits insuffisants.',403)
+        if(url.searchParams.get('orphans')==='1'){
+          check(can('caseFiles','write',user)&&!user.restrictions.length,'Responsable documentaire habilité requis.',403)
+          const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER)
+          check(Number.isSafeInteger(before)&&before>0,'Curseur de scans invalide.',422)
+          const linked=new Set(store.list('caseFiles')
+            .filter(c=>c.caseType==='documentPacket'&&(c.stage!=='archived'||c.approvedBy))
+            .flatMap(c=>String(c.details?.pages||'').split(' ').map(face=>Number(face.slice(0,-1)))))
+          const ids=[]
+          for(const row of store.db.prepare("SELECT id FROM scanner_scans WHERE id<? AND (image!='' OR backImage!='') ORDER BY id DESC").iterate(before)){
+            if(!linked.has(row.id))ids.push(row.id)
+            if(ids.length===61)break
+          }
+          return json({ids:ids.slice(0,60),next:ids.length===61?ids[59]:null})
+        }
         const scans=store.listScans()
         const files=can('caseFiles','write',user)?null:store.list('caseFiles')
         return json({scans:files?scans.filter(r=>!globalThis.logisPacket.quarantined(files,r.id)):scans})
@@ -2118,7 +2166,7 @@ async function respond(req,res,localTerminal=false){
       const postData = await body(req, kind)
       check(auth.session(req)?.id===user.id,'Session expirée.',401)
       check(['contacts','properties'].includes(postData.kind),'Type d’importation non supporté (contacts ou properties).')
-      const result = backupSvc.importCsvBatch({ kind: postData.kind, rows: postData.rows, actor: user.login })
+      const result = backupSvc.importCsvBatch({ kind: postData.kind, rows: postData.rows, actor: user.login, register:postData.register })
       if(result.imported>0) broadcast(user.agencyId, { kind: postData.kind, method: 'IMPORT' })
       return json(result)
     }
@@ -2188,10 +2236,14 @@ async function respond(req,res,localTerminal=false){
     if(cloud&&process.env.VAULT_KEY)records.editVersions=Object.fromEntries(guarded.map(resource=>[
       resource,Object.fromEntries(records[resource].map(row=>[row.id,versionOf(resource,row)]))
     ]))
-    if(can('leases','read',user)&&can('payments','read',user))records.rentCalls=store.syncRentCalls()
+    if(can('leases','read',user)&&can('payments','read',user)){
+      records.rentCalls=store.syncRentCalls()
+      records.rentTerms=approvedRentTerms(records.caseFiles,records.leases)
+    }
     // Les agents voient le statut du reçu, sans accès au justificatif bancaire.
     projectCheckReturns(records)
-    for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
+    const ruralBlocked=new Set(records.developments.filter(p=>logisCadastre.ruralHold(p,records.caseFiles)).map(p=>p.id))
+    for(const lot of records.lots)if(lot.status==='Disponible' && (ruralBlocked.has(lot.developmentId)||logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length))
       lot.held=true
     records.service=auth.service(user.agencyId)
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'

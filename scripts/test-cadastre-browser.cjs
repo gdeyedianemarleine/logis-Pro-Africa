@@ -67,6 +67,29 @@ async function run(){
     const saved=await page.evaluate(async()=> (await api('state?photos=0')).caseFiles.find(c=>c.caseType==='cadAlias'))
     assert.equal(saved.details.former,'7 bis')
     assert.match(saved.metrics.Désignation,/V1/)
+    await page.evaluate(()=>newCaseFile('cadRights'))
+    await input('linkedId').selectOption(id)
+    for(const [k,v] of Object.entries({service:'CPFH',requester:'Agence',power:'Mandat 505',individual:'TF-1234',mother:'NE PAS REPRENDRE'}))
+      await input(k).fill(v)
+    const text=await form.locator('textarea').inputValue()
+    assert.match(text,/CPFH[\s\S]*Agence[\s\S]*Mandat 505[\s\S]*TF-1234/)
+    assert.doesNotMatch(text,/NE PAS REPRENDRE/)
+    await page.evaluate(id=>{
+      closeModal()
+      const c={stage:'approved',linkedId:Number(id),details:{}}
+      state.caseFiles.push({...c,caseType:'cadQuery',id:9001,nextDate:today()},
+        {...c,caseType:'salesListing',id:9002},
+        {...c,caseType:'urbanDeposit',id:9003,stage:'draft',details:{expected:'2030-12-31'}},
+        {...c,caseType:'cadRights',id:9004,details:{restriction:'Charge A',lawyer:'Juriste B'}})
+      renderCaseFiles()
+    },id)
+    await page.getByText('Registre cadastral',{exact:false}).first().click()
+    assert.match(await page.locator('[data-list] [data-id="9002"]').innerText(),/À réexaminer/)
+    assert.ok(await page.getByText(/Retour de l’état foncier attendu.*2030-12-31/).isVisible())
+    assert.ok(await page.getByText(/Charge A.*Juriste B/).isVisible())
+    await page.getByRole('button',{name:'Préparer la mainlevée du dossier #9004'}).click()
+    assert.equal(await input('releaseFor').inputValue(),'9004')
+    assert.equal(await input('linkedId').inputValue(),id)
     assert.deepEqual(errors,[])
     console.log('GEO003–004 · homonymes, confirmation de tranche, aperçu SIGFU et six contrôles à 360 px')
   }finally{await browser?.close();server.kill()}

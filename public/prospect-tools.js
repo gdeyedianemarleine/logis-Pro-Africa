@@ -90,7 +90,7 @@
         barriers.set(d.barrier,(barriers.get(d.barrier)||0)+1)
       if(c.caseType!=='salesListing')continue
       const lot=state.lots.find(l=>l.id===c.linkedId)
-      const action=!available(lot,state,date)||!lot.price?
+      const action=c.withdrawalRequired||!available(lot,state,date)||!lot.price?
         (d.connector==='Oui'?'Demander le retrait':'Retrait manuel à effectuer'):
         lot.price!==d.published?'Corriger à '+amount(lot.price):'Prix conforme'
       ads.push({id:c.id,lot:c.linkedId,channel:d.channel,published:d.published,action})

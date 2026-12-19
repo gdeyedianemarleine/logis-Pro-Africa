@@ -143,16 +143,21 @@
       text('reference','Référence ACD',true),date('issued','Date de délivrance',true),text('holder','Titulaire',true),
       decimal('area','Surface de l’acte (m²)'),text('opinion','Avis sur la divergence',true),
       choice('charge','Charge inscrite','Aucune','Sûreté signalée','Mainlevée à vérifier','Mainlevée vérifiée'),
-      text('proof','Référence de la preuve de mainlevée',true),choice('publication','Publicité','Non engagée','Dépôt','Accomplie'),
+      text('proof','Référence de la preuve de mainlevée',true),num('releaseFor','N° du dossier de restriction à lever',true),choice('publication','Publicité','Non engagée','Dépôt','Accomplie'),
       text('newHolder','Nouveau titulaire',true),date('confirmed','Date de confirmation',true),text('evidence','Pièce de mutation',true)
     ],(d,ctx)=>{
       const errors=[]
       if(d.acd!=='Acte présenté'||!d.reference||!d.issued||!d.holder||d.issued>ctx.today)errors.push('ACD à vérifier. Le dépôt seul ne vaut pas délivrance.')
       if(!(d.area>0)||d.area!==ctx.record.area&&!d.opinion)errors.push('Surface divergente ou invalide. Avis requis.')
       if(d.charge!=='Aucune'&&(d.charge!=='Mainlevée vérifiée'||!d.proof))errors.push('Charge à lever avec preuve examinée.')
+      if(d.releaseFor!=null){
+        const source=ctx.state.caseFiles?.find(f=>f.id===d.releaseFor&&f.linkedId===ctx.record.id&&f.stage!=='archived'&&restriction(f))
+        if(!source||source.id===ctx.id||d.charge!=='Mainlevée vérifiée'||!d.proof)errors.push('Rattachez une preuve de mainlevée à une restriction active de ce lot.')
+      }
       if(d.publication==='Accomplie'&&(!d.newHolder||!d.confirmed||d.confirmed<d.issued||d.confirmed>ctx.today||!d.evidence))
         errors.push('Confirmation de mutation incomplète ou date incohérente.')
-      return {errors,metrics:{'ACD':d.acd,'Titulaire déclaré':d.holder||'À vérifier','Date de délivrance':d.issued||'À vérifier','Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
+      return {errors,metrics:{'Mutation':d.publication==='Accomplie'&&d.newHolder&&d.confirmed&&d.evidence&&!errors.length?
+        [d.newHolder,d.confirmed,d.evidence].join(' · '):'Aucun changement de titulaire confirmé','ACD':d.acd,'Titulaire déclaré':d.holder||'À vérifier','Date de délivrance':d.issued||'À vérifier','Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
     }),
     // EX183, EX189–193, EX200. Les déclarations ne valent pas décision foncière.
     definition(10,'ruralClaim','Droits revendiqués sur une parcelle',project,[
@@ -690,11 +695,35 @@
   function due(c,date){
     return ['cadQuery','cadRights'].includes(c.caseType)&&c.stage!=='archived'&&c.nextDate&&c.nextDate<=date
   }
+  function restriction(file){
+    return file.caseType==='cadRights'&&file.details?.restriction||
+      file.caseType==='urbanDeed'&&['Sûreté signalée','Mainlevée à vérifier'].includes(file.details?.charge)&&file.details.charge
+  }
+  function release(file,files){
+    return files.find(c=>c.caseType==='urbanDeed'&&c.stage==='approved'&&c.linkedId===file.linkedId&&
+      c.details?.releaseFor===file.id&&c.details.charge==='Mainlevée vérifiée'&&c.details.proof&&c.approvedBy)
+  }
+  function ruralHold(project,files){
+    if(project?.regime!=='Rural')return false
+    const rows=files.filter(c=>c.caseType==='ruralRights'&&c.linkedId===project.id&&['review','approved'].includes(c.stage))
+    return !rows.length||rows.some(c=>c.stage!=='approved'||!c.details?.opinion||!['Aucune','Résolue'].includes(c.details.objection))
+  }
+  function dependencies(rows,date){
+    const expired=new Set(rows.filter(c=>due(c,date)).map(c=>c.linkedId))
+    return new Set(rows.filter(c=>['approved','review'].includes(c.stage)&&
+      ['cadCandidate','salesListing','salesOffer','salesOption','deedClosing','urbanCheck','landTransfer'].includes(c.caseType)&&
+      [c.linkedId,...String(c.details?.others||'').split(/[,;\n]/).map(Number)].some(id=>expired.has(id))).map(c=>c.id))
+  }
   function holds(lot,files=[],date){
     const issues=[]
     if(claims(lot,files||[]))issues.push('IDUFCI concurrents sur une même parcelle. Vérification juridique requise.')
     for(const c of files||[]){
-      if(c.linkedId!==lot.id||c.stage==='archived')continue
+      if(c.stage==='archived')continue
+      if(c.linkedId!==lot.id)continue
+      if(c.caseType==='urbanCheck'&&c.details?.result&&c.details.result!=='Correspondance')
+        issues.push('Recherche SIGFU non concordante · #'+c.id)
+      if(c.caseType==='urbanDeed'&&(restriction(c)||c.details?.charge==='Mainlevée vérifiée'&&c.stage!=='approved'))
+        issues.push('Charge foncière à examiner · #'+c.id)
       if(due(c,date))issues.push('Contrôle cadastral à renouveler · #'+c.id)
       if(c.caseType==='cadRights'&&c.details?.restriction)
         issues.push('Restriction à examiner par le juriste · #'+c.id)
@@ -723,7 +752,7 @@
     const former=fold(d?.former).match(/^(\d+)(?:\s*BIS|\s*TER)?$/)
     return !!former&&former[1].replace(/^0+(?=\d)/,'')===n.replace(/^0+(?=\d)/,'')
   }
-  globalThis.logisCadastre=Object.freeze({lineage,holds,due,query,claims,aliasMatches})
+  globalThis.logisCadastre=Object.freeze({lineage,holds,due,query,claims,aliasMatches,release,restriction,ruralHold,dependencies})
   globalThis.logisCases.push(
     definition(8,'cadLink','Cadastre · rattacher une parcelle au lot',plot,[
       text('district','Ressort'),text('section','Section'),text('parcel','Parcelle'),
@@ -782,7 +811,8 @@
     ],(d,ctx)=>{
       const q=related(ctx,'cadQuery').find(c=>c.linkedId===ctx.record.id&&c.id===d.request&&c.stage==='approved')
       if(!q||q.details.result!=='Candidats à examiner')return {errors:['Consultation visée avec candidats requise sur ce lot.'],metrics:{}}
-      const metrics={}
+      if(due(q,ctx.today))return {errors:['Consultation échue. Renouvelez le contrôle avant de statuer.'],metrics:{}}
+      const metrics={'Consultation':'#'+q.id+' · '+q.details.asked,'Source du candidat':d.source,'Décision motivée':[d.decision,d.reason].join(' · ')}
       for(const [field,label] of Object.entries({city:'Localité',project:'Lotissement',phase:'Tranche',block:'Îlot',lot:'Lot'}))
         metrics[label]=fold(q.details[field])===fold(d[field])?d[field]||'Non indiqué':'Écart · '+(q.details[field]||'—')+' → '+(d[field]||'—')
       return {errors:[],metrics}

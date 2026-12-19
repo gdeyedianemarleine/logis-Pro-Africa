@@ -163,6 +163,7 @@
   })
 
   const available=(lot,state,today)=>lot && lot.status==='Disponible'&&!lot.held&&!lot.freeze&&
+    !(state.caseFiles||[]).some(c=>c.caseType==='salesListing'&&c.stage==='approved'&&same(c.linkedId,lot.id)&&c.withdrawalRequired)&&
     (!lot.usageType||lot.usageType==='Commercialisable')&&!logisOptionLock({...lot,clientId:null},state.caseFiles,today).length
   define(15,'salesSelection','Sélection privée à échéance','contacts',[
     reference,['lots','N° de fiches lots, séparés par des virgules','text'],['expires','Dernier jour de consultation interne','date']

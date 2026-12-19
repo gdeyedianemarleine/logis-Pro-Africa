@@ -15,9 +15,15 @@
       ['mobile','Terrain hors ligne · A 0 0; B 20 0; C 20 25; D 0 25','text'],
       ['office','Bureau · mêmes axes et unités','text'],['choice','Tracé retenu',['Terrain','Bureau']],
       ['reason','Justification technique','text'],['technician','Technicien responsable','text'],
-      ['visa','Référence du visa professionnel','text']],
+      ['visa','Référence du visa professionnel','text'],['officeId','Dossier de référence au bureau','number',true]],
     evaluate(d,ctx){
       const errors=[],metrics={}
+      if(d.officeId){
+        const project=ctx.state.developments.find(p=>p.id===ctx.record.developmentId)
+        const match=project&&conflicts(ctx.state,project,d.crs,d.mobile).find(r=>r.lot.id===ctx.record.id)
+        if(!match||match.file.id!==d.officeId||match.file.details.points!==d.office)
+          errors.push('Relevé de bureau absent, remplacé ou modifié. Rouvrez le plan du programme.')
+      }
       if(d.reason.length<8)errors.push('Motivez le choix du tracé.')
       if(ctx.record.status==='Inactif')errors.push('Sélectionnez un lot actif.')
       for(const [name,points] of [['Terrain',d.mobile],['Bureau',d.office]]){
@@ -30,6 +36,30 @@
       return {errors,metrics}
     }
   })
+  // Même système projeté et même version du programme, sans conversion implicite.
+  const epsg=s=>fold(s).replace(/^UTM (29|30|31)N$/,'EPSG:326$1')
+  function conflicts(state,project,crs,mobile){
+    if(!project.planVersion||!/^EPSG:326(29|30|31)$/.test(epsg(crs)))return []
+    const files=state.caseFiles||[]
+    const latest=new Map()
+    for(const f of files){
+      if(f.stage!=='approved'||f.caseType!=='lotSurvey'||f.details.plan!==project.planVersion)continue
+      if((latest.get(f.linkedId)?.id||0)<f.id)latest.set(f.linkedId,f)
+    }
+    const signature=points=>{
+      const pairs=points.split(';').filter(x=>x.trim()).map(x=>x.trim().split(/\s+/).slice(1).map(v=>Number(v.replace(',','.'))))
+      return pairs.map((a,i)=>[a.join(','),pairs[(i+1)%pairs.length].join(',')].sort().join('|')).sort().join(';')
+    }
+    const source=signature(mobile),result=[]
+    for(const lot of state.lots||[]){
+      const current=latest.get(lot.id)
+      if(lot.status==='Inactif'||lot.developmentId!==project.id||!current)continue
+      const d=current.details
+      if(epsg(d.crs)!==epsg(crs)||!d.points||signature(d.points)===source)continue
+      result.push({lot,file:current,initial:{linkedId:lot.id,details:{crs,mobile,office:d.points,officeId:current.id}}})
+    }
+    return result
+  }
   function snapshot(state,file){
     return state.lots.filter(l=>l.status!=='Inactif'&&l.developmentId===file.linkedId&&fold(l.phaseCode)===fold(file.details.phase))
       .map(l=>({id:l.id,number:l.number,block:l.blockCode,area:l.area,survey:currentSurvey(l.id,state.caseFiles)}))
@@ -107,5 +137,5 @@
       }
     }
   }
-  globalThis.logisDecisions=Object.freeze({currentSurvey,snapshot,changes,withdrawals,render})
+  globalThis.logisDecisions=Object.freeze({currentSurvey,snapshot,changes,withdrawals,render,conflicts})
 })()

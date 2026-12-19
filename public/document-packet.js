@@ -26,7 +26,7 @@
     const pending=(d.source==='Réception en ligne'||d.inspection)&&d.inspection!=='Contrôlé'
     if(ctx.stage==='approved'&&pending)errors.push('Document en quarantaine. Renvoyez le dossier pour contrôle.')
     if(d.ocrProposal&&d.ocrConfirmed!=='Oui')errors.push('Vérifiez la référence OCR sur la pièce et confirmez la référence saisie.')
-    if(d.ocrZone&&!validZone(d.ocrZone,order))errors.push('Zone OCR ou page invalide.')
+    if((d.ocrZone||d.ocrProposal&&ctx.scanDigest)&&!validZone(d.ocrZone||"",order))errors.push('Zone OCR ou page invalide.')
     if(d.planLots){
       const ids=d.planLots.split(',').map(s=>s.trim())
       if(new Set(ids).size!==ids.length||ids.some(v=>!(/^[1-9]\d*$/.test(v))||!ctx.state.lots?.some(l=>l.id===Number(v))))
@@ -150,8 +150,18 @@
       const output=document.createElement('div')
       orphan.onclick=async()=>{
         try{
-          const ids=geoFiles.orphans((await api('scanner/scans')).scans,state.caseFiles||[])
+          if(!allows('scanner'))throw Error('Accès scanner refusé.')
+          const {ids,next}=await api('scanner/scans?orphans=1'+(orphan.dataset.before?'&before='+orphan.dataset.before:''))
+          orphan.dataset.before=next||''
+          orphan.textContent=next?'Voir les scans précédents':'Scans sans dossier visible'
+          if(!form.isConnected||!allows('scanner'))return
           output.textContent=ids.length?'À rapprocher · '+ids.join(', '):'Aucun scan à rapprocher.'
+        for(const id of ids){
+            const choose=document.createElement('button')
+            choose.type='button';choose.className='btn';choose.textContent='Sélectionner le scan '+id
+            choose.onclick=()=>{panel.querySelector('[data-id]').value=id;panel.querySelector('[data-face]').focus()}
+            output.append(choose)
+          }
         }catch(e){output.textContent=e.message}
       }
       panel.append(orphan,output)
@@ -273,6 +283,7 @@
               input('ocrZone').value=rect
               input('ocrProposal').value=value
               input('ocrConfirmed').value='Non'
+              draw()
               input('ocrProposal').dispatchEvent(new Event('input',{bubbles:true}))
               report('Lecture '+Math.round(result.confidence*100)+' % · '+value+' · Comparez avec la pièce et confirmez la référence en haut du formulaire.')
             }catch(e){report(e.message)}
@@ -294,6 +305,25 @@
           line.append(btn)
         }
         button('Lire '+(i+1)+' · '+key,()=>open(key,false,i))
+        const origin=input('ocrZone').value
+        if(input('ocrProposal').value&&origin.startsWith(key+':')&&validZone(origin,[key])){
+          button('Revoir la zone OCR',async()=>{
+            await open(key,false,i)
+            const img=image.querySelector('img')
+            if(!img)return
+            await img.decode().catch(()=>{})
+            if(!img.isConnected||!img.naturalWidth)return
+            const [x,y,w,h]=origin.split(':').slice(1).map(Number)
+            const width=Math.floor((x+w)*img.naturalWidth/100)-Math.ceil(x*img.naturalWidth/100)
+            const height=Math.floor((y+h)*img.naturalHeight/100)-Math.ceil(y*img.naturalHeight/100)
+            if(width<=0||height<=0||width*height>32000000)return
+            const canvas=document.createElement('canvas')
+            canvas.width=width;canvas.height=height
+            canvas.style.maxWidth='100%'
+            canvas.getContext('2d').drawImage(img,-Math.ceil(x*img.naturalWidth/100),-Math.ceil(y*img.naturalHeight/100))
+            image.prepend(canvas)
+          })
+        }
         if(!read){
           for(const delta of [-1,1])if(items[i+delta])button(delta<0?'Monter':'Descendre',()=>{
             items.splice(i+delta,0,...items.splice(i,1));update()
@@ -316,6 +346,7 @@
         suggest()
         input('ocrProposal').value=proposal
         input('ocrZone').value=zone
+        draw()
         original.dispatchEvent(new Event('input',{bubbles:true}))
       }
       if(!row)suggest()

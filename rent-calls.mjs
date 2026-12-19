@@ -14,6 +14,25 @@ const dueDate=(lease,month)=>{
   return date<lease.start?lease.start:date>lease.end?lease.end:date
 }
 
+// Les charges ne transitent pas par les quittances de loyer. La référence du
+// contrôle et le montant approuvé sont figés avec chaque nouveau règlement.
+export function approvedRentTerms(files,leases){
+  const byId=new Map(leases.map(l=>[l.id,l])),result={}
+  for(const c of files){
+    if(c.caseType!=='leaseTermCheck'||!(c.stage==='approved'||c.stage==='archived'&&c.approvedBy))continue
+    const d=c.details,lease=byId.get(c.linkedId)
+    if(!lease||!isDate(d?.period)||!d.period.endsWith('-01'))continue
+    const month=d.period.slice(0,7)
+    const length=d.basis==='30 jours'?30:new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()
+    const frozen=String(c.metrics?.['Loyer proratisé']??'').replace(/\s/g,'')
+    const rent=/^\d+FCFA$/.test(frozen)?Number(frozen.slice(0,-4)):Math.round(lease.rent*d.occupied/length)
+    const amount=d.waived==='Oui'?0:rent-d.prepaid
+    if(!Number.isSafeInteger(amount)||amount<0||!Number.isSafeInteger(d.charges)||d.charges<0)continue
+    result[lease.id+'/'+month]={caseId:c.id,amount,charges:d.charges}
+  }
+  return result
+}
+
 export function createRentCalls(db){
   db.exec(`
     CREATE TABLE IF NOT EXISTS rent_calls(

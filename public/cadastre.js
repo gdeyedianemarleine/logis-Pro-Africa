@@ -10,8 +10,9 @@
   window.mountCadastreActions=(target,rows,editor)=>{
     const box=document.createElement('details')
     target.before(box)
+    const pending=logisCadastre.dependencies(rows,today())
     const open=rows.filter(r=>r.stage!=='archived'&&(
-      r.caseType==='cadRights'&&r.details?.restriction||logisCadastre.due(r,today())))
+      logisCadastre.restriction(r)||pending.has(r.id)||logisCadastre.due(r,today())||r.caseType==='urbanDeposit'&&r.details.expected&&!r.details.received))
     add(box,'summary','Registre cadastral · '+open.length+' tâche(s) juridique(s) ou relance(s)')
     const actions=add(box,'div','','case-actions')
     if(canWrite('caseFiles'))for(const def of logisCases.filter(d=>d.id.startsWith('cad'))){
@@ -20,10 +21,21 @@
       button.onclick=()=>editor(def)
     }
     for(const row of open){
-      const b=add(box,'button',['Lot #'+row.linkedId,row.details?.restriction||'Revue à renouveler',
-        row.details?.lawyer||row.assignee,row.nextDate].filter(Boolean).join(' · '),'case-card')
+      const restriction=logisCadastre.restriction(row)
+      const reason=restriction||(pending.has(row.id)?'Décision à réexaminer':row.caseType==='urbanDeposit'?'Retour de l’état foncier attendu':'Revue à renouveler')
+      const b=add(box,'button',['Lot #'+row.linkedId,'Dossier #'+row.id,reason,
+        row.details?.lawyer||row.assignee,row.details?.expected||row.nextDate].filter(Boolean).join(' · '),'case-card')
       b.type='button'
       b.onclick=()=>editor(caseTools.find(row.caseType),row)
+      if(restriction){
+        const evidence=logisCadastre.release(row,rows)
+        if(evidence)add(box,'small','Mainlevée visée · dossier #'+evidence.id+' · examinez la clôture du dossier #'+row.id)
+        else if(canWrite('caseFiles')){
+          const button=add(box,'button','Préparer la mainlevée du dossier #'+row.id,'btn')
+          button.type='button'
+          button.onclick=()=>editor(caseTools.find('urbanDeed'),null,{linkedId:row.linkedId,details:{charge:'Mainlevée vérifiée',releaseFor:row.id}})
+        }
+      }
     }
   }
   window.mountCadastre=(form,kind,row,update)=>{
@@ -50,19 +62,29 @@
         add(note,'small',[d.former,d.plan,d.start+' → '+d.end].join(' · '))
       }
       for(const issue of logisCadastre.holds(lot,state.caseFiles,today()))add(note,'strong',issue)
-      if(kind!=='cadQuery')return
+      if(kind==='cadCandidate'||kind==='cadQuery'){
+        for(const c of state.caseFiles||[]){
+          if(c.caseType!=='cadCandidate'||c.linkedId!==lot.id||c.stage==='archived')continue
+          if(kind==='cadQuery'?c.details.request!==row?.id:c.details.request!==Number(e.request.value))continue
+          add(note,'small',['Candidat #'+c.id,c.details.source,c.details.decision,c.details.reason].filter(Boolean).join(' · '))
+        }
+      }
+      if(!['cadQuery','cadRights'].includes(kind))return
       const fields=Object.fromEntries(caseTools.find(kind).fields.map(([key])=>[key,e[key].value.trim()]))
-      const text=logisCadastre.query(fields)
+      const rights=kind==='cadRights'
+      const text=rights?['Demande d’état des droits réels','Service destinataire · '+fields.service,
+        'Demandeur habilité · '+fields.requester,'Pouvoir · '+fields.power,'Titre individuel · '+fields.individual].join('\n'):logisCadastre.query(fields)
       const preview=add(note,'textarea',text)
       preview.readOnly=true
       preview.rows=5
-      preview.setAttribute('aria-label','Requête de repérage SIGFU')
-      const copy=add(note,'button','Copier les critères SIGFU','btn')
+      preview.setAttribute('aria-label',rights?'Demande d’état des droits réels':'Requête de repérage SIGFU')
+      const copy=add(note,'button',rights?'Copier la demande de droits réels':'Copier les critères SIGFU','btn')
       copy.type='button'
       copy.onclick=async()=>{
         try{await navigator.clipboard.writeText(text);copy.textContent='Critères copiés'}
         catch{preview.select();copy.textContent='Sélection prête à copier manuellement'}
       }
+      if(rights)return
       const portal=add(note,'a','Consulter le SIGFU dans un nouvel onglet')
       portal.href='https://sigfu.gouv.ci/parcelles'
       portal.target='_blank'

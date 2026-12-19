@@ -266,17 +266,22 @@
       if(p.month===period&&!p.rejectedAt)collected.set(p.leaseId,(collected.get(p.leaseId)||0)+p.amount)
     }
     const rows=entries.map(row=>{
-      const remaining=Math.max(0,row.amount-(collected.get(row.leaseId)||0))
+      const term=state.rentTerms?.[row.leaseId+'/'+period]
+      const remaining=Math.max(0,(term?.amount??row.amount)-(collected.get(row.leaseId)||0))
       const status=row.stale?['À réexaminer',row.reviewReason].filter(Boolean).join(' · '):remaining?'Solde indicatif · '+money(remaining):'Aucun solde sur cet appel'
+      const splits=(state.caseFiles||[]).filter(f=>f.caseType==='ownerProration'&&f.linkedId===row.propertyId&&
+        (f.stage==='approved'||f.stage==='archived'&&f.approvedBy)&&f.details.effective.slice(0,7)===period)
       return `<li style="padding:10px 0;overflow-wrap:anywhere">
         <strong>${esc(properties.get(row.propertyId)||'Bien n° '+row.propertyId)}</strong> · ${esc(row.reference)}
         <br>Échéance du ${fullDate(row.dueDate)} · ${money(row.amount)} · ${esc(status)}
+        ${term?`<br><small>Terme visé · Loyer net ${money(term.amount)} · Charges dues séparément ${money(term.charges)} · Solde de loyer ${money(remaining)}</small>`:''}
+        ${splits.map(s=>`<br><small>Convention du bien #${s.id} au ${fullDate(s.details.effective)} · Cédant ${esc(s.metrics?.['Part brute du cédant']||'À vérifier')} · Cessionnaire ${esc(s.metrics?.['Part du cessionnaire']||'À vérifier')} · Ventilation indicative du bien, aucun reversement automatique</small>`).join('')}
         <br><small>Généré le ${fullDate(row.generatedOn)} · ${row.caseId?'Terme visé':'Mandat de gestion'}</small>
       </li>`
     }).join('')
     return `<details class="panel" data-rent-register style="padding:14px;margin-bottom:14px">
       <summary style="cursor:pointer;overflow-wrap:anywhere">Appels de loyer · ${esc(monthName(period))} (${entries.length})${pending?' · '+pending+' à réexaminer':''}</summary>
-      <p>Registre interne hors charges. Les appels sont générés à l’échéance sous mandat ou sur terme validé. Aucun paiement ni message n’est déclenché.</p>
+      <p>Registre interne hors charges. Les charges dues figurent séparément. Les appels sont générés à l’échéance sous mandat ou sur terme validé. Aucun paiement ni message n’est déclenché.</p>
       ${rows?'<ul style="padding-left:20px">'+rows+'</ul>':'<p>Aucun appel généré pour ce mois.</p>'}
     </details>`
   }
@@ -313,12 +318,13 @@
       const due = month + '-' + String(l.dueDay || 1).padStart(2, '0')
       const d = due < l.start ? l.start : due > l.end ? l.end : due
       const sum = paid(l, month)
-      const balance = Math.max(0, l.rent - sum)
+      const rent=state.rentTerms?.[l.id+'/'+month]?.amount??l.rent
+      const balance = Math.max(0, rent - sum)
       const status = !balance ? 3 : d < localToday() ? 0 : sum ? 1 : 2
       // La dernière émission peut correspondre à un versement antidaté.
       const latestPayment = payments.reduce((last, p) =>
         !p.rejectedAt && p.leaseId === l.id && p.month === month && (!last || p.id > last.id) ? p : last, null)
-      return { ...related(l), d, sum, balance, status, latestPayment }
+      return { ...related({...l,rent}), d, sum, balance, status, latestPayment }
     }).sort((a, b) => a.status - b.status || a.d.localeCompare(b.d)) : []
 
     let index = 0
@@ -526,10 +532,13 @@
         return
       }
       const previous = paid(l, m.value)
-      const due = Math.max(0, l.rent - previous)
-      const pct = l.rent > 0 ? Math.min(100, Math.round((previous / l.rent) * 100)) : 0
+      const term=state.rentTerms?.[l.id+'/'+m.value]
+      const rent=term?.amount??l.rent
+      const due = Math.max(0, rent - previous)
+      const pct = rent > 0 ? Math.min(100, Math.round((previous / rent) * 100)) : 0
       summary.innerHTML =
-        field('Loyer mensuel', money(l.rent)) +
+        field(term?'Loyer net visé':'Loyer mensuel', money(rent)) +
+        (term?field('Charges séparées',money(term.charges)):'') +
         field('Déjà versé', money(previous)) +
         field('Reste dû', due ? money(due) : 'Soldé') +
         `<div class="lr-collect-progress"><div class="lp-bar-track"><div class="lp-bar-fill" style="width:${pct}%"></div></div></div>`
@@ -630,7 +639,7 @@
       : Math.max(0, Number(lease.rent || 0) - Number(p.amount || 0) -
         (state.payments||[]).reduce((sum,earlier)=>sum+(!earlier.rejectedAt&&earlier.leaseId===p.leaseId&&
           earlier.month===p.month&&earlier.id<p.id?Number(earlier.amount||0):0),0)))
-    const rent = Number(lease.rent || 0)
+    const rent = Number(snap.term?.amount ?? lease.rent ?? 0)
     const amount = Number(p.amount || 0)
     const prior = Math.max(0, rent - amount - balance)
     const totalPaidMonth = prior + amount

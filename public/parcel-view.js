@@ -16,6 +16,55 @@
    }
    return {layers,excluded}
  }
+ function boxOf(ring){
+   let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity
+   for(const [x,y] of ring){west=Math.min(x,west);east=Math.max(x,east);south=Math.min(y,south);north=Math.max(y,north)}
+   return {west,east,south,north}
+ }
+ // Les lots retenus sont déjà limités par les habilitations de la réponse serveur.
+ function conflicts(report,project,crs,selected){
+   const others=new Map(),result=[],source=selected.map(row=>({...row,...boxOf(row.ring)}))
+   let omitted=0,compared=0
+   for(const kind of ['approved','indicative'])for(const row of report.groups[kind]){
+     const id=row.lot.developmentId
+     if(id===project.id||row.lot.status==='Inactif')continue
+     if(!others.has(id))others.set(id,{approved:[],indicative:[]})
+     others.get(id)[kind].push(row)
+   }
+   for(const [id,groups] of others){
+     const other=report.programs.get(id)
+     if(!other||other.status==='Inactif'||other.archived||other.archivedAt)continue
+     const rows=collect({groups},other).layers.get(crs)||[]
+     omitted+=groups.approved.length+groups.indicative.length-rows.length
+     for(const target of rows){
+       compared++
+       const box=boxOf(target.ring)
+       for(const candidate of source){
+         if(candidate.east<=box.west||candidate.west>=box.east||candidate.north<=box.south||candidate.south>=box.north)continue
+         if(surveyTools.relation(candidate.ring,target.ring)==='recouvrement'){
+           result.push({from:candidate.lot,to:target.lot,other})
+           if(result.length>=100)return {result,omitted,compared,truncated:true}
+         }
+       }
+     }
+   }
+   return {result,omitted,compared,truncated:false}
+ }
+ function trip(report,id,version,crs,selected,stamp){
+   const project=report.programs.get(id)
+   if(!project||project.planVersion!==version)throw Error('Programme ou version modifié. Actualisez le tableau.')
+   const allowed=collect(report,project).layers.get(crs)||[]
+   const byId=new Map(allowed.map(row=>[row.lot.id,row]))
+   const lots=selected.map(row=>{
+     const current=byId.get(row.lot.id)
+     if(!current||JSON.stringify(current.ring)!==JSON.stringify(row.ring)||row.kind!==current.kind)
+       throw Error('Les contours ou les droits ont changé. Actualisez le tableau avant de recommencer.')
+     const {lot,kind,ring}=current
+     return {id:lot.id,ilot:lot.blockCode,numero:lot.number,niveau:kind==='approved'?'visé':'indicatif',contour:ring}
+   })
+   if(!lots.length||lots.length>500)throw Error('Sélectionnez de 1 à 500 lots.')
+   return {programme:id,version,crs,synchronisation:stamp,emprise:boxOf(lots.flatMap(l=>l.contour)),lots}
+ }
  function mount(root,report,project){
    root.replaceChildren()
    if(!project)return
@@ -78,6 +127,45 @@
          const info=document.createElement('p')
          info.textContent=matches.length+' lot(s) sélectionné(s)'
          list.append(info)
+         if(matches.length){
+           const actions=document.createElement('div')
+           const status=document.createElement('div')
+           const action=(title,command,fn)=>{
+             const b=document.createElement('button')
+             b.type='button';b.className='btn';b.textContent=title;b.dataset.parcelAction=command
+             b.onclick=async()=>{
+               status.replaceChildren()
+               b.disabled=true
+               try{await fn()}catch(err){status.textContent=err.message||'Vérification impossible.'}
+               finally{b.disabled=false}
+             }
+             actions.append(b)
+           }
+           action('Comparer aux autres programmes','compare',()=>{
+             const checks=conflicts(landCoverage(state,today()),project,select.value,matches)
+             status.textContent=checks.result.length+' chevauchement(s) · '+checks.compared+' lot(s) comparés · '+checks.omitted+' contour(s) écartés (plan ou projection incompatible). '+
+               (checks.truncated?'Limite de 100 conflits atteinte. Affinez le filtre. ':'')+'Périmètre limité aux relevés consultables du registre.'
+             for(const {from,to,other} of checks.result){
+               const a=document.createElement('button')
+               a.type='button';a.className='btn';a.dataset.lot=to.id
+               a.textContent='Lot '+from.number+' ↔ '+other.name+' · lot '+to.number
+               status.append(a)
+             }
+           })
+           if(canExport())action('Tournée hors ligne · JSON','trip',async()=>{
+             if(!canExport())throw Error('Export non autorisé.')
+             const current=sessionUser,crs=select.value
+             const fresh=await api('state?photos=0',{cache:'no-store'})
+             if(!status.isConnected||!canExport()||sessionUser!==current||!fresh.caseFiles||!fresh.lots)throw Error('Accès à confirmer.')
+             const data=trip(landCoverage(fresh,today(),project.id),project.id,project.planVersion,crs,matches,new Date().toISOString())
+             const a=document.createElement('a')
+             a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+             a.download='tournee-registre-'+project.id+'-'+today()+'.json'
+             a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+             status.textContent='Tournée privée · '+data.lots.length+' lot(s) synchronisés. Conservez le fichier dans un espace protégé.'
+           })
+           list.append(actions,status)
+         }
          for(const {lot,kind} of matches){
            const button=document.createElement('button')
            button.type='button';button.className='btn'
@@ -98,5 +186,5 @@
      draw()
    }
  }
- globalThis.parcelView={mount,collect}
+ globalThis.parcelView={mount,collect,conflicts,trip}
 })()

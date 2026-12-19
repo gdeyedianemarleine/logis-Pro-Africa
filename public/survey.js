@@ -457,7 +457,8 @@
         <small>Le contour se ferme automatiquement. Conservez le même repère pour tous les lots. Le GPS et les fonds WGS84 nécessitent une carte séparée.</small>
         ${button('metric','Ajouter le contour à la destination choisie')}
       </details>
-      <label>Fournisseur du fond et droits d’usage<input data-provider maxlength="160" placeholder="À préciser avant d’importer un fond"></label>
+      <label>Fournisseur du fond<input data-provider maxlength="160" placeholder="Source du fond local"></label>
+      <label>Droits d’usage<input data-licence maxlength="160" placeholder="Usage local confirmé à l’import"></label>
       <div data-layer></div>
       ${button('swap','Comparer au fond précédent')}
       <p role="alert"></p>
@@ -522,6 +523,7 @@
       <details><summary>Côtés et surfaces par contour</summary><div data-lengths></div></details>
       <p>Ce plan reste indicatif. Seul un dossier de bornage accompagné du visa professionnel peut être soumis à la direction.</p>
       ${state.caseFiles && canWrite('caseFiles')?button('visa','Préparer le contrôle de bornage'):''}
+      <div data-arbitration></div>
       <div data-history></div>
       <details data-recovery><summary>Copie de sécurité locale</summary>
         <p>Une copie par carte sur cet appareil, photos comprises. La restauration échange la carte et sa copie. Effacer la carte efface aussi sa copie.</p>
@@ -657,7 +659,7 @@
       const map=q('[data-map]'),a=view?.analysis
       map.innerHTML=view?renderSvg(view,data,{selected,zoom,date:today(),transform:t=>{anchor={...anchor,...t}}}):
         '<div class="survey-empty">Importez le contour du terrain pour commencer. Le premier polygone représente la parcelle mère.</div>'
-      q('[data-layer]').textContent=data.baseInfo?data.baseInfo.provider+' · '+data.baseInfo.date:''
+      q('[data-layer]').textContent=data.baseInfo?'Fournisseur · '+data.baseInfo.provider+' · Usage · '+(data.baseInfo.licence||'local confirmé')+' · Import · '+data.baseInfo.date:''
       q('[data-cmd=swap]').hidden=!data.previousBase
       q('[data-inspection]').textContent=''
       q('[data-nearby]').textContent=''
@@ -694,6 +696,32 @@
         return `<option value="${k}">${markerName(k)}${data.crs?' · '+esc(data.codes[i][j]):''}</option>`
       }).join('')
       if(!keys.includes(selected))selected=keys[0]||'0-0'
+      const arbitration=q('[data-arbitration]')
+      arbitration.replaceChildren()
+      if(data.crs&&state.caseFiles&&canWrite('caseFiles')&&globalThis.logisDecisions){
+        const index=Number(selected.split('-')[0])
+        const points=data.rings[index]?.slice(0,-1).map((p,i)=>
+          (data.codes?.[index]?.[i]||'B'+(i+1))+' '+p.join(' ')).join('; ')
+        if(points&&points.length<=500){
+          const candidates=logisDecisions.conflicts(state,projectRecord,data.crs,points)
+          if(candidates.length){
+            const choices=document.createElement('select')
+            choices.setAttribute('aria-label','Lot de référence à comparer')
+            choices.add(new Option('Sélectionner le lot correspondant…',''))
+            for(const {lot,file} of candidates)choices.add(new Option('Lot '+lot.number+' · îlot '+(lot.blockCode||'—')+' · dossier '+file.id,String(file.id)))
+            const start=document.createElement('button')
+            start.type='button';start.className='g-btn';start.disabled=true
+            start.textContent='Comparer les deux tracés'
+            choices.onchange=()=>{start.disabled=!choices.value}
+            start.onclick=()=>{
+              const match=candidates.find(c=>c.file.id===Number(choices.value))
+              if(!match||!active()||busy)return
+              window.newCaseFile('geoSurveyChoice',match.initial)
+            }
+            arbitration.append('Contours différents du relevé actif. Vérifiez le numéro et l’îlot avant arbitrage. ',choices,start)
+          }
+        }
+      }
       picker.value=selected
       picker.disabled=!keys.length
       const marker=data.markers[selected]||{}
@@ -769,7 +797,7 @@
         if(target==='base'){
           const provider=q('[data-provider]').value.trim()||'Fournisseur non renseigné · usage local confirmé'
           next.previousBase=next.base.length?{base:next.base,info:next.baseInfo}:null
-          next.baseInfo={provider,date:new Date().toISOString()}
+          next.baseInfo={provider,licence:q('[data-licence]').value.trim()||'local confirmé',date:new Date().toISOString()}
         }
         assignGeometry(next,target,result.shapes,Number(selected.split('-')[0]))
         next.report=[today()+' · '+result.shapes.length+' objets importés · '+result.errors.length+' incompatibles. '+warnings,...next.report].slice(0,20)
@@ -862,9 +890,15 @@
         case 'missing':return update(next=>toggleMissing(next,selected,today()))
         case 'removePhoto':return update(next=>{delete next.markers[selected].photo})
         case 'gps':return update(async next=>{
-          if(!navigator.geolocation)throw Error('Géolocalisation indisponible sur cet appareil.')
+          if(!navigator.geolocation){
+            q('[data-prospect]').open=true
+            throw Error('Géolocalisation indisponible. Utilisez la position déclarée dans Prospection.')
+          }
           const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,
-            e=>reject(Error(e.code===1?'Autorisez la localisation dans les réglages du navigateur.':'Position indisponible. Réessayez à ciel ouvert.')),
+            e=>{
+              if(active())q('[data-prospect]').open=true
+              reject(Error((e.code===1?'Localisation refusée.':'Position indisponible.')+' Utilisez la position déclarée dans Prospection.'))
+            },
             {enableHighAccuracy:true,maximumAge:0,timeout:15000}))
           if(!active())return false
           const fix=gpsFix(pos.coords,today())

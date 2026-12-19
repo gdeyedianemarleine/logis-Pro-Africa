@@ -147,7 +147,8 @@ const desktopWorkspace=(()=>{
 })()
 function profile(){
  modal('Mon compte',`<div class="stack"><div class="myAccount"><b>${initial(sessionUser.name)}</b><div><h2>${esc(sessionUser.name)}</h2><small>${esc(sessionUser.login)} · ${roleTitle()}</small></div></div>
- <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId}</small></div>
+ <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId} · Compte n° ${sessionUser.id}</small></div>
+ <button class="btn" onclick="readDelegatedTask()">Consulter une suppléance</button>
  ${desktopWorkspace.panel()}
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
  ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
@@ -352,3 +353,25 @@ async function mfaProfile(){
 document.getElementById('dialog').addEventListener('close',()=>{
  if(el('modalBody').querySelector('.mfa-key'))el('modalBody').replaceChildren()
 })
+
+function readDelegatedTask(){
+ const user=sessionUser
+ const box=modal('Suppléance en lecture seule',`<form class="stack" data-delegated>
+ <label>Agence émettrice<input name="issuer" type="number" min="1" required></label>
+ <label>N° de délégation visée<input name="grant" type="number" min="1" required></label>
+ <button class="btn primary">Consulter</button><output role="status"></output></form>`,440)
+ const form=box.querySelector('[data-delegated]'), output=form.querySelector('output')
+ let generation=0
+ form.oninput=()=>{generation++;output.textContent=''}
+ form.onsubmit=async event=>{
+   event.preventDefault()
+   const i=++generation
+   output.textContent='Consultation…'
+   try{
+     const d=await api('delegated-task/'+form.elements.issuer.valueAsNumber+'/'+form.elements.grant.valueAsNumber)
+     if(sessionUser!==user||!form.isConnected||generation!==i)return
+     output.textContent='Dossier n° '+d.task+' · '+(d.stage==='draft'?'En préparation':'En attente de visa')+
+       (d.nextDate?' · Échéance '+fmtDate(d.nextDate):'')+' · Délégation jusqu’au '+fmtDate(d.end)+' inclus'
+   }catch(err){if(generation===i)output.textContent=err.message}
+ }
+}

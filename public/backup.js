@@ -233,6 +233,7 @@
       <div class="bk-meta">
         <div><small>Agence</small><strong>${esc(dryRun.agencyName || 'Agence')} (n° ${esc(dryRun.agencyId ?? '—')})</strong></div>
         <div><small>Date d’export</small><strong>${esc(formatDateTime(dryRun.exportedAt))}</strong></div>
+        <div><small>Pages de dossiers vérifiées</small><strong>${Number(dryRun.linkedPageCount||0)}</strong></div>
         <div class="bk-meta-wide"><small>Empreinte SHA-256</small><code class="bk-hash">${esc(dryRun.checksum || '—')}</code></div>
       </div>
       <div class="tableWrap">
@@ -744,6 +745,10 @@
         const sample = rows.slice(0, 10)
         csvPreview.innerHTML = `
           <div class="stack">
+            <label>Référence du registre de reprise
+              <input id="bk-register" maxlength="255" required>
+            </label>
+            <small>Pour reprendre un import, conservez la même référence et les mêmes numéros de ligne. Les lignes déjà intégrées seront ignorées, les modifications signalées. Utilisez une référence distincte pour chaque fichier ou tranche.</small>
             <p><strong>${rows.length} ligne(s) détectée(s)</strong> · Aperçu des ${sample.length} première(s) ligne(s) :</p>
             ${rows.length > 1000 ? '<div class="bk-warn">Maximum 1 000 lignes par importation. Découpez votre fichier si nécessaire.</div>' : ''}
             <div class="tableWrap">
@@ -759,23 +764,26 @@
             </div>
           </div>
         `
+        const register = csvPreview.querySelector('#bk-register')
+        register.value=file.name
         const importBtn = csvPreview.querySelector('#bk-csv-import')
         importBtn.onclick = async () => {
           if (!parsedCsv || revision !== fileRevision) return
-          csvFileInput.disabled = csvKindSelect.disabled = true
+          if(!register.value.trim()){register.focus();csvResult.textContent='Indiquez une référence de registre.';return}
+          register.disabled = csvFileInput.disabled = csvKindSelect.disabled = true
           importBtn.disabled = true
           csvResult.innerHTML = '<p class="bk-muted">Importation en cours…</p>'
           try {
             const res = await api('backup/import', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ kind: parsedCsv.kind, rows: parsedCsv.rows })
+              body: JSON.stringify({ kind: parsedCsv.kind, rows: parsedCsv.rows, register:register.value.trim() })
             })
             if (!root.isConnected) return
             const errors = res.errors || []
             csvResult.innerHTML = `
               <div class="${errors.length && !res.imported ? 'bk-warn' : 'bk-ok'}">
-                <strong>Importation terminée :</strong> ${esc(res.imported)} ligne(s) importée(s), ${esc(errors.length)} erreur(s).
+                <strong>Importation terminée :</strong> ${esc(res.imported)} ligne(s) importée(s), ${esc(res.replayed||0)} déjà intégrée(s), ${esc(errors.length)} erreur(s).
               </div>
               ${errors.length ? `
                 <div class="tableWrap bk-errors">
@@ -788,10 +796,10 @@
                 </div>
               ` : ''}
             `
-            if (res.imported > 0) {
+            if (res.imported > 0 || res.replayed > 0) {
               state = await api('state?photos=0')
               window.cacheLogisState?.()
-              toast(`${res.imported} fiche(s) importée(s)`)
+              toast(res.imported ? `${res.imported} fiche(s) importée(s)` : `${res.replayed} fiche(s) déjà intégrée(s)`)
             } else {
               toast('Aucune ligne importée', 'error')
             }
@@ -799,7 +807,7 @@
             csvResult.innerHTML = `<div class="bk-warn" role="alert">${esc(err.message)}</div>`
             toast(err.message, 'error')
           } finally {
-            csvFileInput.disabled = csvKindSelect.disabled = false
+            register.disabled = csvFileInput.disabled = csvKindSelect.disabled = false
             importBtn.disabled = false
           }
         }

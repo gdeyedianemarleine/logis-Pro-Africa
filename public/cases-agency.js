@@ -194,6 +194,23 @@
       }
     },
     {
+      id:'taskDelegation',module:1,title:'Suppléance · partager le suivi d’une tâche en lecture seule',link:'agency',
+      fields:[['task','N° du dossier ouvert','number'],['holder','Titulaire actuel','text'],
+        ['agency','N° d’agence du suppléant','number'],['recipient','N° du compte suppléant','number'],
+        ['substitute','Identifiant de connexion du suppléant','text'],
+        ['start','Premier jour','date'],['end','Dernier jour inclus','date']],
+      evaluate(d,ctx){
+        const task=(ctx.state.caseFiles||[]).find(r=>r.id===d.task)
+        return result({'Accès':'Lecture de l’avancement uniquement · révocation par archivage',
+          'Référence à transmettre':'Agence émettrice et numéro de cette délégation'},
+          (!task||task.caseType==='taskDelegation'||!['draft','review'].includes(task.stage)||
+            key(task.assignee)!==key(d.holder))&&'Vérifiez le dossier ouvert et son titulaire.',
+          (d.agency<=0||d.recipient<=0||key(d.holder)===key(d.substitute))&&'Précisez un compte suppléant distinct.',
+          d.start>d.end&&'Période inversée.',
+          suspended(ctx,d.substitute,ctx.today)&&'Suppléant suspendu.')
+      }
+    },
+    {
       id:'delegationCheck', module:1, title:'Simulation d’une délégation temporaire', link:'agency',
       fields:[
         ['holder','Titulaire','text'],['substitute','Suppléant','text'],

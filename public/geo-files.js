@@ -35,6 +35,48 @@
     const code=entries.length===1&&/^\s*(?:GEOGCS|PROJCS|GEOGCRS|PROJCRS)\s*\[/i.test(prj)&&prj.match(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(4326|32629|32630)"?\s*\]\s*\]\s*$/i)?.[1]
     return {nom:bases[0],projection:code?'EPSG:'+code:'Indéterminée',statut:code?'Déclaration à confirmer sur le plan':'En attente de qualification'}
   }
+  // Lecture locale ciblée. Aucun chemin n’est écrit sur disque. On n’extrait que le PRJ.
+  async function packedShape(buffer){
+    check(buffer.byteLength<=16*1024*1024,'Archive trop volumineuse.')
+    const v=new DataView(buffer),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true)
+    let end=buffer.byteLength-22
+    while(end>=0&&end>=buffer.byteLength-65557&&u32(end)!==0x06054b50)end--
+    check(end>=0&&u32(end)===0x06054b50&&u16(end+10)<=32&&end+22+u16(end+20)===v.byteLength,'Archive ZIP invalide ou excédant 32 entrées.')
+    let pos=u32(end+16),prj=''
+    const names=[],paths=new Set()
+    for(let i=0;i<u16(end+10);i++){
+      check(u32(pos)===0x02014b50&&!(u16(pos+8)&1),'Fichier ZIP protégé ou non conforme.')
+      const len=u16(pos+28),full=decode(new Uint8Array(buffer,pos+46,len))
+      check(!full.startsWith('/')&&!full.includes('\\')&&!full.includes('\0')&&!full.split('/').includes('..'),'Chemin ZIP non admis.')
+      const name=lower(full.split('/').pop())
+      if(/\.(shp|dbf|shx|prj)$/.test(name)){
+        check(!names.includes(name),'Plusieurs fichiers de même nom.')
+        names.push(name)
+        paths.add(full.slice(0,full.lastIndexOf('/')+1))
+        const local=u32(pos+42),size=u32(pos+24),method=u16(pos+10),compressed=u32(pos+20)
+        check(u32(local)===0x04034b50&&u16(local+8)===method&&[0,8].includes(method)&&
+          decode(new Uint8Array(buffer,local+30,u16(local+26)))===full,'Entrée ZIP non conforme.')
+        const start=local+30+u16(local+26)+u16(local+28)
+        check(start+compressed<=u32(end+16)&&size<=64*1024*1024,'Composant ZIP trop volumineux ou tronqué.')
+        if(name.endsWith('.prj')){
+          check(size<=65536,'Projection de plus de 64 Ko.')
+          let stream=new Blob([new Uint8Array(buffer,start,compressed)]).stream()
+          if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'))
+          const bytes=new Uint8Array(size)
+          let offset=0
+          for await(const chunk of stream){
+            check(offset+chunk.length<=size)
+            bytes.set(chunk,offset);offset+=chunk.length
+          }
+          check(offset===size)
+          prj=decode(bytes)
+        }
+      }
+      pos+=46+len+u16(pos+30)+u16(pos+32)
+    }
+    check(pos===end&&paths.size===1,'Les composants du plan doivent partager un même répertoire.')
+    return shape(names,prj)
+  }
   // Lecture limitée aux tables système et gpkg_contents, jamais de requête SQL sur le fichier importé.
   function layers(bytes,allowed){
     const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
@@ -83,19 +125,37 @@
   }
   function dxf(text){
     const lines=text.replace(/\r/g,'').split('\n'),out=[]
-    let item=null
+    let item=null,section='',sectionNext=false
+    const sectioned=lines.some(x=>x.trim()==='SECTION')
     for(let i=0;i+1<lines.length;i+=2){
       const tag=lines[i].trim(),value=lines[i+1].trim()
       if(tag==='0'){
         if(item?.closed&&item.layer&&item.vertices>=3)out.push(item)
-        item=value==='LWPOLYLINE'?{layer:'',closed:false,vertices:0}:null
-      }else if(item){
+        sectionNext=value==='SECTION'
+        if(value==='ENDSEC')section=''
+        item=value==='LWPOLYLINE'&&(!sectioned||section==='ENTITIES')?{layer:'',closed:false,vertices:0,coordinates:[],arcs:false}:null
+      }else if(sectionNext&&tag==='2'){section=value;sectionNext=false}
+      else if(item){
         if(tag==='8')item.layer=value
         if(tag==='70')item.closed=Boolean(Number(value)&1)
-        if(tag==='10')item.vertices++
+        if(tag==='10'){item.vertices++;item.coordinates.push([value?Number(value):NaN])}
+        if(tag==='20'&&item.vertices)item.coordinates.at(-1).push(value?Number(value):NaN)
+        if(tag==='42'&&Number(value)!==0)item.arcs=true
       }
     }
     return out
+  }
+  function convertDxf(text){
+    const polygons=[],rejected=[]
+    for(const item of dxf(text)){
+      try{
+        check(!item.arcs,'Segment courbe à convertir dans le logiciel de DAO.')
+        const points=item.coordinates
+        if(points[0][0]!==points.at(-1)[0]||points[0][1]!==points.at(-1)[1])points.push(points[0])
+        polygons.push({calque:item.layer,contour:surveyTools.validateRing(points,true)})
+      }catch(error){rejected.push({calque:item.layer,motif:error.message})}
+    }
+    return {polygonesÀQualifier:polygons,rejets:rejected,référentiel:'Unités et projection à contrôler avant utilisation'}
   }
   function kml(text){
     check(!/<!DOCTYPE|<!ENTITY/i.test(text),'Déclarations externes interdites.')
@@ -107,7 +167,7 @@
     return {liensIsolés:links,contours:select('Polygon').length,repères:select('Point').length}
   }
   function orphans(scans,rows){
-    const keys=new Set(rows.filter(r=>r.caseType==='documentPacket').flatMap(r=>(r.details.pages||'').split(' ').map(k=>Number(k.slice(0,-1)))))
+    const keys=new Set(rows.filter(r=>r.caseType==='documentPacket'&&(r.stage!=='archived'||r.approvedBy)).flatMap(r=>(r.details.pages||'').split(' ').map(k=>Number(k.slice(0,-1)))))
     return scans.filter(s=>s.hasImages&&!keys.has(s.id)).map(s=>s.id)
   }
   async function verify(manifest,files){
@@ -132,13 +192,14 @@
   }
   function mount(box){
     const panel=document.createElement('details')
-    panel.innerHTML='<summary>Contrôler un plan ou un dossier exporté</summary><div class="stack"><small>Lecture locale sans création de lots. Bornes CSV (borne, rang, x, y, crs), composants Shapefile décompressés, KML, DXF texte, GeoPackage ou manifeste JSON et images. 16 Mo maximum.</small><label>Fichiers à examiner<input type="file" multiple></label><pre style="white-space:pre-wrap;max-height:280px;overflow:auto" role="status"></pre><button type="button" class="btn" hidden>Télécharger le contrôle JSON</button></div>'
+    panel.innerHTML='<summary>Contrôler un plan ou un dossier exporté</summary><div class="stack"><small>Lecture locale sans création de lots. Bornes CSV (borne, rang, x, y, crs), Shapefile ZIP ou composants décompressés, KML, DXF texte, GeoPackage ou manifeste JSON et images. 16 Mo maximum.</small><label>Fichiers à examiner<input type="file" multiple></label><div data-layers></div><pre style="white-space:pre-wrap;max-height:280px;overflow:auto" role="status"></pre><button type="button" class="btn" hidden>Télécharger le contrôle JSON</button></div>'
     box.prepend(panel)
     const field=panel.querySelector('input'),status=panel.querySelector('pre'),btn=panel.querySelector('button')
+    const selector=panel.querySelector('[data-layers]')
     let run=0
     field.onchange=async()=>{
       const key=++run,files=Array.from(field.files),names=files.map(f=>lower(f.name))
-      btn.hidden=true;status.textContent=''
+      btn.hidden=true;status.textContent='';selector.replaceChildren()
       if(!files.length)return
       try{
         check(files.filter(f=>/\.(?:prj|json)$/i.test(f.name)).length<=1&&files.length<=16&&new Set(names).size===files.length&&files.reduce((a,f)=>a+f.size,0)<=16*1024*1024,'Fichiers trop volumineux, trop nombreux ou homonymes.')
@@ -148,18 +209,32 @@
         if(find('json'))result=await verify(JSON.parse(await find('json').text()),files)
         else if(find('shp'))result=shape(names,await find('prj')?.text()||'')
         else if(files.length!==1)throw Error('Chargez un seul plan à la fois.')
+        else if(find('zip'))result=await packedShape(await first.arrayBuffer())
         else if(find('csv'))result=survey(logisLotImport.csv(await first.text()))
         else if(find('gpkg'))result={couchesAdmissibles:layers(new Uint8Array(await first.arrayBuffer()),new Set(['lots','parcelles','bornes','ilots']))}
-        else if(find('dxf'))result={polylignesFerméesÀQualifier:dxf(await first.text())}
+        else if(find('dxf'))result=convertDxf(await first.text())
         else if(find('kml'))result=kml(await first.text())
         else throw Error('Format non pris en charge.')
         if(run!==key)return
-        const json=JSON.stringify(result,null,2)
-        status.textContent=json
-        btn.hidden=!canExport()
-        btn.onclick=()=>canExport()&&save(new Blob([json],{type:'application/json'}),'controle-sig.json')
+        const show=value=>{
+          const json=JSON.stringify(value,null,2)
+          status.textContent=json
+          btn.hidden=!canExport()
+          btn.onclick=()=>canExport()&&save(new Blob([json],{type:'application/json'}),'controle-sig.json')
+        }
+        if(result.couchesAdmissibles){
+          selector.textContent='Couches admissibles à simuler'
+          const fields=result.couchesAdmissibles.map(name=>{
+            const label=document.createElement('label'),input=document.createElement('input')
+            input.type='checkbox';input.value=name
+            label.append(input,' '+name);selector.append(label)
+            return input
+          })
+          selector.onchange=()=>show({couchesSélectionnées:fields.filter(i=>i.checked).map(i=>i.value)})
+          selector.onchange()
+        }else show(result)
       }catch(e){if(run===key)status.textContent=e.message}
     }
   }
-  globalThis.geoFiles={mount,verify,save,shape,layers,dxf,survey,kml,orphans}
+  globalThis.geoFiles={mount,verify,save,shape,packedShape,layers,dxf,convertDxf,survey,kml,orphans}
 })()

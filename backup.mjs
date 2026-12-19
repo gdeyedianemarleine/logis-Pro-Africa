@@ -249,12 +249,21 @@ export function verifySnapshot(input, passphrase, allowedKinds = DEFAULT_KINDS) 
  * Imports a validated batch of CSV rows into `contacts` or `properties`
  * using the store's `writeFn(kind, id, data, key, actor)` validation & persistence logic.
  */
-export function importCsvBatch({ kind, rows, writeFn, actor } = {}) {
+export function importCsvBatch({ kind, rows, writeFn, actor, register } = {}) {
   check(kind === 'contacts' || kind === 'properties', 'Type d’importation non pris en charge (contacts ou properties).')
   check(Array.isArray(rows) && rows.length > 0, 'Aucune ligne à importer.')
   check(rows.length <= 1000, 'Importation limitée à 1 000 lignes par lot.')
   check(typeof writeFn === 'function', 'Fonction d’écriture indisponible.', 500)
 
+  // EX485. Un rejet de validation ne consomme pas la clé. Les clients sans
+  // registre explicite peuvent rejouer le lot entier à contenu identique.
+  if(register!==undefined)check(typeof register==='string'&&register.trim().length>0&&register.length<=255,
+    'La référence du registre doit contenir entre 1 et 255 caractères.')
+  const source=register===undefined?'batch:'+sha256Hex(JSON.stringify(rows)):'register:'+register.normalize('NFC').trim()
+  const positions=rows.map((r,i)=>r?._line??i+1)
+  check(positions.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(positions).size===rows.length,
+    'Les numéros de ligne du registre doivent être positifs et uniques.')
+  let replayed=0
   const numericProps = new Set(['rooms', 'area', 'rent', 'ownerId'])
   let imported = 0
   const ids = []
@@ -283,7 +292,9 @@ export function importCsvBatch({ kind, rows, writeFn, actor } = {}) {
           payload[k] = v
         }
       }
-      const res = writeFn(kind, null, payload, null, actor || 'Système')
+      const key='migration:'+sha256Hex(JSON.stringify([kind,source,rowNum]))
+      const res = writeFn(kind, null, payload, key, actor || 'Système')
+      if(res?.replay){replayed++;continue}
       imported++
       if (res?.row?.id != null) ids.push(res.row.id)
     } catch (error) {
@@ -291,7 +302,7 @@ export function importCsvBatch({ kind, rows, writeFn, actor } = {}) {
     }
   }
 
-  return { ok: true, kind, imported, failed: errors.length, ids, errors }
+  return { ok: true, kind, imported, replayed, failed: errors.length, ids, errors }
 }
 
 // Une sauvegarde transporte uniquement les faces rattachées à un contrôle soumis ou visé.
@@ -652,6 +663,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       if(pair)fail('Restauration impossible. Baux n° '+pair[0].id+' et n° '+pair[1].id+' simultanés pour le même '+label+'.')
     }
     const scans=checkLinkedScans(db,envelope.data)
+    const linkedPageCount=linkedFaces(envelope.data.records).size
     const currentCounts = readCurrentCounts()
     const backupCounts = computeDataCounts(envelope.data, allowedKinds)
 
@@ -659,6 +671,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       return {
         ok: true,
         mode: 'dry-run',
+        linkedPageCount,
         agencyId: envelope.agencyId ?? null,
         agencyName: envelope.agencyName || 'Agence',
         exportedAt: envelope.exportedAt || null,
@@ -757,6 +770,15 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
           }
         }
       }
+      // EX487. Vérifier les pièces sur les lignes réellement restaurées
+      // avant validation de la transaction (y compris les scans déjà présents).
+      if(linkedPageCount){
+        const caseFiles=db.prepare("SELECT data FROM records WHERE kind='caseFiles'").all().map(r=>JSON.parse(r.data))
+        const restored={records:{caseFiles}}
+        attachFaces(db,restored)
+        check(Object.keys(restored.documentFaces||{}).length===linkedPageCount,
+          'Le nombre de pages après restauration ne correspond pas au dossier.')
+      }
       db.prepare('INSERT INTO audit(action, kind, id, actor) VALUES(?,?,?,?)')
         .run('restore', 'agency', String(agencyId), actor || 'Système')
 
@@ -778,6 +800,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     return {
       ok: true,
       mode: 'replace',
+      linkedPageCount,
       agencyId: envelope.agencyId ?? null,
       agencyName: envelope.agencyName || 'Agence',
       exportedAt: envelope.exportedAt || null,
@@ -787,8 +810,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     }
   }
 
-  function importBatch({ kind, rows, writeFn = defaultWriteFn, actor } = {}) {
-    return importCsvBatch({ kind, rows, writeFn, actor })
+  function importBatch({ kind, rows, writeFn = defaultWriteFn, actor, register } = {}) {
+    return importCsvBatch({ kind, rows, writeFn, actor, register })
   }
 
   async function createBackup({ actor, encryptPassphrase, schedule, type = 'full' } = {}) {

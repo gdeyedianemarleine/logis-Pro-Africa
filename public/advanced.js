@@ -81,10 +81,11 @@
       const dueDate = scheduled < lease.start ? lease.start : scheduled>lease.end?lease.end:scheduled
       if (dueDate > refDate) continue
       const paidAmt = paidForMonth(lease.id, ym)
-      const balance = Math.max(0, lease.rent - paidAmt)
+      const rent=state.rentTerms?.[lease.id+'/'+ym]?.amount??lease.rent
+      const balance = Math.max(0, rent - paidAmt)
       if (balance > 0) {
         const daysLate = Math.max(0, Math.floor((Date.parse(refDate + 'T12:00:00Z') - Date.parse(dueDate + 'T12:00:00Z')) / 86400000))
-        lines.push({ ym, dueDate, rent: lease.rent, paidAmt, balance, daysLate })
+        lines.push({ ym, dueDate, rent, paidAmt, balance, daysLate })
       }
     }
     const totalArrears = lines.reduce((sum, x) => sum + x.balance, 0)
@@ -248,11 +249,12 @@
 
     const { lines, totalArrears } = computeLeaseArrears(lease, today())
     const targetPeriod = /^\d{4}-\d{2}$/.test(String(period || '')) ? period : month
-    const periodBal = Math.max(0, lease.rent - paidForMonth(lease.id, targetPeriod))
+    const selectedRent=state.rentTerms?.[lease.id+'/'+targetPeriod]?.amount??lease.rent
+    const periodBal = Math.max(0, selectedRent - paidForMonth(lease.id, targetPeriod))
     const displayLines = lines.length
       ? lines
       : (periodBal > 0
-        ? [{ ym: targetPeriod, dueDate: `${targetPeriod}-${String(lease.dueDay).padStart(2, '0')}`, rent: lease.rent, paidAmt: lease.rent - periodBal, balance: periodBal, daysLate: 0 }]
+        ? [{ ym: targetPeriod, dueDate: `${targetPeriod}-${String(lease.dueDay).padStart(2, '0')}`, rent: selectedRent, paidAmt: selectedRent - periodBal, balance: periodBal, daysLate: 0 }]
         : [])
     const totalToClaim = displayLines.reduce((s, l) => s + l.balance, 0)
 
@@ -413,7 +415,8 @@
             ${months.map(ym => {
               const pList = paymentsByMonth.get(ym) || []
               const sum = pList.reduce((s, p) => s + p.amount, 0)
-              const balance = Math.max(0, lease.rent - sum)
+              const rent=state.rentTerms?.[lease.id+'/'+ym]?.amount??lease.rent
+              const balance = Math.max(0, rent - sum)
               const scheduled = `${ym}-${String(lease.dueDay).padStart(2, '0')}`
               const dueDate = scheduled < lease.start ? lease.start : scheduled>lease.end?lease.end:scheduled
               let cls = 'future', label = 'Futur'
@@ -432,7 +435,7 @@
 
               return `<div class="adv-month-cell">
                 <header><strong>${esc(fmtMonth(ym))}</strong><span class="adv-status ${cls}">${label}</span></header>
-                <span>Payé : ${money(sum)} / ${money(lease.rent)}</span>
+                <span>Payé : ${money(sum)} / ${money(rent)}</span>
                 ${actionHtml}
               </div>`
             }).join('')}
@@ -581,7 +584,7 @@
         const eYm = l.end.slice(0, 7) < curYm ? l.end.slice(0, 7) : curYm
         const ytdMonths = listMonths(sYm, eYm)
         if (!ytdMonths.length) continue
-        expectedYTD += ytdMonths.length * l.rent
+        expectedYTD += ytdMonths.reduce((s,m)=>s+(state.rentTerms?.[l.id+'/'+m]?.amount??l.rent),0)
         const ymSet = new Set(ytdMonths)
         collectedForExpected += (state.payments || []).filter(p => !p.rejectedAt)
           .filter(p => p.leaseId === l.id && ymSet.has(p.month))
