@@ -18,7 +18,7 @@ async function main(){
     const page=await browser.newPage({viewport:{width:390,height:844}})
     page.setDefaultTimeout(10000)
     const errors=[]
-    page.on('pageerror',err=>errors.push(err.message))
+    page.on('pageerror',err=>errors.push(err.stack))
     await page.goto(url)
     await page.click('#demoAgency')
     await page.waitForSelector('.dash-qa-primary')
@@ -93,6 +93,27 @@ async function main(){
     await page.evaluate(()=>{sessionUser.restrictions=[];go('settings')})
     await page.fill('#agencyForm [name=phone]','')
     assert.match(await page.innerText('#agencyReadiness'),/indispensable/)
+    // EX496 · vérifier sur les deux écrans la différence entre 0 % encaissé et aucun loyer dû.
+    await page.evaluate(()=>{month='2099-12';state.leases=[];go('dashboard')})
+    assert.equal(await page.innerText('.dash-kpi-pill.hero'),'Non applicable')
+    assert.match(await page.innerText('.dash-donut-center'),/Non applicable/)
+    await page.evaluate(()=>go('dues'))
+    assert.match(await page.innerText('#content .lp-kpis'),/Total encaissé .*Non applicable/)
+    // EX493 · mêmes exclusions que la fiche d’un lot, y compris les options et le mandat.
+    await page.evaluate(()=>{
+      state.transactionOnly=true
+      state.developments=[{id:100,ownerId:30,regime:'Urbain',planVersion:'A',visa:'V',reviewedBy:'Test'}]
+      state.mandates=[{ownerId:30,start:'2020-01-01',end:'2099-12-31',landRight:'Réservation et vente'}]
+      state.caseFiles=[]
+      state.lots=[{}, {price:0}, {held:true}, {freeze:'Technique'}, {status:'Vendu'}, {usageType:'Compensation'},
+        {developmentId:99}, {status:'Réservé',freeze:'Litige'}].map((change,id)=>({id:id+1,developmentId:100,
+          status:'Disponible',usageType:'Commercialisable',price:200000,...change}))
+      go('dashboard')
+    })
+    const available=page.locator('#content .lp-kpi').filter({hasText:'Lots disponibles'}).locator('strong')
+    assert.equal(await available.innerText(),'1')
+    await page.evaluate(()=>{state.mandates=[];render()})
+    assert.equal(await available.innerText(),'0')
     assert.deepEqual(errors,[])
     console.log('Guide, périodes, recherche, détail, export, largeur et configuration validés.')
   }finally{

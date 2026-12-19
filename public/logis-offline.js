@@ -1061,7 +1061,7 @@
   // =========================================================================
   function openOfflineOperationModal(cachedSnap) {
     const source = (typeof state !== 'undefined' && state) ? state : cachedSnap
-    const properties = source?.properties || []
+    const properties = (source?.properties || []).filter(p=>!p.mergedInto)
     const leases = source?.leases || []
     const contacts = new Map((source?.contacts || []).map(c => [c.id, c.name]))
     const curDate = typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10)

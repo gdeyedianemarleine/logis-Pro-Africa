@@ -19,3 +19,10 @@ test('EX226–230 · les réserves hors lots et les espaces verts sont comptés 
   assert.deepEqual(logisLand.balance({...project,roadArea:2000.15,facilityArea:999.85},
     [lot,{area:999.99,usageType:'Espace vert'}]),{residual:0.01,yieldPercent:60})
 })
+
+test('EX249, EX255, EX493 · une fiche de lot importée sans prix entier fiable reste hors du stock vendable',()=>{
+  for(const price of [undefined,NaN,Infinity,0,-3,2.5,Number.MAX_SAFE_INTEGER+1]){
+    assert.match(reasons(project,{...lot,price},[mandate]).join(),/Prix positif/)
+  }
+  assert.deepEqual(reasons(project,{...lot,price:1},[mandate]),[])
+})

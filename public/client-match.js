@@ -99,6 +99,11 @@
     if(!q)return []
     const number=phone(raw)
     const id=raw.match(/^(?:#|c-?|client\s*)0*(\d+)$/i)
+    // Un mobile complet peut aussi figurer dans une référence libre d’un tiers.
+    if(number?.startsWith('+')){
+      const owners=rows.filter(row=>row.phone===number||row.secondaryPhone===number)
+      if(owners.length)return owners
+    }
     const exact=rows.filter(row=>row.searchRefs.includes(q))
     if(!id&&exact.length&&/\d/.test(q)&&!number)return exact
     const words=raw.split(/\s+/).map(fold).filter(Boolean)

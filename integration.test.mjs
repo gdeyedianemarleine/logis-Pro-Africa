@@ -1403,3 +1403,69 @@ test('EX136 EX285 EX469 EX471 · travaux, accès privé expiré, stock retiré e
     assert.doesNotMatch(JSON.stringify(snapshot),/PRIVE|selectedLots|selectionId|buyer/)
   }finally{app.close()}
 })
+test('EX138 EX373 • visa, exécution unique de fusion, changement de bailleur et historique des loyers',async()=>{
+  const app=await application(':memory:')
+  try{
+    const req=async(cookie,method,path,body,status=200)=>{
+      const res=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(res.status,status,path+' '+(res.json?.error||''))
+      return res.json
+    }
+    const login=async(login,password,code)=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body:{login,password,code}})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
+    const add=async role=>{
+      const user={role,agencyId:1,login:'check.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',user)
+      return login(user.login,user.password,code)
+    }
+    const manager=await add('manager'),agent=await add('agent')
+
+    const submit=(caseType,linkedId,details)=>req(admin,'POST','caseFiles',{caseType,linkedId,details,stage:'review',evidence:'PJ-TEST'},201)
+    const approve=record=>req(manager,'PATCH','caseFiles/'+record.id,{expectedRevision:1,stage:'approved'})
+    const {contacts}=await req(admin,'GET','state')
+    const [first,second]=contacts.filter(x=>x.role==='Propriétaire')
+    const tenant=await req(admin,'POST','contacts',{name:'Locataire fusion',role:'Locataire',phone:'+225 07 10 20 31'},201)
+    const make=name=>req(admin,'POST','properties',{name,type:'Studio',address:'Rue des Jardins',city:'Bouaké',rooms:1,rent:30000,ownerId:first.id},201)
+    const a=await make('Est'),b=await make('Ouest')
+    const c=await make("Nord"),d=await make("Sud")
+    const stale=await approve(await submit("unitMerge",c.id,{second:d.id,visa:"Visa-12",effective:"2024-01-01",target:"Nord et Sud"}))
+    await req(admin,"PATCH","properties/"+d.id,{rent:45000})
+    await req(admin,"POST","case-executions/"+stale.id,{expectedRevision:stale.revision,confirmation:String(stale.id)},409)
+    assert.equal((await req(admin,"GET","properties/"+c.id)).mergedInto,undefined)
+    const file=await submit('unitMerge',a.id,{second:b.id,visa:'Visa-123',effective:'2024-01-01',target:'Est et Ouest'})
+    const apply=(f,status=200,cookie=admin,confirmation=String(f.id))=>req(cookie,'POST','case-executions/'+f.id,{expectedRevision:f.revision,confirmation},status)
+    await apply(file,409)
+    const visa=await approve(file)
+    await apply(visa,403,agent)
+    await apply(visa,422,admin,'autre')
+    await apply(file,409)
+    const {execution}=await apply(visa)
+    assert.deepEqual((await apply(visa)).execution,execution)
+    const propertyId=execution.result.propertyId
+    const props=(await req(admin,'GET','state')).properties
+    assert.equal(props.filter(p=>p.mergedInto===propertyId).length,2)
+    assert.equal(props.find(p=>p.id===propertyId).rent,60000)
+    await req(admin,'PATCH','properties/'+b.id,{name:'Invalide'},409)
+    await req(admin,'PATCH','caseFiles/'+file.id,{stage:'archived',closure:'Annulation',expectedRevision:3},409)
+    const contract={tenantId:tenant.id,propertyId,start:'2024-02-01',end:'2028-03-31',rent:60000,deposit:0,advance:0,dueDay:5}
+    await req(admin,'POST','leases',{...contract,propertyId:b.id},409)
+    const lease=await req(admin,'POST','leases',contract,201)
+    await req(admin,'PATCH','properties/'+propertyId,{ownerId:second.id},409)
+    const transfer=await approve(await submit('leaseLandlordChange',lease.id,{owner:second.id,effective:'2024-05-01',deed:'Acte-1'}))
+    await apply(transfer)
+    const changed=await req(admin,'PATCH','properties/'+propertyId,{name:'Nouvelle désignation',ownerHistory:[]})
+    assert.equal(changed.ownerId,second.id)
+    assert.equal(changed.ownerHistory[0].from,first.id)
+    assert.deepEqual(changed.mergedFrom,[a.id,b.id])
+    for(const [month,owner] of [['2024-04',first],['2024-05',second]]){
+      const response=await callApp(app,'POST','/api/payments',{cookie:admin,headers:{'idempotency-key':'payment-merge-'+month},body:{
+        leaseId:lease.id,month,date:'2024-06-12',amount:60000,method:'Espèces',reference:'REC-'+month}})
+      assert.equal(response.status,201,response.json?.error)
+      assert.equal(response.json.snapshot.owner.id,owner.id)
+    }
+  }finally{app.close()}
+})

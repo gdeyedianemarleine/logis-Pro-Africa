@@ -39,10 +39,127 @@
     `<input name="${key}" type="${type==='decimal'?'number':type}" step="${type==='decimal'?'any':'1'}" maxlength="500" value="${esc(String(value??''))}">`}</label>`
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   const actions={draft:'Enregistrer le brouillon',review:'Soumettre au visa',approved:'Viser le dossier',archived:'Archiver'}
+  function operation(row){
+    if(row?.stage!=='approved'||row.execution||!['manager','superadmin'].includes(sessionUser?.role)||
+      sessionUser.restrictions?.length||!canWrite('caseFiles'))return
+    const d=row.details
+    switch(row.caseType){
+      case 'unitMerge':return {
+        label:'Fusionner les locaux',
+        description:'Créer le local « '+d.target+' » à partir des locaux n° '+row.linkedId+' et '+d.second+' à compter du '+d.effective+'. Les anciens locaux sortent de la location. Leurs baux et reçus restent consultables.'
+      }
+      case 'leaseLandlordChange':return {
+        label:'Appliquer le changement de bailleur',
+        description:'Attribuer le bien du bail n° '+row.linkedId+' au propriétaire n° '+d.owner+' à compter du '+d.effective+'. Les reçus passés sont conservés. Les mandats ne sont pas transférés automatiquement.'
+      }
+      case 'landTransfer':return {
+        label:'Enregistrer la mutation interne',
+        description:'Inscrire l’acquéreur du lot vendu n° '+row.linkedId+' comme titulaire dans le registre interne. Le serveur vérifiera les signataires, l’acte et la clôture. Cette inscription ne remplace aucune formalité légale.'
+      }
+      case 'retentionReview':
+        if(d.action==='Purger un scan'&&d.targetScan&&d.hold==='Non'&&d.visa&&allows('scanner'))return {
+          label:'Supprimer définitivement le scan n° '+d.targetScan,
+          description:'Le recto, le verso et le texte extrait seront supprimés définitivement du scanner de cette agence. Les sauvegardes antérieures ne sont pas effacées.',
+          purge:true
+        }
+    }
+  }
+  function executionLines(execution){
+    const date=new Date(execution.at)
+    const when=Number.isFinite(date.getTime())?date.toLocaleString('fr-FR',{timeZone:'UTC'})+' UTC':execution.at
+    const labels={id:'Identifiant',category:'Catégorie',digest:'Empreinte',deletedAt:'Suppression',actor:'Responsable',
+      propertyId:'Bien',mergedFrom:'Locaux fusionnés',effective:'Date d’effet',leaseId:'Bail',oldOwnerId:'Bailleur précédent',
+      previousOwnerId:'Bailleur précédent',newOwnerId:'Nouveau bailleur',ownerId:'Propriétaire',lotId:'Lot',holderId:'Titulaire',
+      holderSince:'Titulaire depuis',transferFileId:'Dossier de mutation',scanId:'Scan',retainedMandates:'Mandats conservés',
+      previousHolderId:'Titulaire précédent',signatories:'Dossier des signataires',deed:'Contrôle ACD',sale:'Clôture de vente',
+      act:'Acte',signedOn:'Signature',proof:'Justificatif de mutation',approvedBy:'Visa',recordedOn:'Inscription',userId:'N° utilisateur'}
+    const result=execution.result
+    const lines=[when+' · '+execution.actor]
+    if(result&&typeof result==='object'){
+      for(const [k,v] of Object.entries(result)){
+        const value=Array.isArray(v)?v.join(', '):typeof v==='object'?JSON.stringify(v):String(v)
+        lines.push((Object.hasOwn(labels,k)?labels[k]:k)+' · '+value)
+      }
+    }else if(result!=null)lines.push(String(result))
+    return lines
+  }
+  function executionSection(row){
+    if(row?.execution)return '<section style="overflow-wrap:anywhere" data-executed><h3>Exécution enregistrée</h3>'+
+      executionLines(row.execution).map(t=>'<div>'+esc(t)+'</div>').join('')+'</section>'
+    const action=operation(row)
+    if(!action)return ''
+    return '<section class="panel stack" style="margin-top:16px;overflow-wrap:anywhere" data-execution><h3>Appliquer le dossier visé n° '+row.id+'</h3>'+
+      '<p>'+esc(action.description)+'</p>'+
+      (action.purge?'<label>Pour autoriser la suppression, recopiez le numéro du dossier '+row.id+
+        '<input inputmode="numeric" autocomplete="off" data-confirmation></label>':'')+
+      '<button type="button" class="btn" style="white-space:normal;height:auto;min-height:44px" data-execute '+(action.purge?'disabled':'')+'>'+esc(action.label)+'</button>'+
+      '<div role="status" aria-live="polite"></div></section>'
+  }
+  function bindExecution(node,form,def,row){
+    const panel=node.querySelector('[data-execution]')
+    if(!panel)return
+    const button=panel.querySelector('[data-execute]'),input=panel.querySelector('[data-confirmation]')
+    const message=panel.querySelector('[role=status]')
+    if(input)input.oninput=()=>{button.disabled=!!form.dataset.busy||input.value!==String(row.id)}
+    button.onclick=async()=>{
+      const action=operation(row)
+      if(!action||form.dataset.busy||!node.contains(panel))return
+      const confirmation=input?input.value:String(row.id)
+      if(confirmation!==String(row.id))return
+      if(!confirm(action.label+' ?\n\n'+action.description+'\n\nDossier n° '+row.id+' · Révision '+row.revision))return
+      const user=sessionUser
+      form.dataset.busy='1'
+      button.disabled=true
+      if(input)input.disabled=true
+      message.textContent='Vérification du dossier par le serveur…'
+      const visible=()=>user===sessionUser&&node.contains(panel)&&el('dialog').open
+      let execution
+      writing++
+      try{
+        // Ne jamais placer une opération définitive dans la file hors ligne.
+        const response=await api('case-executions/'+row.id,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({expectedRevision:row.revision,confirmation})})
+        if(user!==sessionUser||!state)return
+        execution=response.execution
+        if(!execution)throw Error('Confirmation incomplète.')
+        row.execution=execution
+        const refreshed=await api('state?photos=0')
+        if(user!==sessionUser||!state)return
+        const updated=refreshed.caseFiles?.find(f=>f.id===row.id)
+        if(!updated?.execution)throw Error('Actualisation incomplète.')
+        state=refreshed
+        cacheCurrentState()
+        render()
+        if(visible())editor(def,updated)
+        toast('Exécution enregistrée · dossier n° '+row.id)
+      }catch(e){
+        if(user!==sessionUser)return
+        const uncertain=execution||!e.status||e.status>=500||e.status===409
+        const warning=execution?'Exécution confirmée. Rechargez pour actualiser les données.':
+          uncertain?(e.status===409?e.message:'Résultat à vérifier.')+' Rechargez le dossier avant toute autre intervention.':e.message
+        if(visible()){
+          message.textContent=warning
+          if(uncertain){
+            const reload=document.createElement('button')
+            reload.type='button'
+            reload.className='btn'
+            reload.textContent='Recharger l’application'
+            reload.onclick=()=>location.reload()
+            panel.append(reload)
+          }else{
+            delete form.dataset.busy
+            button.disabled=false
+            if(input){input.disabled=false;input.value='';button.disabled=true}
+          }
+        }else toast(warning,'error')
+      }finally{writing--}
+    }
+  }
   function editor(def,row){
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
     const history=(row?.history||[]).slice().reverse()
+    if(row?.execution)history.unshift({stage:'executed',stamp:row.execution.at,actor:row.execution.actor})
     const node=modal(def.title,`<form class="case-form">
       <p>${esc(modules[def.module])} · Contrôle interne sans acte officiel ni mouvement de fonds.</p>
       <fieldset ${read?'disabled':''}>
@@ -55,14 +172,15 @@
       </fieldset>
       <small>* Obligatoire pour soumettre. Le visa exige un autre responsable.</small>
       <div data-preview aria-live="polite"></div>
-      ${history.length?`<details><summary>Historique · ${history.length}</summary>${history.map(h=>`<p>${fmtDate(h.stamp.slice(0,10))} · ${esc(h.actor)} · ${stages[h.stage]}</p>`).join('')}</details>`:''}
-      ${stage==='approved'?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
+      ${history.length?`<details><summary>Historique · ${history.length}</summary>${history.map(h=>`<p>${fmtDate(h.stamp.slice(0,10))} · ${esc(h.actor)} · ${h.stage==='executed'?'Exécution enregistrée':stages[h.stage]}</p>`).join('')}</details>`:''}
+      ${stage==='approved'&&!row.execution?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
       ${row?.closure?'<p>Clôture · '+esc(row.closure)+'</p>':''}
       ${row&&canExport()?'<button type="button" class="btn" data-print>Imprimer la fiche de contrôle</button>':''}
       <p role="alert"></p>
-      <div class="case-actions">${canWrite('caseFiles')?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
-      </form>`,810)
+      <div class="case-actions">${canWrite('caseFiles')&&!row?.execution?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
+      </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
+    bindExecution(node,form,def,row)
     const get=(key,i)=>form.querySelectorAll('fieldset')[i].querySelector('[name="'+key+'"]').value
     const details=()=>Object.fromEntries(def.fields.map(([k])=>[k,get(k,0)]))
     function update(){
@@ -78,6 +196,7 @@
     }
     update()
     form.oninput=update
+    if(def.id==='retentionReview')window.mountPurgeTarget?.(form,row,read)
     if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
     if(['originalVault','originalLoan','originalReturn'].includes(def.id))window.mountOriginalRegister(form,row,read)
     const print=form.querySelector('[data-print]')
@@ -105,13 +224,17 @@
       line('h3','Observations et réserves')
       line('p',row.note||'Non renseignées')
       line('p','Visa interne · '+(row.approvedBy||'Non visé'))
+      if(row.execution){
+        line('h3','Exécution enregistrée')
+        for(const text of executionLines(row.execution))line('div',text)
+      }
       page.print()
     }
     const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
     form.onsubmit=async event=>{
       event.preventDefault()
       const target=event.submitter?.value
-      if(!target||form.dataset.busy)return
+      if(!target||form.dataset.busy||row?.execution)return
       const msg=form.querySelector('[role=alert]')
       if(!get('linkedId',0))return msg.textContent='Choisissez une fiche liée.'
       if(target==='archived'&&!confirm('Archiver définitivement ce contrôle ?'))return
@@ -142,7 +265,7 @@
       <div class="case-actions"><input type="search" aria-label="Recherche de dossier" placeholder="Client, lot, référence, responsable…">
       <select data-sector aria-label="Secteur de validation"><option value="">Tous les secteurs</option>${sectors.map(v=>option(v,v)).join('')}</select>
       <select data-module aria-label="Module"><option value="">Tous les modules</option>${Object.entries(modules).map(([k,v])=>option(k,v)).join('')}</select>
-      <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
+      <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option><option value="executed">Exécutés</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
       ${canExport()?'<button class="btn" data-stats>Exporter les totaux anonymes des 25 modules</button>':''}
       <div data-list></div></section>`
     const q=s=>root.querySelector(s)
@@ -169,10 +292,10 @@
       const cards=[]
       for(const r of selected.reverse()){
         const d=caseTools.find(r.caseType)
-        if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter&&r.stage!==filter))continue
+        if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stages[r.stage]}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stages[r.stage]}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }

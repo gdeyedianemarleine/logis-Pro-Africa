@@ -91,14 +91,14 @@
     const raw=x[k], f=getField(r,k)
     switch(k) {
       case 'term':return active(x)?'En cours':x.start>today()?'À venir':'Échu'
-      case 'occupancy':return state.leases.some(b=>b.propertyId===x.id && active(b))?'Loué':'Libre'
+      case 'occupancy':return x.mergedInto?'Fusionné':state.leases.some(b=>b.propertyId===x.id && active(b))?'Loué':'Libre'
       case 'landlord':return find('contacts',x.ownerId||find('properties',x.propertyId)?.ownerId)?.name || '—'
       case 'ownerId':if(r==='mandates'&&!x.ownerId)return find('contacts',find('properties',x.propertyId)?.ownerId)?.name||'—'
         break
       case 'propertyId':
         if(r==='mandates' && (!x.propertyId || x.scope==='owner_all')){
           const oid=x.ownerId||find('properties',x.propertyId)?.ownerId
-          const nb=state.properties.reduce((n,p)=>n+(p.ownerId===oid?(p.unitCount||1):0),0)
+          const nb=state.properties.reduce((n,p)=>n+(!p.mergedInto&&p.ownerId===oid?(p.unitCount||1):0),0)
           return `Tous les biens du propriétaire (${nb})`
         }
         return find('properties',x.propertyId)?.name || '—'
@@ -253,8 +253,8 @@
     const related=[]
     const sold=r==='lots' && row.status==='Vendu'
     const resource=['lots','developments','properties','mandates','contacts'].includes(r)?r:undefined
-    const editable=canWrite(resource) && !sold
-    const removable=canDelete(resource) && (r!=='lots'||row.status==='Disponible')
+    const editable=canWrite(resource) && !sold && !row.mergedInto
+    const removable=canDelete(resource) && !row.mergedInto && !row.mergedFrom && !row.ownerHistory && (r!=='lots'||row.status==='Disponible')
     for(const [other,schema] of Object.entries(schemas)) {
       const joins=schema.fields.filter(f=>f.source===r)
       if(!joins.length) continue
@@ -273,6 +273,10 @@
     const receipts=r==='leases'?state.payments.filter(p=>p.leaseId===id).reverse():[]
     const keys=[...fields.map(f=>f.key),...columns.filter(k=>computed[k])]
     const node=modal(schemas[r].title+' n° '+id,`
+      ${row.mergedInto?'<p>Fusion du '+esc(row.mergedIntoAt||row.mergedAt)+' · '+link('properties',row.mergedInto,'Voir le nouveau bien')+'</p>':''}
+      ${row.mergedFrom?'<p>Locaux d’origine · '+row.mergedFrom.map(id=>link('properties',id,'Bien n° '+id)).join(' et ')+'</p>':''}
+      ${row.holderId?'<p>Mutation enregistrée le '+esc(row.holderSince)+' · '+link('contacts',row.holderId,'Titulaire n° '+row.holderId)+'</p>':''}
+      ${row.ownerHistory?.map(h=>'<p>'+esc(h.effective)+' · Bailleur n° '+esc(h.from)+' → n° '+esc(h.to)+'</p>').join('')||''}
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
@@ -352,7 +356,7 @@
   function control(f,v) {
     const attrs=`name="${f.key}" ${f.optional?'':'required'}`
     const initial=esc(String(v??''))
-    const options=f.source?state[f.source].filter(x=>!f.role||x.role===f.role)
+    const options=f.source?state[f.source].filter(x=>!x.mergedInto&&(!f.role||x.role===f.role))
         .map(x=>[x.id,x.name+' · '+(x.phone||x.city)]):f.options?.map(s=>[s,s])
     if(options) return `<select ${attrs}><option value="">${options.length?'Sélectionner…':'Aucune fiche disponible'}</option>
       ${options.map(([k,t])=>`<option value="${esc(String(k))}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select>
@@ -556,7 +560,7 @@
       const {ownerId,commission}=form.elements
       ownerId.disabled=!!id
       const preview=()=>{
-        const properties=state.properties.filter(p=>p.ownerId===Number(ownerId.value))
+        const properties=state.properties.filter(p=>!p.mergedInto&&p.ownerId===Number(ownerId.value))
         const rent=properties.reduce((sum,p)=>sum+p.rent*(p.unitCount||1),0)
         form.querySelector('[data-preview]').textContent=historical
           ? 'Mandat historique limité à '+find('properties',initial.propertyId)?.name

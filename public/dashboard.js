@@ -31,10 +31,14 @@ function transactionVisits(){
 }
 function transactionDashboard(){
  const sales=state.lots.filter(l=>l.status==='Vendu')
- const free=state.lots.filter(l=>l.status==='Disponible'&&!l.freeze&&!l.held&&(!l.usageType||l.usageType==='Commercialisable'))
+ const projects=new Map(state.developments.map(d=>[d.id,d]))
+ const date=today()
+ const free=state.lots.filter(l=>l.status==='Disponible'&&!l.held&&projects.has(l.developmentId)&&
+   !logisLand.reasons(projects.get(l.developmentId),l,state.mandates||[],date).length&&
+   !globalThis.logisOptionLock?.({...l,clientId:null},state.caseFiles||[],date).length)
  const active=(state.prospects||[]).filter(p=>!['Converti','Perdu'].includes(p.stage))
  const metrics=[
-  ['lots','Lots disponibles',free.length,'Hors blocages et options'],
+  ['lots','Lots disponibles',free.length,'Vendables après contrôles'],
   ['lots','Lots vendus',sales.length,'Sur '+state.lots.length+' lots enregistrés'],
   ['developments','Lotissements',state.developments.length,'Opérations foncières'],
   ['crm','Prospects actifs',active.length,'Hors dossiers convertis ou perdus']
@@ -59,7 +63,7 @@ function dashboard(){
  if(state.transactionOnly)return transactionDashboard()
  const {due,balance,paid,rows}=totals(month)
  const occupied=new Set(rows.map(l=>l.propertyId)).size
- const count=state.properties.length
+ const count=state.properties.filter(p=>(!p.mergedFrom||month>=p.mergedAt.slice(0,7))&&(!p.mergedInto||month<(p.mergedIntoAt||p.mergedAt).slice(0,7))).length
  const occRate=count?Math.round(occupied*100/count):0
  const full=rows.filter(l=>!l.balance).length
  const late=rows.filter(l=>l.late).length
@@ -151,7 +155,7 @@ function dashboard(){
   <button type="button" class="panel kpi dash-kpi dash-kpi-hero" data-flow="rent">
    <div class="dash-kpi-head">
     <span class="dash-kpi-label"><i>${icon('wallet',18)}</i>Loyers du mois réglés</span>
-    <span class="dash-kpi-pill hero">${ratio}%</span>
+    <span class="dash-kpi-pill hero">${due?ratio+'%':'Non applicable'}</span>
    </div>
    <strong class="dash-kpi-val">${sum(paid)}</strong>
    <div class="dash-kpi-progress" aria-hidden="true"><i style="width:${Math.min(100,Math.max(0,ratio))}%"></i></div>
@@ -224,7 +228,7 @@ function dashboard(){
      ${segments}
     </svg>
     <div class="dash-donut-center">
-     <strong>${ratio}%</strong>
+     ${due?'<strong>'+ratio+'%</strong>':'<small>Non applicable</small>'}
      <small>Encaissé</small>
     </div>
    </div>
@@ -360,7 +364,7 @@ function drawGraph(){
   if(!i)return
   const d=data[i]
   const pct=d.due?Math.round(d.paid*100/d.due):0
-  tip.innerHTML=`<b>${fmtMonth(d.m)}</b><div class="dash-tip-row"><span>Encaissés</span><strong>${money(d.paid)}</strong></div><div class="dash-tip-row"><span>Attendus</span><strong>${money(d.due)}</strong></div><div class="dash-tip-row rate"><span>Taux</span><strong>${pct}%</strong></div>`
+  tip.innerHTML=`<b>${fmtMonth(d.m)}</b><div class="dash-tip-row"><span>Encaissés</span><strong>${money(d.paid)}</strong></div><div class="dash-tip-row"><span>Attendus</span><strong>${money(d.due)}</strong></div><div class="dash-tip-row rate"><span>Taux</span><strong>${d.due?pct+'%':'Non applicable'}</strong></div>`
   tip.hidden=false
   tip.style.left=Math.min(Math.max(0,W-tip.offsetWidth),Math.max(0,x(+i)-95))+'px'
  }
@@ -395,13 +399,16 @@ const renderPriorities=(()=>{
   const common=l=>({id:l.id,name:names.get(l.tenantId),property:properties.get(l.propertyId)})
   const departures=[]
   for(const x of exits){
+   // Une vue partielle peut contenir une sortie dont le bail n’est plus accessible.
+   const lease=leases.get(x.leaseId)
+   if(!lease)continue
    const s=settled.get(x.leaseId)
    if(s&&(!(s.extra||s.refund)||paid.has(x.leaseId)))continue
    const q=quotes.get(x.leaseId)
    const label=s?s.extra?'Complément en attente':'Restitution en attente':
     x.status!=='Validé'?'Sortie en brouillon':q?.status!=='Validé'?'Devis à finaliser':
     !confirmed.has(x.leaseId)?'Dépôt à vérifier':'Décompte à établir'
-   departures.push({...common(leases.get(x.leaseId)),date:x.date,label,detail:'Sortie du '+fmtDate(x.date)})
+   departures.push({...common(lease),date:x.date,label,detail:'Sortie du '+fmtDate(x.date)})
   }
   departures.sort(byDate)
   const deadlines=state.leases.filter(l=>current?l.end>=now&&l.end<=datePlus(30):l.end.startsWith(month))
@@ -634,7 +641,7 @@ function renderStartGuide(){
  const missing=Object.entries({name:'nom',phone:'téléphone',email:'e-mail',address:'adresse',agent:'responsable'})
   .filter(([k])=>!a[k]?.trim()).map(([,label])=>label)
  const managed=new Set(state.mandates.filter(m=>m.start<=today()&&today()<=m.end&&!m.propertyId).map(m=>m.ownerId))
- const uncovered=new Set(state.properties.filter(p=>!managed.has(p.ownerId)&&!state.mandates.some(m=>m.propertyId===p.id&&m.start<=today()&&today()<=m.end)).map(p=>p.ownerId))
+ const uncovered=new Set(state.properties.filter(p=>!p.mergedInto&&!managed.has(p.ownerId)&&!state.mandates.some(m=>m.propertyId===p.id&&m.start<=today()&&today()<=m.end)).map(p=>p.ownerId))
  const steps=[
   ['Configurer l’agence',!missing.length,missing.length?'À compléter pour enregistrer la fiche agence · '+missing.join(', ')+'. '+(!a.phone?'Le téléphone est obligatoire pour encaisser un loyer.':''):'Les coordonnées figurent sur vos justificatifs. Personnalisez les modèles dans les paramètres.',canDelete()?'settings':null],
   ['Ajouter un propriétaire',state.contacts.some(c=>c.role==='Propriétaire'),'Créez sa fiche avant de lui associer des biens.','proprietaires'],

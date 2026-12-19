@@ -1,5 +1,5 @@
 // Cache static shell for offline PWA & Capacitor usage. Never cache /api/* responses.
-const CACHE_NAME = 'logis-pro-shell-v10'
+const CACHE_NAME = 'logis-pro-shell-v11'
 async function installShell() {
   const cache = await caches.open(CACHE_NAME)
   const index = await fetch('/index.html', { cache: 'reload' })

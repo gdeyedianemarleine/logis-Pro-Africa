@@ -1,3 +1,7 @@
+import {applyMerge} from './property-merge.mjs'
+import {applyOwnerTransfer,ownerForTerm} from './owner-transfer.mjs'
+import {applyLandTransfer} from './land-transfer.mjs'
+import {applyPurge,purgeTarget,guardScanDelete} from './document-purge.mjs'
 import './public/land-rules.js'
 import './public/cases-core.js'
 import './public/document-packet.js'
@@ -407,6 +411,11 @@ function validate(kind,r,old,actor,role) {
     check(!list(kind).some(x=>x.id !== r.id && x.propertyId === r.propertyId &&
       x.start <= r.end && x.end >= r.start),'Un contrat existe déjà sur cette période pour ce bien.')
   }
+  if(['leases','mandates','visits'].includes(kind)&&r.propertyId){
+    const p=get('properties',r.propertyId)
+    check(!p.mergedInto,'Local déjà fusionné. Sélectionnez le bien issu de la fusion.',409)
+    if(p.mergedFrom)check((r.start||r.date)>=p.mergedAt,'Date antérieure à la fusion.',409)
+  }
   if (kind === 'mandates') {
     check(r.start < r.end,'La fin doit suivre la date de début.')
     const propertyOwner=r.propertyId && get('properties',r.propertyId).ownerId
@@ -537,6 +546,8 @@ function receive(r,token,payload,sameTransfer) {
   check(/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month) && covers(lease,r.month),'Mois hors de la période du bail.')
   check(r.date <= new Date().toISOString().slice(0,10),'Date de paiement future.')
   const {attachments,...property} = get('properties',lease.propertyId)
+  property.ownerId=ownerForTerm(property,r.month,r.date)
+  delete property.ownerHistory
   if(!sameTransfer&&r.reference&&r.method==='Virement'){
     const fold=v=>v.normalize('NFKC').replace(/\s+/gu,'').toUpperCase()
     const reference=fold(r.reference)
@@ -552,7 +563,7 @@ function receive(r,token,payload,sameTransfer) {
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
   const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
   const mandate = mandates.find(m=>m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))
-    ?? mandates.find(m=>m.propertyId===property.id && m.scope!=='owner_all') ?? null
+    ?? mandates.find(m=>m.propertyId===property.id && (!m.ownerId||m.ownerId===property.ownerId) && m.scope!=='owner_all') ?? null
   r.snapshot = {lease,property,mandate,balance,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
   r.verificationToken=agencyId+'.'+randomBytes(32).toString('hex')
@@ -667,6 +678,13 @@ function importLots({rows,batchId},user){
   db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('lots',?,?,?)").run(token,payload,String(first))
   return {count:rows.length}
 }
+// Bind each visa to the physical units reviewed by both operators.
+function operationFingerprint(file){
+  const ids=file.caseType==='unitMerge'?[file.linkedId,file.details.second]:
+    file.caseType==='leaseLandlordChange'?[get('leases',file.linkedId).propertyId]:[]
+  if(!ids.length)return
+  return createHash('sha256').update(JSON.stringify(ids.map(id=>get('properties',id)))).digest('hex')
+}
 function controlCase(row,old,data,actor,userId){
   const def=caseTools.find(row.caseType)
   check(def,'Contrôle inconnu.')
@@ -675,6 +693,7 @@ function controlCase(row,old,data,actor,userId){
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
   if(old){
+    check(!old.execution,'Opération exécutée. La trace du visa est définitive.',409)
     if(['originalLoan','originalVault'].includes(old.caseType)&&old.authorId!==userId){
       check(!data.details?.locker,'Casier réservé au dépositaire.',403)
       if(old.details.locker)row.details={...old.details,locker:old.details.locker}
@@ -723,12 +742,29 @@ function controlCase(row,old,data,actor,userId){
         return data&&createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex')
       }})
     check(!result.errors.length,result.errors.join(' · '))
+    if(row.caseType==="retentionReview"&&row.details.action==="Purger un scan"){
+      const target=purgeTarget(db,row.details.targetScan,check)
+      check(target.digest===row.details.targetDigest&&target.since===row.details.since&&target.category===row.details.category,"Vérifiez de nouveau la cible de purge.",409)
+    }
+    const fingerprint=operationFingerprint(row)
+    if(fingerprint){
+      if(row.stage==='approved'&&old.operationFingerprint)check(old.operationFingerprint===fingerprint,'Bien modifié. Renvoyez en préparation.',409)
+      row.operationFingerprint=fingerprint
+    }
     row.metrics=result.metrics
   }else if(row.stage==='archived')row.metrics=old.metrics
   row.history=[...(old?.history||[]),{stage:row.stage,actor,stamp,revision:row.revision}]
 }
 function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   const old = id ? get(kind,id) : null
+  if(kind==='contacts' && old && (!data||data.role&&old.role!==data.role))
+    check(!list('properties').some(p=>p.ownerHistory?.some(h=>h.from===old.id||h.to===old.id)),'Contact lié à une mutation de bailleur.',409)
+  if(kind==='properties' && old){
+    check(!old.mergedInto,'Local fusionné. Historique verrouillé.',409)
+    if(old.mergedFrom||old.ownerHistory)check(data&&!data.splitUnits&&(!data.unitCount||data.unitCount===old.unitCount),'Historique de mutation ou de fusion à préserver.',409)
+    if(data?.ownerId&&Number(data.ownerId)!==old.ownerId)
+      check(!old.ownerHistory&&!list('leases').some(l=>l.propertyId===old.id),'Utilisez le contrôle de changement de bailleur.',409)
+  }
   if(kind==='properties' && data?.splitUnits===true)return splitProperties(data,old,key,actor)
   if(Object.hasOwn(financeSchema,kind))check(!old&&data,'Écriture financière définitive.',405)
   check(kind!=='payments'|| !old,'Les reçus émis sont définitifs.',405)
@@ -796,6 +832,8 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     }
     validate(kind,row,old,actor,role)
     if(kind==='properties'){
+      for(const k of ['ownerHistory','mergedFrom','mergedAt','mergeCaseId'])if(old?.[k]!==undefined)row[k]=old[k]
+      if(old?.ownerHistory||old?.mergedFrom)check((row.unitCount||1)===(old.unitCount||1),'Quantité verrouillée.',409)
       if(old && Object.hasOwn(data,'attachments'))
         check(data.attachmentRevision===(old.attachmentRevision??0),'Les pièces ont changé. Rechargez la fiche avant de continuer.',409)
       if(row.attachments || old?.attachmentRevision)
@@ -865,7 +903,7 @@ function linked(kind,leaseId,type) {
   return result && JSON.parse(result.data)
 }
 function partySnapshot(lease) {
-  const {attachments,...property}=get('properties',lease.propertyId)
+  const {attachments,ownerHistory,...property}=get('properties',lease.propertyId)
   return {lease,property,tenant:receiptContact(lease.tenantId),owner:receiptContact(property.ownerId),agency:get('agency',1)}
 }
 function rowText(value,required=false,max=500) {
@@ -1014,6 +1052,32 @@ function validateWorkflow(kind,r,old,data) {
     return { ok: true, id: Number(scanId) }
   }
 
+  const executeCase=(id,data,user)=>transaction(()=>{
+    const file=get('caseFiles',id)
+    check(data?.confirmation===String(file.id),'Confirmez le numéro du dossier.',422)
+    if(file.execution)return {execution:file.execution,replay:true}
+    check(file.stage==='approved'&&file.approvedBy&&file.approvedBy!==file.preparedBy,'Deux responsables distincts doivent viser ce dossier.',409)
+    check(file.revision===data.expectedRevision,'Version du dossier périmée.',409)
+    const run=new Map([['unitMerge',applyMerge],['leaseLandlordChange',applyOwnerTransfer],
+      ['landTransfer',applyLandTransfer],['retentionReview',applyPurge]]).get(file.caseType)
+    check(run,'Cette fiche ne permet pas une exécution.',422)
+    check(operationFingerprint(file)===file.operationFingerprint,'Bien modifié ou ancien visa. Faites valider un nouveau dossier.',409)
+    const actor=user.login
+    const update=(kind,row)=>{
+      const before=get(kind,row.id)
+      if(kind==='lots')row.revision=(before.revision||0)+1
+      save.run(kind,String(row.id),JSON.stringify(row))
+      if(kind==='lots')recordLot(row,false)
+      db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update',?,?,?)").run(kind,row.id,actor)
+    }
+    const result=run(file,{db,get,list,check,actor,userId:user.id,role:user.role,today:today(),mutate,update,deleteScan})
+    if(file.caseType==='retentionReview')db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('delete','scanner_scans',?,?)").run(result.id,actor)
+    file.execution={at:new Date().toISOString(),actor,result}
+    file.revision++
+    update('caseFiles',file)
+    return {execution:file.execution}
+  })
+
   const getEnterpriseConfig = () => {
     const r = db.prepare('SELECT data FROM enterprise_settings WHERE id=1').get()
     return sanitizeEnterpriseConfig({}, r ? JSON.parse(r.data) : {})
@@ -1061,6 +1125,7 @@ function validateWorkflow(kind,r,old,data) {
   })
   const store = {db, state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
+    executeCase,
     write:(...args)=>transaction(()=>mutate(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
@@ -1415,6 +1480,14 @@ async function respond(req,res){
 
   const store=storeFor(user)
 
+  if(kind==='case-executions'&&method==='POST'&&id&&!rest.length){
+    const data=await body(req,kind)
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId&&can('caseFiles','write',current),'Responsable habilité requis.',403)
+    const result=store.executeCase(id,data,current)
+    if(!result.replay)broadcast(user.agencyId,{kind:'caseFiles',id,method})
+    return json(result)
+  }
   if(kind==='export-check'&&method==='POST'&&!id){
     const allowed=can('contacts','read',user)&&!user.restrictions?.includes('exports')
     store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(allowed?'export':'denied','contacts',0,user.login)
@@ -1579,6 +1652,10 @@ async function respond(req,res){
       }
       check(false,'Action session introuvable.',404)
     }
+    if(id==='purge-target'&&method==='GET'&&rest.length===1){
+      check(can('caseFiles','write',user),'Responsable habilité requis.',403)
+      return json(purgeTarget(store.db,Number(rest[0]),check))
+    }
     if(id==='scans'){
       if(method==='GET' && rest.length===1){
         check(can('contacts','read',user),'Droits insuffisants.',403)
@@ -1597,6 +1674,7 @@ async function respond(req,res){
       }
       if(method==='DELETE' && rest.length===1){
         check(can('contacts','del',user),'Droits insuffisants.',403)
+        guardScanDelete(Number(rest[0]),store.list('caseFiles'),check,store.db.prepare('SELECT category FROM scanner_scans WHERE id=?').get(Number(rest[0]))?.category)
         return json(store.deleteScan(rest[0]))
       }
       check(false,'Action historique scanner introuvable.',404)

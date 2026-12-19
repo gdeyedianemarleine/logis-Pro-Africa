@@ -115,3 +115,15 @@ test('EX034, EX035 · double visa, regroupement et restauration par le journal',
   assert.equal(rows().length,2)
   assert.deepEqual(state.payments,snapshot)
 })
+
+test('EX022, EX023, EX024, EX025, EX031 · un mobile complet commun prime sur une référence contenant les mêmes chiffres',()=>{
+  const mixed=dossiers({...data,contacts:[...data.contacts,{id:4,name:'Autre client',phone:'0101010101',
+    reference:'FONC-0701020304-EXT',birthPlace:'NOM PRIVE',idNumber:'CI123456'}]},'2026-03-01',false)
+  for(const value of ['0701020304','+225 07 01 02 03 04','002250701020304']){
+    assert.deepEqual(search(mixed,value).map(r=>r.id),[1,2])
+  }
+  assert.deepEqual(search(mixed,'FONC-0701020304-EXT').map(r=>r.id),[4])
+  assert.deepEqual(search(mixed,'n guessan').map(r=>r.id),[2])
+  assert.deepEqual(search(mixed,'+33 7 01 02 03 04').map(r=>r.id),[3])
+  assert.doesNotMatch(JSON.stringify(mixed),/NOM PRIVE|CI123456/)
+})

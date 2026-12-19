@@ -153,7 +153,7 @@
       status:statuses[0], type:preset?.type||(leaseId?'Entrée':types[0]), leaseId, notes:preset?.notes||''
     }
     if(!v) return toast('Visite introuvable','error')
-    const choices=(kind,key,describe=row=>row.name)=>state[kind].map(row=>option(row.id,describe(row),v[key])).join('')
+    const choices=(kind,key,describe=row=>row.name)=>state[kind].filter(row=>!row.mergedInto).map(row=>option(row.id,describe(row),v[key])).join('')
     const form = modal(id?'Modifier la visite':'Planifier une visite',`
       <form class="stack vi-form">
         <label>Type de visite<select name="type">${options(types,v.type)}</select></label>

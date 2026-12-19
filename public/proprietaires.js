@@ -4,7 +4,7 @@
   const monthName = m => new Date(m+'-01T12:00Z').toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'UTC'})
 
   function propertyOf(ownerId){
-    return state.properties.filter(p=>p.ownerId===ownerId)
+    return state.properties.filter(p=>!p.mergedInto&&p.ownerId===ownerId)
   }
   const quantity=properties=>properties.reduce((n,p)=>n+(p.unitCount||1),0)
   function propertyStatus(prop){

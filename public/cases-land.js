@@ -421,6 +421,61 @@
         'Demande':d.supplement==='Rejeté'?'Rouverte · '+(d.reason||'Motif à préciser'):d.supplement,
         'Suivi':d.received?'Retour du '+d.received:(ctx.today>=d.expected?'Relancer dès le ':'Retour attendu le ')+d.expected}}
     }),
+    // Le visa prépare une mise à jour interne. La vente et les titres restent inchangés.
+    definition(9,'landTransfer','Inscription interne du nouveau titulaire après vente',plot,[
+      num('signatories','N° du contrôle visé des signataires de la mutation'),
+      num('deed','N° du contrôle visé ACD, charges et mutation'),
+      num('sale','N° du contrôle visé de clôture de vente')
+    ],(d,ctx)=>{
+      const lot=ctx.record,errors=[]
+      const project=ctx.state.developments?.find(p=>p.id===lot.developmentId)
+      if(!project||project.regime!=='Urbain')errors.push('Ce contrôle exige un lotissement urbain identifié.')
+      if(lot.status!=='Vendu'||!lot.clientId||!lot.reference)errors.push('La vente doit être enregistrée avec un acquéreur et une référence.')
+      if(lot.freeze)errors.push('Lot gelé. Le changement de titulaire est suspendu.')
+      if(lot.holderId||lot.holderSince||lot.transferFileId)errors.push('Titulaire déjà inscrit sur cette vente.')
+      if(related(ctx,'landTransfer').some(c=>c.linkedId===lot.id&&c.stage==='approved'))errors.push('Une mutation a déjà été visée sur cette vente.')
+      const source=(id,type,label)=>{
+        const file=(ctx.state.caseFiles||[]).find(c=>c.id===id&&c.caseType===type&&c.linkedId===lot.id)
+        if(file?.stage!=='approved'||!file.approvedBy||file.preparedBy===file.approvedBy||
+           file.author===file.approvedBy||!file.evidence?.trim()||!file.details){
+          errors.push(label+' · dossier visé avec justificatif requis pour ce lot.')
+          return
+        }
+        // Relire le contrôle avec les données courantes, y compris les incidents ouverts après son visa.
+        const def=globalThis.caseTools.find(type)
+        try{
+          const review=globalThis.caseTools.review(def,file.details,{...ctx,id:file.id,stage:'approved'})
+          for(const message of review.errors)errors.push(label+' · '+message)
+          if(review.errors.length)return
+          return file.details
+        }catch(err){
+          errors.push(label+' · '+err.message)
+        }
+      }
+      const parties=source(d.signatories,'urbanMutation','Signataires')
+      const title=source(d.deed,'urbanDeed','ACD')
+      const sale=source(d.sale,'deedClosing','Vente')
+      if(!parties||!title||!sale||!project)return {errors,metrics:{}}
+      const contact=id=>ctx.state.contacts?.find(x=>x.id===id&&!x.anonymizedAt)
+      const seller=contact(project.ownerId),buyer=contact(lot.clientId)
+      if(!seller||!names(parties.sellers).some(x=>Number(x)===seller.id)||fold(title.holder)!==fold(seller.name))
+        errors.push('Le titulaire de l’ACD doit correspondre au propriétaire cédant du lotissement.')
+      const buyers=names(parties.buyers)
+      if(!buyer||buyers.length!==1||Number(buyers[0])!==buyer.id||sale.buyer!==buyer.id||
+         fold(title.newHolder)!==fold(buyer.name))
+        errors.push('Le nouveau titulaire doit correspondre à l’acquéreur unique de la vente et des signataires.')
+      if(sale.close!=='Oui'||!sale.act||sale.pending||!sale.transfer)
+        errors.push('Clôture de vente, acte signé et formalités terminées requis.')
+      if(title.publication!=='Accomplie'||!title.confirmed||!title.evidence||fold(title.evidence)!==fold(sale.transfer))
+        errors.push('La publicité accomplie et la même preuve de mutation sont requises sur les deux contrôles.')
+      if(title.issued>sale.signature||sale.signature>title.confirmed||title.confirmed>ctx.today)
+        errors.push('Ordre attendu des dates · délivrance de l’ACD, signature puis confirmation de la mutation.')
+      return {errors,metrics:{
+        'Cédant':seller?.name,'Nouveau titulaire proposé':buyer?.name,'Acte signé':sale.act,
+        'Signature':sale.signature,'Date d’effet confirmée':title.confirmed,'Justificatif de mutation':title.evidence,
+        'Portée':'Registre interne uniquement. Aucun acte juridique émis.'
+      }}
+    }),
     definition(9,'urbanMutation','Signataires de la mutation',plot,[
       text('sellers','N° des contacts cédants validés séparés par ;'),
       text('buyers','N° des contacts acquéreurs validés séparés par ;'),
