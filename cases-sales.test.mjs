@@ -373,3 +373,49 @@ test('EX326 · l’office et le contact vérifié restent au bordereau',()=>{
   assert.equal(valid('notaryDelivery',d).Office,'Étude 5 · Clerc A')
   invalid(/Contact vérifié/,'notaryDelivery',{...d,contact:'   '})
 })
+
+test('EX281, EX282, EX283, EX300 · l’issue conserve la campagne initiale malgré plusieurs messages et visas',()=>{
+  const lead={reference:'CM',channel:'WhatsApp',campaign:'Riviera',opened:today,target:today,messages:1,result:'En cours'}
+  const source=file('salesOpportunity',lead,11)
+  assert.equal(valid('salesOpportunity',lead,[],contacts[0]).Origine,'WhatsApp · Riviera')
+  const msg={reference:'M2',opportunity:'CM',received:today,channel:'Site',summary:'Demande'}
+  const history=[source,file('salesMessage',msg,11)]
+  const decision={source:source.id,result:'Convertie',date:today,proof:'Acte'}
+  assert.equal(valid('salesOutcome',decision,history,contacts[0]).Origine,'WhatsApp · Riviera')
+  invalid(/introuvable/,'salesOutcome',decision,history,contacts[1])
+  history.push(file('salesOutcome',decision,11))
+  assert.equal(prospectTools.nearTerm(source,today,history),false)
+  assert.deepEqual(prospectSales.campaignReport(history),[{channel:'WhatsApp',campaign:'Riviera',won:1,count:1,percent:100}])
+  invalid(/introuvable/,'salesOutcome',decision,history,contacts[0])
+  invalid(/introuvable/,'salesMessage',{...msg,reference:'M3'},history,contacts[0])
+  history.push(file('salesOpportunity',{...lead,reference:'CM2',campaign:'RIVIERA'},12))
+  assert.equal(prospectSales.campaignReport(history)[0].percent,50)
+})
+test('EX284 · horaires ouvrés aux bornes et conservation de la première réponse archivée',()=>{
+  const source=file('salesOpportunity',{reference:'OP',opened:today},11)
+  const reply={opportunity:'OP',arrival:'07:00',answered:today,time:'19:00',start:'08:30',end:'17:00',week:'3'}
+  assert.equal(valid('salesResponse',reply,[source],contacts[0])['Délai ouvré'],'8 h 30 min')
+  assert.equal(valid('salesResponse',{...reply,holidays:today},[source],contacts[0])['Délai ouvré'],'0 h 00 min')
+  invalid(/déjà enregistrée/,'salesResponse',reply,[source,{...file('salesResponse',reply,11,'archived'),approvedBy:'Responsable'}],contacts[0])
+})
+test('EX289, EX290, EX292, EX294, EX298 · repère, retrait, corrections par canal et freins regroupés',()=>{
+  const tour={reference:'V1',vehicle:'A1',meeting:'Après la gare',date:today,start:'10:00',end:'11:00',status:'Absence',barrier:'Accès difficile'}
+  assert.equal(valid('salesTour',tour)['Rendez-vous'],tour.meeting)
+  const caseFiles=[file('salesTour',tour),file('salesTour',{...tour,reference:'V2',status:'Effectuée'}),file('salesListing',{channel:'Presse',published:80000,connector:'Non'})]
+  const review=prospectTools.crmReview({...state,caseFiles},today)
+  assert.deepEqual(review.barriers,[['Accès difficile',2]])
+  assert.match(review.ads[0].action,/Corriger/)
+  caseFiles.push(file('salesOption',option))
+  assert.match(prospectTools.crmReview({...state,caseFiles},today).ads[0].action,/Retrait manuel/)
+  assert.deepEqual(prospectTools.visitLines(file('salesTour',{...tour,status:'Effectuée',others:'2,99'}),state),[])
+})
+test('EX299 · aucun rappel aux contacts anonymisés, suspendus ou sans coordonnées',()=>{
+  const lot={...lots[0],area:200}
+  const files=[file('buyerSearch',{cities:'Ville',minimum:150,budget:100000,paused:'Non'},11),file('clientCommunication',{channel:'Téléphone',effective:today,commercial:'Oui'},11)]
+  const candidates=p=>prospectSales.candidates(lot,{contacts:[{id:11,phone:'0123456789',...p}],caseFiles:files,developments:[{...project,city:'Ville'}]},today,'Téléphone')
+  assert.deepEqual(candidates({}),[11])
+  assert.deepEqual(candidates({anonymizedAt:today}),[])
+  assert.deepEqual(candidates({phone:'  '}),[])
+  files.push(file('buyerSearch',{paused:'Oui'},11,'review'))
+  assert.deepEqual(candidates({}),[])
+})

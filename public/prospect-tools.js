@@ -1,6 +1,6 @@
 // Atelier local. Aucune photo n’est transmise ni ajoutée à la fiche du client.
 ;(()=>{
-  const {available,candidates,list,planStatus,buyerStatement,expiry}=globalThis.prospectSales
+  const {available,candidates,list,planStatus,buyerStatement,expiry,campaignReport,outcome}=globalThis.prospectSales
   const amount=n=>Number(n).toLocaleString('fr-FR')+' FCFA'
   function listing(lot,state,date){
     if(!available(lot,state,date)||!(lot.price>0&&lot.area>0))return ''
@@ -15,7 +15,9 @@
   function visitLines(row,state){
     if(row?.caseType!=='salesTour'||row.stage!=='approved'||row.details.status==='Absence')return []
     const ids=[String(row.linkedId),...list(row.details.others)]
-    return ids.map(id=>state.lots.find(l=>String(l.id)===id)).filter(Boolean)
+    const lots=ids.map(id=>state.lots.find(l=>String(l.id)===id))
+    if(lots.some(l=>!l))return []
+    return lots
       .sort((a,b)=>[a.developmentId,a.phaseCode,a.blockCode].join('/').localeCompare([b.developmentId,b.phaseCode,b.blockCode].join('/'),'fr',{numeric:true}))
       .map(l=>'Programme '+l.developmentId+' · Îlot '+(l.blockCode||'—')+' · Lot '+l.number+' · '+l.area+' m²')
   }
@@ -48,9 +50,9 @@
       'Imputé · '+amount(data.allocated)+' · Crédit non affecté · '+amount(data.credit),
       'Ce relevé reprend les ventilations visées, y compris archivées. Il ne vaut ni reçu ni transfert de propriété.']
   }
-  function nearTerm(row,today){
+  function nearTerm(row,today,files=[]){
     const days=(Date.parse(row.details.target)-Date.parse(today))/86400000
-    return row.details.result==='En cours'&&days>=0&&days<30
+    return outcome(row,files)==='En cours'&&days>=0&&days<30
   }
   function paymentRequest(row,state,date){
     if(row?.caseType!=='salesOption'||row.stage!=='approved')return ''
@@ -62,7 +64,46 @@
       row.details.reference.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ')))return ''
     return 'Demande de règlement · '+row.details.reference+' · '+total+' · Valable jusqu’au '+end+' inclus. Ce document ne vaut pas reçu.'
   }
-  globalThis.prospectTools={listing,selection,visitLines,watermark,statementLines,nearTerm,paymentRequest}
+  function crmReview(state,date){
+    const files=state.caseFiles||[],barriers=new Map(),ads=[]
+    for(const c of files){
+      if(c.stage!=='approved')continue
+      const d=c.details
+      if(c.caseType==='salesTour'&&d.barrier!=='Aucun'&&d.status!=='Prévue')
+        barriers.set(d.barrier,(barriers.get(d.barrier)||0)+1)
+      if(c.caseType!=='salesListing')continue
+      const lot=state.lots.find(l=>l.id===c.linkedId)
+      const action=!available(lot,state,date)||!lot.price?
+        (d.connector==='Oui'?'Demander le retrait':'Retrait manuel à effectuer'):
+        lot.price!==d.published?'Corriger à '+amount(lot.price):'Prix conforme'
+      ads.push({id:c.id,lot:c.linkedId,channel:d.channel,published:d.published,action})
+    }
+    return {campaigns:campaignReport(files),barriers:[...barriers].sort((a,b)=>b[1]-a[1]),ads:ads.sort((a,b)=>a.lot-b.lot)}
+  }
+  function dashboard(root){
+    const {campaigns,barriers,ads}=crmReview(state,today())
+    function section(title,rows){
+      const head=document.createElement('h3')
+      head.textContent=title
+      root.append(head)
+      for(const text of rows.length?rows:['Aucune donnée visée.']){
+        const p=document.createElement('div')
+        p.textContent=text
+        root.append(p)
+      }
+    }
+    section('Conversions · une fois par affaire',campaigns.map(g=>g.channel+' · '+g.campaign+' · '+g.won+' / '+g.count+' ('+g.percent.toLocaleString('fr-FR')+' %)'))
+    section('Freins signalés après rendez-vous',barriers.map(([reason,count])=>reason+' · '+count))
+    section('Suivi des annonces · actions à effectuer',ads.map(a=>'Lot #'+a.lot+' · '+a.channel+' · '+amount(a.published)+' · '+a.action))
+    if(canWrite('caseFiles'))for(const id of ['salesOutcome','salesListing','salesTour']){
+      const b=document.createElement('button')
+      b.className='btn'
+      b.textContent='+ '+caseTools.find(id).title
+      b.onclick=()=>newCaseFile(id)
+      root.append(b)
+    }
+  }
+  globalThis.prospectTools={crmReview,listing,selection,visitLines,watermark,statementLines,nearTerm,paymentRequest}
   function photos(root){
     root.innerHTML=`<label>Photo locale<input type="file" accept="image/jpeg,image/png,image/webp"></label>
       <label>Filigrane<input type="text" maxlength="50" value="LOGIS PRO AFRICA"></label>
@@ -74,7 +115,7 @@
     root.oninput=()=>{version++;output.replaceChildren()}
     root.querySelector('button').onclick=async()=>{
       const current=++version
-      const allowed=()=>root.isConnected&&current===version&&root.querySelector('select').value==='ok'&&canExport()
+      const allowed=()=>root.isConnected&&el('dialog').open&&current===version&&root.querySelector('select').value==='ok'&&canExport()
       output.textContent='Préparation…'
       try{
         const canvas=await watermark(root.querySelector('[type=file]').files[0],root.querySelector('[type=text]').value)
@@ -130,7 +171,7 @@
   globalThis.openProspectTools=()=>{
     const box=modal('Atelier de prospection',`<div class="stack" style="overflow-wrap:anywhere">
       <label>Outil<select id="prospectMode"><option>Annonces de lots</option><option>Photos et filigrane</option>
-      ${state.caseFiles?'<option>Sélections privées</option><option>Bons de visite</option><option>Baisses de prix</option><option>Affaires et demandes</option><option>Achats sous 30 jours</option><option>Options et réservations</option><option>Offres par lot</option><option>Échéanciers en vigueur</option><option>Relevés acquéreurs</option>':''}</select></label>
+      ${state.caseFiles?'<option>Sélections privées</option><option>Bons de visite</option><option>Baisses de prix</option><option>Affaires et demandes</option><option>Achats sous 30 jours</option><option>Options et réservations</option><option>Offres par lot</option><option>Échéanciers en vigueur</option><option>Relevés acquéreurs</option><option>Conversions, freins et annonces</option>':''}</select></label>
       <section class="stack" id="prospectPanel"></section></div>`,720)
     const mode=box.querySelector('#prospectMode')
     let watch
@@ -141,6 +182,7 @@
       panel.replaceWith(root)
       const kind=mode.selectedIndex
       if(kind===1)return photos(root)
+      if(kind===11)return dashboard(root)
       const files=(state.caseFiles||[]).filter(c=>c.stage==='approved')
       const types=['','', 'salesSelection','salesTour','salesPriceDrop','salesOpportunity','salesOpportunity','salesOption','salesOffer','salePlan']
       const rows=kind===10?state.contacts.filter(p=>state.caseFiles.some(c=>c.caseType==='saleAllocation'&&c.details.buyer===p.id&&
@@ -148,7 +190,7 @@
         kind===8?state.lots.filter(l=>files.some(c=>c.caseType==='salesOffer'&&c.linkedId===l.id)):
         kind===0?state.lots.filter(l=>listing(l,state,today())):files.filter(c=>c.caseType===types[kind]&&
         (kind!==2||selection(c.id,state,today()).length)&&(kind!==3||visitLines(c,state).length)&&
-        (kind!==6||nearTerm(c,today()))&&(kind!==9||planStatus(c,state,today())))
+        (kind!==6||nearTerm(c,today(),state.caseFiles))&&(kind!==9||planStatus(c,state,today())))
       const name=id=>state.contacts.find(c=>c.id===id)?.name||'Client #'+id
       const title=r=>kind===10?name(r.id)+' · #'+r.id:[0,8].includes(kind)?'Lot '+r.number+' · #'+r.id:'#'+r.id+' · '+(r.details.reference||'Lot #'+r.linkedId)+' · '+([2,5,6].includes(kind)?name(r.linkedId):[7,9].includes(kind)?'Lot #'+r.linkedId:r.details.date||r.details.channel)
       root.innerHTML=`<select aria-label="Dossier ou lot">${rows.map((r,i)=>'<option value="'+i+'">'+esc(title(r))+'</option>').join('')||'<option>Aucun dossier disponible</option>'}</select><div class="stack" role="status"></div>`
@@ -161,7 +203,7 @@
         target.append(b)
       }
       if(canWrite('caseFiles')&&globalThis.newCaseFile){
-        const links=[['salesListing'],[],['salesSelection'],['salesTour','salesObservation'],['salesPriceDrop','buyerSearch','clientCommunication'],['salesOpportunity','salesMessage','salesResponse'],
+        const links=[['salesListing'],[],['salesSelection'],['salesTour','salesObservation'],['salesPriceDrop','buyerSearch','clientCommunication'],['salesOpportunity','salesMessage','salesResponse','salesOutcome'],
           ['salesOpportunity'],['salesOption','optionNotice','optionExtension','salesCancellation'],
           ['salesOffer','deedClosing'],['salePlan','planAmendment','saleDiscount'],['saleAllocation']]
         for(const id of links[kind])button('+ '+caseTools.find(id).title,()=>newCaseFile(id))
@@ -179,6 +221,15 @@
           if(!current.length)return line('Sélection indisponible.')
           line('Consultation interne jusqu’au '+d.expires+' inclus.')
           current.forEach(line)
+          const allowed=()=>canWrite('caseFiles')&&canExport()&&typeof openClientSharing==='function'
+          if(allowed())button('Préparer le partage privé',()=>{
+            const contact=state.contacts.find(c=>c.id===row.linkedId)
+            if(!contact||!allowed()||!selection(row.id,state,today()).length)return render()
+            clearInterval(watch)
+            openClientSharing(contact)
+            const source=el('modalBody').querySelector('[name=source]')
+            if(source)source.value='Sélection:'+row.id
+          },out)
           watch=setInterval(()=>{
             if(!out.isConnected||!el('dialog').open){
               clearInterval(watch)
@@ -245,9 +296,9 @@
           }catch(e){line(e.message)}
         }
         if(kind===5||kind===6){
-          const related=files.filter(c=>c.linkedId===row.linkedId&&c.details.opportunity?.trim().normalize('NFKC').replace(/\s+/g,' ').toUpperCase()===d.reference.normalize('NFKC').replace(/\s+/g,' ').toUpperCase())
+          const related=state.caseFiles.filter(c=>(c.stage==='approved'||c.stage==='archived'&&c.approvedBy)&&c.linkedId===row.linkedId&&c.details.opportunity?.trim().normalize('NFKC').replace(/\s+/g,' ').toUpperCase()===d.reference.normalize('NFKC').replace(/\s+/g,' ').toUpperCase())
           const messages=related.filter(c=>c.caseType==='salesMessage').sort((a,b)=>a.details.received.localeCompare(b.details.received))
-          line(d.channel+' · '+d.campaign+' · '+d.result+' · '+(d.messages+messages.length)+' demande(s) depuis le '+d.opened+' · Achat prévu le '+d.target)
+          line(d.channel+' · '+d.campaign+' · '+outcome(row,state.caseFiles)+' · '+(d.messages+messages.length)+' demande(s) depuis le '+d.opened+' · Achat prévu le '+d.target)
           for(const c of messages)line(c.details.received+' · '+c.details.channel+' · '+c.details.summary)
           const response=related.find(c=>c.caseType==='salesResponse')
           if(response)line('Première réponse · '+response.metrics['Délai ouvré'])

@@ -158,9 +158,9 @@
         </table>
         <h3>Soldes des propriétaires mandants</h3>
         <table>
-          <thead><tr><th>Propriétaire</th><th>Encaissé</th><th>Commissions</th><th>Dépenses</th><th>Reversé</th><th>Net disponible</th></tr></thead>
+          <thead><tr><th>Propriétaire</th><th>Encaissé</th><th>Commissions</th><th>Dépenses</th><th>Reversé</th><th>Variation nette</th><th>Solde rapproché au ${fmtDate(period.to)}</th></tr></thead>
           <tbody>
-            ${ownerBalances.map(o => `<tr><td>${esc(o.ownerName)}</td><td>${money(o.collected)}</td><td>${money(o.commissions)}</td><td>${money(o.ownerExpenses)}</td><td>${money(o.payouts)}</td><td>${signedMoney(o.netAvailable)}</td></tr>`).join('') || '<tr><td colspan="6">Aucun mandant.</td></tr>'}
+            ${ownerBalances.map(o => `<tr><td>${esc(o.ownerName)}</td><td>${money(o.collected)}</td><td>${money(o.commissions)}</td><td>${money(o.ownerExpenses)}</td><td>${money(o.payouts)}</td><td>${signedMoney(o.netAvailable)}</td><td>${signedMoney(o.confirmedBalance)}</td></tr>`).join('') || '<tr><td colspan="7">Aucun mandant.</td></tr>'}
           </tbody>
         </table>
         <h3>Balance âgée des impayés au ${fmtDate(period.today)}</h3>
@@ -428,19 +428,20 @@
         commissions: t.commissions + o.commissions,
         ownerExpenses: t.ownerExpenses + o.ownerExpenses,
         payouts: t.payouts + o.payouts,
+        confirmedBalance: t.confirmedBalance + o.confirmedBalance,
         netAvailable: t.netAvailable + o.netAvailable
       }),
-      { collected: 0, commissions: 0, ownerExpenses: 0, payouts: 0, netAvailable: 0 }
+      { collected: 0, commissions: 0, ownerExpenses: 0, payouts: 0, confirmedBalance: 0, netAvailable: 0 }
     )
 
     return `
       <section class="acc-section">
         <div class="acc-card-head">
-          <div><h2>Soldes nets des propriétaires mandants</h2><small>Loyers encaissés sur la période, déduction faite des commissions, dépenses imputées et reversements</small></div>
+          <div><h2>Soldes nets des propriétaires mandants</h2><small>La variation nette porte sur la période. Le solde rapproché cumule les loyers justifiés sous mandat depuis l’origine, déduction faite des commissions, dépenses imputées et reversements.</small></div>
         </div>
         <div class="tableWrap">
           <table class="acc-table">
-            <thead><tr><th>Propriétaire</th><th class="num">Loyers encaissés</th><th class="num">Commissions</th><th class="num">Dépenses imputées</th><th class="num">Reversements</th><th class="num">Solde net disponible</th></tr></thead>
+            <thead><tr><th>Propriétaire</th><th class="num">Loyers encaissés</th><th class="num">Commissions</th><th class="num">Dépenses imputées</th><th class="num">Reversements</th><th class="num">Variation nette</th><th class="num">Solde rapproché au ${fmtDate(period.to)}</th></tr></thead>
             <tbody>
               ${ownerBalances.map(o => `<tr>
                 <td><strong>${esc(o.ownerName)}</strong></td>
@@ -449,7 +450,8 @@
                 <td class="num">${numFmt(o.ownerExpenses)}</td>
                 <td class="num">${numFmt(o.payouts)}</td>
                 <td class="num ${o.netAvailable < 0 ? 'acc-neg' : 'acc-pos'}"><strong>${signedMoney(o.netAvailable)}</strong></td>
-              </tr>`).join('') || '<tr><td colspan="6" class="acc-empty">Aucun propriétaire mandant.</td></tr>'}
+                <td class="num">${signedMoney(o.confirmedBalance)}</td>
+              </tr>`).join('') || '<tr><td colspan="7" class="acc-empty">Aucun propriétaire mandant.</td></tr>'}
             </tbody>
             <tfoot>
               <tr>
@@ -459,6 +461,7 @@
                 <th class="num">${money(ownTotals.ownerExpenses)}</th>
                 <th class="num">${money(ownTotals.payouts)}</th>
                 <th class="num">${signedMoney(ownTotals.netAvailable)}</th>
+                <th class="num">${signedMoney(ownTotals.confirmedBalance)}</th>
               </tr>
             </tfoot>
           </table>

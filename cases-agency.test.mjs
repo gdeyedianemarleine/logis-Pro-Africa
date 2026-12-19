@@ -225,3 +225,26 @@ test('EX001 · une seule déclaration active au siège',()=>{
   ctx.state.caseFiles[0].stage='archived'
   valid(run('branchLicense',{...d,activity:'Gestion locative'},ctx))
 })
+
+test('EX465, EX466 · registre actif, retard et restitution archivée',()=>{
+  const vault=file('originalVault',{reference:'R1',received:'2025-01-01',locker:'PRIVÉ'})
+  const loan=file('originalLoan',{reference:'R1',out:'2025-01-02',due:'2025-01-03'},4)
+  const files=[vault,loan]
+  assert.equal(logisLoans(files,today)[0].status,'En retard')
+  assert.doesNotMatch(JSON.stringify(logisLoans(files,today)),/PRIVÉ/)
+  const returned={loanId:4,returned:'2025-01-05',condition:'Bon état'}
+  const ctx={state:{caseFiles:files}}
+  invalid(run('originalReturn',returned,{...ctx,record:{id:2}}))
+  assert.equal(valid(run('originalReturn',returned,ctx)).Retard,'2 j')
+  files.push({...file('originalReturn',returned,5),stage:'archived',approvedBy:'Direction'})
+  assert.equal(logisLoans(files,today)[0].status,'Restitué')
+  valid(run('originalLoan',{...loan.details,out:'2025-01-06',due:'2025-01-07'},ctx))
+})
+test('EX478–480 · conservation active prioritaire et mesures chronologiques',()=>{
+  const d={category:'Pièces',purpose:'Instruction',since:'2025-01-01',duration:365,hold:'Non',action:'Proposer la purge',visa:'V1'}
+  invalid(run('retentionReview',d,{state:{caseFiles:[file('retentionReview',{...d,hold:'Oui',action:'Conserver'})]}}))
+  const event={incident:'D1',event:'2025-12-31',eventTime:'23:52',impact:'Perte',action:'Signalement',date:today,time:'00:08'}
+  const ctx={state:{caseFiles:[file('privacyIncident',event)]}}
+  invalid(run('privacyIncident',event,ctx))
+  assert.equal(valid(run('privacyIncident',{...event,time:'00:10',action:'Suspension'},ctx))['Mesures consignées'],'2')
+})

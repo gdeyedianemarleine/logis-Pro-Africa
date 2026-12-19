@@ -45,3 +45,78 @@ test('EX467 · suite des versions, archives et immutabilité des originaux',()=>
   assert.equal(logisPacket.inUse([archived],3),false)
   assert.equal(logisPacket.inUse([{...prior,stage:'archived'}],30),false)
 })
+
+test('EX464, EX473 · référence OCR à confirmer et contrôle avant visa',()=>{
+  assert.equal(logisPacket.extractReference('Acte\nRéférence : AB-2026/001'), 'AB-2026/001')
+  assert.equal(logisPacket.extractReference('Nom, téléphone'), '')
+  const d={source:'Réception en ligne',inspection:'À contrôler',ocrProposal:'AB123',ocrConfirmed:'Non'}
+  assert.match(check(d).errors.join(),/OCR/)
+  d.ocrConfirmed='Oui'
+  assert.equal(check(d).metrics.Classement,'Quarantaine')
+  assert.match(check(d,[],{stage:'approved'}).errors.join(),/quarantaine/)
+  const row={...prior,stage:'review',details:{...details,...d}}
+  assert.ok(logisPacket.quarantined([row],30))
+  assert.ok(!logisPacket.quarantined([row],31))
+  d.inspection='Contrôlé'
+  assert.deepEqual(check(d,[],{stage:'approved'}).errors,[])
+  assert.ok(!logisPacket.quarantined([{...row,stage:'approved',details:{...details,...d}}],30))
+})
+
+test('API EX487, EX465, EX466, EX463, EX473 · casier réservé, restitution, doublon et quarantaine',async()=>{
+  const {application}=await import('./server.mjs')
+  const {Readable}=await import('node:stream')
+  const app=await application(':memory:')
+  try{
+    async function req(cookie,method,path,body,status=200,target=app){
+      let header,raw
+      const input=Readable.from(body?[Buffer.from(JSON.stringify(body))]:[])
+      const request={method,url:'/api/'+path,headers:{host:'127.0.0.1:5173','content-type':'application/json',cookie},socket:{remoteAddress:'127.0.0.1'},[Symbol.asyncIterator]:()=>input[Symbol.asyncIterator]()}
+      const response={statusCode:200,setHeader(k,v){if(k.toLowerCase()==='set-cookie')header=String(v).split(';')[0]},end(v){raw=JSON.parse(v)}}
+      try{await target.respond(request,response)}catch(e){response.statusCode=e.status||500;raw={error:e.message}}
+      assert.equal(response.statusCode,status,path+' '+(raw?.error||''))
+      return path==='auth/login'?header:raw
+    }
+    const admin=await req('','POST','auth/login',{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
+    const add=async role=>{
+      const account={role,agencyId:1,login:'vault.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',account)
+      return req('','POST','auth/login',{login:account.login,password:account.password,code})
+    }
+    const manager=await add('manager'),agent=await add('agent')
+    const submit=(caseType,details,status=201)=>req(admin,'POST','caseFiles',{linkedId:1,caseType,stage:'review',evidence:'PJ',details},status)
+    const approve=(r,status=200)=>req(manager,'PATCH','caseFiles/'+r.id,{stage:'approved',expectedRevision:1},status)
+    const vault=await submit('originalVault',{reference:'A',locker:'COFFRE-123',received:'2024-01-01',kind:'Acte',condition:'Bon état'})
+    assert.equal((await approve(vault)).details.locker,undefined)
+    assert.doesNotMatch(JSON.stringify(await req(manager,'GET','state')),/COFFRE-123/)
+    const loan=await submit('originalLoan',{reference:'A',out:'2024-02-01',due:'2024-02-05',holder:'A'})
+    await approve(loan)
+    const returned=await approve(await submit('originalReturn',{loanId:loan.id,returned:'2024-02-08',condition:'Bon état'}))
+    assert.equal(returned.metrics.Retard,'3 j')
+    await submit('originalReturn',returned.details,422)
+    await req(admin,'PUT','scanner/config',{enabled:true,keepOriginalImage:true})
+    const imageDataUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const {scanId}=await req(admin,'POST','scanner/extract',{category:'document',imageDataUrl})
+    const packet={...details,pages:scanId+'R',hashes:await logisPacket.digest(imageDataUrl),signed:'2024-01-01',source:'Réception en ligne',inspection:'À contrôler'}
+    const row=await submit('documentPacket',packet)
+    await approve(row,422)
+    await req(agent,'GET','scanner/scans/'+scanId,null,403)
+    assert.equal((await req(agent,'GET','scanner/scans')).scans.length,0)
+    await req(manager,'GET','backup/export',null,403)
+    const snapshot=await req(admin,'GET','backup/export')
+    assert.deepEqual(snapshot.data.documentFaces,{[scanId+'R']:imageDataUrl})
+    await req(admin,'POST','backup/restore',{mode:'replace',snapshot:{...snapshot,agencyId:2}},403)
+    await req(admin,'POST','backup/restore',{mode:'replace',snapshot})
+    const replacement=await application(':memory:')
+    try{
+      const login=await req('','POST','auth/login',{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'},200,replacement)
+      await req(login,'GET','scanner/scans/'+scanId,null,404,replacement)
+      await req(login,'POST','backup/restore',{mode:'replace',snapshot},200,replacement)
+      const restored=await req(login,'GET','scanner/scans/'+scanId,null,200,replacement)
+      assert.equal(restored.image,imageDataUrl)
+      assert.equal(restored.backImage,'')
+    }finally{replacement.close()}
+    await req(agent,'GET','scanner/scans/'+scanId,null,403)
+    assert.equal((await req(manager,'GET','scanner/scans/'+scanId)).image,imageDataUrl)
+    assert.match((await submit('documentPacket',{...packet,reference:'AUTRE'},422)).error,/identique/)
+  }finally{app.close()}
+})

@@ -361,9 +361,10 @@
     const sum=rows=>rows.reduce((s,r)=>s+r.amount,0)
     const expectedCash=sum(receipts.filter(p=>p.method==='Espèces'))
     const cashExpenses=sum((state.expenses||[]).filter(e=>atDesk(b,e)&&(!e.method||e.method==='Espèces')))
+    const cashPayouts=state.payouts?sum(state.payouts.filter(p=>atDesk(b,p)&&p.method==='Espèces')):(b.cashPayouts||0)
     const totalBank=sum(receipts.filter(p=>['Virement','Chèque'].includes(p.method)))
     const totalMobileMoney=sum(receipts.filter(p=>logisOperatorArchive.operators.includes(p.method)))
-    return {...b,expectedCash,cashExpenses,totalBank,totalMobileMoney,theoreticalBalance:b.openingBalance+expectedCash-cashExpenses}
+    return {...b,expectedCash,cashExpenses,cashPayouts,totalBank,totalMobileMoney,theoreticalBalance:b.openingBalance+expectedCash-cashExpenses-cashPayouts}
   }
 
   function setupArchive(root){
@@ -485,6 +486,7 @@
               <div class="lp-sim-row"><span>Fond de caisse initial</span><strong>${money(todayBox.openingBalance)}</strong></div>
               <div class="lp-sim-row"><span>+ Espèces encaissées</span><strong>${money(todayBox.expectedCash)}</strong></div>
               <div class="lp-sim-row"><span>- Dépenses en espèces</span><strong>${money(todayBox.cashExpenses || 0)}</strong></div>
+              <div class="lp-sim-row"><span>− Reversements en espèces</span><strong>${money(todayBox.cashPayouts||0)}</strong></div>
               <div class="lp-sim-row total"><span>Solde théorique en caisse</span><strong>${money(todayBox.theoreticalBalance)}</strong></div>
               ${todayBox.status === 'Clôturée' ? `
                 <div class="lp-sim-row"><span>Montant compté</span><strong>${money(todayBox.countedBalance)}</strong></div>
@@ -591,7 +593,7 @@
     if (!b) return
     const dayCash = (state.payments || []).filter(p => atDesk(b,p) && p.method === 'Espèces').reduce((s, p) => s + p.amount, 0)
     const dayExp = (state.expenses || []).filter(e => atDesk(b,e) && (!e.method || e.method === 'Espèces')).reduce((s, e) => s + e.amount, 0)
-    const expected = b.openingBalance + dayCash - dayExp
+    const expected = b.theoreticalBalance
 
     const box = modal(`Clôturer · ${esc(deskOf(b))} · ${fmtDate(b.date)}`, `
       <form id="closeCashForm" class="stack">
@@ -599,6 +601,7 @@
           <div class="lp-sim-row"><span>Fond de caisse initial</span><strong>${money(b.openingBalance)}</strong></div>
           <div class="lp-sim-row"><span>Espèces encaissées ce jour</span><strong>${money(dayCash)}</strong></div>
           <div class="lp-sim-row"><span>Dépenses en espèces</span><strong>${money(dayExp)}</strong></div>
+          <div class="lp-sim-row"><span>Reversements en espèces</span><strong>${money(b.cashPayouts||0)}</strong></div>
           <div class="lp-sim-row total"><span>Solde théorique attendu</span><strong>${money(expected)}</strong></div>
         </div>
         <details><summary>Compter les espèces par coupure</summary>
@@ -677,6 +680,7 @@
         <tr><td>Encaissements Mobile Money & Paystack</td><td>${money(b.totalMobileMoney || 0)}</td></tr>
         <tr><td>Encaissements Banque (Virement / Chèque)</td><td>${money(b.totalBank || 0)}</td></tr>
         <tr><td>Dépenses décaissées en espèces</td><td>${money(b.cashExpenses || 0)}</td></tr>
+        <tr><td>Reversements en espèces</td><td>${money(b.cashPayouts||0)}</td></tr>
         <tr><th>Solde théorique en caisse</th><th>${money(b.theoreticalBalance || 0)}</th></tr>
         <tr><td>Montant physique compté</td><td>${b.countedBalance != null ? money(b.countedBalance) : 'Non clôturé'}</td></tr>
         <tr><td>Écart de caisse</td><td>${b.variance != null ? (b.variance > 0 ? '+' : '') + money(b.variance) : '—'}</td></tr>

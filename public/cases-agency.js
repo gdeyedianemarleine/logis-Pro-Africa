@@ -16,6 +16,17 @@
     return latest(history(ctx,'brokerStatus').filter(r=>key(r.member)===key(person) && r.date<=date))?.status==='Suspendu'
   }
   const yesNo = ['Non','Oui']
+  const sealed=f=>f.stage==='approved'||(f.stage==='archived'&&f.approvedBy)
+  function loanRegister(files,today){
+    const returns=new Map(files.filter(f=>f.caseType==='originalReturn'&&sealed(f)).map(f=>[f.details.loanId,f.details.returned]))
+    return files.filter(f=>f.caseType==='originalLoan'&&sealed(f)).map(f=>{
+      const returned=f.details.returned||returns.get(f.id)
+      return {id:f.id,client:f.linkedId,reference:f.details.reference,out:f.details.out,due:f.details.due,returned,
+        status:returned?'Restitué':today>f.details.due?'En retard':'Emprunt en cours'}
+    }).sort((a,b)=>a.due.localeCompare(b.due))
+  }
+  globalThis.logisLoans=loanRegister
+  const conditions=['Bon état','Altéré','Incomplet']
 
   // Le calcul reprend la règle du serveur : un loyer entier pour chaque mois couvert.
   function rentWindow(state,start,end,asOf) {
@@ -202,18 +213,41 @@
       }
     },
     {
+      id:'originalVault',module:24,title:'Dépôt d’un original au coffre',link:'contacts',
+      fields:[['reference','Référence interne de l’original','text'],['locker','Casier privé du dépositaire (auteur)','text'],
+        ['received','Entrée au coffre','date'],['kind','Nature de la pièce','text'],['condition','État constaté',conditions]],
+      evaluate(d,ctx){
+        const exists=approved(ctx,'originalVault').some(c=>key(c.details.reference)===key(d.reference))
+        return result({'Entrée':d.received,'État':d.condition},
+          exists&&'Cette référence est déjà enregistrée au coffre.',
+          d.received>ctx.today&&'L’entrée au coffre ne peut pas être future.')
+      }
+    },
+    {
+      id:'originalReturn',module:24,title:'Retour d’un original au coffre',link:'contacts',
+      fields:[['loanId','N° du prêt visé','number'],['returned','Retour constaté','date'],['condition','État à la restitution',conditions]],
+      evaluate(d,ctx){
+        const loan=loanRegister(ctx.state.caseFiles||[],ctx.today).find(r=>r.id===d.loanId&&r.client===ctx.record.id)
+        if(!loan||loan.returned)return result({},'Prêt en cours introuvable pour ce client.')
+        return result({'Original':loan.reference,'Retour attendu':loan.due,'Retard':Math.max(0,days(loan.due,d.returned))+' j'},
+          (d.returned<loan.out||d.returned>ctx.today)&&'Date de restitution incohérente.')
+      }
+    },
+    {
       id:'originalLoan', module:24, title:'Registre de prêt des originaux', link:'contacts',
       fields:[
         ['reference','Référence interne de l’original','text'],['holder','Emprunteur','text'],['locker','Casier · auteur uniquement','text',true],
         ['out','Date de sortie','date'],['due','Retour attendu','date'],['returned','Retour constaté','date',true]
       ],
       evaluate(d,ctx) {
-        const overlap=approved(ctx,'originalLoan').some(({details:f})=>
+        const deposit=approved(ctx,'originalVault').find(c=>key(c.details.reference)===key(d.reference))
+        const overlap=loanRegister(ctx.state.caseFiles||[],ctx.today).some(f=>(!ctx.id||f.id!==ctx.id)&&
           key(f.reference)===key(d.reference) && (!f.returned || f.returned>d.out) && (!d.returned || d.returned>f.out))
         return result({'Retour attendu':d.due,'Situation':d.returned?'Restitué':d.due<ctx.today?'En retard':'Emprunt en cours',
           'Retard':Math.max(0,days(d.due,d.returned||ctx.today))+' j'},
           (d.out>ctx.today || d.returned>ctx.today) && 'La sortie et le retour constatés ne peuvent pas être futurs.',
           (d.due<d.out || d.returned<d.out) && 'Le retour ne peut pas précéder la sortie.',
+          deposit&&(deposit.linkedId!==ctx.record.id||deposit.details.received>d.out)&&'Vérifiez le déposant et la date d’entrée au coffre.',
           overlap && 'Un autre prêt de cet original couvre cette période.')
       }
     },
@@ -245,9 +279,11 @@
         const valid=Number.isSafeInteger(d.duration) && d.duration>0 && d.duration<=days(d.since,'9999-12-31')
         const deadline=valid?shift(d.since,d.duration):''
         const purge=d.action==='Proposer la purge'
-        return result({'Échéance':deadline||'Durée à préciser','Conservation':d.hold==='Oui'?'Obligatoire':deadline && deadline<=ctx.today?'À réexaminer':'En cours'},
+        const suspended=d.hold==='Oui'||approved(ctx,'retentionReview').some(c=>key(c.details.category)===key(d.category)&&c.details.hold==='Oui')
+        return result({'Échéance':deadline||'Durée à préciser','Purge':suspended||!valid||deadline>ctx.today?'Exclue':purge&&d.visa&&ctx.stage==='approved'?'Éligibilité visée · aucune suppression':'Visa requis','Conservation':suspended?'Obligatoire':deadline && deadline<=ctx.today?'À réexaminer':'En cours'},
           !valid && 'Indiquez une durée de conservation valide en jours.',
-          purge && d.hold==='Oui' && 'Cette catégorie reste soumise à conservation obligatoire.',
+          d.since>ctx.today && 'Le début de conservation ne peut pas être futur.',
+          purge && suspended && 'Cette catégorie reste soumise à conservation obligatoire.',
           purge && deadline>ctx.today && 'Le délai de conservation n’est pas écoulé.',
           purge && ctx.stage==='approved' && !d.visa && 'Le visa de purge est requis. Aucune donnée ne sera effacée automatiquement.')
       }
@@ -262,7 +298,10 @@
       evaluate(d,ctx) {
         const valid=[d.eventTime,d.time].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t))
         const minutes=valid?(Date.parse(d.date+'T'+d.time+'Z')-Date.parse(d.event+'T'+d.eventTime+'Z'))/60000:null
-        return result({'Mesure':d.action,'Intervention UTC':d.date+' '+d.time,'Délai':minutes!=null && minutes>=0 ? minutes+' min':'À corriger'},
+        const prior=history(ctx,'privacyIncident').filter(r=>key(r.incident)===key(d.incident))
+        return result({'Mesures consignées':String(prior.length+1),'Mesure':d.action,'Intervention UTC':d.date+' '+d.time,'Délai':minutes!=null && minutes>=0 ? minutes+' min':'À corriger'},
+          prior.some(r=>r.event!==d.event||r.eventTime!==d.eventTime||r.impact!==d.impact)&&'Conservez la détection et la nature de l’incident initial.',
+          prior.some(r=>r.date===d.date&&r.time===d.time&&key(r.action)===key(d.action))&&'Cette intervention est déjà inscrite.',
           !valid && 'Saisissez les heures au format HH:MM.',
           d.date>ctx.today && 'La mesure doit déjà avoir été prise.',
           minutes<0 && 'La mesure ne peut pas précéder la détection.')

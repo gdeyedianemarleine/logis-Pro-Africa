@@ -39,17 +39,30 @@
       <div role="status">${items.size?'':'Aucun relevé admissible pour cette fiche.'}</div>
       <details><summary>Préparer un rappel WhatsApp</summary>
       <label>Langue du rappel<select name="locale"><option value="fr">Français</option><option value="en">Anglais</option><option value="dyu">Dioula</option></select></label>
-      <small data-fallback></small><label>Aperçu à copier, sans identifiant ni code<textarea readonly rows="4"></textarea></label></details>
+      <label>Objet du rappel<select name="topic"><option value="file">Dossier client</option><option value="visit">Rendez-vous</option><option value="report">Relevé disponible</option></select></label>
+      <small data-fallback></small><label>Aperçu à copier, sans identifiant ni code<textarea readonly rows="4"></textarea></label><button class="btn" type="button" data-copy>Copier le message</button><small data-copied></small></details>
       <h3>Liens actifs</h3><div data-links></div></form>`,650)
     const form=box.querySelector('form'),out=form.querySelector('[role=status]'),list=form.querySelector('[data-links]')
     const locale=form.elements.locale
     const preference='logis-reminder:'+JSON.stringify([sessionUser.agencyId,sessionUser.id,contact.id])
-    const messages={fr:'Bonjour, nous vous invitons à contacter votre agence pour faire le point sur votre dossier. Merci.',en:'Hello, please contact your agency to review your file. Thank you.'}
+    const messages={file:{fr:'Bonjour, nous vous invitons à contacter votre agence pour faire le point sur votre dossier. Merci.',en:'Hello, please contact your agency to review your file. Thank you.'},
+      visit:{fr:'Bonjour, merci de contacter votre agence pour confirmer votre rendez-vous.',en:'Hello, please contact your agency to confirm your appointment.'},
+      report:{fr:'Bonjour, votre relevé est disponible. Contactez votre agence pour le consulter en toute confidentialité.',en:'Hello, your statement is ready. Please contact your agency for secure access.'}}
+    const topic=form.elements.topic
+    form.querySelector('[data-copy]').onclick=async()=>{
+      const area=form.querySelector('textarea')
+      const status=form.querySelector('[data-copied]')
+      try{await navigator.clipboard.writeText(area.value);status.textContent='Message copié.'}
+      catch{area.select();status.textContent='Sélection prête à copier.'}
+    }
     locale.value=localStorage.getItem(preference)||'fr'
     const preview=()=>{
-      form.querySelector('textarea').value=messages[locale.value]||messages.fr
-      form.querySelector('[data-fallback]').textContent=messages[locale.value]?'Préférence enregistrée sur ce poste.':'Modèle indisponible. Le texte français est utilisé.'
+      const current=messages[topic.value]
+      form.querySelector('[data-copied]').textContent=''
+      form.querySelector('textarea').value=current[locale.value]||current.fr
+      form.querySelector('[data-fallback]').textContent=current[locale.value]?'Préférence enregistrée sur ce poste.':'Modèle indisponible. Le texte français est utilisé.'
     }
+    topic.onchange=preview
     locale.onchange=()=>{localStorage.setItem(preference,locale.value);preview()}
     preview()
     const refresh=async()=>{

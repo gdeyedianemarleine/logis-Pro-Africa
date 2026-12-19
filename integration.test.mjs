@@ -552,7 +552,7 @@ test('Non-régressions métier, sécurité, CORS mobile, licences et SYSCOHADA',
   }
 })
 
-test('Encaissement de loyer génère un reçu durable et rejoue sans doublon', async () => {
+test('EX468 EX469 EX470 EX472 EX474 · Encaissement de loyer génère un reçu durable et rejoue sans doublon', async () => {
   const app = await application(':memory:')
   try {
     const login = await callApp(app, 'POST', '/api/auth/login', {
@@ -621,6 +621,22 @@ test('Encaissement de loyer génère un reçu durable et rejoue sans doublon', a
     assert.equal(report.status,200,report.raw)
     assert.ok(report.json.lines.some(line=>line[1]===payment.json.receipt))
     assert.doesNotMatch(report.raw,/phone|idNumber|birthDate|snapshot|bank/i)
+    assert.equal(report.json.label,'Espace locataire')
+    const ownerId=payment.json.snapshot.owner.id
+    const ownerGrant={...grant,access:'Bailleur',contact:ownerId}
+    const create=body=>callApp(app,'POST','/api/client-links',{cookie,body})
+    assert.equal((await create({...grant,contact:ownerId})).status,403)
+    assert.equal((await create({...ownerGrant,contact:lease.tenantId})).status,403)
+    const landlord=await create(ownerGrant)
+    assert.equal(landlord.status,201)
+    const summary=await consult(landlord.json.token,landlord.json.code)
+    assert.equal(summary.json.label,'Espace propriétaire')
+    const receipts=summary.json.lines.slice(0,-1).map(r=>r[1]).sort()
+    const allowed=[...state.json.payments,payment.json].filter(p=>p.leaseId===lease.id&&p.snapshot?.owner?.id===ownerId)
+    assert.deepEqual(receipts,allowed.map(p=>p.receipt).sort())
+    assert.equal(summary.json.lines.at(-1)[1],allowed.reduce((sum,p)=>sum+p.amount,0).toLocaleString('fr-FR')+' FCFA')
+    assert.equal(summary.headers.get('cache-control'),'no-store')
+    assert.doesNotMatch(summary.raw,/phone|idNumber|birthDate|snapshot|bank|verificationToken/i)
     await callApp(app,'DELETE','/api/client-links/'+id,{cookie})
     assert.equal((await consult(token,code)).status,404)
 
@@ -1326,5 +1342,64 @@ test('EX001 EX034 EX035 EX107 • contrôle de l’activité, dissociation et r�
     await approve(await submit('tenantWithdrawal',property,{file:applicationFile.id,withdrawn:'2025-04-01',reason:'Désistement écrit'}))
     await req('','POST','shared-report',{token,code},404)
     await req(admin,'POST','client-links',body,403)
+  }finally{app.close()}
+})
+
+test('EX136 EX285 EX469 EX471 · travaux, accès privé expiré, stock retiré et progression financière de l’acquéreur',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2028-07-31T23:59:59.999Z')})
+  const app=await application(':memory:')
+  try{
+    const req=async(cookie,method,path,body,status=200)=>{
+      const res=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(res.status,status,path+' '+(res.json?.error||''))
+      return res.json
+    }
+    const login=async(login,password,code)=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body:{login,password,code}})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
+    const add=async role=>{
+      const user={role,agencyId:1,login:'check.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',user)
+      return login(user.login,user.password,code)
+    }
+    const manager=await add('manager'),agent=await add('agent')
+
+    const submit=(caseType,linkedId,details)=>req(admin,'POST','caseFiles',{caseType,linkedId,details,stage:'review',evidence:'PJ-TEST'},201)
+    const approve=record=>req(manager,'PATCH','caseFiles/'+record.id,{expectedRevision:1,stage:'approved'})
+    const state=()=>req(agent,'GET','state')
+
+    const snapshotBefore=await state()
+    const existing=snapshotBefore.leases[0]
+    await approve(await submit('chargeClosure',existing.propertyId,{start:'2040-03-01',end:'2040-03-31',reason:'Travaux'}))
+    const overlapping={...existing,start:'2040-03-31',end:'2041-03-30'}
+    const blocked=await req(admin,'POST','leases',overlapping,409)
+    assert.match(blocked.error,/fermé pour travaux/)
+    const project=await req(admin,'POST','developments',{name:'Lagune',city:'Dabou',area:2000,ownerId:27},201)
+    await req(admin,'PATCH','developments/'+project.id,{planVersion:'V1',regime:'Urbain',sourceRef:'TF-007',visa:'VISA-1'})
+    const lot=await req(admin,'POST','lots',{developmentId:project.id,blockCode:'A',number:'12 bis',usageType:'Commercialisable',area:250,status:'Disponible',price:9000000},201)
+    const issue=async expires=>{
+      const f=await approve(await submit('salesSelection',35,{reference:'SEL'+expires,lots:String(lot.id),expires}))
+      return req(admin,'POST','client-links',{access:'Sélection',contact:35,source:f.id,hours:24},201)
+    }
+    const read=({token,code},status=200)=>req('','POST','shared-report',{token,code},status)
+    const first=await issue('2028-07-31')
+    assert.match((await read(first)).lines[0][0],/12 bis/)
+    t.mock.timers.tick(1)
+    assert.doesNotMatch(JSON.stringify(await read(first,404)),/12 bis/)
+    const fresh=await issue('2028-08-05')
+    await req(admin,'POST','mandates',{ownerId:27,start:'2020-01-01',end:'2099-12-31',commission:5,landRight:'Réservation et vente'},201)
+    await req(admin,'PATCH','lots/'+lot.id,{status:'Réservé',clientId:35})
+    await read(fresh,404)
+    const buyer={access:'Acquéreur',source:lot.id,contact:35,hours:24}
+    await req(admin,'POST','client-links',{...buyer,contact:27},403)
+    await approve(await submit('saleAllocation',lot.id,{reference:'PRIVE',buyer:35,payment:'PRIVE',received:500000,amount:500000}))
+    const snapshot=await read(await req(admin,'POST','client-links',buyer,201))
+    assert.equal(snapshot.label,'Espace acquéreur')
+    assert.equal(new Map(snapshot.lines).get('Imputations visées'),(500000).toLocaleString('fr-FR')+' FCFA')
+    assert.equal(new Map(snapshot.lines).get('Formalités'),'À confirmer auprès du notaire')
+    assert.doesNotMatch(JSON.stringify(snapshot),/PRIVE|selectedLots|selectionId|buyer/)
   }finally{app.close()}
 })

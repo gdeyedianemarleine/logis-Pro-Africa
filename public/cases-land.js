@@ -163,9 +163,10 @@
     }),
     definition(10,'ruralRequest','Ouverture d’une enquête foncière',project,[
       text('parcel','Parcelle'),text('request','Référence de demande'),date('filed','Dépôt de la demande'),
-      date('plannedStart','Début prévu de publicité'),date('plannedEnd','Fin prévue de publicité')
+      text('neighbors','Riverains à convoquer, séparés par ;',true),date('plannedStart','Début prévu de publicité'),date('plannedEnd','Fin prévue de publicité')
     ],(d,c)=>{
       const errors=ruralErrors(c)
+      if(d.neighbors&&(!names(d.neighbors).length||new Set(names(d.neighbors)).size!==names(d.neighbors).length))errors.push('Chaque riverain doit être nommé une seule fois.')
       if(d.filed>c.today||d.plannedStart<d.filed||d.plannedEnd<d.plannedStart)errors.push('Vérifiez la date de dépôt et le calendrier prévu.')
       if(ruralRows(c,'ruralRequest').some(x=>fold(x.request)===fold(d.request)))errors.push('Demande déjà ouverte.')
       return {errors,metrics:{'Demande':d.request,'Publicité prévue':d.plannedStart+' au '+d.plannedEnd}}
@@ -183,12 +184,15 @@
       if(d.visit<req?.filed||d.visit>c.today)errors.push('La reconnaissance doit suivre la demande et avoir déjà eu lieu.')
       if(!attendance(d.actors))errors.push('Précisez la qualité de chaque intervenant sans doublon.')
       if(!attendance(d.neighbors,['PRÉSENT','ABSENT','REPRÉSENTÉ']))errors.push('Précisez la présence de chaque riverain sans doublon.')
+      const present=new Set(names(d.neighbors).map(x=>fold(x.split(':')[0])))
+      const missing=names(req?.neighbors).filter(name=>!present.has(name))
+      if(missing.length)errors.push('Présence non renseignée pour '+missing.join(', ')+'.')
       if(!d.version||ruralRows(c,'ruralInquiry').some(x=>fold(x.request)===fold(d.request)&&x.version>=d.version))errors.push('Indiquez une nouvelle version du procès-verbal.')
       if(d.signed!=='Oui'&&(c.stage==='approved'||d.result))errors.push('Un procès-verbal non signé reste provisoire.')
       if(d.start&&(d.start<d.visit||d.start>c.today)||d.end&&(!d.start||d.end<d.start||d.end>c.today)||d.result&&!d.end)errors.push('Vérifiez la publicité réelle avant de consigner le résultat.')
       return {errors,metrics:{'Intervenants et qualités':d.actors,'Présence des riverains':d.neighbors,
         'Procès-verbal':d.report+' v'+d.version+(d.signed==='Oui'?' signé':' provisoire'),
-        'Publicité':d.start?d.start+' au '+(d.end||'jour en cours'):'Prévue du '+req?.plannedStart+' au '+req?.plannedEnd,
+        'Publicité':d.start?d.start+' au '+(d.end||'jour en cours'):req?'Prévue du '+req.plannedStart+' au '+req.plannedEnd:'Demande à identifier',
         'Résultat':d.result||'En attente'}}
     }),
     definition(10,'ruralPacket','Bordereau des pièces rurales',project,[
@@ -200,34 +204,66 @@
       const claims=ruralRows(c,'ruralClaim').filter(x=>req&&fold(x.parcel)===fold(req.parcel))
       if(!req||!pv)errors.push('Demande et procès-verbal signé approuvés requis.')
       return {errors,metrics:{'Destinataire':d.recipient,'Parcelle':req?.parcel||'À préciser','Demande':d.request,
-        'Procès-verbal signé':pv?pv.report+' v'+pv.version:'Manquant','Déclarations':claims.map(x=>x.proof).join(', ')||'Aucune'}}
+        'Dépôt de la demande':req?.filed||'Non identifié',
+        'Procès-verbal signé':pv?pv.report+' v'+pv.version:'Manquant','Déclarations':claims.map(x=>x.proof).join(', ')||'Aucune',
+        'Droits revendiqués sans arbitrage':claims.map(x=>x.claimant+' · '+x.right+' · '+x.filed).join(' ; ')||'Aucun signalé',
+        'Reconnaissance':pv?.visit||'Non renseignée','Qualités':pv?.actors||'Non renseignées','Riverains':pv?.neighbors||'Non renseignés',
+        'Publicité réelle':pv?.start?pv.start+' au '+(pv.end||'jour en cours'):'Non commencée',
+        'Résultat':pv?.result||'En attente'}}
     }),
     definition(10,'ruralRights','Certificat rural et oppositions',project,[
       text('village','Territoire villageois'),choice('boundary','Limite','Reconnue','Incertaine'),
       choice('kind','Certificat foncier','Individuel','Collectif'),text('certificate','Référence du certificat'),
+      text('group','Groupement demandeur',true),text('registrationRef','Référence de l’immatriculation achevée',true),
       text('members','Demandeurs séparés par ;'),date('membersDate','Liste arrêtée le'),text('holders','Titulaires séparés par ;'),
       text('operator','Exploitant effectif'),choice('objection','Opposition','Aucune','Ouverte','Accord partiel','Résolue'),
       choice('registration','Immatriculation','Non engagée','En cours','Achevée'),text('opinion','Référence de l’avis favorable à la cession',true)
     ],(d,ctx)=>{
-      const errors=[], members=new Set(names(d.members)),holders=new Set(names(d.holders))
+      const errors=ruralErrors(ctx), members=new Set(names(d.members)),holders=new Set(names(d.holders))
       if(d.boundary==='Incertaine')errors.push('Limite du village à vérifier.')
       if(d.membersDate>ctx.today||!members.size||!holders.size||d.kind==='Individuel'&&(holders.size!==1||members.size!==1))errors.push('Vérifiez la liste datée et le type de certificat.')
+      if(members.size!==names(d.members).length||holders.size!==names(d.holders).length)errors.push('Un même nom figure plusieurs fois dans une liste.')
+      if(d.kind==='Collectif'&&members.size<2)errors.push('Précisez les membres du groupement collectif.')
+      if(d.registration==='Achevée'&&(!d.registrationRef||fold(d.registrationRef)===fold(d.certificate)))errors.push('Une référence d’immatriculation distincte du certificat est requise.')
       const missing=[...members].filter(m=>!holders.has(m))
       if(missing.length||[...holders].some(h=>!members.has(h)))errors.push('Identités divergentes. Vérifiez les demandeurs et titulaires.')
       if(['Ouverte','Accord partiel'].includes(d.objection))errors.push('Opposition non entièrement réglée.')
       if(!d.opinion)errors.push('Cession suspendue en attente d’un avis compétent.')
-      return {errors,metrics:{'Certificat rural':d.kind,'Membres absents du certificat':missing.join(', ')||'Aucun','Exploitant':d.operator,'Immatriculation distincte':d.registration}}
+      return {errors,metrics:{'Territoire':d.village+' · '+d.boundary,
+        ['Demandeurs au '+d.membersDate]:(d.group?d.group+' · ':'')+d.members,
+        'Titulaires déclarés':d.holders,'Certificat rural':d.kind,'Membres absents du certificat':missing.join(', ')||'Aucun','Exploitant':d.operator,'Immatriculation distincte':d.registration+(d.registration==='Achevée'&&d.registrationRef?' · '+d.registrationRef:''),
+        'Opposition':d.objection==='Accord partiel'?'Accord partiel · solde en litige':d.objection,
+        'Cession':errors.length?'Suspendue':'Avis référencé · sans autorisation automatique'}}
     }),
     definition(10,'ruralUse','Exploitation agricole et accord d’usage',project,[
       text('operator','Exploitant effectif'),text('crop','Espèce cultivée'),decimal('area','Surface cultivée (m²)'),
       text('agreement','Référence du contrat agraire'),date('start','Début de l’usage'),date('end','Fin de l’usage'),
       decimal('share','Part de la récolte (%)'),num('rent','Loyer financier (FCFA)')
     ],(d,ctx)=>{
-      const errors=[]
+      const errors=ruralErrors(ctx)
       if(d.start>d.end)errors.push('Dates d’usage inversées.')
       if(d.share>100)errors.push('Part de récolte supérieure à 100 %.')
       if(!d.area||d.area>ctx.record.area)errors.push('Surface cultivée incompatible avec le terrain.')
-      return {errors,metrics:{'Culture':d.crop+' · '+area(d.area),'Part de récolte':fmt(d.share)+' %','Loyer financier':money(d.rent)}}
+      const rows=ruralRows(ctx,'ruralUse').filter(x=>x.start<=d.end&&x.end>=d.start)
+      if(rows.some(x=>fold(x.agreement)===fold(d.agreement)&&fold(x.crop)===fold(d.crop)&&fold(x.operator)===fold(d.operator)))
+        errors.push('Cette culture figure déjà au contrat sur cette période.')
+      // Balayage des débuts et fins inclusives pour ne pas additionner deux saisons disjointes.
+      const changes=new Map(),crops=new Map()
+      for(const x of [...rows,d]){
+        const begin=Date.parse(x.start),after=Date.parse(x.end)+86400000
+        changes.set(begin,(changes.get(begin)||0)+x.area)
+        changes.set(after,(changes.get(after)||0)-x.area)
+        if(x.start<=d.start&&x.end>=d.start)crops.set(fold(x.crop),(crops.get(fold(x.crop))||0)+x.area)
+      }
+      let total=0,peak=0
+      for(const day of [...changes.keys()].sort((a,b)=>a-b)){
+        total+=changes.get(day)
+        if(day>=Date.parse(d.start)&&day<=Date.parse(d.end))peak=Math.max(peak,total)
+      }
+      if(d.area<=ctx.record.area&&peak-ctx.record.area>1e-8)errors.push('Les cultures simultanées dépassent la surface du terrain.')
+      return {errors,metrics:{'Période d’usage':d.start+' au '+d.end,'Surface maximale simultanée':area(peak),
+        'Cultures au début de l’usage':[...crops].map(([crop,size])=>crop+' · '+area(size)).join(' ; '),
+        'Culture':d.crop+' · '+area(d.area),'Part de récolte':fmt(d.share)+' %','Loyer financier':money(d.rent)}}
     }),
     definition(11,'landSurvey','Bornage et contrôle du contour',project,[
       text('crs','Système projeté en mètres'),text('points','Bornes · A 0 0; B 20 0; C 20 25; D 0 25'),

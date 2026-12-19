@@ -253,6 +253,62 @@ export function importCsvBatch({ kind, rows, writeFn, actor } = {}) {
   return { ok: true, kind, imported, failed: errors.length, ids, errors }
 }
 
+// Une sauvegarde transporte uniquement les faces rattachées à un contrôle soumis ou visé.
+function linkedFaces(records) {
+  const refs=new Map()
+  for(const row of records.caseFiles||[]){
+    if(row.caseType!=='documentPacket'||!(['approved','review'].includes(row.stage)||row.approvedBy))continue
+    const pages=String(row.details?.pages||'').split(' ')
+    const hashes=String(row.details?.hashes||'').split(' ')
+    check(pages.length<=7&&pages.length===hashes.length,'Document multipage incomplet.')
+    pages.forEach((key,i)=>{
+      check(/^[1-9]\d{0,14}[RV]$/.test(key)&&/^[a-f0-9]{64}$/.test(hashes[i]),'Référence de page invalide.')
+      check(!refs.has(key)||refs.get(key)===hashes[i],'Deux empreintes divergent pour une même face.')
+      refs.set(key,hashes[i])
+    })
+  }
+  return refs
+}
+
+function checkFace(value,digest) {
+  check(typeof value==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&
+    sha256Hex(Buffer.from(value.split(',')[1],'base64'))===digest,'Page manquante ou différente de la pièce contrôlée.')
+}
+
+function attachFaces(db,data){
+  const refs=linkedFaces(data.records)
+  if(!refs.size)return
+  const read=db.prepare('SELECT image,backImage FROM scanner_scans WHERE id=?')
+  data.documentFaces={}
+  for(const [key,digest] of refs){
+    const value=read.get(Number(key.slice(0,-1)))?.[key.endsWith('R')?'image':'backImage']
+    checkFace(value,digest)
+    data.documentFaces[key]=value
+  }
+}
+
+function checkLinkedScans(db,data){
+  const refs=linkedFaces(data.records)
+  const faces=data.documentFaces||{}
+  check(isPlainObject(faces)&&Object.keys(faces).every(key=>refs.has(key)),'Pièce sans dossier dans la sauvegarde.')
+  const additions=new Map()
+  if(!refs.size)return additions
+  const read=db.prepare('SELECT image,backImage FROM scanner_scans WHERE id=?')
+  for(const [key,digest] of refs){
+    const id=Number(key.slice(0,-1)),field=key.endsWith('R')?'image':'backImage'
+    const existing=read.get(id)
+    if(data.documentFaces)checkFace(faces[key],digest)
+    if(existing){
+      checkFace(existing[field],digest)
+      continue
+    }
+    checkFace(faces[key],digest)
+    if(!additions.has(id))additions.set(id,{image:'',backImage:''})
+    additions.get(id)[field]=faces[key]
+  }
+  return additions
+}
+
 /**
  * Standalone helper to export an agency backup from a `store` object (and optional `db` handle).
  */
@@ -309,6 +365,7 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
   const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
   if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_events'").get())
     data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+  if(db)attachFaces(db,data)
   const counts = computeDataCounts(data, allowedKinds)
   const checksum = sha256Hex(JSON.stringify(data))
   const envelope = {
@@ -488,6 +545,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
     const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
     if(hasTable('stock_events'))data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+    attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
     const envelope = {
@@ -514,6 +572,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
   function restoreSnapshot(input, { mode = 'dry-run', passphrase, actor } = {}) {
     check(mode === 'dry-run' || mode === 'replace', 'Mode de restauration invalide (dry-run ou replace).')
     const envelope = verify(input, passphrase)
+    check(String(envelope.agencyId)===String(agencyId),'Sauvegarde destinée à une autre agence.',403)
+    const scans=checkLinkedScans(db,envelope.data)
     const currentCounts = readCurrentCounts()
     const backupCounts = computeDataCounts(envelope.data, allowedKinds)
 
@@ -536,6 +596,10 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
     db.exec('BEGIN IMMEDIATE')
     try {
+      for(const [id,faces] of scans){
+        db.prepare("INSERT INTO scanner_scans(id,createdAt,actor,category,label,source,image,backImage) VALUES(?,?,?,'document','Pièce restaurée','backup',?,?)")
+          .run(id,new Date().toISOString(),actor||'Système',faces.image,faces.backImage)
+      }
       db.exec('DELETE FROM records')
       db.exec('DELETE FROM counters')
       db.exec('DELETE FROM receipts')

@@ -79,6 +79,7 @@
     update()
     form.oninput=update
     if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
+    if(['originalVault','originalLoan','originalReturn'].includes(def.id))window.mountOriginalRegister(form,row,read)
     const print=form.querySelector('[data-print]')
     if(print)print.onclick=()=>{
       const page=window.open('','_blank')

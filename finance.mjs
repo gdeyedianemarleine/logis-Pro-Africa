@@ -7,6 +7,27 @@ export const financeSchema = Object.freeze({
   payouts:'paymentId date reference amount method'
 })
 
+// Disponible réellement rapproché, toutes périodes et tous biens confondus.
+// Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
+export function confirmedOwnerBalances(state, cutoff) {
+  const balances=new Map()
+  const change=(id,delta)=>balances.set(id,(balances.get(id)||0)+delta)
+  const rejected=new Set((state.caseFiles||[]).filter(c=>c.caseType==='checkDeposit'&&
+    (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))&&c.details.result==='Rejeté'&&c.details.date<=cutoff).map(c=>c.linkedId))
+  const proofs=new Map((state.reconciliations||[]).filter(r=>r.date<=cutoff).map(r=>[r.paymentId,r]))
+  for(const p of state.payments||[]){
+    const proof=proofs.get(p.id)
+    const rate=p.snapshot?.mandate?.commission
+    const ownerId=p.snapshot?.owner?.id
+    if(!ownerId||!proof||proof.amount!==p.amount||p.date>proof.date||rejected.has(p.id)||
+      !Number.isFinite(rate)||rate<0||rate>100)continue
+    change(ownerId,p.amount-Math.round(p.amount*rate/100))
+  }
+  for(const ex of state.expenses||[])if(ex.imputer==='Propriétaire'&&ex.date<=cutoff)change(ex.ownerId,-ex.amount)
+  for(const po of state.payouts||[])if(po.date<=cutoff)change(po.ownerId,-po.amount)
+  return balances
+}
+
 export function validateFinance(kind, row, { get, list, check, actor }) {
   check(Number.isSafeInteger(row.paymentId) && row.paymentId > 0, 'Sélectionnez un reçu.')
   const p = get('payments', row.paymentId)
@@ -35,6 +56,7 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   }
   const reconciliation = list('reconciliations').find(r=>r.paymentId===p.id)
   check(reconciliation, 'Rapprochez d’abord le paiement.')
+  check(row.date>=reconciliation.date,'Le reversement ne peut pas précéder le rapprochement.')
   check(mandate && Number.isFinite(mandate.commission) && mandate.commission>=0 && mandate.commission<=100,
     'Aucun mandat exploitable sur ce reçu. Reversement bloqué.')
   check(PAYMENT_METHODS.includes(row.method),
@@ -46,6 +68,12 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   row.previous = existing.filter(r=>r.paymentId===p.id).reduce((sum,r)=>sum+r.amount,0)
   row.balance = row.net - row.previous - row.amount
   check(row.balance>=0,'Le montant dépasse le net disponible après commission et reversements précédents.',409)
+  const state={payments:list('payments'),reconciliations:list('reconciliations'),expenses:list('expenses'),payouts:existing,caseFiles:list('caseFiles')}
+  const now=new Date().toISOString().slice(0,10)
+  for(const cutoff of new Set([row.date,now])){
+    const available=confirmedOwnerBalances(state,cutoff).get(owner.id)||0
+    check(row.amount<=available,'Disponible mandant insuffisant au '+cutoff+' après dépenses et reversements ('+available+' FCFA).',409)
+  }
 }
 
 // LOGIS_ARCHIVE_PUBLIC_KEYS = {"1":{"Wave":{"Collecte-A":"clé publique PEM Ed25519"}}}
