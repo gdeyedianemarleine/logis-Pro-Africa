@@ -159,6 +159,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Trust pinned test signer on this temporary runner only
+        if: vars.WINDOWS_SELF_SIGNED_SHA256 != ''
+        env:
+          WINDOWS_SELF_SIGNED_SHA256: ${{ vars.WINDOWS_SELF_SIGNED_SHA256 }}
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: .\scripts\windows_test_trust.ps1
+
       - name: Build Windows bundle
         env:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
@@ -192,6 +200,10 @@ jobs:
 
       - name: Verify Windows signatures
         run: .\scripts\build_verify_windows.ps1
+
+      - name: Remove temporary test signer
+        if: always() && vars.WINDOWS_SELF_SIGNED_SHA256 != ''
+        run: .\scripts\windows_test_trust.ps1 -Cleanup
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
@@ -336,6 +348,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.determine-version.outputs.version }}
+          TEST_SIGNER: ${{ vars.WINDOWS_SELF_SIGNED_SHA256 }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
@@ -361,6 +374,9 @@ jobs:
           if [[ -d dist/android ]]; then node scripts/build_verify_api.mjs; fi
           sha256sum --check dist/reports/SHA256SUMS.txt
           flags=()
+          if [[ -f dist/windows/LogisProAfrica_Setup.exe && -n "$TEST_SIGNER" ]]; then
+            flags+=(--notes "Windows — signature de test autosignée, éditeur non vérifié par Windows. SHA-256 du certificat public : $TEST_SIGNER")
+          fi
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" --target "$GITHUB_SHA" "${flags[@]}" \
             --title "LOGIS PRO AFRICA $TAG" --generate-notes \
