@@ -17,6 +17,10 @@
     same(x.details.source,c.id) && x.details.until>date ? x.details.until : date,c.details.expires)
   const live = (c,today,files) => expiry(c,files)>=today || c.details.received>0 || c.details.kind==='Réservation'
   const approved = (ctx,type) => (ctx.state.caseFiles||[]).filter(c => c.stage==='approved' && c.caseType===type && !same(c.id,ctx.id))
+  // Un archivage conserve l'historique financier et les avenants signés.
+  const historical = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.caseType===type && !same(c.id,ctx.id) &&
+    (c.stage==='approved'||(c.stage==='archived'&&(c.approvedBy||c.history?.some(h=>h.stage==='approved')))))
+  const historyFor = (ctx,type) => historical(ctx,type).filter(c=>same(c.linkedId,ctx.record.id))
   const approvedFor = (ctx,type) => approved(ctx,type).filter(c=>same(c.linkedId,ctx.record.id))
 
   // Appelé également dans la transaction d’écriture du lot. Une option simple
@@ -83,12 +87,96 @@
       'Affaires converties, fiche incluse':converted.size+' / '+new Set(group.map(x=>key(x.reference))).size}
   })
 
+  // Une demande complémentaire conserve son identifiant de source et la même affaire.
+  define(15,'salesMessage','Rattacher une demande à une affaire','contacts',[
+    reference,['opportunity','Référence de l’affaire visée','text'],['received','Réception','date'],
+    ['channel','Canal',['WhatsApp','Appel','Site','Agence','Courriel']],['summary','Objet de la demande','text']
+  ],(d,ctx,error)=>{
+    const source=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))
+    if(!source || source.details.result!=='En cours')error('Affaire ouverte introuvable pour ce client.')
+    if(d.received>ctx.today||d.received<source?.details.opened)error('Date de réception incohérente.')
+    const n=approvedFor(ctx,'salesMessage').filter(x=>key(x.details.opportunity)===key(d.opportunity)).length
+    return {'Affaire':source?.details.reference,'Total des demandes':(source?.details.messages||0)+n+1}
+  })
+
+  define(15,'salesResponse','Délai de première réponse en heures ouvrées','contacts',[
+    ['opportunity','Référence de l’affaire visée','text'],['arrival','Heure de première demande (HH:MM)','text'],
+    ['answered','Première réponse','date'],['time','Heure de réponse (HH:MM)','text'],
+    ['start','Ouverture (HH:MM)','text'],['end','Fermeture (HH:MM)','text'],
+    ['week','Jours ouverts (1 lundi à 7 dimanche, ex. 1,2,3,4,5)','text'],
+    ['holidays','Fermetures exceptionnelles (AAAA-MM-JJ, séparées par des virgules)','text',true]
+  ],(d,ctx,error)=>{
+    const match=c=>key(c.details.opportunity)===key(d.opportunity)
+    const opened=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))?.details.opened
+    if(!opened)return error('Affaire introuvable pour ce client.')
+    if(approvedFor(ctx,'salesResponse').some(match))return error('Première réponse déjà enregistrée.')
+    if(![d.arrival,d.time,d.start,d.end].every(v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))||d.start>=d.end)return error('Horaires invalides.')
+    if(d.answered+d.time<opened+d.arrival||d.answered>ctx.today||days(opened,d.answered)>3660)return error('Période de réponse invalide ou supérieure à dix ans.')
+    const week=list(d.week), holidays=list(d.holidays)
+    if(!week.length||week.some(x=>!(/^[1-7]$/).test(x))||holidays.some(x=>!/^\d{4}-\d\d-\d\d$/.test(x)||!Number.isFinite(Date.parse(x))||new Date(x).toISOString().slice(0,10)!==x))return error('Calendrier invalide.')
+    const minute=v=>60*Number(v.slice(0,2))+Number(v.slice(3))
+    let sum=0
+    for(let t=Date.parse(opened);t<=Date.parse(d.answered);t+=day){
+      const date=new Date(t),iso=date.toISOString().slice(0,10)
+      if(!week.includes(String(date.getUTCDay()||7))||holidays.includes(iso))continue
+      sum+=Math.max(0,Math.min(minute(d.end),iso===d.answered?minute(d.time):1440)-Math.max(minute(d.start),iso===opened?minute(d.arrival):0))
+    }
+    return {'Délai ouvré':Math.floor(sum/60)+' h '+String(sum%60).padStart(2,'0')+' min'}
+  })
+
+  const available=(lot,state,today)=>lot && lot.status==='Disponible'&&!lot.held&&!lot.freeze&&
+    (!lot.usageType||lot.usageType==='Commercialisable')&&!logisOptionLock({...lot,clientId:null},state.caseFiles,today).length
+  define(15,'salesSelection','Sélection privée à échéance','contacts',[
+    reference,['lots','N° de fiches lots, séparés par des virgules','text'],['expires','Dernier jour de consultation interne','date']
+  ],(d,ctx,error)=>{
+    const ids=list(d.lots)
+    if(!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!available(ctx.state.lots?.find(l=>same(l.id,id)),ctx.state,ctx.today)))error('Choisir des lots distincts disponibles.')
+    if(d.expires<ctx.today)error('Sélection expirée.')
+    return {'Lots':ids.length,'Consultation':'Atelier CRM local jusqu’au '+d.expires}
+  })
+
+  define(15,'salesObservation','Observation terrain après visite','lots',[
+    ['tour','Référence du bon de visite','text'],['observation','Constat sur place','text'],
+    ['photo','État de la photo',['Aucune','Interne','Contestée']],['proof','Référence interne du cliché','text',true]
+  ],(d,ctx,error)=>{
+    const tour=approved(ctx,'salesTour').find(c=>key(c.details.reference)===key(d.tour)&&includesLot(c,ctx.record.id))
+    if(tour?.details.status!=='Effectuée')error('Visite effectuée introuvable pour ce lot.')
+    if(d.photo!=='Aucune'&&!d.proof)error('Indiquer la référence interne de la photo.')
+    return {'Diffusion de photo':d.photo==='Aucune'?'Sans objet':'Interdite','Visite':d.tour}
+  })
+
+  function candidates(lot,state,today,channel){
+    if(!available(lot,state,today))return []
+    const city=key(state.developments?.find(p=>same(p.id,lot.developmentId))?.city)
+    if(!city)return []
+    const files=state.caseFiles||[]
+    const searches=files.filter(c=>c.caseType==='buyerSearch'&&c.stage==='approved')
+    const preferences=files.filter(c=>c.caseType==='clientCommunication'&&c.details.channel===channel&&c.stage!=='archived')
+    return (state.contacts||[]).filter(p=>{
+      const prefs=preferences.filter(c=>same(c.linkedId,p.id))
+      if(!prefs.length||prefs.some(c=>c.stage!=='approved'||c.details.commercial!=='Oui'||!(c.details.effective<=today)))return false
+      if(!p[channel==='Courriel'?'email':'phone'])return false
+      const own=searches.filter(c=>same(c.linkedId,p.id))
+      return !own.some(c=>c.details.paused==='Oui') && own.some(({details:r})=>r.paused==='Non'&&list(r.cities).includes(city)&&r.minimum<=lot.area&&lot.price<=r.budget)
+    }).map(p=>p.id)
+  }
+  define(15,'salesPriceDrop','Relances après baisse de prix','lots',[
+    ['listing','N° du dossier de prix par canal visé','number'],['channel','Canal de relance',['Téléphone','Courriel']]
+  ],(d,ctx,error)=>{
+    const prior=approvedFor(ctx,'salesListing').find(c=>same(c.id,d.listing))?.details.published
+    if(!(ctx.record.price>0&&ctx.record.price<prior))return error('Prix précédent supérieur requis sur le même lot.')
+    if(!available(ctx.record,ctx.state,ctx.today))return error('Lot indisponible.')
+    const ids=candidates(ctx.record,ctx.state,ctx.today,d.channel)
+    return {'Baisse':money(prior-ctx.record.price),'Candidats à vérifier dans l’atelier CRM':ids.length,'Envoi':'Aucun'}
+  })
+  globalThis.prospectSales={available,candidates,list}
+
   define(15,'salesListing','Prix par canal et retrait des annonces','lots',[
     ['channel','Canal','text'],['published','Prix annoncé (FCFA)','number'],['connector','Retrait intégré',yesNo]
   ],(d,ctx,error)=>{
     if(!d.published) error('Prix annoncé nul.')
     const r=ctx.record
-    const obsolete=r.status!=='Disponible'||r.freeze||(r.usageType && r.usageType!=='Commercialisable')
+    const obsolete=!available(r,ctx.state,ctx.today)
     return {'Écart au tarif':money(d.published-r.price),'Action':obsolete
       ?(d.connector==='Oui'?'Demander le retrait':'Retirer manuellement sur '+d.channel)
       :d.published!==r.price?'Corriger à '+money(r.price):'Prix conforme'}
@@ -105,6 +193,7 @@
     const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/
     const plate=v=>key(v).replace(/[ -]/g,'')
     if(!clock.test(d.start)||!clock.test(d.end)||d.start>=d.end) error('Créneau invalide. Utilisez HH:MM.')
+    if(d.status==='Prévue'&&selected.some(l=>!available(l,ctx.state,ctx.today)))error('Un lot de cette tournée est indisponible.')
     if(d.date>ctx.today && d.status!=='Prévue') error('Une présence ne peut pas être enregistrée à l’avance.')
     if(tours.some(({details:t})=>t.date===d.date && plate(t.vehicle)===plate(d.vehicle) && d.start<t.end && t.start<d.end))
       error('Ce véhicule est déjà réservé sur ce créneau.')
@@ -158,6 +247,8 @@
     const minimum=Math.ceil(total*(policy?.threshold??0)/100)
     if(d.payer!=null&&!ctx.state.contacts.some(c=>same(c.id,d.payer))) error('Payeur introuvable.')
     if(d.received && !d.payment?.trim()) error('Justificatif de règlement requis.')
+    if(d.received&&d.payment&&historical(ctx,'salesOption').some(c=>c.details.received>0&&key(c.details.payment)===key(d.payment)))
+      error('Règlement déjà affecté à un engagement. Vérifiez la référence ou regroupez les lots.')
     if(d.received>total) error('Fonds reçus supérieurs au prix des lots.')
     if(d.kind==='Réservation' && (d.received<minimum || !d.signature?.trim())) error('Seuil de règlement et signature requis pour réserver.')
     return {'Conditions figées au visa':selected.map(l=>l.number+' · '+money(l.price)).join(' | '),
@@ -195,6 +286,8 @@
       if(!d.signature?.trim()) error('Le consentement signé du vendeur est obligatoire.')
       if(lot.status==='Vendu'||lot.freeze||lot.usageType!=='Commercialisable'||(lot.clientId&&!same(lot.clientId,d.buyer)))
         error('Lot indisponible pour cet acquéreur.')
+      const project=ctx.state.developments?.find(p=>same(p.id,lot.developmentId))
+      globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(offers.some(c=>c.details.decision==='Acceptée')) error('Une offre a déjà été acceptée sur ce lot.')
       globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','optionExtension','saleConflict','ownerDispute','optionReconciliation'].includes(c.caseType)),ctx.today).forEach(error)
     }
@@ -210,6 +303,7 @@
     const sent=list(d.sent),received=list(d.received)
     if(!sent.length||sent.length!==new Set(sent).size) error('Bordereau vide ou pièces en double.')
     if(d.date>ctx.today||d.ack<d.date||d.ack>ctx.today||received.length&&!d.ack) error('Dates de transmission ou de réception incohérentes.')
+    if(received.length!==new Set(received).size) error('Pièce reçue en double.')
     if(received.some(item=>!sent.includes(item))) error('Pièce reçue hors bordereau.')
     return {'Office':d.office+' · '+d.contact,'Bordereau':sent.join(', '),
       'À obtenir':sent.filter(item=>!received.includes(item)).join(', ')||'Aucune pièce'}
@@ -249,9 +343,19 @@
     if(d.signature<d.date||d.date>ctx.today||d.act&&d.signature>ctx.today) error('Chronologie de signature invalide.')
     if(d.authority && d.authority<d.signature) error('Procuration expirée à la signature.')
     if(d.buyer!==d.promisedBuyer||ctx.record.clientId&&!same(ctx.record.clientId,d.buyer)) error('Acquéreur différent de la promesse ou du lot.')
+    if(d.act){
+      globalThis.logisOptionLock({...ctx.record,clientId:d.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
+      const prior=approvedFor(ctx,'deedClosing').filter(c=>c.details.act)
+      if(prior.some(({details:x})=>key(x.act)!==key(d.act)||x.buyer!==d.buyer||x.signature!==d.signature||
+        key(x.promise)!==key(d.promise)||x.date!==d.date||x.transfer&&key(x.transfer)!==key(d.transfer)))
+        error('Acte, mutation ou promesse incompatibles avec la signature déjà visée.')
+      if(prior.some(c=>c.details.close==='Oui'))error('La transaction est déjà clôturée.')
+    }
     if(d.transfer&&!d.act) error('Acte signé requis avant la mutation.')
     const open=(ctx.state.caseFiles||[]).filter(c=>c.caseType==='saleCondition'&&same(c.linkedId,ctx.record.id)
       &&c.stage!=='archived'&&key(c.details.promise)===key(d.promise)&&(c.stage!=='approved'||c.details.result!=='Levée'))
+    const outstanding=approvedFor(ctx,'notaryDelivery').flatMap(c=>list(c.details.sent).filter(item=>!list(c.details.received).includes(item)))
+    if(d.close==='Oui'&&outstanding.length)error('Bordereau incomplet. Pièces attendues par l’office : '+outstanding.join(', '))
     if(d.close==='Oui'&&(!d.transfer||d.pending||open.length)) error('Mutation ou formalités obligatoires encore en attente.')
     return {'Situation':d.transfer?'Mutation confirmée':d.act?'Acte signé, mutation à confirmer':'Signature prévue','Conditions ouvertes':open.length}
   })
@@ -275,7 +379,7 @@
     date.setUTCMonth(date.getUTCMonth()+offset+1)
     date.setUTCDate(0)
     if(!endMonth) date.setUTCDate(Math.min(date.getUTCDate(),anchor))
-    return date.toISOString().slice(0,10)
+    return date.toISOString().split('T')[0]
   }
   function calendar(d,error) {
     if(!d.count||d.count>360) {error('Choisissez de 1 à 360 termes.');return []}
@@ -289,7 +393,7 @@
       return dates
     }
     const dates=Array.from({length:d.count},(_,i)=>nextDate(d.first,i*(d.period==='Trimestriel'?3:1),d.monthEnd==='Oui'))
-    if(dates.at(-1).length!==10) error('Échéancier hors plage.')
+    if(dates.at(-1).length!==10){error('Échéancier hors plage.');return []}
     return dates
   }
 
@@ -344,7 +448,7 @@
     ['amount','Imputation sur le lot principal (FCFA)','number'],
     ['split','Autres lots sous la forme n°:montant, n°:montant','text',true]
   ],(d,ctx,error)=>{
-    if(approved(ctx,'saleAllocation').some(c=>key(c.details.payment)===key(d.payment))) error('Ce reçu est déjà ventilé.')
+    if(historical(ctx,'saleAllocation').some(c=>key(c.details.payment)===key(d.payment))) error('Ce reçu est déjà ventilé.')
     const rows=new Map([[ctx.record.id,{lot:ctx.record,amount:d.amount}]])
     for(const text of list(d.split)) {
       const pair=/^([1-9]\d*)\s*:\s*([1-9]\d*)$/.exec(text)
@@ -360,6 +464,7 @@
       total+=amount
       labels.push(lot.number+' · '+money(amount))
     }
+    if(!Number.isSafeInteger(total))error('Somme des imputations hors plage.')
     if(total>d.received) error('Les imputations dépassent le montant du reçu.')
     return {'Ventilation':labels.join(' | '),'Total imputé':money(total),'Crédit non affecté':money(Math.max(0,d.received-total))}
   })
@@ -422,6 +527,10 @@
     if(!live(opt,ctx.today,ctx.state.caseFiles)||ctx.record.status==='Vendu') error('Engagement inactif ou vente déjà conclue.')
     if(d.operation==='Substitution') {
       const lock=approved(ctx,'salesOption').find(c=>includesLot(c,d.target)&&live(c,ctx.today,ctx.state.caseFiles)&&c.details.buyer===original.buyer)
+      const target=ctx.state.lots?.find(l=>same(l.id,d.target))
+      if(!target||target.freeze||target.status==='Vendu'||target.usageType!=='Commercialisable'||target.clientId&&!same(target.clientId,original.buyer))
+        error('Lot cible indisponible.')
+      if(target)globalThis.logisOptionLock({...target,clientId:original.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
       if(!lock||includesLot(opt,d.target)) error('Un autre lot doit déjà être verrouillé au nom du client.')
     } else if(d.operation==='Bénéficiaire') {
       if(d.newBuyer===original.buyer||!ctx.state.contacts.some(c=>same(c.id,d.newBuyer))) error('Nouveau bénéficiaire invalide.')
@@ -460,10 +569,14 @@
     const plans=approvedFor(ctx,'salePlan')
     const initial=plans.find(c=>c.id===d.initial)?.details,target=plans.find(c=>c.id===d.target)?.details
     if(!initial||!target||initial===target) return error('Choisissez deux plans distincts et visés sur le même lot.')
-    const others=approvedFor(ctx,'planAmendment')
+    const others=historyFor(ctx,'planAmendment')
     if(others.some(c=>[d.target,d.initial].includes(c.details.initial)||c.details.target===d.target))
       error('Un plan a déjà été remplacé ou la cible est déjà utilisée.')
+    if(initial.compare&&!others.some(c=>c.details.target===d.initial))error('Le plan initial est une proposition non activée.')
+    if(target.compare&&key(target.compare)!==key(initial.reference))error('La proposition a été préparée pour un autre plan.')
     if(['price','deposit','paid'].some(k=>initial[k]!==target[k])) error('Le prix, l’acompte et les paiements doivent être conservés.')
+    if(historyFor(ctx,'saleDiscount').some(c=>c.details.plan===d.target))
+      error('Le plan proposé comporte déjà une remise. Utilisez un échéancier vierge de remises.')
     const original=paidTerms(initial,error),replacement=paidTerms(target,error)
     const fixed=original.filter(t=>t.applied>0||t.date<=ctx.today)
     if(fixed.some((t,i)=>t.date!==replacement[i]?.date||t.amount!==replacement[i]?.amount)||
@@ -473,13 +586,71 @@
       'Calendrier proposé':replacement.map(t=>t.date+' · '+money(t.amount)).join(' | ')}
   })
 
+  function discountTotal(ctx,planId){
+    const ids=new Set([planId])
+    const amendments=historyFor(ctx,'planAmendment')
+    let id=planId
+    while(id){
+      const previous=amendments.find(c=>c.details.target===id)?.details.initial
+      if(!previous||ids.has(previous))break
+      ids.add(previous)
+      id=previous
+    }
+    return historyFor(ctx,'saleDiscount').filter(c=>ids.has(c.details.plan)).reduce((n,c)=>n+c.details.amount,0)
+  }
+
+  // Projection à la date de consultation, sans additionner deux fois le principal
+  // déclaré au plan et les reçus saisis indépendamment dans les ventilations.
+  function planStatus(plan,state,today){
+    if(plan?.caseType!=='salePlan'||plan.stage!=='approved')return null
+    const ctx={state,record:{id:plan.linkedId}}
+    const amendments=historyFor(ctx,'planAmendment')
+    if(amendments.some(c=>c.details.initial===plan.id))return null
+    if(plan.details.compare&&!amendments.some(c=>c.details.target===plan.id))return null
+    const reduction=discountTotal(ctx,plan.id)
+    const payments=paidTerms(plan.details,()=>{})
+    let remaining=reduction
+    for(const t of payments){
+      t.discount=Math.min(remaining,t.amount-t.applied)
+      remaining-=t.discount
+      t.open=t.amount-t.applied-t.discount
+    }
+    const open=payments.filter(t=>t.open>0)
+    const outstanding=open.reduce((n,t)=>n+t.open,0)
+    const due=open.filter(t=>t.date<=today).reduce((n,t)=>n+t.open,0)
+    return {payments,reduction,outstanding,due,delay:due?days(open[0].date,today):0,
+      next:plan.details.freezeUntil>=today?null:open[0]?.date||null,
+      credit:Math.max(0,plan.details.paid-(plan.details.price-plan.details.deposit))}
+  }
+
+  function buyerStatement(buyerId,state){
+    const entries=historical({state},'saleAllocation').filter(c=>same(c.details.buyer,buyerId))
+      .sort((a,b)=>a.id-b.id)
+    const lines=[]
+    let credit=0,received=0
+    for(const c of entries){
+      const d=c.details
+      const splits=list(d.split).map(p=>p.split(':').map(Number))
+      const rows=[[c.linkedId,d.amount],...splits]
+      const unassigned=d.received-rows.reduce((s,[,value])=>s+value,0)
+      for(const [lotId,value] of rows)lines.push({payment:d.payment,lotId,value})
+      if(unassigned)lines.push({payment:d.payment,lotId:null,value:unassigned})
+      received+=d.received
+      credit+=unassigned
+    }
+    if(!Number.isSafeInteger(received))throw Error('Cumul des reçus hors plage.')
+    return {lines,received,credit,allocated:received-credit}
+  }
+  Object.assign(globalThis.prospectSales,{planStatus,buyerStatement,expiry})
+
   define(18,'saleDiscount','Écriture de contrôle d’une remise sur solde','lots',[
     reference,['plan','N° du plan visé','number'],['amount','Remise (FCFA)','number'],['reason','Motif de la remise','text']
   ],(d,ctx,error)=>{
     const plan=approvedFor(ctx,'salePlan').find(c=>same(c.id,d.plan))?.details
     if(!plan)return error('Plan visé introuvable sur ce lot.')
-    if(approvedFor(ctx,'planAmendment').some(c=>c.details.initial===d.plan))error('Ce plan est remplacé par un avenant.')
-    const previous=approvedFor(ctx,'saleDiscount').filter(c=>c.details.plan===d.plan).reduce((n,c)=>n+c.details.amount,0)
+    if(historyFor(ctx,'planAmendment').some(c=>c.details.initial===d.plan))error('Ce plan est remplacé par un avenant.')
+    if(plan.compare&&!historyFor(ctx,'planAmendment').some(c=>c.details.target===d.plan))error('Proposition non activée par avenant.')
+    const previous=discountTotal(ctx,d.plan)
     const balance=plan.price-plan.deposit-plan.paid-previous
     if(!d.amount||d.amount>balance) error('Remise nulle ou supérieure au solde restant.')
     return {'Remises déjà visées':money(previous),'Réduction distincte':money(d.amount),'Solde théorique':money(balance-d.amount)}

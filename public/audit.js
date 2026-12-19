@@ -1,13 +1,13 @@
 ;(() => {
   const kinds = {
-    scanner_scans:'Pièce numérisée',caseFiles:'Contrôle métier',conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
+    client_links:'Partage privé',scanner_scans:'Pièce numérisée',caseFiles:'Contrôle métier',conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
     mandates:'Mandat', payments:'Paiement', expenses:'Dépense', tickets:'Maintenance', cashboxes:'Caisse', recoveries:'Recouvrement', prospects:'Prospect CRM',
     rgpd_policy:'Politique RGPD', rgpd_consents:'Consentement RGPD',
     developments:'Lotissement', lots:'Lot',
     visits:'Visite', inspections:'État des lieux', quotes:'Devis', deposits:'Dépôt de garantie',
     settlements:'Décompte', returns:'Règlement de sortie'
   }
-  const actions = {read:'Consultation',create:'Création',update:'Modification',delete:'Suppression'}
+  const actions = {export:'Export demandé',denied:'Accès refusé',read:'Consultation',create:'Création',update:'Modification',delete:'Suppression'}
   const icons = {create:'plus',update:'edit',delete:'trash'}
   const pageSize = 20
   const fold = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()

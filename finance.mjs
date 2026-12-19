@@ -10,6 +10,11 @@ export const financeSchema = Object.freeze({
 export function validateFinance(kind, row, { get, list, check, actor }) {
   check(Number.isSafeInteger(row.paymentId) && row.paymentId > 0, 'Sélectionnez un reçu.')
   const p = get('payments', row.paymentId)
+  if(p.method==='Chèque'){
+    const rejected=list('caseFiles').some(c=>c.caseType==='checkDeposit'&&c.linkedId===p.id&&
+      (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))&&c.details.result==='Rejeté')
+    check(!rejected,'Chèque rejeté. Rapprochement et reversement bloqués.',409)
+  }
   check(row.date >= p.date && row.date <= new Date().toISOString().slice(0,10),
     'La date doit être comprise entre le paiement et aujourd’hui.')
   check(Number.isSafeInteger(row.amount) && row.amount > 0, 'Montant positif en francs CFA requis.')
@@ -41,4 +46,29 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   row.previous = existing.filter(r=>r.paymentId===p.id).reduce((sum,r)=>sum+r.amount,0)
   row.balance = row.net - row.previous - row.amount
   check(row.balance>=0,'Le montant dépasse le net disponible après commission et reversements précédents.',409)
+}
+
+// LOGIS_ARCHIVE_PUBLIC_KEYS = {"1":{"Wave":{"Collecte-A":"clé publique PEM Ed25519"}}}
+// Chaque agence et chaque compte ont une entrée explicite. Ne jamais charger
+// une clé jointe au CSV. Signature Base64 sur les octets UTF-8 du JSON ci-dessous.
+import {createPublicKey, verify} from 'node:crypto'
+export function archiveMessage(d,receipt,agencyId) {
+  return Buffer.from(JSON.stringify(['LOGIS-ARCHIVE-V1',String(agencyId),d.operator,d.wallet,
+    d.event,receipt,d.date,d.gross,d.fees,d.proof,d.expires||'']))
+}
+
+export function verifyOperatorArchive(d,receipt,agencyId) {
+  const config=process.env.LOGIS_ARCHIVE_PUBLIC_KEYS
+  if(!config&&!d.signature)return 'unsigned'
+  try{
+    const agencies=JSON.parse(config)
+    const account=agencies[String(agencyId)]?.[d.operator]
+    if(!account||!Object.hasOwn(account,d.wallet)||!d.signature)return 'untrusted'
+    const pem=account[d.wallet]
+    if(typeof pem!=='string'||!pem.startsWith('-----BEGIN PUBLIC KEY-----'))return 'untrusted'
+    const key=createPublicKey(pem)
+    const signature=Buffer.from(d.signature,'base64')
+    if(key.asymmetricKeyType!=='ed25519'||signature.length!==64||signature.toString('base64')!==d.signature)return 'invalid'
+    return verify(null,archiveMessage(d,receipt,agencyId),key,signature)?'verified':'invalid'
+  }catch{return 'untrusted'}
 }

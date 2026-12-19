@@ -101,10 +101,12 @@
         const inactive=d.closed && d.closed<=ctx.today
         const expired=d.expires && d.expires<ctx.today
         return result({
+          'Navigation':d.unit==='Siège'&&d.activity==='Transaction'&&!inactive?'Après visa, accueil commercial et navigation sans gestion locative.':'Aucun masquage supplémentaire.',
           'Situation':inactive?'Établissement fermé':expired?'Agrément expiré':d.activity,
           'Série':key(d.prefix)+'-'+ctx.today.slice(0,4)+'-…',
           'Contrôle':d.checked+' · '+d.controller+' · '+d.source
         },
+        d.unit==='Siège'&&!inactive&&records.some(f=>f.unit==='Siège'&&(!f.closed||f.closed>ctx.today)) && 'Archivez la déclaration active du siège avant de la remplacer.',
         d.checked>ctx.today && 'La date du contrôle ne peut pas être future.',
         !/^[A-Z0-9][A-Z0-9-]{0,15}$/.test(key(d.prefix)) && 'Préfixe attendu sur 1 à 16 caractères, lettres, chiffres et tirets.',
         distinct.some(f=>key(f.prefix)===key(d.prefix)) && 'Cette série est déjà attribuée à un autre établissement.',
@@ -202,7 +204,7 @@
     {
       id:'originalLoan', module:24, title:'Registre de prêt des originaux', link:'contacts',
       fields:[
-        ['reference','Référence interne de l’original','text'],['holder','Emprunteur','text'],
+        ['reference','Référence interne de l’original','text'],['holder','Emprunteur','text'],['locker','Casier · auteur uniquement','text',true],
         ['out','Date de sortie','date'],['due','Retour attendu','date'],['returned','Retour constaté','date',true]
       ],
       evaluate(d,ctx) {

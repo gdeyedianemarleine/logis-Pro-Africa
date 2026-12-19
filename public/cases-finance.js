@@ -12,6 +12,9 @@
   const optional = (k,label) => [k,label,'number',true]
   const yesNo = ['Non','Oui']
   const term = ['term','Mois du loyer (choisir une date du mois)','date']
+  function rejectedChecks(ctx,date){
+    return new Set(validated(ctx,'checkDeposit').filter(c=>c.details.result==='Rejeté'&&c.details.date<=date).map(c=>c.linkedId))
+  }
   function debt(ctx,d){
     const lease=ctx.record, month=d.term.slice(0,7)
     const errors=[]
@@ -22,16 +25,68 @@
     const days=Math.floor((Date.parse(d.date)-Date.parse(start))/86400000)
     const proofs=confirmations(ctx.state,d.date)
     const receipts=(ctx.state.payments||[]).filter(p=>p.leaseId===lease.id&&p.month===month&&p.date<=d.date)
-    const paid=receipts.filter(p=>matched(p,proofs.get(p.id)))
+    const rejected=rejectedChecks(ctx,d.date)
+    const refused=receipts.filter(p=>p.method==='Chèque'&&rejected.has(p.id))
+    const paid=receipts.filter(p=>!rejected.has(p.id)&&matched(p,proofs.get(p.id)))
     const balance=Math.max(0,lease.rent-sum(paid))
     const age=!balance?'Soldé':days<=0?'Sans retard':days<=30?'1 à 30 jours':days<=60?'31 à 60 jours':days<=90?'61 à 90 jours':'Plus de 90 jours'
-    const metrics={'Échéance':start,'Ancienneté':age,'Reste dû':fcfa(balance),'Dont en attente de rapprochement':fcfa(sum(receipts)-sum(paid))}
+    const metrics={'Échéance':start,'Ancienneté':age,'Reste dû':fcfa(balance),'Chèques rejetés':fcfa(sum(refused)),'Dont en attente de rapprochement':fcfa(sum(receipts)-sum(paid)-sum(refused))}
     return {errors,metrics,balance,paid,proofs}
   }
   const validated = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.caseType===type&&
     (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))
   const periodClosed = (ctx,day) => approved(ctx,'monthLock').some(c=>c.details.date.slice(0,7)===day.slice(0,7))
+  // Les archives sont rapprochées d’un reçu existant. Aucune ligne ne peut
+  // ouvrir un paiement, prolonger une option ou produire une écriture.
+  const operators=['Wave','Orange Money','MTN Money','Moov Money','Paystack']
+  const operatorRef=d=>[d.operator,d.wallet,d.event].map(fold).join('/')
+  const header='operateur;compte;transaction;recu;date;brut;frais;preuve;expiration'
+  function parseArchive(text){
+    const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(l=>l.trim())
+    const columns=lines.shift()?.trim().toLowerCase()
+    const signed=columns===header+';signature'
+    if((!signed&&columns!==header)||!lines.length)throw Error('En-tête ou contenu du relevé invalide.')
+    return lines.map((line,i)=>{
+      const cells=line.split(';').map(v=>v.trim())
+      const [operator,wallet,event,receipt,date,gross,fees,proof,expires,signature]=cells
+      if(cells.length!==(signed?10:9)||(signed&&!signature)||!receipt||!/^\d+$/.test(gross)||!/^\d+$/.test(fees)||cells.some(s=>s.length>160))
+        throw Error('Ligne '+(i+2)+' invalide. Vérifiez les colonnes et les montants entiers.')
+      return {receipt,details:{operator,wallet,event,date,gross:Number(gross),fees:Number(fees),proof,expires:expires||undefined,signature}}
+    })
+  }
+  globalThis.logisOperatorArchive={operators,header,parseArchive,operatorRef}
   const controls=[
+    {
+      id:'operatorArchive',module:21,title:'Retour opérateur historique · contrôle sans encaissement',link:'payments',
+      fields:[['operator','Opérateur historique',operators],['wallet','Alias du compte de collecte','text'],['event','Identifiant de transaction','text'],
+        ['date','Date du retour opérateur','date'],['gross','Brut client (FCFA)','number'],['fees','Frais opérateur (FCFA)','number'],
+        ['proof','Référence du justificatif opérateur','text'],['expires','Expiration de l’option','date',true],
+        ['signature','Signature Ed25519 de la ligne (Base64)','text',true]],
+      evaluate(d,ctx){
+        const errors=[],p=ctx.record
+        if(d.operator!==p.method||!operators.includes(d.operator))errors.push('Choisissez le reçu historique du même opérateur.')
+        if([d.wallet,d.event].some(v=>!v.trim()||v.normalize('NFKC').includes('/')))errors.push('Alias et transaction requis sans barre oblique.')
+        if(!d.gross||d.fees>d.gross||d.date>ctx.today||d.date<p.date)errors.push('Date ou montants du retour incohérents.')
+        if(!d.proof?.trim())errors.push('Pièce opérateur requise.')
+        const origin=ctx.verifyOperatorArchive?.(d,p.receipt)??(d.signature?'pending':'unsigned')
+        if(origin==='untrusted')errors.push('Signature ou clé publique de confiance absente pour ce compte opérateur.')
+        if(origin==='invalid')errors.push('Signature opérateur invalide. Relevé refusé.')
+        const provenance={verified:'Signature Ed25519 vérifiée',pending:'Signature à contrôler sur le serveur',
+          unsigned:'Non authentifiée · contrôle documentaire',invalid:'Signature invalide',untrusted:'Origine non vérifiée'}[origin]
+        const duplicate=(ctx.state.caseFiles||[]).find(c=>(ctx.id==null||c.id!==ctx.id)&&c.caseType==='operatorArchive'&&
+          (['review','approved'].includes(c.stage)||c.approvedBy)&&
+          (operatorRef(c.details)===operatorRef(d)||c.linkedId===p.id))
+        const initial=duplicate&&(ctx.state.payments||[]).find(r=>r.id===duplicate.linkedId)
+        if(duplicate)errors.push('Retour déjà documenté sur le reçu '+(initial?.receipt||duplicate.linkedId)+'.')
+        const delta=d.gross-p.amount
+        if(delta&&ctx.stage==='approved')errors.push('Écart de montant à résoudre manuellement.')
+        const late=d.expires&&d.date>d.expires
+        return {errors,metrics:{'Référence de collecte':operatorRef(d),'Reçu initial':initial?.receipt||p.receipt,
+          'Brut client':fcfa(d.gross),'Frais':fcfa(d.fees),'Net crédité déclaré':fcfa(d.gross-d.fees),'Écart brut':fcfa(delta),
+          'Provenance':provenance,'Vérification':delta?'Rapprochement manuel':'Contrôle documentaire uniquement',
+          'Option':late?'Retour tardif, option non réactivée':'Sans modification'}}
+      }
+    },
     {
       id:'cashCount',module:21,title:'Billetage et écart de clôture',link:'agency',
       fields:[['desk','Guichet','text'],date,['expected','Solde théorique (FCFA)','number'],
@@ -65,9 +120,10 @@
         if(p.method!=='Chèque')errors.push('Sélectionnez un reçu par chèque.')
         if(d.date<p.date||d.date>ctx.today)errors.push('Contrôlez la date de remise du chèque.')
         if(d.result!=='En attente'&&!d.bankProof)errors.push('Référence du retour bancaire requise.')
-        const confirmed=matched(p,confirmations(ctx.state,ctx.today).get(p.id))
+        if(rejectedChecks(ctx,ctx.today).has(p.id))errors.push('Chèque déjà rejeté. Enregistrez séparément une nouvelle remise.')
+        const confirmed=matched(p,confirmations(ctx.state,d.date).get(p.id))
         const status=d.result==='Rejeté'?(confirmed?'Revoir la contrepassation':'Créance à vérifier'):d.result==='Crédité'&&confirmed?'Rapproché':'En attente de rapprochement'
-        return {errors,metrics:{'Situation du chèque':status,'Montant en jeu':fcfa(p.amount)}}
+        return {errors,metrics:{'Situation du chèque':status,'Montant en jeu':fcfa(p.amount),'Créance à rouvrir après visa':fcfa(confirmed&&d.result==='Rejeté'?p.amount:0)}}
       }
     },
     {
@@ -118,7 +174,8 @@
         if(owner.role!=='Propriétaire')errors.push('Sélectionnez un propriétaire.')
         if(d.start>d.date||d.date>ctx.today)errors.push('Période du relevé invalide.')
         const proofs=confirmations(ctx.state,d.date)
-        const receipts=(ctx.state.payments||[]).filter(p=>p.snapshot?.owner?.id===owner.id&&matched(p,proofs.get(p.id))&&proofs.get(p.id).date>=d.start)
+        const rejected=rejectedChecks(ctx,d.date)
+        const receipts=(ctx.state.payments||[]).filter(p=>p.snapshot?.owner?.id===owner.id&&!rejected.has(p.id)&&matched(p,proofs.get(p.id))&&proofs.get(p.id).date>=d.start)
         const payouts=(ctx.state.payouts||[]).filter(p=>p.ownerId===owner.id&&p.date>=d.start&&p.date<=d.date)
         const amounts=sum(receipts),paid=sum(payouts)
         let fees=0
@@ -141,10 +198,11 @@
           const k=prop?'Bien nº '+prop.id+' · '+prop.name:'Bien à identifier'
           buildings.set(k,(buildings.get(k)||0)+p.amount)
         }
-        return {errors,metrics:{'Auxiliaire mandant':'Mandant nº '+owner.id,
+        return {errors,metrics:{'Auxiliaire mandant':'Mandant nº '+owner.id,'Période':d.start+' – '+d.date,
+          'Solde libre initial':fcfa(d.opening),'Exclusions':fcfa(excluded),'Réserves constituées':fcfa(reserve),'Reprises':fcfa(release),
           ...Object.fromEntries([...buildings].map(([k,v])=>[k,fcfa(v)])),'Encaissements rapprochés':fcfa(amounts),'Fonds admissibles':fcfa(amounts-excluded),'Honoraires agence':fcfa(fees),
           'Dépenses retenues':fcfa(expense),'Réserve au crédit du mandant':fcfa(held+reserve-release),'Déjà reversé':fcfa(paid),
-          'Disponible':fcfa(available),'Après projet de reversement':fcfa(available-d.requested)}}
+          'Variation du solde libre':fcfa(available-d.opening),'Disponible':fcfa(available),'Après projet de reversement':fcfa(available-d.requested)}}
       }
     },
     {
@@ -314,9 +372,16 @@
     {
       id:'legalCounsel',module:23,title:'Mandat du conseil et décision',link:'leases',
       fields:[reference,['counsel','Conseil externe','text'],['mandate','Référence du mandat limité au dossier','text'],
-        ['scope','Portée de la décision','text'],['authority','Référence de l’habilitation du rédacteur','text']],
+        ['scope','Portée de la décision','text',true],['authority','Référence de l’habilitation du rédacteur','text',true]],
       evaluate(d,ctx){
-        return {errors:[],metrics:{'Périmètre':'Bail nº '+ctx.record.id+' · dossier '+d.reference,'Accès externe':'Aucun accès créé','Décision':d.scope}}
+        const errors=[]
+        if(validated(ctx,'legalCounsel').some(c=>fold(c.details.mandate)===fold(d.mandate)&&
+          (c.linkedId!==ctx.record.id||fold(c.details.reference)!==fold(d.reference)||fold(c.details.counsel)!==fold(d.counsel))))
+          errors.push('Mandat déjà réservé à un autre dossier ou conseil.')
+        if(d.scope&&!d.authority)errors.push('Référence de l’habilitation obligatoire pour consigner une décision.')
+        if(d.authority&&!d.scope)errors.push('Précisez la portée de la décision.')
+        return {errors,metrics:{'Périmètre':'Bail nº '+ctx.record.id+' · dossier '+d.reference,'Accès externe':'Aucun accès créé',
+          'Décision':d.scope||'Aucune décision consignée','Habilitation déclarée':d.authority||'Sans objet'}}
       }
     },
     {

@@ -216,3 +216,12 @@ test('EX490 · les deux versions sont conservées avec la proposition de fusion'
   invalid(run('conflictReview',d))
   assert.deepEqual(valid(run('conflictReview',{...d,merged:'Sud-Est'})),{Locale:'Est',Distante:'Sud','Valeur proposée':'Sud-Est'})
 })
+
+test('EX001 · une seule déclaration active au siège',()=>{
+  const d={unit:'Siège',activity:'Transaction',entity:'Abidjan',license:'ABC',prefix:'AB',checked:today}
+  assert.match(valid(run('branchLicense',d)).Navigation,/accueil commercial/)
+  const ctx={state:{caseFiles:[file('branchLicense',d)]}}
+  invalid(run('branchLicense',{...d,activity:'Gestion locative'},ctx))
+  ctx.state.caseFiles[0].stage='archived'
+  valid(run('branchLicense',{...d,activity:'Gestion locative'},ctx))
+})

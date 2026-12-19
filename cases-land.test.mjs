@@ -1,3 +1,5 @@
+import {runInNewContext} from 'node:vm'
+import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 globalThis.logisCases=[]
@@ -190,4 +192,83 @@ test('EX443 · rattacher le segment à un relevé visé du même terrain, y comp
   assert.deepEqual(run('landDispute',d,ctx).errors,[])
   assert.match(run('landDispute',{...d,to:'C'},ctx).errors[0],/côté/)
   assert.match(run('landDispute',{...d,survey:29},ctx).errors[0],/introuvable/)
+})
+
+test('EX183 et EX189–193, EX200 · enquête rurale et bordereau sans pièces urbaines',()=>{
+  const caseFiles=[]
+  const ctx={record:{...project,regime:'Rural'},state:{caseFiles}}
+  const add=(caseType,details)=>caseFiles.push({caseType,details,linkedId:7,stage:'approved',id:caseFiles.length+1})
+  const claim={parcel:'P1',claimant:'Awa',right:'Usage',proof:'A1',filed:today}
+  add('ruralClaim',claim)
+  const second={...claim,claimant:'Adama',right:'Propriété',proof:'A2'}
+  const result=run('ruralClaim',second,ctx)
+  assert.deepEqual(result.errors,[])
+  assert.match(result.metrics['Déclarations sans arbitrage'],/Awa.*Adama/)
+  add('ruralClaim',second)
+  const request={parcel:'P1',request:'R1',filed:'2026-01-01',plannedStart:'2026-01-05',plannedEnd:'2026-01-08'}
+  const inquiry={request:'R1',visit:'2026-01-02',actors:'Awa : exploitante; Adama : riverain',neighbors:'Adama : présent; Eve : absENT',report:'PV1',version:1,signed:'Non'}
+  const check=(patch={},stage='approved')=>run('ruralInquiry',{...inquiry,...patch},{...ctx,stage})
+  assert.match(check().errors[0],/demande/)
+  assert.deepEqual(run('ruralRequest',request,ctx).errors,[])
+  add('ruralRequest',request)
+  assert.match(check().errors[0],/provisoire/)
+  assert.match(check({},'review').metrics.Publicité,/Prévue du 2026-01-05/)
+  assert.equal(check({actors:'Awa',neighbors:'Eve',signed:'Oui'}).errors.length,2)
+  assert.ok(check({result:'OK',signed:'Oui'}).errors.length)
+  const signed={signed:'Oui',start:'2026-01-04',end:today,result:'OK'}
+  assert.deepEqual(check(signed).errors,[])
+  assert.equal(check(signed).metrics.Publicité,'2026-01-04 au '+today)
+  add('ruralInquiry',{...inquiry,...signed})
+  add('urbanDeed',{report:'SECRET'})
+  add('ruralClaim',{...claim,parcel:'P2',proof:'SECRET'})
+  const packet=run('ruralPacket',{request:'R1',recipient:'Service rural'},ctx)
+  assert.deepEqual(packet.errors,[])
+  assert.equal(packet.metrics.Déclarations,'A1, A2')
+  assert.doesNotMatch(JSON.stringify(packet.metrics),/SECRET/)
+})
+
+test('EX142 et EX160 · localisation, conservation des deux toponymes et statut sur la fiche',()=>{
+  const details={regime:'Inconnu',commune:'Dabou',village:'Nouveau village',formerName:'Ancien village',
+    title:'Non vérifié',cadastre:'004',source:'A1',seller:'Awa',occupation:'À vérifier'}
+  const {metrics}=run('landOrigin',details,{stage:'draft'})
+  assert.equal(metrics.Commune,'Dabou')
+  assert.equal(metrics.Village,'Nouveau village')
+  assert.equal(metrics['Ancien toponyme'],'Ancien village')
+  assert.equal(metrics.Reconnaissance,'Sans visa interne')
+  assert.equal(metrics['Données non vérifiées'],'Régime foncier · Titre · Occupation')
+})
+test('EX180 · contrôle urbain présentant séparément les copies, constats et réserves',()=>{
+  const details={created:today,approval:'A1',perimeter:'P',block:'A',blocks:'A;B',queryDate:today,query:'Q',
+    result:'Divergence',adu:'R2',beneficiary:'B',applicant:'B',lot:'002'}
+  const {metrics}=run('urbanCheck',details)
+  assert.equal(metrics['Copies référencées'],'Approbation A1 · ADU R2')
+  assert.match(metrics.Constats,/Îlot A .*Divergence/)
+  assert.match(metrics.Réserves,/ne confirme pas/)
+  assert.match(run('urbanCheck',{...details,result:'Correspondance'}).metrics.Réserves,/Aucune anomalie/)
+})
+test('EX257 · validité de la grille au premier jour et prix ferme de la réservation',()=>{
+  const d={block:'A',frontage:'Simple',width:6,minimum:5,use:'Mixte',requested:'Commercial',
+    technical:'Prêt',allocation:'Offre publique',start:today,rate:19000,rateFrom:today,rateTo:today}
+  assert.deepEqual(run('lotEligibility',d).errors,[])
+  assert.match(run('lotEligibility',{...d,rateTo:'2026-01-09'}).errors[0],/grille/)
+  const result=run('lotEligibility',d,{record:{...lot,status:'Réservé'}})
+  assert.match(result.errors[0],/prix convenu/)
+  assert.equal(amount(result.metrics['Prix de la fiche inchangé']),5000000)
+  assert.equal(amount(result.metrics['Prix estimé']),9500000)
+})
+test('EX143 · le filtre de l’écran des dossiers retrouve le village par les deux noms',()=>{
+  const nodes={}
+  const root={querySelector:key=>nodes[key]??={value:''}}
+  const row={id:87,caseType:'landOrigin',stage:'draft',linkedId:7,details:{village:'Anouman',formerName:'Kouadiokro'}}
+  const window={}
+  runInNewContext(readFileSync(new URL('./public/cases-ui.js',import.meta.url),'utf8'),{
+    state:{developments:[{...project,name:'Programme Sud'}],caseFiles:[row]},window,el:()=>root,
+    canWrite:()=>false,canExport:()=>false,esc:String,caseTools:{find:id=>controls.get(id)},logisCases
+  })
+  window.renderCaseFiles()
+  for(const name of ['ANouman','kouadiokro','inconnu']){
+    nodes.input.value=name
+    nodes.input.oninput()
+    assert.equal(nodes['[data-list]'].innerHTML.includes('data-id="87"'),name!=='inconnu')
+  }
 })

@@ -237,3 +237,92 @@ test('EX119 · rattachement du colocataire à la bonne période',()=>{
  assert.equal(who(d.asOf),'A')
  assert.equal(who(d.effective),'B')
 })
+
+test('EX107 · projection stricte sans identité, justificatif, décision ou texte libre',()=>{
+ const details={company:'Oui',wanted:'2026-10-01',candidate:1,occupant:2,decision:'En étude',reason:'CONFIDENTIEL',salary:800000,proof:'secret'}
+ const application=file(12,'tenantApplication',details)
+ assert.deepEqual(logisTenantSummary(application),{'Entrée souhaitée':'01/10/2026','Type de bail':'Entreprise','Occupation':'Occupant distinct du preneur'})
+ for(const patch of [{decision:'Refusée'},{wanted:'2026-02-31'},{wanted:'2026-02-01 SECRET'},{company:'SECRET'},{occupant:1},{occupant:null}]){
+   assert.equal(logisTenantSummary({...application,details:{...details,...patch}}),null)
+ }
+ for(const patch of [{stage:'review'},{caseType:'tenantIncome'},{details:null}])assert.equal(logisTenantSummary({...application,...patch}),null)
+})
+
+test('EX113, EX117–118 · réservation sur dates distinctes, expiration et fermeture après admission',()=>{
+ const d={company:'Non',candidate:1,wanted:'2026-10-02',decision:'Admise',holdUntil:'2026-04-01'}
+ const saved=file(10,'tenantApplication',d)
+ const next={...d,candidate:2,wanted:'2026-10-05',holdUntil:'2026-04-04'}
+ invalid(run('tenantApplication',next,context(saved)))
+ valid(run('tenantApplication',next,{...context(saved),today:'2026-04-02'}))
+ invalid(run('tenantDraft',{application:10},{...context(saved),today:'2026-04-02'}))
+ const closure=file(14,'chargeClosure',{start:'2026-10-01',end:'2026-10-03'})
+ invalid(run('tenantApplication',d,context(closure)))
+ invalid(run('tenantDraft',{application:10},context(saved,closure)))
+ valid(run('tenantApplication',next,context(closure)))
+})
+test('EX050, EX089–091, EX109–111 · héritier, déblocage prématuré et périodes du garant',()=>{
+ invalid(run('ownerDelegation',{chain:'1>2',authority:'Louer',requested:'Louer',proof:'P',death:'Oui',review:'S',heirs:'1,3'}))
+ const bank={status:'Déblocage confirmé',bank:'B',expiry:'2026-06-01',expertise:'Manquante',funding:'R'}
+ invalid(run('buyerLoan',bank))
+ invalid(run('buyerLoan',{...bank,status:'Accord de principe'}))
+ valid(run('buyerLoan',{...bank,expertise:'Reçue'}))
+ const d={guarantor:1,from:'2026-01-01',until:'2026-12-31',limit:100000,called:90000,debt:'A',amount:100000,request:10000}
+ const ctx=context(file(12,'tenantGuarantee',d))
+ invalid(run('tenantGuarantee',{...d,from:'2026-01-02'},ctx))
+ invalid(run('tenantGuarantee',{...d,called:0,request:11000},ctx))
+ invalid(run('tenantGuarantee',{...d,from:'2025-01-01',until:'2025-12-01'}))
+})
+test('EX061–063, EX073, EX076–078 · révocation, avenants et budget cumulé',()=>{
+ const revoked={received:'2026-03-01',effective:'2026-04-01',reference:'R'}
+ valid(run('mandateRevocation',revoked))
+ invalid(run('mandateRevocation',{...revoked,received:'2026-05-01'}))
+ const ctx=context(file(11,'mandateRevocation',revoked))
+ const power={allowed:'Louer',requested:'Louer',operation:'2026-04-01',renewal:'Non',notice:10}
+ invalid(run('mandatePower',power,ctx))
+ valid(run('mandatePower',{...power,operation:'2026-03-31'},ctx))
+ invalid(run('mandatePower',{...power,lots:'11,11',target:11}))
+ invalid(run('mandateExclusivity',{from:'2026-02-01',until:'2026-04-01',property:38,right:'Gestion'},ctx))
+ const first={prior:'A',next:'B',previous:8,updated:10,effective:'2026-02-01',listing:'Publique'}
+ invalid(run('mandateAmendment',first,ctx))
+ const next={prior:'B',next:'C',previous:10,updated:11,effective:'2026-03-01',listing:'Interne'}
+ const history=context(file(10,'mandateAmendment',first))
+ valid(run('mandateAmendment',next,history))
+ invalid(run('mandateAmendment',{...next,previous:9},history))
+ const work={first:20,other:80,cap:20000,used:0,extra:15000,keys:0,transit:0}
+ const prior=context(file(10,'mandateLimits',work))
+ invalid(run('mandateLimits',work,prior))
+ invalid(run('mandateLimits',{...work,used:15000},prior))
+ valid(run('mandateLimits',{...work,used:15000,visa:'A'},prior))
+})
+test('EX026, EX027 · boîte postale indépendante du domicile et accès sans numéro de rue',()=>{
+ const client={...state.contacts[0],address:'Quartier Koko'}
+ const check=d=>run('clientProfile',{purpose:'Visite d’achat',identity:'Non demandée',landmark:'après le marché',...d},{record:client})
+ const first=check({postal:'BP 15'})
+ const second=check({postal:'BP 19'})
+ valid(first)
+ valid(second)
+ assert.equal(first.metrics.Domicile,'Quartier Koko')
+ assert.equal(second.metrics.Domicile,first.metrics.Domicile)
+ assert.equal(second.metrics['Boîte postale'],'BP 19')
+ assert.equal(second.metrics.Repère,'après le marché')
+ assert.equal(check({home:'Kouadiokro',postal:'BP 19'}).metrics.Domicile,'Kouadiokro')
+ assert.equal(client.address,'Quartier Koko')
+ const landmark=run('clientProfile',{purpose:'Visite d’achat',identity:'Non demandée',landmark:'après le marché'},{record:state.contacts[0]})
+ valid(landmark)
+ assert.equal(landmark.metrics.Repère,'après le marché')
+})
+test('EX095 · deux prix au m² sur une même base et uniquement pour le même acheteur',()=>{
+ const ctx=context(file(10,'buyerParcel',{buyer:1,easement:50},11),file(12,'buyerParcel',{buyer:1,easement:100},12),file(13,'buyerParcel',{buyer:2,easement:20},12))
+ ctx.record=state.contacts[0]
+ ctx.state.lots=[{id:11,price:3000000,area:200},{id:12,price:4800000,area:300}]
+ const check=patch=>run('buyerComparison',{first:10,second:12,basis:'Utile après servitude',...patch},ctx)
+ valid(check())
+ assert.equal(amount(check().metrics['Écart absolu par m²']),4000)
+ assert.equal(amount(check({basis:'Brute'}).metrics['Écart absolu par m²']),1000)
+ invalid(check({second:10}))
+ invalid(check({second:13}))
+ ctx.state.lots[0].area=50
+ invalid(check())
+ ctx.state.caseFiles[1].stage='review'
+ invalid(check({basis:'Brute'}))
+})

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
+import {generateKeyPairSync,sign} from 'node:crypto'
+import {archiveMessage} from './finance.mjs'
 import { allocateFifoPayment, simulateEntryFees, simulateOwnerPayout } from './logis-domain.mjs'
 import { application } from './server.mjs'
 
@@ -48,12 +50,13 @@ test('Simulateur reversement propriétaire : calcul du net à reverser', () => {
   assert.equal(r.net, 2075000)
 })
 
-test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrement', async () => {
+async function agencyApp() {
   const app = await application(':memory:')
   let cookie = ''
 
-  async function req(method, url, body) {
+  async function req(method, url, body, token) {
     const headers = { host: 'localhost' }
+    if(token)headers['idempotency-key']=token
     if (cookie) headers.cookie = cookie
     let stream
     if (method !== 'GET') headers['content-type'] = 'application/json'
@@ -93,7 +96,13 @@ test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrem
       login: 'agence', code: 'AGENCE-DEMO-2026', password: 'EssaiAgence!2026'
     })
     assert.equal(login.status, 200)
+    return {app,req}
+  }catch(error){app.close();throw error}
+}
 
+test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrement', async () => {
+  const {app,req}=await agencyApp()
+  try{
     const st = await req('GET', '/api/state?photos=0')
     assert.equal(st.status, 200)
     const propId = st.data.properties[0].id
@@ -133,6 +142,15 @@ test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrem
       date: todayIso, openingBalance: 10000, status: 'Ouverte'
     })
     assert.equal(cDup.status, 409)
+    assert.equal(cOpen.data.desk,'Principal')
+    const second={date:todayIso,desk:' Guichet    B ',openingBalance:7500,status:'Ouverte'}
+    const other=await req('POST','/api/cashboxes',second)
+    assert.equal(other.status,201)
+    assert.equal(other.data.desk,'Guichet B')
+    assert.equal(other.data.theoreticalBalance,7500)
+    assert.equal((await req('POST','/api/cashboxes',{...second,desk:'guichet B'})).status,409)
+    assert.equal((await req('PUT','/api/cashboxes/'+other.data.id,{...second,desk:'C'})).status,409)
+    assert.equal((await req('PUT','/api/cashboxes/'+other.data.id,{...second,countedBalance:7500,status:'Clôturée'})).status,200)
 
     const cClose = await req('PUT', '/api/cashboxes/' + cOpen.data.id, {
       date: todayIso,
@@ -167,4 +185,98 @@ test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrem
   } finally {
     app.close()
   }
+})
+
+test('EX401 • séparation des guichets par caissier et agrégation sans doublon',async()=>{
+  const {assignCashDesk,validateLogis}=await import('./logis-domain.mjs')
+  const date='2026-01-02'
+  const boxes=[1,2].map(cashierId=>({date,cashierId,desk:'G'+cashierId,status:'Ouverte',openingBalance:500}))
+  const payments=[{date,amount:1000,method:'Espèces'}],expenses=[]
+  const ctx={list:k=>({cashboxes:boxes,payments,expenses})[k],check:(ok,msg)=>assert.ok(ok,msg)}
+  for(const userId of [1,2]){
+    const p={date,amount:userId*800,method:'Espèces'},e={date,amount:100,method:'Espèces'}
+    assignCashDesk(p,null,{...ctx,userId})
+    assignCashDesk(e,null,{...ctx,userId})
+    payments.push(p)
+    expenses.push(e)
+  }
+  for(const b of boxes){
+    const closed={...b,status:'Clôturée',countedBalance:0}
+    validateLogis('cashboxes',closed,b,ctx)
+    assert.equal(closed.expectedCash,b.cashierId*800)
+    assert.equal(closed.theoreticalBalance,b.cashierId*800+400)
+    assert.equal(closed.receiptCount,1)
+  }
+})
+
+test('EX401 et EX415 • ouvertures concurrentes, reçu et dépense au guichet actif puis clôture et rejeu',async t=>{
+  const {app,req}=await agencyApp()
+  t.after(()=>app.close())
+  const date=new Date().toISOString().slice(0,10)
+  const session={date,desk:'Point 1',openingBalance:5000,status:'Ouverte'}
+  const starts=await Promise.all(['Point 1','  point   1  '].map(desk=>req('POST','/api/cashboxes',{...session,desk})))
+  assert.deepEqual(starts.map(r=>r.status).sort(),[201,409])
+  const first=starts.find(r=>r.status===201).data
+  const second=await req('POST','/api/cashboxes',{...session,desk:'Point 2'})
+  assert.equal(second.status,201)
+  const {payments,leases}=(await req('GET','/api/state?photos=0')).data
+  const month=date.slice(0,7)
+  const lease=leases.find(l=>l.start<=date&&l.end>=date&&payments.filter(p=>p.leaseId===l.id&&p.month===month).reduce((s,p)=>s+p.amount,0)+1500<=l.rent)
+  const payload={leaseId:lease.id,month,date,amount:1500,method:'Espèces',agent:'Manager'}
+  const result=await req('POST','/api/payments',payload,'guichet-paiement-1')
+  assert.equal(result.status,201,result.data.error)
+  assert.equal(result.data.cashDesk,'Point 2')
+  const expense=await req('POST','/api/expenses',{date,category:'Autre',imputer:'Agence',vendor:'Papeterie',amount:300,method:'Espèces',reference:'F-01',agent:'Manager'})
+  assert.equal(expense.status,201,expense.data.error)
+  assert.equal(expense.data.cashDesk,'Point 2')
+  const closed=await req('PUT','/api/cashboxes/'+second.data.id,{...session,desk:'Point 2',status:'Clôturée',countedBalance:6200})
+  assert.equal(closed.status,200)
+  assert.equal(closed.data.variance,0)
+  assert.equal(closed.data.receiptCount,1)
+  const replay=await req('POST','/api/payments',payload,'guichet-paiement-1')
+  assert.equal(replay.data.receipt,result.data.receipt)
+  assert.equal(replay.data.cashDesk,'Point 2')
+  const back=await req('POST','/api/payments',{...payload,amount:100},'guichet-paiement-2')
+  assert.equal(back.data.cashDesk,first.desk)
+  const firstClosed=await req('PUT','/api/cashboxes/'+first.id,{...session,status:'Clôturée',countedBalance:5100})
+  assert.equal(firstClosed.data.variance,0)
+})
+
+test('EX403, EX404, EX405, EX407, EX408, EX409 et EX411 • API de contrôle de provenance, rejeu et isolement des archives',async t=>{
+  const {app,req}=await agencyApp()
+  t.after(()=>app.close())
+  const original=process.env.LOGIS_ARCHIVE_PUBLIC_KEYS
+  t.after(()=>{if(original===undefined)delete process.env.LOGIS_ARCHIVE_PUBLIC_KEYS;else process.env.LOGIS_ARCHIVE_PUBLIC_KEYS=original})
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+  const pem=publicKey.export({format:'pem',type:'spki'})
+  const operators=['Wave','Orange Money','MTN Money','Moov Money']
+  process.env.LOGIS_ARCHIVE_PUBLIC_KEYS=JSON.stringify({1:Object.fromEntries(operators.map(name=>[name,{Collecte:pem}]))})
+  const state=async()=>(await req('GET','/api/state?photos=0')).data
+  const before=await state()
+  for(const operator of operators){
+    const p=before.payments.find(p=>p.method===operator)
+    const details={operator,wallet:'Collecte',event:p.reference,date:p.date,gross:p.amount,fees:150,proof:'Relevé 42',expires:'2000-01-01'}
+    const send=d=>req('POST','/api/caseFiles',{caseType:'operatorArchive',linkedId:p.id,stage:'review',details:d,evidence:'Relevé 42'})
+    assert.equal((await send(details)).status,422)
+    const wrongAgency=sign(null,archiveMessage(details,p.receipt,2),privateKey).toString('base64')
+    assert.equal((await send({...details,signature:wrongAgency})).status,422)
+    details.signature=sign(null,archiveMessage(details,p.receipt,1),privateKey).toString('base64')
+    assert.equal((await send({...details,wallet:'Compte non déclaré'})).status,422)
+    const altered=await send({...details,fees:151})
+    assert.equal(altered.status,422)
+    assert.match(altered.data.error,/Signature opérateur invalide/)
+    const valid=await send(details)
+    assert.equal(valid.status,201,valid.data.error)
+    assert.match(valid.data.metrics.Provenance,/vérifiée/)
+    assert.match(valid.data.metrics.Option,/non réactivée/)
+    const duplicate=await send(details)
+    assert.equal(duplicate.status,422)
+    assert.ok(duplicate.data.error.includes(p.receipt))
+    const refused=await req('POST','/api/payments',{leaseId:p.leaseId,date:p.date,month:p.month,amount:1,method:operator,agent:'Manager'},'refus-'+p.id)
+    assert.equal(refused.status,422)
+    assert.match(refused.data.error,/espèces, virement ou chèque/)
+  }
+  const after=await state()
+  assert.equal(after.caseFiles.filter(c=>c.caseType==='operatorArchive').length,4)
+  for(const k of ['payments','reconciliations','payouts','lots'])assert.deepEqual(after[k],before[k],k)
 })

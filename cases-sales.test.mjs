@@ -209,3 +209,167 @@ test('Les contrôles sans option, contrat ou plan visé rendent une erreur explo
   invalid(/introuvable/,'optionChange',{source:55,operation:'Substitution',agreement:'Test'})
   assert.deepEqual(review('saleDiscount',{reference:'S',plan:55,amount:5,reason:'Test'}).metrics,{})
 })
+
+await import('./public/prospect-tools.js')
+const {prospectTools,prospectSales}=globalThis
+test('EX282, EX284 · rattachement et réponse hors week-end et fermeture',()=>{
+  const source=file('salesOpportunity',{reference:'OP',opened:'2026-03-27',messages:1,result:'En cours'},11)
+  const msg={reference:'M',opportunity:'op',channel:'Site',received:today,summary:'Terrain'}
+  assert.equal(valid('salesMessage',msg,[source],contacts[0])['Total des demandes'],2)
+  invalid(/introuvable/,'salesMessage',msg,[source],contacts[1])
+  const reply={opportunity:'OP',arrival:'16:30',time:'09:30',answered:'2026-03-31',start:'09:00',end:'17:00',week:'1,2,3,4,5',holidays:'2026-03-30'}
+  assert.equal(valid('salesResponse',reply,[source],contacts[0])['Délai ouvré'],'1 h 00 min')
+  invalid(/Calendrier/,'salesResponse',{...reply,week:'9'},[source],contacts[0])
+})
+test('EX285, EX286 · expiration, retrait et annonce sans données personnelles',()=>{
+  const details={reference:'S',lots:'1,2',expires:today}
+  valid('salesSelection',details,[],contacts[0])
+  const s={...state,caseFiles:[file('salesSelection',details,11)],lots:lots.map(l=>({...l,area:300,number:'0777777777',note:'secret'}))}
+  assert.equal(prospectTools.selection(733,s,today).length,2)
+  assert.doesNotMatch(prospectTools.selection(733,s,today).join(),/0777777777|secret/)
+  assert.deepEqual(prospectTools.selection(733,s,'2026-04-02'),[])
+  s.lots[0].held=true
+  assert.equal(prospectTools.selection(733,s,today).length,1)
+})
+test('EX294, EX296 · bon groupé et photo contestée',()=>{
+  const tour=file('salesTour',{reference:'V',others:'2,3',status:'Effectuée'})
+  assert.equal(prospectTools.visitLines(tour,state).length,3)
+  const d={tour:'V',observation:'Accès',photo:'Contestée',proof:'INTERNE'}
+  assert.equal(valid('salesObservation',d,[tour],lots[1])['Diffusion de photo'],'Interdite')
+  tour.details.status='Absence'
+  assert.deepEqual(prospectTools.visitLines(tour,state),[])
+  invalid(/introuvable/,'salesObservation',d,[tour])
+})
+test('EX299 · recherche, budget, canal, refus et baisse confirmée',()=>{
+  const lot={...lots[0],area:300}
+  const search=file('buyerSearch',{cities:'Abidjan',minimum:290,budget:100000,paused:'Non'},11)
+  const consent=file('clientCommunication',{channel:'Téléphone',effective:today,commercial:'Oui'},11)
+  const s={contacts:[{id:11,phone:'1234'}],developments:[{...project,city:'Abidjan'}],caseFiles:[search,consent]}
+  const ids=()=>prospectSales.candidates(lot,s,today,'Téléphone')
+  assert.deepEqual(ids(),[11])
+  assert.deepEqual(prospectSales.candidates(lot,s,today,'Courriel'),[])
+  search.details.minimum=301
+  assert.deepEqual(ids(),[])
+  search.details.minimum=290
+  consent.details.commercial='Non'
+  assert.deepEqual(ids(),[])
+  valid('salesPriceDrop',{listing:733,channel:'Téléphone'},[file('salesListing',{published:120000})])
+  invalid(/supérieur/,'salesPriceDrop',{listing:733,channel:'Téléphone'},[file('salesListing',{published:80000})])
+})
+
+test('EX287, EX288 · le filigrane utilise une surface vierge, les métadonnées ne sont jamais recopiées',async t=>{
+  const original=Object.freeze({type:'image/jpeg',size:4500,metadata:{gps:'privé'}})
+  const bitmap={width:4000,height:2000,close(){this.closed=true}}
+  const operations=[]
+  const canvas={getContext:()=>({
+    drawImage:(...args)=>operations.push(args),fillRect:()=>{},fillText:text=>operations.push(text)
+  })}
+  t.after(()=>{delete globalThis.createImageBitmap;delete globalThis.document})
+  globalThis.createImageBitmap=async image=>{assert.equal(image,original);return bitmap}
+  globalThis.document={createElement:type=>{assert.equal(type,'canvas');return canvas}}
+  await assert.rejects(prospectTools.watermark(original,''),/filigrane/)
+  await assert.rejects(prospectTools.watermark({type:'image/svg+xml'},'Agence'),/JPEG/)
+  const result=await prospectTools.watermark(original,'Agence')
+  assert.deepEqual(operations,[[bitmap,0,0,2048,1024],'Agence'])
+  assert.ok(bitmap.closed)
+  assert.equal(result.metadata,undefined)
+  assert.equal(original.metadata.gps,'privé')
+})
+
+test('EX283, EX290, EX291 · horizon strict à 30 jours et retrait dès verrouillage',()=>{
+  const near=(target,result='En cours')=>prospectTools.nearTerm({details:{target,result}},today)
+  assert.equal(near('2026-04-30'),true)
+  assert.equal(near('2026-05-01'),false)
+  assert.equal(near('2026-03-31'),false)
+  assert.equal(near(today,'Convertie'),false)
+  const held=[file('salesOption',option)]
+  const listing={channel:'Presse',published:100000,connector:'Non'}
+  assert.match(valid('salesListing',listing,held).Action,/Retirer/)
+  invalid(/indisponible/,'salesTour',{reference:'V',meeting:'Place',vehicle:'AB',date:today,start:'08:00',end:'09:00',status:'Prévue',barrier:'Aucun'},held)
+})
+test('EX309, EX312, EX315 · le même règlement ne garantit pas deux options, substitution sous quarantaine',()=>{
+  const previous={...file('salesOption',{...option,payment:'P 92',received:20}),stage:'archived',approvedBy:'Visa'}
+  invalid(/déjà affecté/,'salesOption',{...option,payment:'ｐ   92',received:10},[policy,previous])
+  const held=file('salesOption',option)
+  const target={...file('salesOption',{...option,others:''},3),id:444}
+  const change={source:held.id,operation:'Substitution',agreement:'A',target:3}
+  invalid(/quarantaine/,'optionChange',change,[held,target,file('optionReconciliation',{finding:'Incohérence'},3,'review')])
+  invalid(/financier/,'optionChange',change,[held,{...target,details:{...target.details,received:10,expires:'2026-03-31'}}])
+})
+test('EX324, EX325, EX328, EX336, EX340 · mandat, engagement, acte et accusé incomplet',()=>{
+  const ctx={record:lots[0],state:{...state,mandates:[]},stage:'approved',today}
+  assert.match(caseTools.review(caseTools.find('salesOffer'),offer,ctx).errors.join(),/Mandat/)
+  const deed={promise:'P',date:today,promisedBuyer:11,buyer:11,signature:today,act:'A',transfer:'M',pending:0,close:'Oui'}
+  invalid(/autre acquéreur/,'deedClosing',deed,[file('salesOffer',{...offer,buyer:12})])
+  invalid(/incompatibles/,'deedClosing',deed,[file('deedClosing',{...deed,act:'B',close:'Non'})])
+  const delivery={reference:'B',office:'Notaire',contact:'Vérifié',date:today,sent:'Plan, Acte',received:'Plan',ack:today}
+  invalid(/double/,'notaryDelivery',{...delivery,received:'Plan, PLAN'})
+  invalid(/ACTE/,'deedClosing',deed,[file('notaryDelivery',delivery)])
+  valid('deedClosing',deed,[file('notaryDelivery',{...delivery,received:'acte,plan'})])
+})
+test('EX349–350, EX359 · relevé détaillé par lot, identité isolée et déduplication des reçus archivés',()=>{
+  const receipt={reference:'V1',buyer:11,payment:'R1',received:100,amount:60,split:'2 : 30'}
+  const archived={...file('saleAllocation',receipt),stage:'archived',approvedBy:'Visa'}
+  const others=file('saleAllocation',{...receipt,buyer:12,payment:'secret'})
+  const snapshot={...state,caseFiles:[archived,others]}
+  const statement=prospectSales.buyerStatement(11,snapshot)
+  assert.deepEqual(statement.lines.map(r=>[r.lotId,r.value]),[[1,60],[2,30],[null,10]])
+  assert.equal(statement.credit+statement.allocated,statement.received)
+  assert.doesNotMatch(prospectTools.statementLines(11,snapshot).join(),/secret/)
+  invalid(/déjà ventilé/,'saleAllocation',{...receipt,payment:'ｒ1'},[archived])
+})
+test('EX354–358, EX360 · l’avenant signé conserve les remises et ne réactive aucun ancien calendrier',()=>{
+  const initial=file('salePlan',plan)
+  const target={...file('salePlan',{...plan,reference:'P2',compare:'P1'}),id:777}
+  const discount=file('saleDiscount',{plan:initial.id,amount:10000})
+  const amendment={...file('planAmendment',{initial:initial.id,target:target.id}),stage:'archived',approvedBy:'Visa'}
+  const files=[initial,target,discount]
+  const status=c=>prospectSales.planStatus(c,{caseFiles:files},today)
+  assert.equal(status(target),null)
+  assert.equal(status(initial).outstanding,30000)
+  files.push(amendment)
+  assert.equal(status(initial),null)
+  assert.equal(status(target).outstanding,30000)
+  assert.equal(status(target).next,'2026-03-31')
+  assert.equal(status(target).delay,1)
+  const request={reference:'R2',plan:target.id,amount:30001,reason:'Solde'}
+  invalid(/supérieure/,'saleDiscount',request,files)
+  files.push(file('saleDiscount',{...request,amount:30000}))
+  assert.equal(status(target).outstanding,0)
+  assert.equal(status(target).next,null)
+  assert.equal(status(target).due,0)
+  assert.equal(lots[0].status,'Disponible')
+})
+test('EX342–346 · conservation exacte des montants, année bissextile et limite de calendrier',()=>{
+  for(const count of [1,2,3,12,360]){
+    const row=file('salePlan',{...plan,first:'2028-01-31',count,monthEnd:'Non',paid:1})
+    const result=prospectSales.planStatus(row,{caseFiles:[row]},today)
+    assert.equal(result.payments.reduce((s,t)=>s+t.amount,0),plan.price)
+    assert.equal(result.outstanding,plan.price-1)
+    if(count>=2)assert.equal(result.payments[1].date,'2028-02-29')
+    if(count>=3)assert.equal(result.payments[2].date,'2028-03-31')
+  }
+  invalid(/hors plage/,'salePlan',{...plan,first:'9999-12-31'})
+})
+test('EX303 · seule la date du contexte serveur détermine la validité',()=>{
+  const ctx={stage:'approved',record:lots[0],state:{...state,caseFiles:[policy]}}
+  const result=today=>caseTools.review(caseTools.find('salesOption'),{...option,today:'2026-01-01',createdAt:'2000-01-01'}, {...ctx,today})
+  assert.equal(result(option.expires).metrics['Jours restants'],0)
+  assert.match(result('2026-04-07').errors.join(),/dépassée/)
+})
+test('EX313 · la demande de règlement ne vaut pas reçu et cesse après annulation ou échéance',()=>{
+  const held={...file('salesOption',option),metrics:valid('salesOption',option,[policy])}
+  const snapshot={caseFiles:[held]}
+  const text=prospectTools.paymentRequest(held,snapshot,today)
+  assert.match(text.replace(/\s/g,''),/40000FCFA/)
+  assert.match(text,/ne vaut pas reçu/)
+  assert.equal(prospectTools.paymentRequest(held,snapshot,'2026-04-07'),'')
+  snapshot.caseFiles.push(file('salesCancellation',{option:'g1'}))
+  assert.equal(prospectTools.paymentRequest(held,snapshot,today),'')
+  assert.equal(held.details.received,0)
+})
+test('EX326 · l’office et le contact vérifié restent au bordereau',()=>{
+  const d={reference:'B1',office:'Étude 5',contact:'Clerc A',date:today,sent:'Acte'}
+  assert.equal(valid('notaryDelivery',d).Office,'Étude 5 · Clerc A')
+  invalid(/Contact vérifié/,'notaryDelivery',{...d,contact:'   '})
+})

@@ -255,6 +255,8 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         anonymizedAt: nowIso()
       }
       db.prepare("UPDATE records SET data = ? WHERE kind = 'contacts' AND id = ?").run(JSON.stringify(anonymized), String(id))
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_links'").get())
+        db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
       logAudit('anonymize', 'contacts', String(id), actorName)
       return anonymized
     })

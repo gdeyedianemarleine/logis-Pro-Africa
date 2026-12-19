@@ -51,7 +51,7 @@
       ${def.fields.map(f=>field(f,row?.details[f[0]])).join('')}
       </fieldset>
       <fieldset ${read?'disabled':''}>
-      ${[['evidence','Référence justificative','text'],['assignee','Responsable','text',true],['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
+      ${[['evidence','Référence justificative','text'],['assignee','Responsable','text',true],['reviewSector','Secteur de validation','text',true],['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
       </fieldset>
       <small>* Obligatoire pour soumettre. Le visa exige un autre responsable.</small>
       <div data-preview aria-live="polite"></div>
@@ -78,6 +78,7 @@
     }
     update()
     form.oninput=update
+    if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
     const print=form.querySelector('[data-print]')
     if(print)print.onclick=()=>{
       const page=window.open('','_blank')
@@ -105,7 +106,7 @@
       line('p','Visa interne · '+(row.approvedBy||'Non visé'))
       page.print()
     }
-    const key=crypto.randomUUID()
+    const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
     form.onsubmit=async event=>{
       event.preventDefault()
       const target=event.submitter?.value
@@ -116,7 +117,7 @@
       form.dataset.busy='1'
       try{
         const payload=read?(stage==='approved'?{closure:form.elements.closure.value}:{}):{linkedId:+get('linkedId',0),caseType:def.id,details:details(),
-          evidence:get('evidence',1),assignee:get('assignee',1),nextDate:get('nextDate',1),note:get('note',1)}
+          evidence:get('evidence',1),assignee:get('assignee',1),reviewSector:get('reviewSector',1),nextDate:get('nextDate',1),note:get('note',1)}
         await save('caseFiles',{...payload,stage:target,expectedRevision:row?.revision},row?.id,row?null:key)
         closeModal()
         toast(stages[target])
@@ -124,22 +125,31 @@
       finally{delete form.dataset.busy}
     }
   }
+  window.newCaseFile=id=>{
+    const def=caseTools.find(id)
+    if(def&&state.caseFiles&&canWrite('caseFiles'))editor(def)
+  }
   window.renderCaseFiles=()=>{
     const root=el('content'), rows=state.caseFiles
     if(!rows){root.textContent='Accès réservé à la direction sans restriction de dossier.';return}
+    const sector=r=>String(r.reviewSector||r.details?.sector||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('fr')
+    const sectors=[...new Set(rows.map(sector).filter(Boolean))].sort()
     const due=r=>r.nextDate&&r.nextDate<=today()&&['draft','review'].includes(r.stage)
     root.innerHTML=`<section class="panel stack case-center">
-      <div class="case-stats">${metrics({'En préparation':rows.filter(r=>r.stage==='draft').length,'Visas attendus':rows.filter(r=>r.stage==='review').length,'Échéances à traiter':rows.filter(due).length,'Dossiers visés':rows.filter(r=>r.stage==='approved').length})}</div>
+      <div class="case-stats"></div>
       ${canWrite('caseFiles')?`<div class="case-actions"><select aria-label="Contrôle à ouvrir" data-kind>${choices()}</select><button class="btn primary" data-new>Nouveau contrôle</button></div>`:''}
       <div class="case-actions"><input type="search" aria-label="Recherche de dossier" placeholder="Client, lot, référence, responsable…">
+      <select data-sector aria-label="Secteur de validation"><option value="">Tous les secteurs</option>${sectors.map(v=>option(v,v)).join('')}</select>
       <select data-module aria-label="Module"><option value="">Tous les modules</option>${Object.entries(modules).map(([k,v])=>option(k,v)).join('')}</select>
       <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
       ${canExport()?'<button class="btn" data-stats>Exporter les totaux anonymes des 25 modules</button>':''}
       <div data-list></div></section>`
     const q=s=>root.querySelector(s)
     if(q('[data-stats]'))q('[data-stats]').onclick=()=>{
+      const scope=q('[data-sector]').value
+      const selected=rows.filter(r=>!scope||sector(r)===scope)
       const csv=[['Module',...Object.values(stages)],...Object.entries(modules).map(([id,label])=>[
-        label,...Object.keys(stages).map(stage=>rows.filter(r=>caseTools.find(r.caseType)?.module===Number(id)&&r.stage===stage).length)
+        label,...Object.keys(stages).map(stage=>selected.filter(r=>caseTools.find(r.caseType)?.module===Number(id)&&r.stage===stage).length)
       ])].map(row=>row.join(';')).join('\r\n')
       const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}))
       const a=document.createElement('a')
@@ -152,12 +162,15 @@
     function draw(){
       const filter=q('[data-status]').value, mod=+q('[data-module]').value
       const search=q('input').value.trim().toLowerCase()
+      const scope=q('[data-sector]').value
+      const selected=rows.filter(r=>!scope||sector(r)===scope)
+      q('.case-stats').innerHTML=metrics({'En préparation':selected.filter(r=>r.stage==='draft').length,'Visas attendus':selected.filter(r=>r.stage==='review').length,'Échéances à traiter':selected.filter(due).length,'Dossiers visés':selected.filter(r=>r.stage==='approved').length})
       const cards=[]
-      for(const r of rows.slice().reverse()){
+      for(const r of selected.reverse()){
         const d=caseTools.find(r.caseType)
         if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.evidence,r.assignee,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
+        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
         cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stages[r.stage]}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
@@ -168,6 +181,7 @@
     }
     q('input').oninput=draw
     q('[data-status]').onchange=draw
+    q('[data-sector]').onchange=draw
     q('[data-module]').onchange=e=>{
       const first=sorted().find(d=>d.module===+e.target.value)
       if(first&&q('[data-kind]'))q('[data-kind]').value=first.id

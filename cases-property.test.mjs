@@ -16,8 +16,8 @@ const bad=(pattern,...args)=>assert.match(evaluate(...args).errors.join(' '),pat
 const amount=value=>Number(value.replace(/[^0-9-]/g,''))
 
 test('Registre des contrôles de patrimoine, travaux, baux et charges',()=>{
-  assert.equal(logisCases.length,30)
-  assert.equal(new Set(logisCases.map(x=>x.id)).size,30)
+  assert.equal(logisCases.length,33)
+  assert.equal(new Set(logisCases.map(x=>x.id)).size,33)
   for(const d of logisCases){
     assert.equal(new Set(d.fields.map(([k])=>k)).size,d.fields.length)
     assert.ok([7,14,19,20].includes(d.module))
@@ -138,4 +138,69 @@ test('EX389–398 · garantie, service refusé, contestation et sinistre partag�
   assert.equal(m['Biens concernés'],'2')
   assert.equal(m.Expertise,'Rapport attendu')
   assert.equal(amount(m['Reste non couvert']),4000)
+})
+
+test('EX138 et EX373 · fusion et bailleur préservent les affectations historiques',()=>{
+  const merge={second:5,target:'AB',effective:'2026-03-01',visa:'V'}
+  const leases=[{id:3,propertyId:5,end:'2026-02-28'}]
+  assert.match(ok('unitMerge',merge,{leases})['Baux conservés'],/Bail 3 sur local 5/)
+  bad(/bail/,'unitMerge',{...merge,effective:'2026-02-28'},{leases})
+  bad(/distinct/,'unitMerge',{...merge,second:1})
+  const data={properties:[{id:5,ownerId:8}],contacts:[{id:9,role:'Propriétaire'}],payments:[
+    {leaseId:1,month:'2026-01',amount:500,date:'2026-06-20',snapshot:{owner:{id:7}}},
+    {leaseId:1,month:'2026-05',amount:300,snapshot:{owner:{id:8}}}
+  ]}
+  const copy=structuredClone(data)
+  const change={owner:9,effective:'2026-03-01',deed:'A'}
+  const history=ok('leaseLandlordChange',change,data)['Loyers des mois antérieurs par bailleur']
+  assert.match(history,/7 · 500/)
+  assert.doesNotMatch(history,/300/)
+  bad(/distinct/,'leaseLandlordChange',{...change,owner:8},data)
+  assert.deepEqual(data,copy)
+})
+test('EX268 · ouverture puis fermeture datée d’un accès',()=>{
+  const path={code:'A',effective:'2026-01-01',status:'Ouvert',route:'Nord'}
+  const closed={code:'a',effective:'2026-01-02',status:'Fermé'}
+  const caseFiles=[row('siteAccess',path)]
+  ok('siteAccess',path)
+  bad(/ouverture/,'siteAccess',closed)
+  ok('siteAccess',closed,{caseFiles})
+  caseFiles.push(row('siteAccess',closed,1,13))
+  assert.deepEqual(logisSiteRoutes(caseFiles,1,path.effective),[path])
+  assert.deepEqual(logisSiteRoutes(caseFiles,1,closed.effective),[])
+})
+
+test('EX130–132 · remplacement lié au dernier compteur et décompte des compteurs partagés',()=>{
+ const old={network:'CIE',meter:'M',effective:'2026-01-01'}
+ const replacement={network:'CIE',meter:'N',effective:'2026-03-01',oldMeter:'M',lastIndex:32}
+ const ctx={caseFiles:[row('unitSupply',old)]}
+ ok('unitSupply',replacement,ctx)
+ bad(/actuellement/,'unitSupply',{...replacement,oldMeter:'X'},ctx)
+ const shared={caseFiles:[row('unitSupply',old,3),row('unitSupply',replacement,3,13)]}
+ assert.equal(ok('unitSupply',{...old,effective:'2026-02-01'},shared)['Biens référencés sur ce compteur'],'2')
+  assert.equal(ok('unitSupply',{...old,effective:'2026-04-01'},shared)['Biens référencés sur ce compteur'],'1')
+})
+test('EX365–369, EX371–372 · période partielle, avances, frais et avenants successifs',()=>{
+ const d={period:'2026-02-01',occupied:15,basis:'Jours calendaires',waived:'Non',charges:0,prepaid:0}
+ const ctx={record:{...record,start:'2026-02-15',advance:undefined},state,today:'2026-07-01',stage:'approved'}
+ const check=patch=>caseTools.review(caseTools.find('leaseTermCheck'),{...d,...patch},ctx).errors
+ assert.ok(check({}).length)
+ assert.deepEqual(check({occupied:14}),[])
+ assert.ok(check({occupied:14,prepaid:1}).length)
+ const cost={item:'Dossier',recipient:'Agence',basis:'Forfait',amount:5000,receipt:'R'}
+ bad(/déjà/,'leaseEntryCost',cost,{caseFiles:[row('leaseEntryCost',cost)]})
+ const amendment={eligible:'2026-01-01',effective:'2026-04-01',rent:150000,agreement:'V1'}
+ const revisions={caseFiles:[row('leaseRevision',amendment)]}
+ bad(/inédit/,'leaseRevision',amendment,revisions)
+ const metrics=ok('leaseRevision',{...amendment,rent:180000,effective:'2026-12-25',agreement:'V2'},revisions)
+ assert.equal(amount(metrics['Écart mensuel']),30000)
+ assert.equal(amount(metrics['Loyer simulé aujourd’hui']),150000)
+})
+test('EX378, EX391–395 · dommages, historique de garantie et excédent d’avance',()=>{
+ bad(/absence/,'leaseRefundPlan',{kind:'Sans dommage',cost:10,first:0,second:0},{deposits:[{leaseId:1,amount:1000}]})
+ const ticket={reference:'T1',reported:'2026-04-01',priority:'Critique'}
+ bad(/origine/,'chargeTicket',{...ticket,reference:'T2',prior:'T1',reported:'2026-03-01'},{caseFiles:[row('chargeTicket',ticket)]})
+ const m=ok('chargeContractor',{budget:10000,bill:10000,service:'Accepté',advance:8000,disputed:4000,responsibility:'Validée'})
+ assert.equal(amount(m['Avance à régulariser']),2000)
+ assert.equal(amount(m['Reste fournisseur']),0)
 })

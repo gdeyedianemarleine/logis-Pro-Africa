@@ -52,6 +52,14 @@
     return {lengths, surface:Math.abs(twice)/2}
   }
 
+  const ruralRows=(ctx,type)=>related(ctx,type).filter(c=>c.linkedId===ctx.record.id&&c.stage==='approved').map(c=>c.details)
+  const ruralErrors=ctx=>ctx.record.regime==='Urbain'?['Ce lotissement relève du régime urbain.']:[]
+  function attendance(raw,allowed){
+    const rows=names(raw).map(value=>value.split(':').map(fold))
+    return rows.length&&new Set(rows.map(([name])=>name)).size===rows.length&&
+      rows.every(([name,value,...extra])=>name&&value&&!extra.length&&(!allowed||allowed.includes(value)))
+  }
+
   globalThis.logisCases.push(
     definition(8,'landOrigin','Identification et provenance du terrain',project,[
       choice('regime','Régime présumé','Urbain','Rural','Inconnu'),
@@ -70,7 +78,15 @@
         errors.push('IDUFCI déjà déclaré sur un autre terrain de cette agence. Enquête requise.')
       if(others.some(({details:x})=>fold(x.cadastre)===fold(d.cadastre)&&fold(x.commune)===fold(d.commune)&&fold(x.seller)!==fold(d.seller)))
         errors.push('Cédants concurrents pour cette parcelle. Visa suspendu.')
-      return {errors,metrics:{'Cadastre':d.cadastre,'Portée du titre':d.title==='Titre mère'?'Ne justifie aucun titre individuel':d.title}}
+      const unverified=[]
+      if(d.regime==='Inconnu')unverified.push('Régime foncier')
+      if(d.title==='Non vérifié')unverified.push('Titre')
+      if(d.occupation==='À vérifier'||!d.visit||d.visit>ctx.today)unverified.push('Occupation')
+      return {errors,metrics:{
+        'Commune':d.commune,'Village':d.village||'Non renseigné','Ancien toponyme':d.formerName||'Non renseigné',
+        'Reconnaissance':ctx.stage==='approved'&&!errors.length?'Visa interne':'Sans visa interne',
+        'Données non vérifiées':unverified.join(' · ')||'Aucune signalée par le déclarant',
+        'Cadastre':d.cadastre,'Portée du titre':d.title==='Titre mère'?'Ne justifie aucun titre individuel':d.title}}
     }),
     definition(8,'landLimits','Limites, servitude et succession des détenteurs',project,[
       ...['Nord','Est','Sud','Ouest'].map((side,i)=>text('limit'+i,side+' · voisin ou « indéterminé »')),
@@ -112,7 +128,11 @@
       if(d.result!=='Correspondance')errors.push('La recherche SIGFU ne confirme pas la concordance.')
       if(fold(d.beneficiary)!==fold(d.applicant))errors.push('Le bénéficiaire ADU diffère du déclarant.')
       if(fold(d.lot)!==fold(ctx.record.number))errors.push('Numéro de lot divergent sur l’ADU.')
-      return {errors,metrics:{'Lot de référence':ctx.record.number,'SIGFU':d.result,'Contrôle documentaire':errors.length?'À revoir':'Concordances déclarées, sans certification du droit'}}
+      return {errors,metrics:{
+        'Copies référencées':'Approbation '+d.approval+' · ADU '+d.adu,
+        'Constats':'Îlot '+d.block+' · lot ADU '+d.lot+' · SIGFU du '+d.queryDate+' · '+d.result,
+        'Réserves':errors.join(' ')||'Aucune anomalie détectée sur les champs contrôlés',
+        'Lot de référence':ctx.record.number,'SIGFU':d.result,'Contrôle documentaire':errors.length?'À revoir':'Concordances déclarées, sans certification du droit'}}
     }),
     definition(9,'urbanDeed','ACD, charges et mutation',plot,[
       text('deposit','Référence de dépôt'),choice('acd','État de l’ACD','Demande déposée','Complément rejeté','Acte présenté'),
@@ -129,6 +149,58 @@
       if(d.publication==='Accomplie'&&(!d.newHolder||!d.confirmed||d.confirmed<d.issued||d.confirmed>ctx.today||!d.evidence))
         errors.push('Confirmation de mutation incomplète ou date incohérente.')
       return {errors,metrics:{'ACD':d.acd,'Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
+    }),
+    // EX183, EX189–193, EX200. Les déclarations ne valent pas décision foncière.
+    definition(10,'ruralClaim','Droits revendiqués sur une parcelle',project,[
+      text('parcel','Parcelle'),text('claimant','Revendiquant'),text('right','Droit revendiqué'),text('proof','Référence de la déclaration'),date('filed','Date de déclaration')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const claims=ruralRows(c,'ruralClaim')
+      if(claims.some(x=>fold(x.proof)===fold(d.proof)))errors.push('Déclaration déjà enregistrée.')
+      if(d.filed>c.today)errors.push('La déclaration doit déjà avoir été déposée.')
+      const rows=claims.filter(x=>fold(x.parcel)===fold(d.parcel)).concat(d)
+      return {errors,metrics:{'Déclarations sans arbitrage':rows.map(x=>x.claimant+' — '+x.right+' ('+x.proof+')').join(' ; ')}}
+    }),
+    definition(10,'ruralRequest','Ouverture d’une enquête foncière',project,[
+      text('parcel','Parcelle'),text('request','Référence de demande'),date('filed','Dépôt de la demande'),
+      date('plannedStart','Début prévu de publicité'),date('plannedEnd','Fin prévue de publicité')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      if(d.filed>c.today||d.plannedStart<d.filed||d.plannedEnd<d.plannedStart)errors.push('Vérifiez la date de dépôt et le calendrier prévu.')
+      if(ruralRows(c,'ruralRequest').some(x=>fold(x.request)===fold(d.request)))errors.push('Demande déjà ouverte.')
+      return {errors,metrics:{'Demande':d.request,'Publicité prévue':d.plannedStart+' au '+d.plannedEnd}}
+    }),
+    definition(10,'ruralInquiry','Reconnaissance contradictoire et procès-verbal',project,[
+      text('request','Référence de demande approuvée'),date('visit','Reconnaissance sur place'),
+      text('actors','Intervenants (nom : qualité, séparés par ;)'),text('neighbors','Riverains (nom : présent, absent ou représenté, séparés par ;)'),
+      text('report','Référence du procès-verbal'),num('version','Version'),choice('signed','Procès-verbal signé','Oui','Non'),
+      date('start','Début réel de publicité',true),date('end','Fin réelle de publicité',true),
+      text('result','Résultat après publicité',true)
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const req=ruralRows(c,'ruralRequest').find(x=>fold(x.request)===fold(d.request))
+      if(!req)errors.push('Ouvrez et faites approuver la demande avant toute enquête.')
+      if(d.visit<req?.filed||d.visit>c.today)errors.push('La reconnaissance doit suivre la demande et avoir déjà eu lieu.')
+      if(!attendance(d.actors))errors.push('Précisez la qualité de chaque intervenant sans doublon.')
+      if(!attendance(d.neighbors,['PRÉSENT','ABSENT','REPRÉSENTÉ']))errors.push('Précisez la présence de chaque riverain sans doublon.')
+      if(!d.version||ruralRows(c,'ruralInquiry').some(x=>fold(x.request)===fold(d.request)&&x.version>=d.version))errors.push('Indiquez une nouvelle version du procès-verbal.')
+      if(d.signed!=='Oui'&&(c.stage==='approved'||d.result))errors.push('Un procès-verbal non signé reste provisoire.')
+      if(d.start&&(d.start<d.visit||d.start>c.today)||d.end&&(!d.start||d.end<d.start||d.end>c.today)||d.result&&!d.end)errors.push('Vérifiez la publicité réelle avant de consigner le résultat.')
+      return {errors,metrics:{'Intervenants et qualités':d.actors,'Présence des riverains':d.neighbors,
+        'Procès-verbal':d.report+' v'+d.version+(d.signed==='Oui'?' signé':' provisoire'),
+        'Publicité':d.start?d.start+' au '+(d.end||'jour en cours'):'Prévue du '+req?.plannedStart+' au '+req?.plannedEnd,
+        'Résultat':d.result||'En attente'}}
+    }),
+    definition(10,'ruralPacket','Bordereau des pièces rurales',project,[
+      text('request','Demande approuvée'),text('recipient','Interlocuteur rural')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const req=ruralRows(c,'ruralRequest').find(x=>fold(x.request)===fold(d.request))
+      const pv=ruralRows(c,'ruralInquiry').filter(x=>fold(x.request)===fold(d.request)&&x.signed==='Oui').sort((a,b)=>b.version-a.version)[0]
+      const claims=ruralRows(c,'ruralClaim').filter(x=>req&&fold(x.parcel)===fold(req.parcel))
+      if(!req||!pv)errors.push('Demande et procès-verbal signé approuvés requis.')
+      return {errors,metrics:{'Destinataire':d.recipient,'Parcelle':req?.parcel||'À préciser','Demande':d.request,
+        'Procès-verbal signé':pv?pv.report+' v'+pv.version:'Manquant','Déclarations':claims.map(x=>x.proof).join(', ')||'Aucune'}}
     }),
     definition(10,'ruralRights','Certificat rural et oppositions',project,[
       text('village','Territoire villageois'),choice('boundary','Limite','Reconnue','Incertaine'),
@@ -246,7 +318,8 @@
       choice('use','Usage admis','Résidentiel','Commercial','Mixte'),choice('requested','Usage demandé','Résidentiel','Commercial'),
       choice('technical','État technique','Prêt','Bloqué'),choice('allocation','Destination','Offre publique','Compensation','Partenaire'),
       text('partner','Attributaire',true),date('start','Début d’affectation'),date('end','Fin d’affectation',true),
-      num('rate','Tarif de base au m² (FCFA)'),num('cornerRate','Tarif double façade au m² (FCFA)',true)
+      num('rate','Tarif de base au m² (FCFA)'),num('cornerRate','Tarif double façade au m² (FCFA)',true),
+      date('rateFrom','Grille applicable à partir du',true),date('rateTo','Fin de validité du tarif',true)
     ],(d,ctx)=>{
       const errors=[], lot=ctx.record
       if(lot.blockCode&&fold(lot.blockCode)!==fold(d.block))errors.push('Îlot différent du lot enregistré.')
@@ -261,11 +334,13 @@
       if(related(ctx,'lotEligibility').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&
         (!c.details.end||c.details.end>=d.start)&&(!d.end||d.end>=c.details.start)))
         errors.push('Une affectation existe déjà sur cette période.')
+      const rateFrom=d.rateFrom||d.start
+      if(rateFrom>d.start||d.rateTo&&d.rateTo<d.start)errors.push('La grille ne couvre pas le début de l’affectation.')
       const rate=d.frontage==='Double'&&d.cornerRate!==undefined?d.cornerRate:d.rate
       if(!(rate>0))errors.push('Tarif positif requis.')
       if(!Number.isSafeInteger(Math.round(rate*lot.area)))errors.push('Prix supérieur au plafond de calcul.')
       return {errors,metrics:{'État commercial':lot.status,'Offre publique envisageable':!errors.length&&d.allocation==='Offre publique'?'Oui':'Non',
-        'Tarif retenu au m²':money(rate),'Prix estimé':money(rate*lot.area),'Prix de la fiche inchangé':money(lot.price)}}
+        'Validité de la grille':rateFrom+' → '+(d.rateTo||'sans échéance'),'Tarif retenu au m²':money(rate),'Prix estimé':money(rate*lot.area),'Prix de la fiche inchangé':money(lot.price)}}
     }),
     definition(13,'lotRework','Contrôle de division ou de regroupement',plot,[
       choice('action','Opération','Division','Regroupement'),text('others','Autres numéros du même îlot séparés par ;',true),

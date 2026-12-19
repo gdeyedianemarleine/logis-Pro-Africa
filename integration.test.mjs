@@ -602,6 +602,28 @@ test('Encaissement de loyer génère un reçu durable et rejoue sans doublon', a
     assert.equal(replay.status, 200)
     assert.equal(replay.json.id, payment.json.id)
     assert.equal(replay.json.receipt, payment.json.receipt)
+    const qr=payment.json.verificationToken
+    assert.match(qr,/^1[.][a-f0-9]{64}$/)
+    assert.equal(replay.json.verificationToken,qr)
+    const verify=await callApp(app,'GET','/api/verify-receipt/'+qr)
+    assert.equal(verify.raw,'Référence '+payment.json.receipt+' confirmée')
+    const stock=await callApp(app,'GET','/api/stock-at?date='+today,{cookie})
+    assert.equal(stock.status,200,stock.raw)
+    assert.equal(stock.json.rows.length,state.json.lots.length)
+    const grant={access:'Locataire',contact:lease.tenantId,source:lease.id,hours:1}
+    const shared=await callApp(app,'POST','/api/client-links',{cookie,body:grant})
+    assert.equal(shared.status,201,shared.raw)
+    const {token,code,id}=shared.json
+    const consult=(token,code)=>callApp(app,'POST','/api/shared-report',{body:{token,code}})
+    assert.equal((await consult(token,'x'+code)).status,404)
+    assert.equal((await consult(token.replace(/^1/,'2'),code)).status,404)
+    const report=await consult(token,code)
+    assert.equal(report.status,200,report.raw)
+    assert.ok(report.json.lines.some(line=>line[1]===payment.json.receipt))
+    assert.doesNotMatch(report.raw,/phone|idNumber|birthDate|snapshot|bank/i)
+    await callApp(app,'DELETE','/api/client-links/'+id,{cookie})
+    assert.equal((await consult(token,code)).status,404)
+
 
     const refreshed = await callApp(app, 'GET', '/api/state?photos=0', { cookie })
     assert.equal(refreshed.json.payments.filter(item => item.id === payment.json.id).length, 1)
@@ -650,6 +672,9 @@ test('Les clés idempotentes protègent aussi les opérations hors ligne après 
     })
     assert.equal(restored.status, 200)
 
+    assert.equal(backup.json.data.stockEvents[0].lot,0)
+    const after=await callApp(app,'GET','/api/backup/export',{cookie})
+    assert.deepEqual(after.json.data.stockEvents,backup.json.data.stockEvents)
     const replayAfterRestore = await callApp(app, 'POST', '/api/contacts', {
       cookie,
       body,
@@ -1069,7 +1094,7 @@ test('Pièces scannées · identité structurée, conservation, anonymisation et
   } finally { app.close() }
 })
 
-test('Restrictions individuelles du compte, révocation de session et conservation des justificatifs', async () => {
+test('EX010 • Restrictions individuelles du compte, révocation de session et conservation des justificatifs', async () => {
   const app=await application(':memory:')
   try {
     const login=async body=>{
@@ -1101,6 +1126,9 @@ test('Restrictions individuelles du compte, révocation de session et conservati
     assert.equal((await request('','GET','scanner/pair/'+pairing.json.token)).status,403)
     const restricted=await managerLogin()
     assert.deepEqual((await request(restricted,'GET','auth/me')).json.user.restrictions,restrictions)
+    assert.equal((await request(restricted,'POST','export-check',{})).status,403)
+    const audit=(await request(admin,'GET','audit')).json.rows
+    assert.ok(audit.some(r=>r.action==='denied'&&r.kind==='contacts'&&r.actor==='agence'))
     const state=(await request(restricted,'GET','state')).json
     assert.ok(state.payments.length)
     assert.equal(state.contacts.find(c=>c.id===contact.json.id).idFrontImage,undefined)
@@ -1128,7 +1156,7 @@ test('Restrictions individuelles du compte, révocation de session et conservati
   } finally { app.close() }
 })
 
-test('Contrôles métiers • cycle, double visa, refus des lectures et verrou de révision',async()=>{
+test('EX011 • Contrôles métiers • cycle, double visa, refus des lectures et verrou de révision',async()=>{
   const app=await application(':memory:')
   try{
     const req=async(cookie,method,path,body,status=200)=>{
@@ -1148,6 +1176,11 @@ test('Contrôles métiers • cycle, double visa, refus des lectures et verrou d
       return login(user.login,user.password,code)
     }
     const manager=await add('manager'),agent=await add('agent')
+    const financial={bankAccountNumber:'123456789',bankIban:'CI11223344'}
+    await req(admin,'PUT','enterprise/config',{financial})
+    const masked=await req(agent,'GET','enterprise/config')
+    assert.equal(masked.financial.bankIban,'••••3344')
+    assert.equal(masked.financial.bankAccountNumber,'••••6789')
     const initial={caseType:'clientProfile',linkedId:1,stage:'draft',details:{}}
     const draft=await req(admin,'POST','caseFiles',initial,201)
     const path='caseFiles/'+draft.id
@@ -1169,6 +1202,14 @@ test('Contrôles métiers • cycle, double visa, refus des lectures et verrou d
     await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3},422)
     await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3,closure:'Fin de visite, PJ-002'})
     await req(manager,'PATCH',path,{stage:'draft',expectedRevision:4},409)
+    const original=await req(admin,'POST','caseFiles',{caseType:'originalLoan',stage:'review',linkedId:1,evidence:'PJ',
+      details:{locker:'A-23',holder:'Chef',reference:'DOS-1',out:'2025-01-01',due:'2025-01-02'}},201)
+    assert.equal(original.details.locker,'A-23')
+    const file='caseFiles/'+original.id
+    assert.equal((await req(manager,'GET',file)).details.locker,undefined)
+    assert.equal((await req(manager,'PATCH',file,{stage:'approved',expectedRevision:1})).details.locker,undefined)
+    assert.equal((await req(admin,'GET',file)).details.locker,'A-23')
+
   } finally {app.close()}
 })
 
@@ -1224,5 +1265,66 @@ test('EX242 • import atomique, numéro de ligne et reprise du même fichier',a
     assert.equal((await submit('ZZ-02')).json.replay,true)
     assert.equal((await submit('ZZ-03')).status,409)
     assert.equal(await count(),before+2)
+  }finally{app.close()}
+})
+
+test('EX001 EX034 EX035 EX107 • contrôle de l’activité, dissociation et révocation de candidature',async()=>{
+  const app=await application(':memory:')
+  try{
+    const req=async(cookie,method,path,body,status=200)=>{
+      const res=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(res.status,status,path+' '+(res.json?.error||''))
+      return res.json
+    }
+    const login=async(login,password,code)=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body:{login,password,code}})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
+    const add=async role=>{
+      const user={role,agencyId:1,login:'check.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',user)
+      return login(user.login,user.password,code)
+    }
+    const manager=await add('manager'),agent=await add('agent')
+
+    const submit=(caseType,linkedId,details)=>req(admin,'POST','caseFiles',{caseType,linkedId,details,stage:'review',evidence:'PJ-TEST'},201)
+    const approve=record=>req(manager,'PATCH','caseFiles/'+record.id,{expectedRevision:1,stage:'approved'})
+    const state=()=>req(agent,'GET','state')
+    const profile=await submit('branchLicense',1,{unit:'Siège',entity:'Agence CI',activity:'Transaction',license:'TEST',prefix:'AC',source:'Registre',controller:'Direction',checked:'2025-01-01'})
+    assert.equal((await state()).transactionOnly,false)
+    await approve(profile)
+    assert.equal((await state()).transactionOnly,true)
+    const before=await state()
+    const tenant=before.payments.find(p=>p.snapshot?.tenant?.id).snapshot.tenant
+    const secondary=await req(admin,'POST','contacts',{name:tenant.name,phone:'0701000304',role:'Prospect'},201)
+    const union=await approve(await submit('identityUnion',tenant.id,{secondary:secondary.id,proof:'Original contrôlé',consent:'Oui'}))
+    const close={expectedRevision:2,stage:'archived',closure:'Rectification visée'}
+    await req(admin,'PATCH','caseFiles/'+union.id,close,409)
+    const split=await submit('identitySplit',tenant.id,{unionId:union.id,reason:'Homonymie confirmée'})
+    await req(admin,'PATCH','caseFiles/'+split.id,{expectedRevision:1,stage:'approved'},403)
+    await approve(split)
+    await req(admin,'PATCH','caseFiles/'+union.id,close)
+    const after=await state()
+    assert.deepEqual(after.payments,before.payments)
+    assert.deepEqual(after.leases,before.leases)
+    const journal=globalThis.identityDecisions((await req(admin,'GET','state')).caseFiles)
+    assert.equal(journal[0].active,false)
+    assert.equal(journal[0].split.id,split.id)
+    const property=before.properties[0].id
+    const applicationFile=await approve(await submit('tenantApplication',property,{candidate:secondary.id,company:'Non',wanted:'2035-05-01',decision:'En étude',reason:'Confidentiel'}))
+    const body={access:'Candidature',source:applicationFile.id,contact:secondary.id,hours:1}
+    await req(agent,'POST','client-links',body,403)
+    await req(admin,'POST','client-links',{...body,contact:tenant.id},403)
+    const {token,code}=await req(admin,'POST','client-links',body,201)
+    const report=await req('','POST','shared-report',{token,code})
+    assert.deepEqual(Object.keys(report).sort(),['expires','label','lines'])
+    assert.deepEqual(report.lines.map(r=>r[0]),['Entrée souhaitée','Type de bail','Occupation'])
+    assert.ok(!JSON.stringify(report).includes(tenant.name))
+    assert.doesNotMatch(JSON.stringify(report),/Confidentiel|0701000304|dossier n°/)
+    await approve(await submit('tenantWithdrawal',property,{file:applicationFile.id,withdrawn:'2025-04-01',reason:'Désistement écrit'}))
+    await req('','POST','shared-report',{token,code},404)
+    await req(admin,'POST','client-links',body,403)
   }finally{app.close()}
 })

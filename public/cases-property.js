@@ -66,9 +66,20 @@
     if(d.network!=='Forage'&&!d.meter) fail('Précisez le compteur principal du réseau.')
     if(Boolean(d.oldMeter)!==(d.lastIndex!=null)) fail('Le remplacement exige l’ancien numéro et son dernier index.')
     if(d.oldMeter && clean(d.oldMeter)===clean(d.meter)) fail('Les compteurs avant et après remplacement doivent différer.')
+    const latest=new Map()
+    for(const row of cases(c,'unitSupply',true)){
+      const id=String(row.linkedId),x=row.details
+      if(row.stage!=='approved'||x.network!==d.network||(!same(id,c.record.id)&&x.effective>d.effective))continue
+      if(!latest.has(id)||latest.get(id).effective<x.effective)latest.set(id,x)
+    }
+    const prior=latest.get(String(c.record.id))
+    if(prior){
+      if(prior.effective>=d.effective)fail('La mise en service doit suivre celle du compteur précédent.')
+      if(prior.meter&&clean(prior.meter)!==clean(d.oldMeter))fail('Indiquez le compteur actuellement référencé et son dernier index.')
+    }
     const units=new Set([String(c.record.id)])
-    if(d.meter) for(const x of cases(c,'unitSupply',true)) {
-      if(x.details.network===d.network && clean(x.details.meter)===clean(d.meter)) units.add(String(x.linkedId))
+    if(d.meter)for(const [id,x] of latest){
+      if(x.effective<=d.effective&&clean(x.meter)===clean(d.meter))units.add(id)
     }
     return {'Raccordement':d.meter||'Alimentation autonome','Biens référencés sur ce compteur':String(units.size),
       'Ancien index':d.lastIndex==null?'Sans remplacement':qty(d.lastIndex)}
@@ -192,6 +203,7 @@
     num('amount','Montant (F CFA)'),txt('receipt','Justificatif')
   ],(d,c,fail)=>{
     if(!d.amount) fail('Indiquez le montant du frais.')
+    if(committed(c,'leaseEntryCost').some(x=>clean(x.details.receipt)===clean(d.receipt)&&clean(x.details.item)===clean(d.item)))fail('Ce frais figure déjà sur ce justificatif.')
     return {'Bénéficiaire':d.recipient,'Base retenue':d.basis,'Justificatif':d.receipt,'Frais':money(d.amount)}
   })
   // EX366–369. Un seul calcul par terme, sans mouvement de caisse.
@@ -201,12 +213,17 @@
   ],(d,c,fail)=>{
     const month=d.period.slice(0,7)
     if(!d.period.endsWith('-01')||month<c.record.start.slice(0,7)||month>c.record.end.slice(0,7)) fail('Sélectionnez le premier jour d’un mois couvert par le bail.')
-    const length=d.basis==='30 jours'?30:new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()
-    if(!d.occupied||d.occupied>length) fail('Le nombre de jours est incompatible avec la base retenue.')
+    const calendar=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()
+    const length=d.basis==='30 jours'?30:calendar
+    const first=Math.max(day(d.period),day(c.record.start))
+    const last=Math.min(day(d.period)+calendar-1,day(c.record.end))
+    const covered=last-first+1
+    const maximum=covered===calendar?length:Math.min(length,covered)
+    if(!d.occupied||d.occupied>maximum) fail('Le nombre de jours excède la période couverte par le bail ou la base retenue.')
     if(committed(c,'leaseTermCheck').some(x=>x.details.period===d.period)) fail('Un contrôle existe déjà pour ce terme.')
     const rent=d.waived==='Oui'?0:Math.round(c.record.rent*d.occupied/length)
     const already=sum(committed(c,'leaseTermCheck'),x=>x.details.prepaid)
-    if(d.prepaid>rent||d.prepaid+already>c.record.advance) fail('Avance supérieure au loyer ou au solde disponible.')
+    if(d.prepaid>rent||d.prepaid+already>(c.record.advance||0)) fail('Avance supérieure au loyer ou au solde disponible.')
     const paid=sum((c.state.payments||[]).filter(p=>same(p.leaseId,c.record.id)&&p.month===month),p=>p.amount)
     const balance=rent-d.prepaid+d.charges-paid
     return {'Loyer proratisé':money(rent),'Charges dues':money(d.charges),'Encaissements connus':money(paid),
@@ -226,8 +243,11 @@
   ],(d,c,fail)=>{
     if(d.effective<d.eligible||d.effective<c.record.start||d.effective>c.record.end) fail('La date convenue est prématurée ou hors bail.')
     if(!d.rent) fail('Le nouveau loyer doit être positif.')
-    return {'Date d’effet':d.effective,'Loyer simulé aujourd’hui':money(c.today<d.effective?c.record.rent:d.rent),
-      'Écart mensuel':money(d.rent-c.record.rent)}
+    const prior=approved(c,'leaseRevision').sort((a,b)=>b.effective.localeCompare(a.effective))
+    if(prior.some(x=>x.effective>=d.effective||clean(x.agreement)===clean(d.agreement)))fail('L’avenant doit être inédit et postérieur aux révisions approuvées.')
+    const current=[d,...prior].find(x=>x.effective<=c.today)
+    return {'Date d’effet':d.effective,'Loyer simulé aujourd’hui':money(current?.rent??c.record.rent),
+      'Écart mensuel':money(d.rent-(prior[0]?.rent??c.record.rent))}
   })
   // EX374
   lease('leaseSublet','Autorisation de sous-location',[
@@ -263,6 +283,7 @@
     if(!deposit) fail('Le dépôt doit avoir été encaissé.')
     if((c.state.returns||[]).some(x=>same(x.leaseId,c.record.id))) fail('Un règlement de sortie existe déjà.')
     if(committed(c,'leaseRefundPlan').length) fail('Un plan de restitution existe déjà.')
+    if(d.kind==='Sans dommage'&&d.cost)fail('Un montant constaté est incompatible avec une absence de dommage.')
     const hold=d.kind==='Dommage imputé'?d.cost:0
     if(hold&&!d.proof) fail('Retenue en attente de justificatif.')
     const balance=Math.max(0,(deposit?.amount||0)-hold)
@@ -300,7 +321,7 @@
   ],(d,c,fail)=>{
     const existing=cases(c,'chargeTicket')
     if(existing.some(x=>clean(x.details.reference)===clean(d.reference))) fail('Ce ticket existe déjà.')
-    if(d.prior&&!approved(c,'chargeTicket').some(x=>clean(x.reference)===clean(d.prior))) fail('Le ticket d’origine doit être approuvé pour ce bien.')
+    if(d.prior&&!approved(c,'chargeTicket').some(x=>clean(x.reference)===clean(d.prior)&&x.reported<=d.reported)) fail('Le ticket d’origine doit être antérieur ou du même jour et approuvé pour ce bien.')
     if(d.reported>c.today) fail('Un signalement ne peut pas être futur.')
     const target={Critique:0,Urgente:1,Ordinaire:7}[d.priority]
     return {'Bien concerné':c.record.name,'Date cible indicative':iso(day(d.reported)+target),'Accès':d.slot||'À convenir','Garantie':d.prior||'Non demandée'}
@@ -315,7 +336,8 @@
     if(d.advance>d.bill||d.disputed>d.bill) fail('Les avances et les contestations doivent respecter la facture.')
     if(c.stage==='approved'&&over) fail('Dépassement de budget sans accord du bailleur.')
     if(c.stage==='approved'&&d.service!=='Accepté') fail('Service fait non accepté. Paiement ordinaire bloqué.')
-    return {'Reste fournisseur':blocked?'Bloqué':money(Math.max(0,d.bill-d.disputed-d.advance)),
+    const advanceReview=d.advance+d.disputed>d.bill?{'Avance à régulariser':money(d.advance+d.disputed-d.bill)}:{}
+    return {...advanceReview,'Reste fournisseur':blocked?'Bloqué':money(Math.max(0,d.bill-d.disputed-d.advance)),
       'Contesté':money(d.disputed),'Refacturable au locataire':money(!blocked&&d.responsibility==='Validée'?d.bill-d.disputed:0)}
   })
   // EX396–398
@@ -407,5 +429,60 @@
     const share=Math.floor(d.amount/ids.length)+(ids.indexOf(c.record.id)<d.amount%ids.length?1:0)
     return {'Biens desservis':String(ids.length),'Quote-part à parts égales':money(share)}
   })
+  // EX138. Rapprochement sans transfert des anciens baux.
+  building('unitMerge','Projet de fusion de deux locaux',[
+    num('second','N° du second local'),txt('target','Référence de la future porte'),date('effective','Date de fusion'),txt('visa','Autorisation de fusion')
+  ],(d,c,fail)=>{
+    const properties=c.state.properties||[]
+    const other=properties.find(x=>same(x.id,d.second))
+    if(!other||same(c.record.id,d.second)){fail('Choisissez un second local distinct.');return {}}
+    if(!same(other.ownerId,c.record.ownerId))fail('Les propriétaires doivent correspondre.')
+    const ids=[c.record.id,other.id]
+    if(properties.some(x=>clean(x.name)===clean(d.target)))fail('La nouvelle référence doit être distincte.')
+    if(cases(c,'unitMerge',true).some(r=>ids.some(id=>same(id,r.linkedId)||same(id,r.details.second))||clean(d.target)===clean(r.details.target)))fail('Une fusion est déjà prévue pour ces locaux ou cette référence.')
+    const leases=(c.state.leases||[]).filter(x=>ids.some(id=>same(id,x.propertyId)))
+    if(leases.some(l=>!l.end||l.end>=d.effective))fail('Un bail couvre ou dépasse la date de fusion.')
+    return {'Nouvelle porte proposée':d.target,'Locaux sources':ids.join(' + '),'Baux conservés':leases.map(l=>'Bail '+l.id+' sur local '+l.propertyId).join(', ')||'Aucun'}
+  })
+
+  // EX268. Une fermeture approuvée remplace le dernier itinéraire connu.
+  globalThis.logisSiteRoutes=(files,id,today)=>{
+    const routes=new Map()
+    for(const r of files||[]){
+      if(r.caseType!=='siteAccess'||r.stage!=='approved'||!same(r.linkedId,id)||r.details.effective>today)continue
+      const key=clean(r.details.code)
+      if(!routes.has(key)||routes.get(key).effective<r.details.effective)routes.set(key,r.details)
+    }
+    return [...routes.values()].filter(d=>d.status==='Ouvert')
+  }
+  works('siteAccess','Accès provisoire au chantier',[
+    txt('code','Code du chemin'),date('effective','Date d’effet'),pick('status','État','Ouvert','Fermé'),txt('route','Itinéraire si ouvert',true)
+  ],(d,c,fail)=>{
+    const prior=approved(c,'siteAccess').filter(x=>clean(x.code)===clean(d.code)).sort((a,b)=>b.effective.localeCompare(a.effective))[0]
+    if(prior&&prior.effective>=d.effective)fail('La date doit suivre le dernier changement.')
+    if(d.status==='Ouvert'&&!d.route)fail('Indiquez un itinéraire pour cet accès.')
+    if(d.status==='Fermé'&&prior?.status!=='Ouvert')fail('Aucune ouverture approuvée pour ce chemin.')
+    return {'Chemin':d.code,'État':d.status,'Itinéraire':d.status==='Ouvert'?d.route:'Retiré dès la fermeture'}
+  })
+
+  // EX373. Les quittances conservent l’identité capturée lors de l’encaissement.
+  lease('leaseLandlordChange','Changement de bailleur',[
+    num('owner','N° du nouveau propriétaire'),date('effective','Date d’effet'),txt('deed','Référence de l’acte')
+  ],(d,c,fail)=>{
+    const property=(c.state.properties||[]).find(p=>same(p.id,c.record.propertyId))
+    const prior=approved(c,'leaseLandlordChange').sort((a,b)=>b.effective.localeCompare(a.effective))[0]
+    const previous=prior?.owner??property?.ownerId
+    if(!previous||same(previous,d.owner)||!(c.state.contacts||[]).some(x=>same(x.id,d.owner)&&x.role==='Propriétaire'))fail('Indiquez un propriétaire distinct et connu.')
+    if(d.effective<c.record.start||d.effective>c.record.end||prior&&prior.effective>=d.effective)fail('Vérifiez la date d’effet dans la chronologie du bail.')
+    const history=new Map()
+    for(const p of c.state.payments||[]){
+      if(!same(p.leaseId,c.record.id)||p.month>=d.effective.slice(0,7))continue
+      const key=p.snapshot?.owner?.id??p.snapshot?.property?.ownerId??'à vérifier'
+      history.set(key,(history.get(key)||0)+p.amount)
+    }
+    return {'Bailleur précédent':String(previous??'Inconnu'),'Nouveau bailleur proposé':d.owner+' à compter du '+d.effective,
+      'Loyers des mois antérieurs par bailleur':Array.from(history,([id,n])=>'N° '+id+' · '+money(n)).join(' ; ')||'Aucun encaissement'}
+  })
+
   globalThis.logisCases.push(...defs)
 })()

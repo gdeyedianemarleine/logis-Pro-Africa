@@ -7,7 +7,7 @@ const site={id:1,name:'Domaine',area:1000,roadArea:100,facilityArea:50}
 const head='Îlot;N° de lot;Surface (m²);Prix de vente (FCFA);Affectation;IDUFCI;Référence cadastrale\n'
 const inspect=(body,lots=[])=>preview(csv(head+body),site,lots)
 
-test('EX242 · CSV Excel, guillemets, virgule décimale, espaces et zéros initiaux',async()=>{
+test('EX242 EX483 · CSV Excel, guillemets, virgule décimale, espaces et zéros initiaux',async()=>{
   const file=new File(['\uFEFFsep=;\r\n'+head+'A;001;100,50;1 250 000;Commercialisable;CI-8;"Cadastre ""A""; Nord"'],'test.csv')
   const result=preview(await read(file),site,[])
   assert.deepEqual(result.rows,[{developmentId:1,number:'001',blockCode:'A',area:100.5,price:1250000,usageType:'Commercialisable',status:'Disponible',idufci:'CI-8',cadastralRef:'Cadastre "A"; Nord'}])

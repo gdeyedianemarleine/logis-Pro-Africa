@@ -1,0 +1,41 @@
+// Exécuter avec Playwright et Chromium. La base temporaire reste en mémoire.
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict')
+;(async()=>{
+  const server=spawn(process.execPath,['server.mjs'],{cwd:require('node:path').resolve(__dirname,'..'),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DB_PATH:':memory:',NODE_ENV:'test'},stdio:['ignore','pipe','inherit']})
+  let browser
+  try{
+    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(15000)})
+    const url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+    const p=await browser.newPage({viewport:{width:390,height:844}})
+    p.setDefaultTimeout(5500)
+    const errors=[]
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.goto(url)
+    await p.click('#demoAgency')
+    await p.waitForSelector('.dash-qa-primary')
+    await p.evaluate(()=>openClientSharing(state.contacts.find(c=>state.payments.some(x=>x.snapshot?.tenant?.id===c.id))))
+    await p.click('#dialog summary')
+    await p.selectOption('#dialog [name=locale]','dyu')
+    assert.match(await p.inputValue('#dialog textarea'),/^Bonjour/)
+    await p.selectOption('#dialog [name=source]',{index:1})
+    await p.click('#dialog button.primary')
+    const link=await p.inputValue('#dialog [role=status] input')
+    const code=await p.textContent('#dialog [role=status] strong')
+    const guest=await browser.newPage()
+    guest.setDefaultTimeout(5000)
+    await guest.goto(link)
+    await guest.fill('input',code)
+    await guest.click('button')
+    await guest.waitForSelector('section p')
+    assert.match(await guest.textContent('section'),/FCFA/)
+    await p.click('[data-revoke]')
+    await p.waitForSelector('[data-revoke]',{state:'detached'})
+    await guest.goto(link)
+    await guest.fill('input',code)
+    await guest.click('button')
+    await guest.getByText(/lien révoqué/).waitFor()
+    assert.deepEqual(errors,[])
+    console.log('Relevé privé, repli français, accès sans session et révocation vérifiés.')
+  }finally{await browser?.close();server.kill()}
+})().catch(e=>{console.error(e);process.exitCode=1})

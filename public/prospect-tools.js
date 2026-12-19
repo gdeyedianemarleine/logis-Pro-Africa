@@ -1,0 +1,262 @@
+// Atelier local. Aucune photo n’est transmise ni ajoutée à la fiche du client.
+;(()=>{
+  const {available,candidates,list,planStatus,buyerStatement,expiry}=globalThis.prospectSales
+  const amount=n=>Number(n).toLocaleString('fr-FR')+' FCFA'
+  function listing(lot,state,date){
+    if(!available(lot,state,date)||!(lot.price>0&&lot.area>0))return ''
+    // Ne jamais interpoler les textes libres du bien dans une annonce.
+    return 'Terrain à vendre · '+Number(lot.area).toLocaleString('fr-FR')+' m² · '+amount(lot.price)+' · Réf. L'+Number(lot.id)
+  }
+  function selection(id,state,date){
+    const row=state.caseFiles?.find(r=>r.caseType==='salesSelection'&&r.stage==='approved'&&r.id===id)
+    if(!row||!(row.details.expires>=date))return []
+    return list(row.details.lots).map(n=>listing(state.lots.find(l=>String(l.id)===n),state,date)).filter(Boolean)
+  }
+  function visitLines(row,state){
+    if(row?.caseType!=='salesTour'||row.stage!=='approved'||row.details.status==='Absence')return []
+    const ids=[String(row.linkedId),...list(row.details.others)]
+    return ids.map(id=>state.lots.find(l=>String(l.id)===id)).filter(Boolean)
+      .sort((a,b)=>[a.developmentId,a.phaseCode,a.blockCode].join('/').localeCompare([b.developmentId,b.phaseCode,b.blockCode].join('/'),'fr',{numeric:true}))
+      .map(l=>'Programme '+l.developmentId+' · Îlot '+(l.blockCode||'—')+' · Lot '+l.number+' · '+l.area+' m²')
+  }
+  async function watermark(file,label){
+    if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12000000)throw Error('Choisissez une photo JPEG, PNG ou WebP de 12 Mo maximum.')
+    if(!label.trim())throw Error('Indiquez le texte du filigrane.')
+    const bitmap=await createImageBitmap(file)
+    const canvas=document.createElement('canvas')
+    try{
+      const ratio=Math.min(1,2048/Math.max(bitmap.width,bitmap.height))
+      canvas.width=Math.max(1,Math.round(ratio*bitmap.width))
+      canvas.height=Math.max(1,Math.round(ratio*bitmap.height))
+      const ctx=canvas.getContext('2d',{alpha:false})
+      ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+      const size=Math.max(1,Math.min(canvas.height/6,canvas.width/16))
+      ctx.fillStyle='rgba(0,0,0,.58)'
+      ctx.fillRect(0,canvas.height-size*1.6,canvas.width,size*1.6)
+      ctx.fillStyle='#fff'
+      ctx.font='bold '+size+'px sans-serif'
+      ctx.textAlign='center'
+      ctx.fillText(label.trim(),canvas.width/2,canvas.height-size*.46,canvas.width*.92)
+      // Nouvel encodage à partir des seuls pixels, sans les segments EXIF de la source.
+      return canvas
+    }finally{bitmap.close()}
+  }
+  function statementLines(id,state){
+    const data=buyerStatement(id,state)
+    return [...data.lines.map(r=>'Reçu '+r.payment+' · '+(r.lotId?'Lot n° '+r.lotId:'Crédit non affecté')+' · '+amount(r.value)),
+      'Total des reçus ventilés · '+amount(data.received),
+      'Imputé · '+amount(data.allocated)+' · Crédit non affecté · '+amount(data.credit),
+      'Ce relevé reprend les ventilations visées, y compris archivées. Il ne vaut ni reçu ni transfert de propriété.']
+  }
+  function nearTerm(row,today){
+    const days=(Date.parse(row.details.target)-Date.parse(today))/86400000
+    return row.details.result==='En cours'&&days>=0&&days<30
+  }
+  function paymentRequest(row,state,date){
+    if(row?.caseType!=='salesOption'||row.stage!=='approved')return ''
+    const end=expiry(row,state.caseFiles)
+    const total=row.metrics?.['À demander, sans valeur de reçu']
+    if(end<date||!/[1-9]/.test(total||''))return ''
+    if(state.caseFiles.some(r=>r.caseType==='salesCancellation'&&r.stage==='approved'&&
+      r.linkedId===row.linkedId&&r.details.option.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ')===
+      row.details.reference.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ')))return ''
+    return 'Demande de règlement · '+row.details.reference+' · '+total+' · Valable jusqu’au '+end+' inclus. Ce document ne vaut pas reçu.'
+  }
+  globalThis.prospectTools={listing,selection,visitLines,watermark,statementLines,nearTerm,paymentRequest}
+  function photos(root){
+    root.innerHTML=`<label>Photo locale<input type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label>Filigrane<input type="text" maxlength="50" value="LOGIS PRO AFRICA"></label>
+      <label>Autorisation de diffusion<select><option value="">Interne ou contestée</option><option value="ok">Diffusion autorisée et vérifiée</option></select></label>
+      <small>Vérifiez les visages, plaques et coordonnées visibles. Les métadonnées GPS disparaissent de la copie. L’original reste intact.</small>
+      <button class="btn">Prévisualiser</button><div class="stack" role="status"></div>`
+    const output=root.querySelector('[role=status]')
+    let version=0
+    root.oninput=()=>{version++;output.replaceChildren()}
+    root.querySelector('button').onclick=async()=>{
+      const current=++version
+      const allowed=()=>root.isConnected&&current===version&&root.querySelector('select').value==='ok'&&canExport()
+      output.textContent='Préparation…'
+      try{
+        const canvas=await watermark(root.querySelector('[type=file]').files[0],root.querySelector('[type=text]').value)
+        if(current!==version||!root.isConnected)return
+        canvas.style.cssText='max-width:100%;max-height:42vh;object-fit:contain'
+        output.replaceChildren(canvas)
+        if(!allowed())return output.append('Aperçu interne uniquement.')
+        const save=document.createElement('button')
+        save.className='btn primary'
+        save.textContent='Télécharger la copie JPEG'
+        save.onclick=()=>canvas.toBlob(blob=>{
+          if(!allowed())return
+          if(!blob)return toast('Encodage impossible.','error')
+          const a=document.createElement('a')
+          a.href=URL.createObjectURL(blob)
+          a.download='annonce.jpg'
+          a.click()
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+        },'image/jpeg',.9)
+        output.append(save)
+      }catch(e){if(current===version)output.textContent=e.message}
+    }
+  }
+  function printVisit(row){
+    const lines=visitLines(row,state)
+    if(!lines.length||!canExport())return
+    const w=window.open('','_blank')
+    if(!w)return toast('Autorisez l’ouverture de la fenêtre d’impression.','error')
+    const doc=w.document,d=row.details
+    doc.title='Bon de visite'
+    doc.body.style.cssText='font:15px/1.5 system-ui;margin:36px;overflow-wrap:anywhere'
+    function line(tag,text){
+      const node=doc.createElement(tag)
+      node.textContent=text
+      doc.body.append(node)
+      return node
+    }
+    line('h1','Bon de visite · '+d.reference)
+    line('p',d.date+' · '+d.start+' – '+d.end+' · '+d.status)
+    line('p','Rendez-vous · '+d.meeting)
+    const table=line('table','')
+    table.style.width='100%'
+    for(const text of lines){
+      const tr=table.insertRow()
+      tr.insertCell().textContent=text
+      tr.insertCell().textContent='□ Visité'
+      tr.style.height='52px'
+    }
+    line('p','Observations ______________________________________')
+    line('p','Visa du visiteur __________________  Visa de l’agent __________________')
+    w.print()
+  }
+  globalThis.openProspectTools=()=>{
+    const box=modal('Atelier de prospection',`<div class="stack" style="overflow-wrap:anywhere">
+      <label>Outil<select id="prospectMode"><option>Annonces de lots</option><option>Photos et filigrane</option>
+      ${state.caseFiles?'<option>Sélections privées</option><option>Bons de visite</option><option>Baisses de prix</option><option>Affaires et demandes</option><option>Achats sous 30 jours</option><option>Options et réservations</option><option>Offres par lot</option><option>Échéanciers en vigueur</option><option>Relevés acquéreurs</option>':''}</select></label>
+      <section class="stack" id="prospectPanel"></section></div>`,720)
+    const mode=box.querySelector('#prospectMode')
+    let watch
+    function render(){
+      clearInterval(watch)
+      const panel=box.querySelector('#prospectPanel')
+      const root=panel.cloneNode(false)
+      panel.replaceWith(root)
+      const kind=mode.selectedIndex
+      if(kind===1)return photos(root)
+      const files=(state.caseFiles||[]).filter(c=>c.stage==='approved')
+      const types=['','', 'salesSelection','salesTour','salesPriceDrop','salesOpportunity','salesOpportunity','salesOption','salesOffer','salePlan']
+      const rows=kind===10?state.contacts.filter(p=>state.caseFiles.some(c=>c.caseType==='saleAllocation'&&c.details.buyer===p.id&&
+        (c.stage==='approved'||c.stage==='archived'&&(c.approvedBy||c.history?.some(h=>h.stage==='approved'))))):
+        kind===8?state.lots.filter(l=>files.some(c=>c.caseType==='salesOffer'&&c.linkedId===l.id)):
+        kind===0?state.lots.filter(l=>listing(l,state,today())):files.filter(c=>c.caseType===types[kind]&&
+        (kind!==2||selection(c.id,state,today()).length)&&(kind!==3||visitLines(c,state).length)&&
+        (kind!==6||nearTerm(c,today()))&&(kind!==9||planStatus(c,state,today())))
+      const name=id=>state.contacts.find(c=>c.id===id)?.name||'Client #'+id
+      const title=r=>kind===10?name(r.id)+' · #'+r.id:[0,8].includes(kind)?'Lot '+r.number+' · #'+r.id:'#'+r.id+' · '+(r.details.reference||'Lot #'+r.linkedId)+' · '+([2,5,6].includes(kind)?name(r.linkedId):[7,9].includes(kind)?'Lot #'+r.linkedId:r.details.date||r.details.channel)
+      root.innerHTML=`<select aria-label="Dossier ou lot">${rows.map((r,i)=>'<option value="'+i+'">'+esc(title(r))+'</option>').join('')||'<option>Aucun dossier disponible</option>'}</select><div class="stack" role="status"></div>`
+      const pick=root.querySelector('select'),out=root.querySelector('[role=status]')
+      const button=(label,fn,target=root)=>{
+        const b=document.createElement('button')
+        b.className='btn'
+        b.textContent=label
+        b.onclick=fn
+        target.append(b)
+      }
+      if(canWrite('caseFiles')&&globalThis.newCaseFile){
+        const links=[['salesListing'],[],['salesSelection'],['salesTour','salesObservation'],['salesPriceDrop','buyerSearch','clientCommunication'],['salesOpportunity','salesMessage','salesResponse'],
+          ['salesOpportunity'],['salesOption','optionNotice','optionExtension','salesCancellation'],
+          ['salesOffer','deedClosing'],['salePlan','planAmendment','saleDiscount'],['saleAllocation']]
+        for(const id of links[kind])button('+ '+caseTools.find(id).title,()=>newCaseFile(id))
+      }
+      const line=text=>{const p=document.createElement('div');p.textContent=text;out.append(p)}
+      function update(){
+        clearInterval(watch)
+        out.replaceChildren()
+        const row=rows[pick.selectedIndex]
+        if(!row)return
+        const d=row.details
+        if(kind===0)line(listing(row,state,today()))
+        if(kind===2){
+          const current=selection(row.id,state,today())
+          if(!current.length)return line('Sélection indisponible.')
+          line('Consultation interne jusqu’au '+d.expires+' inclus.')
+          current.forEach(line)
+          watch=setInterval(()=>{
+            if(!out.isConnected||!el('dialog').open){
+              clearInterval(watch)
+              out.replaceChildren()
+              pick.replaceChildren()
+              return
+            }
+            const refreshed=selection(row.id,state,today())
+            if(JSON.stringify(refreshed)!==JSON.stringify(current))render()
+          },1000)
+        }
+        if(kind===3){
+          line(d.date+' · '+d.start+' – '+d.end+' · '+d.meeting)
+          visitLines(row,state).forEach(line)
+          if(canExport())button('Imprimer le bon de visite',()=>printVisit(row),out)
+        }
+        if(kind===4){
+          const lot=state.lots.find(l=>l.id===row.linkedId)
+          const old=files.find(c=>c.id===d.listing&&c.caseType==='salesListing'&&c.linkedId===row.linkedId)
+          if(!(lot?.price>0&&old?.details.published>lot.price))return line('Baisse non confirmée.')
+          line(amount(old.details.published)+' → '+amount(lot.price)+' · '+d.channel+' · Aucun envoi')
+          const ids=candidates(lot,state,today(),d.channel)
+          if(!ids.length)line('Aucun candidat autorisé correspondant.')
+          ids.forEach(id=>line('#'+id+' · '+name(id)))
+        }
+        if(kind===7){
+          const end=expiry(row,files)
+          const days=Math.round((Date.parse(end)-Date.parse(today()))/86400000)
+          line(d.kind+' · '+name(d.buyer)+' · '+end+' inclus')
+          line(days<0?(d.kind==='Réservation'?'Réservation maintenue':d.received?'Revue financière requise':'Option échue'):days+' jour(s) restant(s)')
+          line(row.metrics?.['Conditions figées au visa']||'Tarif à vérifier sur le dossier')
+          line('Fonds confirmés · '+amount(d.received))
+          const request=paymentRequest(row,state,today())
+          if(request){
+            line(request)
+            if(canExport())button('Imprimer la demande',()=>{
+              const latest=state.caseFiles?.find(c=>c.id===row.id)
+              if(!canExport()||paymentRequest(latest,state,today())!==request)return render()
+              printSheet('Demande de règlement','<h1>Demande de règlement</h1><p>'+esc(request)+'</p>')
+            },out)
+          }
+        }
+        if(kind===8){
+          for(const c of files.filter(c=>c.caseType==='salesOffer'&&c.linkedId===row.id)){
+            const x=c.details
+            line(x.reference+' · '+x.decision+' · Net vendeur '+amount(x.price-x.fees)+' · Délai '+x.delay+' jour(s) · Validité '+x.until)
+          }
+        }
+        if(kind===9){
+          const status=planStatus(row,state,today())
+          if(!status)return line('Échéancier remplacé.')
+          line('Principal restant · '+amount(status.outstanding)+' · Frais convenus hors capital · '+amount(d.fees))
+          line('Exigible · '+amount(status.due)+' · Retard · '+status.delay+' jour(s)')
+          line('Remises appliquées aux premiers termes ouverts · '+amount(status.reduction)+' · Crédit · '+amount(status.credit))
+          line(status.next?'Premier terme ouvert · '+status.next:status.outstanding?'Appels suspendus jusqu’au '+d.freezeUntil:'Principal soldé, sans transfert de propriété')
+          line('Calcul selon le principal déclaré au plan. Vérifiez les reçus dans le relevé acquéreur.')
+          for(const t of status.payments)line(t.date+' · '+amount(t.amount)+' · Versé '+amount(t.applied)+' · Remise '+amount(t.discount)+' · Reste '+amount(t.open))
+        }
+        if(kind===10){
+          try{
+            const lines=statementLines(row.id,state)
+            lines.forEach(line)
+            if(canExport())button('Imprimer le relevé',()=>printSheet('Relevé acquéreur','<h1>Relevé acquéreur · '+esc(row.name)+'</h1>'+lines.map(t=>'<p>'+esc(t)+'</p>').join('')),out)
+          }catch(e){line(e.message)}
+        }
+        if(kind===5||kind===6){
+          const related=files.filter(c=>c.linkedId===row.linkedId&&c.details.opportunity?.trim().normalize('NFKC').replace(/\s+/g,' ').toUpperCase()===d.reference.normalize('NFKC').replace(/\s+/g,' ').toUpperCase())
+          const messages=related.filter(c=>c.caseType==='salesMessage').sort((a,b)=>a.details.received.localeCompare(b.details.received))
+          line(d.channel+' · '+d.campaign+' · '+d.result+' · '+(d.messages+messages.length)+' demande(s) depuis le '+d.opened+' · Achat prévu le '+d.target)
+          for(const c of messages)line(c.details.received+' · '+c.details.channel+' · '+c.details.summary)
+          const response=related.find(c=>c.caseType==='salesResponse')
+          if(response)line('Première réponse · '+response.metrics['Délai ouvré'])
+        }
+      }
+      pick.onchange=update
+      update()
+    }
+    mode.onchange=render
+    render()
+  }
+})()

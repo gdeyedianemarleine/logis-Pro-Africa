@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import './public/cases-core.js'
+import './public/case-identity.js'
 import match from './public/client-match.js'
 
 const {phone,dossiers,search,compare}=match
@@ -64,4 +66,52 @@ test('Compte sans accès aux pièces et priorité aux références exactes',()=>
   assert.equal(limited[0].document,'')
   assert.equal(limited[0].birthDate,'')
   assert.equal(limited[0].expiry,'')
+})
+
+test('Visa et dissociation sans réécriture des pièces',()=>{
+  const before=JSON.stringify(data)
+  const link={caseType:'identityUnion',linkedId:1,details:{secondary:2},stage:'approved'}
+  const rows=()=>dossiers({...data,caseFiles:[link]},'2026-01-01')
+  assert.equal(search(rows(),'#2')[0].id,1)
+  assert.equal(rows().length,2)
+  assert.ok(rows()[0].roles.includes('Locataire'))
+  link.stage='archived'
+  assert.equal(search(rows(),'#2')[0].id,2)
+  assert.equal(JSON.stringify(data),before)
+})
+
+test('EX034, EX035 · double visa, regroupement et restauration par le journal',()=>{
+  const contacts=data.contacts.map(c=>({...c,birthDate:'1991-10-10'}))
+  const files=[]
+  const state={...structuredClone(data),contacts,caseFiles:files}
+  const snapshot=structuredClone(state.payments)
+  const rows=()=>dossiers(state,'2026-03-01')
+  const check=(type,details,record=contacts[0])=>caseTools.review(caseTools.find(type),details,{record,state,stage:'approved'}).errors
+  const details={secondary:2,proof:'Contrôle',consent:'Oui'}
+  assert.deepEqual(check('identityUnion',details),[])
+  assert.match(check('identityUnion',details,data.contacts[0]).join(),/contradictoires/)
+  const union={caseType:'identityUnion',id:30,details,linkedId:1,stage:'review'}
+  files.push(union)
+  assert.equal(rows().length,3)
+  union.stage='approved'
+  assert.equal(search(rows(),'REC-000031')[0].id,1)
+  assert.match(check('identityUnion',details).join(),/déjà/)
+  const split={caseType:'identitySplit',id:31,linkedId:1,stage:'review',details:{unionId:30,reason:'Homonymie'}}
+  files.push(split)
+  assert.equal(rows().length,2)
+  assert.deepEqual(check('identitySplit',split.details),[])
+  assert.match(check('identitySplit',split.details,contacts[1]).join(),/introuvable/)
+  split.stage='approved'
+  split.approvedBy='Direction'
+  assert.equal(rows().length,3)
+  assert.equal(search(rows(),'REC-000031')[0].id,2)
+  assert.equal(search(rows(),'FONC-00042')[0].id,1)
+  assert.match(rows()[1].journal[0],/Dissociation visée #31/)
+  assert.match(check('identitySplit',split.details).join(),/introuvable/)
+  split.stage='archived'
+  assert.equal(rows().length,3)
+  assert.deepEqual(check('identityUnion',details),[])
+  files.push({...union,id:32})
+  assert.equal(rows().length,2)
+  assert.deepEqual(state.payments,snapshot)
 })

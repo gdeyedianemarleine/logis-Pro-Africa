@@ -409,7 +409,7 @@
                     const summary = [f.lastName, f.firstName, f.idType && f.idNumber ? `${f.idType} ${f.idNumber}` : ''].filter(Boolean).join(' · ')
                     return `<tr>
                       <td>${s.hasImages ? `<button class="btn" onclick="showScanImages(${s.id})">Voir</button>` : 'Texte'}</td>
-                      <td><b>${esc(s.label || 'Scan')}</b><small>${fmtDate(s.createdAt.slice(0, 10))} · ${esc(s.actor || '—')}</small></td>
+                      <td><b>N° ${s.id} · ${esc(s.label || 'Scan')}</b><small>${fmtDate(s.createdAt.slice(0, 10))} · ${esc(s.actor || '—')}</small></td>
                       <td><span class="lp-pill info">${esc(s.category)}</span><small>${esc(s.source || 'local')}</small></td>
                       <td>${esc(summary || 'Aucune donnée identité')}</td>
                       <td>
