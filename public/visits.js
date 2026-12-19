@@ -149,7 +149,7 @@
     }
     const start = page==='visits' && selected || (page==='visits' && period && !today().startsWith(period) ? period+'-01' : today())
     const v = id ? find('visits',id) : {
-      date:start, time:'09:00', duration:30, agent:sessionUser.name,
+      date:preset?.date??start, time:preset?.time??'09:00', duration:30, agent:sessionUser.name,
       status:statuses[0], type:preset?.type||(leaseId?'Entrée':types[0]), leaseId, notes:preset?.notes||''
     }
     if(!v) return toast('Visite introuvable','error')
@@ -163,7 +163,7 @@
         </select><small id="viHint">Associez un bail pour accéder à l’état des lieux.</small></label>
         <label>Bien<select name="propertyId" required><option value="">Sélectionner</option>${choices('properties','propertyId',p=>p.name+' · '+p.city)}</select></label>
         <label>Client<select name="clientId" required><option value="">Sélectionner</option>${choices('contacts','clientId',c=>c.name+' · '+c.role)}</select></label>
-        <label>Date<input type="date" min="1900-01-01" max="9999-12-31" name="date" value="${v.date}" required></label>
+        <label>Date<input type="date" min="1900-01-01" max="9999-12-31" name="date" value="${esc(v.date)}" required></label>
         <label>Heure d’Abidjan<input type="time" name="time" value="${esc(v.time)}" required></label>
         <label>Durée (min)<input type="number" min="5" max="480" name="duration" value="${v.duration}" required></label>
         <label>Agent responsable<input name="agent" value="${esc(v.agent)}" required></label>
@@ -191,8 +191,10 @@
     }
     form.oninput=sync
     sync()
+    const editorUser=sessionUser
     form.onsubmit=async e=>{
       e.preventDefault()
+      if(!form.isConnected||!el('dialog').open||sessionUser!==editorUser||!allows('visits')||!canWrite('visits'))return toast('Modification non autorisée.','error')
       const data=Object.fromEntries(new FormData(form))
       data.propertyId=Number(f.propertyId.value)
       data.clientId=Number(f.clientId.value)

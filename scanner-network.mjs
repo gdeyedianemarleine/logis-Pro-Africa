@@ -15,8 +15,12 @@ export function sameNetwork(local,peer,mask) {
   if (!privateAddress(local)||!privateAddress(peer)||!isIPv4(mask)) return false
   const bits=mask.split('.').map(x=>Number(x).toString(2).padStart(8,'0')).join('')
   if (!/^1{8,30}0+$/.test(bits)) return false
-  const remote=peer.split('.'),m=mask.split('.')
-  return local.split('.').every((n,i)=>(n&m[i])===(remote[i]&m[i]))
+  const minimum=local.startsWith('10.')?8:local.startsWith('172.')?12:16
+  if(bits.indexOf('0')<minimum)return false
+  const integer=ip=>ip.split('.').reduce((sum,n)=>(sum<<8)|Number(n),0)
+  const m=integer(mask),ip=integer(local),remote=integer(peer)
+  const subnet=ip&m, broadcast=subnet|~m
+  return (remote&m)===subnet&&![subnet,broadcast].some(n=>n===ip||n===remote)
 }
 export function networks(interfaces=networkInterfaces()) {
   const found=new Map()

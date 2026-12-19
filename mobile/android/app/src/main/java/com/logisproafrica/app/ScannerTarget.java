@@ -35,12 +35,14 @@ final class ScannerTarget {
     }
 
     boolean sameSubnet(InetAddress local, int prefix) {
-        if (!(local instanceof Inet4Address) || prefix < 1 || prefix > 30) return false;
+        // Le réseau entier doit rester dans le bloc RFC 1918 du poste.
+        int minimum = (address >>> 24) == 10 ? 8 : (address >>> 20) == 0xac1 ? 12 : 16;
+        if (!(local instanceof Inet4Address) || prefix < minimum || prefix > 30) return false;
         int ip = 0;
         for (byte part : local.getAddress()) ip = (ip << 8) | (part & 255);
         int mask = -1 << (32 - prefix);
         int subnet = ip & mask;
-        return address != ip && (address & mask) == subnet &&
+        return ip != subnet && ip != (subnet | ~mask) && address != ip && (address & mask) == subnet &&
             address != subnet && address != (subnet | ~mask);
     }
 

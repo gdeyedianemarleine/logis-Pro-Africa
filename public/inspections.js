@@ -119,30 +119,6 @@
     else box.querySelector('[data-cmd=exit]').onclick=()=>editInspection(x.leaseId,OUT)
   }
 
-  async function reduce(file){
-    if(!file.type.startsWith('image/')||file.size>20000000)throw Error('Sélectionnez une image de moins de 20 Mo.')
-    if(typeof window.compressPhoto80==='function'){
-      const comp=await window.compressPhoto80(file,960)
-      if(comp?.dataUrl && comp.dataUrl.length<=119000)return comp.dataUrl
-    }
-    const bitmap=await createImageBitmap(file)
-    try {
-      const canvas=document.createElement('canvas')
-      const ctx=canvas.getContext('2d')
-      for(const max of [960,740,520,340]){
-        const scale=Math.min(1,max/Math.max(bitmap.width,bitmap.height))
-        canvas.width=Math.max(1,Math.round(bitmap.width*scale))
-        canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-        ctx.fillStyle='#fff'
-        ctx.fillRect(0,0,canvas.width,canvas.height)
-        ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
-        const data=canvas.toDataURL('image/jpeg',.76)
-        if(data.startsWith('data:image/jpeg;')&&data.length<=119000)return data
-      }
-      throw Error('Photo trop volumineuse après compression.')
-    } finally {bitmap.close()}
-  }
-
   window.editInspection=async(leaseId=null,type=IN)=>{
     if(!leaseId)return canWrite('inspections')?choose(type):go('inspections')
     const user=sessionUser
@@ -332,8 +308,10 @@
       const i=items[e.target.closest('[data-index]').dataset.index]
       pending++
       try{
-        i.photo=await reduce(e.target.files[0])
+        const result=await LogisCompression.compress(e.target.files[0],{jpegOnly:true,maxBytes:89000,maxDim:960})
+        i.photo=result.dataUrl
         draw()
+        toast(LogisCompression.summary(result))
       }catch(err){
         issue.textContent=err?.message||'Photo non ajoutée. Utilisez une image JPEG ou PNG de moins de 20 Mo.'
       }finally{pending--}

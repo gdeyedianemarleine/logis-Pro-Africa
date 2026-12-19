@@ -46,6 +46,14 @@ public class ScannerTargetTest {
         assertFalse(target("192.168.1.1").sameSubnet(InetAddress.getByName("::1"),64));
     }
 
+    @Test public void refusesOverbroadNetworksAndReservedEndpoints() throws Exception {
+        assertFalse(target("192.168.1.10").sameSubnet(InetAddress.getByName("192.0.2.1"),8));
+        assertFalse(target("172.16.0.2").sameSubnet(InetAddress.getByName("172.16.0.1"),11));
+        assertTrue(target("172.16.0.2").sameSubnet(InetAddress.getByName("172.16.0.1"),12));
+        for (String bad : new String[]{"10.0.0.0","10.0.0.255"})
+            assertFalse(target("10.0.0.1").sameSubnet(InetAddress.getByName(bad),24));
+    }
+
     @Test public void verifyPublicCertificateByExactDerDigest() throws Exception {
         TrustManagerFactory tmf=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init((KeyStore)null);
@@ -64,7 +72,7 @@ public class ScannerTargetTest {
         String path="https://10.2.3.4:8443/api/scanner/pair/"+HEX;
         assertEquals(path,target("10.2.3.4").url.toString());
         assertEquals(path+"/upload",new ScannerTarget("10.2.3.4",8443,HEX,HEX,true).url.toString());
-        String text=path+"#"+HEX;
+        String text="{\"v\":1,\"host\":\"10.2.3.4\",\"port\":8443,\"fingerprint\":\""+HEX+"\",\"token\":\""+HEX+"\"}";
         int size=400;
         BitMatrix matrix=new QRCodeWriter().encode(text,BarcodeFormat.QR_CODE,size,size);
         int[] pixels=new int[size*size];

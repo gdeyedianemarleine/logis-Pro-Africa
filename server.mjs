@@ -30,12 +30,14 @@ import {validateTarifs} from './tarifs.mjs'
 import { DEFAULT_SAAS_PLANS } from './platform-store.mjs'
 import { createBackupService, dailyBackups } from './backup.mjs'
 import {createRgpd} from './rgpd.mjs'
-import {existsSync} from 'node:fs'
+import {gzip} from 'node:zlib'
+import {promisify} from 'node:util'
+import {existsSync,createReadStream} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
 import { randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createAuth } from './auth.mjs'
-import { readFile } from 'node:fs/promises'
+import { readFile,stat } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -93,14 +95,59 @@ const types = {
   '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.mjs':'text/javascript',
   '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg',
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',
-  '.webmanifest':'application/manifest+json', '.pdf':'application/pdf'
+  '.webmanifest':'application/manifest+json', '.pdf':'application/pdf', '.vtt':'text/vtt; charset=utf-8'
 }
-async function serveFile(res, path) {
+const compressStatic=promisify(gzip)
+const compressedAssets=new Map()
+async function serveFile(req,res,path) {
+  if(path==='/formation.mp4'){
+    const source=new URL('./public/formation.mp4',import.meta.url)
+    const {size}=await stat(source)
+    const range=req.headers.range
+    let start=0,end=size-1
+    res.setHeader('Content-Type','video/mp4')
+    res.setHeader('Accept-Ranges','bytes')
+    if(range){
+      const m=/^bytes=(\d*)-(\d*)$/.exec(range)
+      if(m){
+        start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2]))
+        if(m[1]&&m[2])end=Math.min(end,Number(m[2]))
+      }
+      if(!m||start>end){
+        res.statusCode=416
+        res.setHeader('Content-Range','bytes */'+size)
+        return res.end()
+      }
+      res.statusCode=206
+      res.setHeader('Content-Range',`bytes ${start}-${end}/${size}`)
+    }
+    res.setHeader('Content-Length',end-start+1)
+    if(req.method==='HEAD')return res.end()
+    const stream=createReadStream(source,{start,end})
+    res.once('close',()=>stream.destroy())
+    stream.on('error',err=>res.destroy(err)).pipe(res)
+    return
+  }
   const file = path === '/' ? '/index.html' : path
   check(/^\/[\w./-]+$/.test(file) && !file.includes('..') && Object.hasOwn(types, extname(file)), 'Page introuvable.',404)
   const data = file==='/sw.js' ? await versionedWorker() : await readFile(new URL('./public' + file, import.meta.url))
   res.setHeader('Content-Type', types[extname(file)])
   res.setHeader('Cache-Control','no-cache')
+  const tag='W/"'+createHash('sha256').update(data).digest('base64url')+'"'
+  res.setHeader('ETag',tag)
+  res.setHeader('Vary','Accept-Encoding')
+  if(req.headers['if-none-match']===tag){res.statusCode=304;return res.end()}
+  if(data.length>1024 && /\.(js|css|html|svg|json|vtt)$/.test(file) &&
+     /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
+    let entry=compressedAssets.get(tag)
+    if(!entry){
+      entry=await compressStatic(data)
+      if(compressedAssets.size>=160)compressedAssets.delete(compressedAssets.keys().next().value)
+      compressedAssets.set(tag,entry)
+    }
+    res.setHeader('Content-Encoding','gzip')
+    return res.end(entry)
+  }
   res.end(data)
 }
 
@@ -1292,7 +1339,7 @@ async function respond(req,res,localTerminal=false){
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','same-origin')
   res.setHeader('X-Frame-Options','DENY')
-  res.setHeader('Permissions-Policy','camera=(self), geolocation=(self), microphone=()')
+  res.setHeader('Permissions-Policy','camera=(self), geolocation=(self), microphone=(self)')
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   const origin=req.headers.origin
   if(origin && isAllowedOrigin(origin, req)){
@@ -1309,7 +1356,7 @@ async function respond(req,res,localTerminal=false){
     res.statusCode=204
     return res.end()
   }
-  if(!pathname.startsWith('/api/'))return serveFile(res,pathname)
+  if(!pathname.startsWith('/api/'))return serveFile(req,res,pathname)
   res.setHeader('Content-Type','application/json; charset=utf-8')
   let redactImages
   const json=data=>res.end(JSON.stringify(data,redactImages))

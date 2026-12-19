@@ -18,6 +18,15 @@ test('Scanner · seulement les interfaces privées et les pairs du même sous-r�
   assert.equal(qr.qrText,'https://gestlocatif.vercel.app/scanner.html#token=test')
 })
 
+test('Scanner · même règle que le mobile pour les masques et adresses réservées',()=>{
+  assert.ok(sameNetwork('172.16.0.1','172.31.255.254','255.240.0.0'))
+  assert.equal(sameNetwork('172.16.0.1','172.31.255.254','255.224.0.0'),false)
+  for(const ip of ['10.1.0.64','10.1.0.127']){
+    assert.equal(sameNetwork('10.1.0.65',ip,'255.255.255.192'),false)
+    assert.equal(sameNetwork(ip,'10.1.0.65','255.255.255.192'),false)
+  }
+})
+
 async function peer({host,port,fingerprint}){
   // Le premier contact ne transporte aucune donnée applicative.
   const socket=connect({host,port,rejectUnauthorized:false})
