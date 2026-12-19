@@ -1637,3 +1637,11 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
 .scan-check label,.scan-check input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #scanModalBody .lp-card,#scanModalBody,.modal-body:has(#scanModalBody) .stack{min-width:0;overflow-wrap:anywhere}
 .modal-body:has(#scanModalBody) .lp-tabs{flex-wrap:wrap}
+
+.analysis-inbox{margin:0 0 18px;min-width:0;overflow-wrap:anywhere}
+.analysis-inbox summary{cursor:pointer;padding-block:6px}
+.analysis-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:14px 0}
+.analysis-cards button{display:grid;align-content:start;text-align:left;min-width:0;border:1px solid var(--logis-border);border-radius:14px;gap:6px;padding:14px;cursor:pointer;white-space:normal;color:inherit;background:var(--logis-surface,#fff);font-size:.9rem;overflow-wrap:anywhere}
+.analysis-cards button:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--logis-emerald);box-shadow:inset 4px 0 var(--logis-emerald)}
+.analysis-cards button small{font-weight:650;color:var(--logis-muted)}
+.analysis-cards button strong{font-size:1rem}

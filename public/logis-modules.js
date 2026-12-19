@@ -115,6 +115,12 @@
     const props = new Map((state.properties || []).map(p => [p.id, p]))
     const contacts = new Map((state.contacts || []).map(c => [c.id, c]))
     const results = []
+    const collected=new Map()
+    for(const p of state.payments||[]){
+      if(p.rejectedAt)continue
+      const ref=p.leaseId+'/'+p.month
+      collected.set(ref,(collected.get(ref)||0)+p.amount)
+    }
     for (const l of (state.leases || [])) {
       const maxYm = l.end.slice(0, 7) < curYm ? l.end.slice(0, 7) : curYm
       const months = listMonthsBetween(l.start.slice(0, 7), maxYm)
@@ -123,9 +129,9 @@
       let maxDaysLate = 0
       for (const ym of months) {
         const scheduled = `${ym}-${String(l.dueDay || 5).padStart(2, '0')}`
-        const dueDate = scheduled < l.start ? l.start : scheduled
+        const dueDate = scheduled < l.start ? l.start : scheduled>l.end?l.end:scheduled
         if (dueDate > now) continue
-        const paid = (state.payments || []).reduce((s, p) => s + (!p.rejectedAt && p.leaseId === l.id && p.month === ym ? p.amount : 0), 0)
+        const paid = collected.get(l.id+'/'+ym)||0
         const balance = Math.max(0, l.rent - paid)
         if (balance > 0) {
           const daysLate = Math.max(0, Math.floor((Date.parse(now + 'T12:00:00Z') - Date.parse(dueDate + 'T12:00:00Z')) / 86400000))
@@ -154,7 +160,7 @@
     const tickets = (state.tickets || []).slice().sort((a, b) => b.id - a.id)
     const props = new Map((state.properties || []).map(p => [p.id, p]))
     const openCount = tickets.filter(t => ['Ouvert', 'Assigné', 'En cours'].includes(t.status)).length
-    const urgentCount = tickets.filter(t => t.priority === 'Urgente' && t.status !== 'Terminé' && t.status !== 'Annulé').length
+    const urgentCount = tickets.filter(t => t.priority === 'Urgente' && ['Ouvert','Assigné','En cours'].includes(t.status) && t.status !== 'Annulé').length
     const doneCount = tickets.filter(t => t.status === 'Terminé').length
     const totalCost = tickets.reduce((s, t) => s + (Number(t.actualCost || t.estimatedCost) || 0), 0)
 
@@ -460,7 +466,7 @@
       <div class="lp-kpis">
         <div class="lp-kpi accent"><span>Encaissements du jour (${fmtDate(now)})</span><strong>${money(totalToday)}</strong><small>${todayPayments.length} reçu(s) émis aujourd’hui</small></div>
         <div class="lp-kpi"><span>Espèces reçues</span><strong>${money(byMethod['Espèces'])}</strong><small>Caisse physique du jour</small></div>
-        <div class="lp-kpi"><span>Mobile Money & Paystack</span><strong style="color:var(--logis-info)">${money(totalMobile)}</strong><small>Wave, Orange, MTN, Moov</small></div>
+        <div class="lp-kpi"><span>Anciens paiements mobiles</span><strong style="color:var(--logis-info)">${money(totalMobile)}</strong><small>Service désactivé</small></div>
         <div class="lp-kpi"><span>Décaissements / Dépenses</span><strong style="color:var(--logis-warning)">${money(totalExp)}</strong><small>${todayExpenses.length} sortie(s) enregistrée(s)</small></div>
       </div>
 
@@ -966,61 +972,76 @@
   // =========================================================================
   // 5. MODULE LOGIS AI — ANALYTIQUE, PRÉVISIONS, AGENTS & SIMULATEURS
   // =========================================================================
-  let lastAiAnswer = ''
+  const estimate=n=>n===null?'Historique insuffisant':money(n)
+  const agenda=(arrears,leases,now)=>{
+    const limit=new Date(Date.parse(now)+30*86400000).toISOString().slice(0,10)
+    const tasks=[]
+    const byProperty=new Map(state.properties.map(p=>[p.id,p.name]))
+    for(const a of arrears)if(a.maxDaysLate>0)tasks.push({id:a.lease.id,days:-a.maxDaysLate,
+      title:'Vérifier le solde · '+money(a.totalDue),detail:a.maxDaysLate+' j de retard'})
+    for(const l of leases)if(l.end<=limit)tasks.push({id:l.id,days:(Date.parse(l.end)-Date.parse(now))/86400000,
+      title:'Préparer la fin du bail',detail:fmtDate(l.end)})
+    const properties=new Map(leases.map(l=>[l.id,l.propertyId]))
+    for(const a of arrears)properties.set(a.lease.id,a.lease.propertyId)
+    return tasks.sort((a,b)=>a.days-b.days).map(t=>({...t,name:byProperty.get(properties.get(t.id))||'Bien'}))
+  }
 
   function answerNaturalQuery(query) {
     const q = String(query || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    const props = state.properties || []
+    const props = (state.properties || []).filter(p=>!p.mergedInto)
     const leases = state.leases || []
     const now = today()
     const activeLeases = leases.filter(l => l.start <= now && l.end >= now)
-    const occRate = props.length ? Math.round((activeLeases.length / props.length) * 1000) / 10 : 0
+    const units=props.reduce((n,p)=>n+(p.unitCount||1),0)
+    const occupiedIds=new Set(activeLeases.map(l=>l.propertyId))
+    const occRate=units?Math.round(occupiedIds.size/units*1000)/10:0
     const arrears = computeAllArrears()
     const totalArrears = arrears.reduce((s, a) => s + a.totalDue, 0)
     const monthPaid = (state.payments || []).filter(p => !p.rejectedAt && p.month === month).reduce((s, p) => s + p.amount, 0)
     const tickets = state.tickets || []
-    const urgentTickets = tickets.filter(t => t.priority === 'Urgente' && t.status !== 'Terminé')
+    const urgentTickets = tickets.filter(t => t.priority === 'Urgente' && ['Ouvert','Assigné','En cours'].includes(t.status))
 
     if (q.includes('impay') || q.includes('retard') || q.includes('recouvr')) {
-      if (!arrears.length) return 'Bonne nouvelle : aucun impayé exigible détecté sur les baux actifs à ce jour.'
+      if (!arrears.length) return 'Bonne nouvelle : aucun impayé exigible détecté à ce jour.'
       const top = arrears.slice(0, 4).map(a => `• <b>${esc(a.tenant.name)}</b> (${esc(a.property.name)}) : <b>${money(a.totalDue)}</b> (${a.maxDaysLate} j de retard)`).join('<br>')
       return `<b>Analyse IA Recouvrement :</b> ${arrears.length} dossier(s) présentent un total de <b>${money(totalArrears)}</b> d’impayés.<br>${top}`
     }
     if (q.includes('occup') || q.includes('vacan') || q.includes('disponib')) {
-      const occupiedIds = new Set(activeLeases.map(l => l.propertyId))
       const vacant = props.filter(p => !occupiedIds.has(p.id))
-      return `<b>Analyse IA Patrimoine :</b> Taux d’occupation actuel de <b>${occRate} %</b> (${activeLeases.length}/${props.length} biens occupés). ${vacant.length ? `Biens disponibles : ${vacant.slice(0, 5).map(p => esc(p.name)).join(', ')}.` : 'Tous vos biens sont actuellement loués !'}`
+      return `<b>Analyse IA Patrimoine :</b> Taux d’occupation actuel de <b>${occRate} %</b> (${occupiedIds.size}/${units} unités occupées). ${vacant.length ? `Sans bail en cours : ${vacant.slice(0, 5).map(p => esc(p.name)).join(', ')}.` : 'Aucune autre fiche sans bail en cours.'}`
     }
-    if (q.includes('expir') || q.includes('bail') || q.includes('renouvel')) {
+    if (q.includes('expir') || q.includes('baux') || q.includes('bail') || q.includes('renouvel')) {
       const in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
       const expiring = activeLeases.filter(l => l.end <= in60)
       return expiring.length
-        ? `<b>Analyse IA Contrats :</b> ${expiring.length} bail(x) arrivent à échéance dans les 60 prochains jours : ${expiring.map(l => `Bail #${l.id} (fin ${fmtDate(l.end)})`).join(', ')}.`
+        ? `<b>Analyse IA Contrats :</b> ${expiring.length} contrat(s) à échéance dans les 60 prochains jours : ${expiring.map(l => `Bail #${l.id} (fin ${fmtDate(l.end)})`).join(', ')}.`
         : '<b>Analyse IA Contrats :</b> Aucun bail actif n’expire dans les 60 prochains jours.'
     }
     if (q.includes('mainten') || q.includes('ticket') || q.includes('travaux') || q.includes('panne')) {
       return `<b>Analyse IA Maintenance :</b> ${tickets.filter(t => ['Ouvert', 'Assigné', 'En cours'].includes(t.status)).length} ticket(s) actif(s), dont <b>${urgentTickets.length} urgent(s)</b>.`
     }
     if (q.includes('previs') || q.includes('encais') || q.includes('revenu') || q.includes('rentab')) {
-      const expectedMonthly = activeLeases.reduce((s, l) => s + l.rent, 0)
-      return `<b>Analyse IA Finance :</b> Encaissements pour ${fmtMonth(month)} : <b>${money(monthPaid)}</b>. Loyers contractuels mensuels attendus : <b>${money(expectedMonthly)}</b> (projection 3 mois : <b>${money(expectedMonthly * 3)}</b>).`
+      const {months,ratio}=agencyAnalysis.forecast(state,now)
+      return `<b>Loyers réglés pour ${fmtMonth(month)}</b> · ${money(monthPaid)}<br>
+        Solde contractuel des trois prochains mois · ${money(months.reduce((s,t)=>s+t.remaining,0))}<br>
+        Prévision nette des règlements déjà reçus · ${estimate(ratio===null?null:months.reduce((s,t)=>s+t.expected,0))}`
     }
     return `<b>Synthèse LOGIS AI (${fmtMonth(month)}) :</b><br>
-      • Patrimoine : <b>${props.length}</b> bien(s), occupation <b>${occRate} %</b><br>
+      • Patrimoine : <b>${units}</b> unité(s), occupation <b>${occRate} %</b><br>
       • Encaissements du mois : <b>${money(monthPaid)}</b><br>
       • Impayés cumulés : <b>${money(totalArrears)}</b> (${arrears.length} dossier(s))<br>
       • Maintenance : <b>${urgentTickets.length}</b> urgence(s) en cours.<br>
       <small>Astuce : demandez « impayés », « taux d’occupation », « baux expirants », « prévisions » ou « tickets ».</small>`
   }
 
-  window.renderLogisAI = () => {
+  window.renderLogisAI = (query='') => {
+    const lastAiAnswer=query?answerNaturalQuery(query):''
     const props = state.properties || []
     const leases = state.leases || []
     const payments = (state.payments || []).filter(p => !p.rejectedAt)
     const expenses = state.expenses || []
     const now = today()
     const activeLeases = leases.filter(l => l.start <= now && l.end >= now)
-    const expectedMonthly = activeLeases.reduce((s, l) => s + l.rent, 0)
 
     // Rentabilité par bien (recettes encaissées - dépenses)
     const perf = props.map(p => {
@@ -1034,20 +1055,8 @@
 
     // Prévision 3 mois
     const arrears = computeAllArrears()
-    const collectionRatio = expectedMonthly > 0
-      ? Math.min(1, Math.max(0.65, 1 - (arrears.reduce((s, a) => s + a.totalDue, 0) / (expectedMonthly * 4))))
-      : 0.85
-    const forecast = [1, 2, 3].map(offset => {
-      const d = new Date()
-      d.setMonth(d.getMonth() + offset)
-      const ym = d.toISOString().slice(0, 7)
-      return {
-        label: fmtMonth(ym),
-        prudent: Math.round(expectedMonthly * Math.max(0.6, collectionRatio - 0.1)),
-        expected: Math.round(expectedMonthly * collectionRatio),
-        optimistic: expectedMonthly
-      }
-    })
+    const {months:forecast,ratio,count}=agencyAnalysis.forecast(state,now)
+    const tasks=agenda(arrears,activeLeases,now)
 
     const agents = [
       ['IA Finance', 'Analyse trésorerie & prévisions', 'prévisions financières'],
@@ -1063,7 +1072,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div>
             <h2>${icon('spark', 20)} LOGIS AI — Intelligence Immobilière</h2>
-            <p>Analyse temps réel sur vos données locales sécurisées. L’IA prépare vos décisions sans jamais contourner vos permissions.</p>
+            <p>Analyse des dossiers accessibles dans cette agence. Les estimations restent indicatives.</p>
           </div>
           <span class="lp-pill ok">Moteur analytique local actif</span>
         </div>
@@ -1076,7 +1085,15 @@
             `<button type="button" class="ai-chip" onclick="runAiQuery('${q}')">${q}</button>`
           ).join('')}
         </div>
-        ${lastAiAnswer ? `<div class="ai-answer">${lastAiAnswer}</div>` : ''}
+        ${lastAiAnswer ? `<div class="ai-answer" role="status">${lastAiAnswer}</div>` : ''}
+      </section>
+      <section class="lp-card analysis-inbox">
+        <h3>Actions à examiner · ${tasks.length}</h3>
+        <small>Retards de paiement puis fins de bail sous 30 jours. Vérifiez le dossier avant toute relance.</small>
+        <div class="analysis-cards">
+          ${tasks.slice(0,6).map(t=>`<button type="button" data-open-lease="${Number(t.id)}"><small>${esc(t.detail)}</small><strong>${esc(t.title)}</strong>${esc(t.name)} · Bail n° ${Number(t.id)}</button>`).join('')||'<p>Aucune action urgente sur les baux.</p>'}
+        </div>
+        ${tasks.length>6?'<button type="button" class="btn" onclick="go(\'recovery\')">Recouvrement</button> <button type="button" class="btn" onclick="go(\'leases\')">Tous les baux</button>':''}
       </section>
 
       <div class="lp-grid-2" style="margin-bottom:20px">
@@ -1098,16 +1115,16 @@
 
         <section class="lp-card">
           <h3>Prévision des encaissements (3 prochains mois)</h3>
-          <small style="margin-bottom:14px">Basée sur ${activeLeases.length} bail(x) actif(s) · Taux estimé ${Math.round(collectionRatio * 100)} %</small>
+          <small style="margin-bottom:14px">Échéances des baux connus, hors renouvellements hypothétiques. ${ratio===null?'Estimation après trois mois de loyers échus.':'Taux réglé avant la fin du mois de référence sur '+count+' mois · '+Math.round(ratio*100)+' %.'} Les règlements déjà imputés sont déduits de la prévision.</small>
           <div class="lp-table-wrap">
             <table class="lp-table">
-              <thead><tr><th>Mois</th><th>Scénario prudent</th><th>Prévision</th><th>Potentiel 100 %</th></tr></thead>
+              <thead><tr><th>Mois</th><th>Loyers</th><th>Prévision nette</th><th>Reste à percevoir</th></tr></thead>
               <tbody>
                 ${forecast.map(f => `<tr>
-                  <td><b>${f.label}</b></td>
-                  <td>${money(f.prudent)}</td>
-                  <td style="color:var(--logis-emerald);font-weight:700">${money(f.expected)}</td>
-                  <td>${money(f.optimistic)}</td>
+                  <td><b>${fmtMonth(f.month)}</b></td>
+                  <td>${money(f.due)}</td>
+                  <td style="color:var(--logis-emerald);font-weight:700">${estimate(f.expected)}</td>
+                  <td>${money(f.remaining)}</td>
                 </tr>`).join('')}
               </tbody>
             </table>
@@ -1163,6 +1180,7 @@
       </section>
     `
 
+    el('content').querySelectorAll('[data-open-lease]').forEach(b=>b.onclick=()=>showRecord('leases',Number(b.dataset.openLease)))
     el('aiQueryForm').onsubmit = e => {
       e.preventDefault()
       runAiQuery(el('aiQueryInput').value)
@@ -1208,8 +1226,7 @@
   }
 
   window.runAiQuery = q => {
-    lastAiAnswer = answerNaturalQuery(q)
-    renderLogisAI()
+    renderLogisAI(q)
   }
 
   // Indicateur réseau dynamique

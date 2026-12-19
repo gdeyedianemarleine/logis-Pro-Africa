@@ -58,7 +58,7 @@
       for (const month of months) {
         if (lease.start.slice(0,7)>month || lease.end.slice(0,7)<month) continue
         const scheduled = month+'-'+String(lease.dueDay).padStart(2,'0')
-        const dueDate = scheduled<lease.start ? lease.start : scheduled
+        const dueDate = scheduled<lease.start ? lease.start : scheduled>lease.end?lease.end:scheduled
         const receipts = paid.get(lease.id+'/'+month) || []
         const amounts = new Map()
         const confirmedByOwner = new Map()

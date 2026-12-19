@@ -364,14 +364,24 @@
     const verifyForm = root.querySelector('#bk-verify-form')
     const previewHost = root.querySelector('#bk-restore-preview')
     let verifiedPayload = null
+    let selection = 0
+    const checkBeforeReplace = async () => {
+      // Après remplacement, un ancien identifiant pourrait désigner un autre bail.
+      const entries = await window.logisOffline?.listOutbox()
+      if (entries?.some(item => ['pending','error'].includes(item.status)))
+        throw Error('Synchronisez ou résolvez les opérations locales avant de remplacer la base de l’agence.')
+      if (!root.isConnected) throw Error('Page de restauration fermée.')
+    }
 
     verifyForm.elements.file.onchange = () => {
+      selection++
       verifiedPayload = null
       previewHost.innerHTML = ''
     }
 
     verifyForm.onsubmit = async e => {
       e.preventDefault()
+      const ticket = ++selection
       const file = verifyForm.elements.file.files?.[0]
       if (!file) return toast('Sélectionnez un fichier de sauvegarde.', 'error')
       const passphrase = verifyForm.elements.passphrase.value || undefined
@@ -390,7 +400,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ snapshot, passphrase, mode: 'dry-run' })
         })
-        if (!root.isConnected) return
+        if (!root.isConnected || selection !== ticket) return
         verifiedPayload = { snapshot, passphrase, dryRun }
         previewHost.innerHTML = `
           <div class="stack">
@@ -417,6 +427,8 @@
             if (!verifiedPayload || !chk.checked) return
             replaceBtn.disabled = true
             try {
+              await checkBeforeReplace()
+              if (selection !== ticket || !verifiedPayload || !chk.checked) return
               await api('backup/restore', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -437,6 +449,7 @@
           }
         }
       } catch (err) {
+        if (selection !== ticket) return
         verifiedPayload = null
         previewHost.innerHTML = `<div class="bk-warn" role="alert">${esc(err.message)}</div>`
       } finally {
@@ -483,6 +496,8 @@
         applyBtn.onclick = async () => {
           applyBtn.disabled = true
           try {
+            await checkBeforeReplace()
+            if (!chk.isConnected || !chk.checked || node.closest('dialog')?.open === false) return
             await api('backup/restore', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },

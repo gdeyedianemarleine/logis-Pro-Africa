@@ -339,7 +339,7 @@
           <div class="lp-kpi accent">
             <span>Total attendu · ${esc(monthName(month))}</span>
             <strong>${money(expected)}</strong>
-            <small>${duesRows.length} bail${duesRows.length > 1 ? 'aux' : ''} actif${duesRows.length > 1 ? 's' : ''} · ${paidCount} soldé${paidCount > 1 ? 's' : ''}</small>
+            <small>${duesRows.length} ${duesRows.length > 1 ? 'baux' : 'bail'} actif${duesRows.length > 1 ? 's' : ''} · ${paidCount} soldé${paidCount > 1 ? 's' : ''}</small>
           </div>
           <div class="lp-kpi">
             <span>Total encaissé (${expected>0?rate+'%':'Non applicable'})</span>
@@ -539,7 +539,11 @@
         note.hidden = false
         amount.oninput = () => {
           const val = amount.valueAsNumber
-          const partial = val > 0 && val < due
+          if(!Number.isSafeInteger(val)||val<1||val>due){
+            note.textContent='Indiquez un montant entier de 1 à '+money(due)+'.'
+            return
+          }
+          const partial = val < due
           note.textContent = (partial ? 'Reçu partiel. Solde après paiement de ' + money(due - val) + '. ' : 'Quittance de loyer intégrale (solde 0 FCFA). ') + 'Vérifiez les versements, y compris les avances. Chaque encaissement validé est définitif.'
         }
         amount.oninput()
@@ -612,16 +616,20 @@
     const liveBundle = liveLease ? related(liveLease) : { agency: (state.agency && state.agency[0]) || {}, tenant: {}, owner: {}, property: {}, lease: {} }
     const snap = p.snapshot || {}
 
-    // Merge snapshot (immutable historical record) with live fallback for optional fields like phone/identity/type
-    const agency = { ...liveBundle.agency, ...(snap.agency || {}) }
-    const lease = { ...liveBundle.lease, ...(snap.lease || {}) }
-    const property = { ...liveBundle.property, ...(snap.property || {}) }
-    const tenant = { ...liveBundle.tenant, ...(snap.tenant || {}) }
-    const owner = { ...liveBundle.owner, ...(snap.owner || {}) }
-
+    // Une réimpression ne doit pas compléter la pièce avec les coordonnées
+    // d’un successeur ou une identité renseignée après l’émission.
+    const agency = snap.agency || liveBundle.agency
+    const lease = snap.lease || liveBundle.lease
+    const property = snap.property || liveBundle.property
+    const tenant = snap.tenant || (state.contacts||[]).find(c=>c.id===lease.tenantId) || {}
+    const owner = snap.owner || (state.contacts||[]).find(c=>c.id===property.ownerId) || {}
+    // Les anciens reçus sans solde figé sont reconstitués par ordre
+    // d’émission. Un paiement ultérieur ne solde jamais le reçu précédent.
     const balance = p.correctedBalance ?? (typeof snap.balance === 'number'
       ? Math.max(0, snap.balance)
-      : Math.max(0, Number(lease.rent || 0) - paid(lease, p.month)))
+      : Math.max(0, Number(lease.rent || 0) - Number(p.amount || 0) -
+        (state.payments||[]).reduce((sum,earlier)=>sum+(!earlier.rejectedAt&&earlier.leaseId===p.leaseId&&
+          earlier.month===p.month&&earlier.id<p.id?Number(earlier.amount||0):0),0)))
     const rent = Number(lease.rent || 0)
     const amount = Number(p.amount || 0)
     const prior = Math.max(0, rent - amount - balance)

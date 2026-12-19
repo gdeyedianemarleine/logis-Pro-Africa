@@ -374,7 +374,11 @@
       if(d.use!=='Mixte'&&d.use!==d.requested)errors.push('Usage non admis.')
       if(d.technical==='Bloqué')errors.push('Blocage technique indépendant du statut commercial.')
       if(d.allocation!=='Offre publique'&&!d.partner)errors.push('Attributaire requis pour ce lot réservé.')
-      if(related(ctx,'lotReferences').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&
+      // Les périodes de deux affectations se comparent séparément ci-dessous.
+      // Les autres engagements empêchent aussi l’affectation d’un lot encore libre en stock.
+      const engagements=(ctx.state.caseFiles||[]).filter(c=>c.caseType!=='lotEligibility')
+      if(globalThis.logisOptionLock)errors.push(...globalThis.logisOptionLock({...lot,clientId:null},engagements,ctx.today))
+      else if(related(ctx,'lotReferences').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&
         c.details.change==='Projet de division'&&!c.execution))
         errors.push('Division déjà visée. Réexaminez le projet avant toute nouvelle affectation du parent.')
       if(lot.status!=='Disponible')errors.push('Lot déjà engagé. Le prix convenu est conservé.')
@@ -570,6 +574,12 @@
         const files=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id)
         if(reworkBlocked(lot,files,ctx.today))
           errors.push('Une option, une promesse ou un blocage actif interdit la division.')
+        const reserved=new Set()
+        for(const c of related(ctx,'lotReferences')){
+          if(c.stage!=='approved'||c.execution||c.details.change!=='Projet de division'||
+            !stock.some(l=>l.id===c.linkedId&&l.id!==lot.id))continue
+          for(const child of (c.details.children||'').split(';'))reserved.add(fold(child.split(':')[0]))
+        }
         let sum=0
         for(const entry of (d.children||'').split(';')){
           const match=entry.trim().match(/^([^:]+):\s*(\d+(?:[.,]\d{1,2})?)$/)
@@ -578,6 +588,7 @@
             errors.push('Numéro indisponible ou surface incorrecte · '+entry)
             continue
           }
+          if(reserved.has(code))errors.push('Numéro enfant déjà réservé par une autre division visée dans cet îlot · '+code)
           children.add(code)
           sum+=Math.round(size*100)
         }

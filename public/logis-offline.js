@@ -325,6 +325,17 @@
     return cached
   }
 
+  // Les droits de modification d'une fiche ne donnent pas nécessairement accès
+  // aux pièces jointes. Conserver l'opération intacte jusqu'au retour des droits.
+  function permitted(kind, data) {
+    if (typeof canWrite === 'function' && !canWrite(kind)) return false
+    const denied = currentUser()?.restrictions || []
+    if (kind === 'caseFiles' && denied.length) return false
+    if (denied.includes('scanner') && ['idFrontImage','idBackImage','attachments']
+      .some(field => Object.hasOwn(data || {}, field))) return false
+    return true
+  }
+
   async function listOutbox() {
     const owner=scope()
     const db = await openDB()
@@ -332,13 +343,14 @@
       ? await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())
       : memoryStore.outbox
     if(!stillActive(owner))return []
-    return rows.filter(item => item.scope === owner && (typeof canWrite!=='function'||canWrite(item.kind))).map(safeClone).sort((a, b) => b.id - a.id)
+    return rows.filter(item => item.scope === owner && permitted(item.kind,item.data)).map(safeClone).sort((a, b) => b.id - a.id)
   }
 
   // La recherche et l'ajout doivent partager la transaction. Un autre onglet
   // peut avoir inscrit la même clé entre la saisie et l'ouverture de la base.
   function prepareWrite(item, rows) {
     if (!stillActive(item.scope)) throw Error('Session modifiée.')
+    if (!permitted(item.kind,item.data)) throw Error('Droits insuffisants.')
     if(item.id!=null){
       const current=rows.find(x=>x.id===item.id && x.scope===item.scope)
       if(!current || (current.localRevision||0)!==(item.localRevision||0))
@@ -396,17 +408,36 @@
     })
   }
 
-  async function deleteOutboxItem(id) {
+  async function deleteOutboxItem(id, revision) {
     const numId = Number(id)
-    if (!(await listOutbox()).some(item => item.id === numId)) return false
+    const owner = scope()
     const db = await openDB()
+    // Un envoi peut déjà avoir été accepté sans que la réponse soit arrivée.
+    // Garder sa clé de reprise et obliger à arbitrer les conflits.
+    const removable = item => item && item.scope === owner && stillActive(owner) &&
+      permitted(item.kind,item.data) && !item.conflict &&
+      ['intent','synced','error'].includes(item.status) &&
+      (revision === undefined || (item.localRevision || 0) === revision)
     if (!db) {
-      memoryStore.outbox = memoryStore.outbox.filter(x => x.id !== numId)
+      const index = memoryStore.outbox.findIndex(x => x.id === numId && removable(x))
+      if (index < 0) return false
+      memoryStore.outbox.splice(index,1)
       return true
     }
+    // Lire la version et la supprimer dans la même transaction.
     const tx = writable(db,STORE_OUTBOX)
-    await committed(tx, tx.objectStore(STORE_OUTBOX).delete(numId))
-    return true
+    const store = tx.objectStore(STORE_OUTBOX)
+    const read = store.get(numId)
+    let removed = false
+    const done = committed(tx, read)
+    read.onsuccess = () => {
+      if (removable(read.result)) {
+        store.delete(numId)
+        removed = true
+      }
+    }
+    await done
+    return removed
   }
 
   // Brouillon indépendant de la file à transmettre. L’identité est figée à l’ouverture.
@@ -513,7 +544,7 @@
     if (!kind || typeof kind !== 'string') {
       throw new Error('Type de ressource (kind) requis pour la file hors-ligne.')
     }
-    if (typeof canWrite === 'function' && !canWrite(kind)) throw new Error('Droits insuffisants pour cette opération.')
+    if (!permitted(kind,data)) throw new Error('Droits insuffisants pour cette opération.')
     if (isMobileMoneyOperation(kind, data, label)) {
       const msg = 'Paiement Mobile Money suspendu : enregistrez uniquement un règlement autorisé.'
       notify(msg, 'error')
@@ -673,7 +704,7 @@
 
     for (const item of pending) {
       if (!isOnline() || !stillActive(item.scope)) break
-      if(typeof canWrite==='function'&&!canWrite(item.kind))continue
+      if(!permitted(item.kind,item.data))continue
       try {
         if(restricted(item.kind,item.data)||item.method==='LOCAL')throw Object.assign(Error('Validation en ligne obligatoire.'),{status:403})
         const saved = await transmit(item)
@@ -885,9 +916,11 @@
     const item = all.find(x => x.id === Number(id))
     if (!item) return notify('Opération introuvable dans l’Outbox.', 'error')
     if(item.status==='intent'||item.status==='synced'||item.conflict||item.method==='LOCAL')return false
-    item.status = 'pending'
-    item.error = null
-    await putOutboxItem(item)
+    if (item.status !== 'pending') {
+      item.status = 'pending'
+      item.error = null
+      await putOutboxItem(item)
+    }
     refreshSyncCenterIfOpen()
     if (isOnline()) {
       return syncOutbox()
@@ -1113,7 +1146,7 @@
                           ? `<button type="button" class="btn" style="min-height:32px;padding:4px 10px" data-retry="${item.id}">${icon('refresh', 14)} Réessayer</button>`
                           : ''}
                         <button type="button" class="icon-btn" title="Voir les détails" data-inspect="${item.id}">${icon('eye', 16)}</button>
-                        <button type="button" class="icon-btn" title="Supprimer de l’Outbox" data-remove="${item.id}">${icon('trash', 16)}</button>
+                        ${item.status==='pending'||item.conflict?'':`<button type="button" class="icon-btn" title="Supprimer de l’Outbox" data-remove="${item.id}">${icon('trash', 16)}</button>`}
                       </div>
                     </td>
                   </tr>
@@ -1156,7 +1189,7 @@
     container.querySelectorAll('[data-inspect]').forEach(btn => {
       btn.onclick = () => {
         const found = outbox.find(x => x.id === Number(btn.dataset.inspect))
-        if (!found || found.scope!==scope()) return
+        if (!found || !stillActive(found.scope) || !permitted(found.kind,found.data)) return
         modal(`Opération hors-ligne #${found.id}`, `
           <div class="stack">
             <div class="lp-sim-result">
@@ -1180,8 +1213,11 @@
 
     container.querySelectorAll('[data-remove]').forEach(btn => {
       btn.onclick = async () => {
-        await deleteOutboxItem(btn.dataset.remove)
-        notify('Opération retirée de l’Outbox locale.')
+        const item = outbox.find(x => x.id === Number(btn.dataset.remove))
+        if (!item || !stillActive(owner)) return
+        if (item.status !== 'synced' && !confirm('Supprimer définitivement cette opération locale non synchronisée ? Cette action ne modifie pas les données du serveur.')) return
+        if (await deleteOutboxItem(item.id,item.localRevision || 0)) notify('Opération retirée de l’Outbox locale.')
+        else notify('Suppression refusée. Vérifiez la version et le statut de l’opération.', 'error')
         renderSyncCenter()
       }
     })

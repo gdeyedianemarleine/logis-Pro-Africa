@@ -89,3 +89,64 @@ html[data-palette]{--green:var(--studio-accent);--logis-primary:var(--studio-acc
 @media screen{
   html.np-reduced *,html.np-reduced *::before,html.np-reduced *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* Accès direct aux modules autorisés du menu. */
+#side .np-find {
+  display:flex;flex-shrink:0;gap:8px;align-items:center;justify-content:flex-start;
+  min-width:0;min-height:44px;padding:8px 10px;margin:0 0 8px;
+  background:#ffffff12;border:1px solid #ffffff4a;color:white;border-radius:10px;
+  font:inherit;font-size:13px;line-height:1.35;text-align:left;
+}
+#side .np-find kbd {margin-left:auto;background:#ffffff14;border:1px solid #ffffff3b;border-radius:5px;padding:1px 6px;color:inherit}
+#side .np-find:hover,#side .np-find:focus-visible{background:#ffffff24}
+.np-launch{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.np-launch input{width:100%;min-width:0;min-height:46px;font-size:16px}
+.np-launch .np-matches{max-height:52vh;max-height:52dvh;overflow:auto;overscroll-behavior:contain;padding:3px}
+.np-launch .np-matches button{
+  display:flex;justify-content:flex-start;align-items:center;gap:12px;text-align:left;
+  width:100%;padding:10px 12px;min-height:48px;border-radius:10px;white-space:normal;
+  color:inherit;font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;
+}
+.np-launch button svg{flex-shrink:0}
+.np-launch button svg:last-child{margin-left:auto}
+.np-launch button small{display:block;font-weight:400;font-size:12px;color:inherit;opacity:.85}
+.np-launch button:hover,.np-launch button:focus-visible,.np-launch:has(input:focus) button:first-child {
+  background:var(--studio-soft,#ddf4f4);color:var(--studio-ink,#153c4b);
+}
+.np-launch button:focus-visible{outline:2px solid var(--studio-accent,#12656e)}
+@media(min-width:1081px){
+  body.side-collapsed #side .np-find {justify-content:center;padding-inline:0}
+  body.side-collapsed #side .np-find :is(span,kbd){display:none}
+}
+@media(max-height:600px){
+  #side .np-find{min-height:36px;padding-block:4px}
+  .np-launch .np-matches{max-height:40dvh}
+}
+@media screen and (max-width:780px){
+  /* Toutes les commandes restent visibles au lieu de nécessiter un glissement latéral. */
+  #content :is(.acc-tabs,.lp-tabs:not(:has([data-portal-tab]))){
+    display:flex!important;flex-wrap:wrap!important;align-items:stretch;min-width:0;gap:6px;
+  }
+  #content :is(.acc-tabs,.lp-tabs:not(:has([data-portal-tab]))) > button {
+    flex:1 1 132px!important;max-width:100%;min-width:0;min-height:44px;
+    white-space:normal!important;line-height:1.35;overflow-wrap:anywhere;
+    padding:8px;justify-content:center;gap:5px;
+  }
+  #content .acc-tabs button{border-radius:9px}
+  #content .statement{padding:14px}
+  #content .statement>.tableWrap :is(table,tbody,tr){display:block;white-space:normal}
+  #content .statement>.tableWrap thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  #content .statement>.tableWrap tr{border:1px solid var(--logis-border);border-radius:12px;padding:10px;margin-bottom:8px}
+  #content .statement>.tableWrap td{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    text-align:right;white-space:normal;overflow-wrap:anywhere;border:0;padding:4px;
+  }
+  #content .statement>.tableWrap button{white-space:normal;overflow-wrap:anywhere;min-height:40px}
+  #content .statement>.tableWrap td:not([colspan])::before{color:var(--logis-muted);text-align:left;font-size:12px;flex-shrink:0}
+  #content .statement>.tableWrap td:first-child:not([colspan])::before{content:"Date"}
+  #content .statement>.tableWrap td:nth-child(2)::before{content:"Bien"}
+  #content .statement>.tableWrap td:nth-child(3)::before{content:"Reçu"}
+  #content .statement>.tableWrap td:nth-child(4)::before{content:"Loyer perçu"}
+  #content .statement>.tableWrap td:nth-child(5)::before{content:"Taux"}
+  #content .statement>.tableWrap td:nth-child(6)::before{content:"Commission"}
+}

@@ -466,6 +466,28 @@ function stripBucketPrefix(bucket, keyOrPathname) {
   return keyOrPathname.startsWith(prefix) ? keyOrPathname.slice(prefix.length) : keyOrPathname
 }
 
+// Traiter toutes les pages avant de décider de la rétention ou de la restauration.
+async function listAgencyBlobs(bucket) {
+  const { list } = await import('@vercel/blob')
+  const prefix = bucket + '/'
+  const blobs = []
+  const seen = new Set()
+  let cursor
+  do {
+    const page = await list({ prefix, cursor })
+    check(Array.isArray(page?.blobs), 'Liste des sauvegardes indisponible.', 503)
+    for (const blob of page.blobs) {
+      check(blob.pathname?.startsWith(prefix), 'Sauvegarde hors agence.', 403)
+      blobs.push(blob)
+    }
+    if (!page.hasMore) break
+    cursor = page.cursor
+    check(cursor && !seen.has(cursor), 'Liste des sauvegardes incomplète.', 503)
+    seen.add(cursor)
+  } while (cursor)
+  return blobs
+}
+
 async function uploadToBlob(agencyId, backupData) {
   requireBlobToken()
   const { put } = await import('@vercel/blob')
@@ -477,14 +499,15 @@ async function uploadToBlob(agencyId, backupData) {
     contentType: 'application/json'
   })
   const uploadedKey = stripBucketPrefix(bucket, uploaded.pathname)
-  const { list, del } = await import('@vercel/blob')
-  const result = await list({ prefix: `${bucket}/` })
-  const backups = [...(result?.blobs || [])].sort((a, b) =>
+  const { del } = await import('@vercel/blob')
+  const backups = (await listAgencyBlobs(bucket)).sort((a, b) =>
     new Date(b.uploadedAt || 0).getTime() - new Date(a.uploadedAt || 0).getTime()
   )
   const cutoff = Date.now() - BLOB_CONFIG.retentionDays * 24 * 60 * 60 * 1000
   for (const [index, backup] of backups.entries()) {
-    const uploadedAt = new Date(backup.uploadedAt || 0).getTime()
+    if (backup.pathname === uploaded.pathname || !backup.uploadedAt) continue
+    const uploadedAt = new Date(backup.uploadedAt).getTime()
+    if (!Number.isFinite(uploadedAt)) continue
     if (uploadedAt < cutoff || index >= BLOB_CONFIG.maxBackupsPerAgency) {
       await del(backup.pathname)
     }
@@ -790,9 +813,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       return { agencyId, bucket, configured: false, backups: [], total: 0 }
     }
-    const { list } = await import('@vercel/blob')
-    const result = await list({ prefix: `${bucket}/` })
-    const backups = (result?.blobs || [])
+    const backups = (await listAgencyBlobs(bucket))
       .map(b => ({
         key: b.pathname.replace(`${bucket}/`, ''),
         pathname: b.pathname,
@@ -811,32 +832,19 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     const bucket = getBlobBucket(agencyId)
     const cleanKey = stripBucketPrefix(bucket, raw)
     assertSafeBackupKey(cleanKey)
-    let targetDate = null
-    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
-      targetDate = raw.slice(0, 10)
-    } else {
-      const parsedDate = new Date(raw)
-      if (!Number.isNaN(parsedDate.getTime())) {
-        targetDate = parsedDate.toISOString().slice(0, 10)
-      }
+    // Une clé complète désigne une seule version, même si elle a été supprimée
+    // entre la simulation et la confirmation. Ne jamais substituer une voisine.
+    let key = cleanKey
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanKey)) {
+      const candidates = (await listAgencyBlobs(bucket))
+        .filter(blob => blob.pathname.startsWith(bucket + '/' + cleanKey + '/'))
+      check(candidates.length > 0, 'Sauvegarde non trouvée.', 404)
+      check(candidates.length === 1, 'Plusieurs sauvegardes ce jour. Sélectionnez la clé exacte.', 409)
+      key = stripBucketPrefix(bucket, candidates[0].pathname)
+      assertSafeBackupKey(key)
     }
-
-    const { list, get } = await import('@vercel/blob')
-    const result = await list({ prefix: `${bucket}/` })
-    const found = (result?.blobs || []).find(b => {
-      const key = b.pathname.replace(`${bucket}/`, '')
-      if (key === cleanKey || b.pathname === raw) return true
-      if (targetDate && key.startsWith(targetDate)) return true
-      return false
-    })
-    if (!found) {
-      fail(`Sauvegarde non trouvée pour ${targetDate || cleanKey}`, 404)
-    }
-    const saved = await get(found.pathname, { access: 'private', useCache: false })
-    if (!saved || !saved.stream) {
-      fail('Échec de la lecture de la sauvegarde', 500)
-    }
-    const parsed = JSON.parse(await new Response(saved.stream).text())
+    const parsed = await downloadFromBlob(agencyId, key)
+    check(parsed, 'Sauvegarde non trouvée.', 404)
     return restoreSnapshot(parsed, { mode, passphrase, actor })
   }
 

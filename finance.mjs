@@ -35,6 +35,14 @@ export function projectCheckReturns(state){
   }
 }
 
+// Les anciennes sauvegardes peuvent contenir un rapprochement incomplet.
+// Ne jamais financer un reçu invalide avec le solde d’un autre bien.
+function proofMatches(p,proof){
+  return proof&&proof.amount===p.amount&&proof.date>=p.date&&
+    (proof.ownerId==null||proof.ownerId===p.snapshot?.owner?.id)&&
+    (proof.method==null||proof.method===p.method)
+}
+
 // Disponible réellement rapproché, toutes périodes et tous biens confondus.
 // Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
 function ownerMovements(state, cutoff, change) {
@@ -44,7 +52,7 @@ function ownerMovements(state, cutoff, change) {
     const proof=proofs.get(p.id)
     const rate=p.snapshot?.mandate?.commission
     const ownerId=p.snapshot?.owner?.id
-    if(!ownerId||!proof||proof.amount!==p.amount||p.date>proof.date||
+    if(!ownerId||!proofMatches(p,proof)||
       !Number.isFinite(rate)||rate<0||rate>100)continue
     const rejection=rejected.get(p.id)
     if(rejection<=proof.date)continue
@@ -76,7 +84,8 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   check(key(row.reference).length > 0 && row.reference.length <= 160, 'Référence du justificatif requise, 160 caractères maximum.')
   const existing = list(kind)
   check(!existing.some(r=>key(r.reference)===key(row.reference)), 'Référence déjà utilisée pour cette opération.', 409)
-  const { owner, mandate } = p.snapshot
+  const { owner, mandate } = p.snapshot||{}
+  check(Number.isSafeInteger(owner?.id)&&owner.id>0,'Bailleur absent du reçu. Vérifiez la pièce originale.',409)
   row.actor = actor
   row.createdAt = new Date().toISOString()
   row.ownerId = owner.id
@@ -89,6 +98,7 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   }
   const reconciliation = list('reconciliations').find(r=>r.paymentId===p.id)
   check(reconciliation, 'Rapprochez d’abord le paiement.')
+  check(proofMatches(p,reconciliation),'Le rapprochement ne correspond pas à ce reçu. Vérifiez le justificatif.',409)
   check(row.date>=reconciliation.date,'Le reversement ne peut pas précéder le rapprochement.')
   check(mandate && Number.isFinite(mandate.commission) && mandate.commission>=0 && mandate.commission<=100,
     'Aucun mandat exploitable sur ce reçu. Reversement bloqué.')

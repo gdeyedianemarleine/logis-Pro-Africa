@@ -34,6 +34,11 @@
         errors.push('Incident de double vente à résoudre.')
       if(c.caseType==='optionReconciliation' && same(c.linkedId,lot.id) && ['review','approved'].includes(c.stage)
         && c.details.finding==='Incohérence') errors.push('Lot en quarantaine. Rapprochement du verrou requis.')
+      // La promesse identifie déjà le bénéficiaire, même si la date de signature
+      // reste prévisionnelle. Une attribution à un tiers exige sa clôture motivée.
+      if(c.caseType==='deedClosing'&&same(c.linkedId,lot.id)&&['review','approved'].includes(c.stage)&&
+        (!lot.clientId||!same(c.details.buyer,lot.clientId)||!same(c.details.promisedBuyer,lot.clientId)))
+        errors.push('Promesse de vente en cours. Ce lot est retenu pour un autre acquéreur.')
       if(c.stage!=='approved') continue
       const d=c.details
       if(c.caseType==='salesOption' && includesLot(c,lot.id) && live(c,today,caseFiles)) {
@@ -276,7 +281,8 @@
         error('Lot '+lot.number+' gelé ou indisponible.')
       if(globalThis.logisLand) globalThis.logisLand.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(others.some(c=>includesLot(c,lot.id))) error('Lot '+lot.number+' déjà retenu.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOffer','saleConflict','ownerDispute','optionReconciliation','landOrigin','landPlan','landDispute','urbanCheck','lotEligibility','lotReferences'].includes(c.caseType)),ctx.today).forEach(error)
+      // La disponibilité exclusive entre options est déjà contrôlée ci-dessus.
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>c.caseType!=='salesOption'),ctx.today).forEach(error)
     }
     const total=selected.reduce((sum,l)=>sum+l.price,0)
     if(!Number.isSafeInteger(total*100)) error('Montant cumulé trop élevé.')
@@ -325,7 +331,7 @@
       const project=ctx.state.developments?.find(p=>same(p.id,lot.developmentId))
       globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(offers.some(c=>c.details.decision==='Acceptée')) error('Une offre a déjà été acceptée sur ce lot.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','optionExtension','saleConflict','ownerDispute','optionReconciliation','landOrigin','landPlan','landDispute','urbanCheck','lotEligibility','lotReferences'].includes(c.caseType)),ctx.today).forEach(error)
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
     }
     return {'Net vendeur':money(d.price-d.fees),'Délai de règlement':d.delay+' jours',
       'Consentement':d.decision==='Acceptée'&&d.signature?'Signé':'Non signé'}
@@ -379,8 +385,9 @@
     if(d.signature<d.date||d.date>ctx.today||d.act&&d.signature>ctx.today) error('Chronologie de signature invalide.')
     if(d.authority && d.authority<d.signature) error('Procuration expirée à la signature.')
     if(d.buyer!==d.promisedBuyer||ctx.record.clientId&&!same(ctx.record.clientId,d.buyer)) error('Acquéreur différent de la promesse ou du lot.')
+    if(ctx.record.freeze)error('Lot gelé. Vérifiez la situation du lot avant la promesse.')
+    globalThis.logisOptionLock({...ctx.record,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>!same(c.id,ctx.id)),ctx.today).forEach(error)
     if(d.act){
-      globalThis.logisOptionLock({...ctx.record,clientId:d.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
       const prior=approvedFor(ctx,'deedClosing').filter(c=>c.details.act)
       if(prior.some(({details:x})=>key(x.act)!==key(d.act)||x.buyer!==d.buyer||x.signature!==d.signature||
         key(x.promise)!==key(d.promise)||x.date!==d.date||x.transfer&&key(x.transfer)!==key(d.transfer)))
@@ -540,6 +547,24 @@
     return {'À contacter':'Client n° '+opt.details.buyer,'Rappel à effectuer':d.channel+' · '+d.date,'Échéance':end}
   })
 
+  function checkOptionGroup(opt,ctx,error,extension=false){
+    // Les contrôles portent sur toute l’option, même si l’opérateur est parti
+    // de la fiche d’un lot secondaire. Relire le groupe à la date du visa.
+    const members=[String(opt.linkedId),...list(opt.details.others)]
+    const project=ctx.state.developments?.find(p=>same(p.id,ctx.record.developmentId))
+    for(const id of members){
+      const lot=same(id,ctx.record.id)?ctx.record:ctx.state.lots?.find(l=>same(l.id,id))
+      if(!lot){error('Lot de l’option introuvable · '+id);continue}
+      const issue=reason=>error('Lot '+lot.number+' · '+reason)
+      const reserved=lot.status==='Réservé'&&same(lot.clientId,opt.details.buyer)
+      if(!same(lot.developmentId,ctx.record.developmentId)||lot.freeze||
+        (lot.status!=='Disponible'&&(extension||!reserved)))
+        issue('Lot gelé ou indisponible.')
+      globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(issue)
+      globalThis.logisOptionLock({...lot,clientId:opt.details.buyer},ctx.state.caseFiles,ctx.today).forEach(issue)
+    }
+  }
+
   define(16,'optionExtension','Prorogation motivée d’une option','lots',[
     sourceField,['previous','Dernière échéance visée','date'],['until','Nouvelle échéance','date'],['reason','Justification','text']
   ],(d,ctx,error)=>{
@@ -549,6 +574,7 @@
     const policy=approved(ctx,'optionPolicy').find(c=>same(c.linkedId,ctx.record.developmentId))
     if(opt.details.kind!=='Option'||end<ctx.today||d.previous!==end||d.until<=end) error('Option expirée, date antérieure incorrecte ou prorogation non positive.')
     if(!policy||days(end,d.until)>policy.details.duration) error('Durée de prorogation hors politique du programme.')
+    checkOptionGroup(opt,ctx,error,true)
     return {'Échéance précédente':end,'Nouvelle échéance':d.until,'Justification':d.reason}
   })
 
@@ -560,6 +586,7 @@
     const opt=sourceOption(d,ctx,error)
     if(!opt)return
     const original=opt.details
+    checkOptionGroup(opt,ctx,error)
     if(!live(opt,ctx.today,ctx.state.caseFiles)||ctx.record.status==='Vendu') error('Engagement inactif ou vente déjà conclue.')
     if(d.operation==='Substitution') {
       const lock=approved(ctx,'salesOption').find(c=>includesLot(c,d.target)&&live(c,ctx.today,ctx.state.caseFiles)&&c.details.buyer===original.buyer)

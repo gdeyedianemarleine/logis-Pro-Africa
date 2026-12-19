@@ -245,6 +245,16 @@
       </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
     const verification=def.id==='clientVerification'
+    const approve=form.querySelector('button[value=approved]')
+    const ownReview=approve&&([row.authorId,row.preparedId].includes(sessionUser.id)||
+      sessionUser.login&&[row.author,row.preparedBy].includes(sessionUser.login))
+    if(ownReview){
+      approve.disabled=true
+      const note=document.createElement('p')
+      note.setAttribute('role','status')
+      note.textContent='Vous avez créé ou préparé ce dossier. Un autre responsable doit le viser.'
+      approve.parentElement.before(note)
+    }
     if(verification){
       const client=form.elements.linkedId,revision=form.elements.revision
       revision.readOnly=true
@@ -292,12 +302,12 @@
     function update(){
       const out=form.querySelector('[data-preview]')
       const record=state[def.link].find(r=>r.id===Number(get('linkedId',0)))
+      if(verification&&approve)approve.disabled=true
       if(!record)return out.textContent='Sélectionnez la fiche à contrôler.'
       try{
         const result=(!verification&&stage==='approved'||stage==='archived')?{metrics:row.metrics,errors:[]}:
           caseTools.review(def,details(),{record,id:row?.id,state,nextDate:get('nextDate',1)||undefined,stage:stage==='review'?'approved':'review',today:today()})
-        const approve=form.querySelector('button[value=approved]')
-        if(verification&&approve)approve.disabled=!!result.errors.length
+        if(verification&&approve)approve.disabled=!!ownReview||!!result.errors.length
         out.innerHTML=(verification&&stage==='approved'?'<strong>'+stageLabel(row)+'</strong>':'')+
           `<div class="case-stats">${metrics(result.metrics)}</div>`+
           (result.errors.length?'<ul>'+result.errors.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>':'')

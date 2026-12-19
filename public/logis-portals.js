@@ -347,7 +347,7 @@
         pillHtml = '<span class="lp-pill partial">Partiel</span>'
       } else {
         const scheduled = `${ym}-${String(activeLease.dueDay || 5).padStart(2, '0')}`
-        const dueDate = scheduled < activeLease.start ? activeLease.start : scheduled
+        const dueDate = scheduled < activeLease.start ? activeLease.start : scheduled>activeLease.end?activeLease.end:scheduled
         if (dueDate > now) {
           pillHtml = '<span class="lp-pill info">À venir</span>'
         } else {

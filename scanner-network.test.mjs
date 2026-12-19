@@ -6,7 +6,7 @@ import {request} from 'node:https'
 import {connect} from 'node:tls'
 import {X509Certificate} from 'node:crypto'
 import {application} from './server.mjs'
-import {networks,sameNetwork,webQr} from './scanner-network.mjs'
+import {networks,sameNetwork,webQr,createScannerNetwork} from './scanner-network.mjs'
 
 test('Scanner · seulement les interfaces privées et les pairs du même sous-réseau',()=>{
   assert.ok(sameNetwork('192.168.1.89','192.168.1.96','255.255.255.192'))
@@ -99,4 +99,46 @@ test('Scanner Windows · QR, connexion TLS locale, droits, deux faces, unicité 
   assert.equal((await call('/'+again.token,'DELETE')).status,200)
   await assert.rejects(peer(again),{code:'ECONNREFUSED'})
   t.diagnostic('Transfert HTTPS vérifié sur une interface IPv4 privée de la machine de test.')
+})
+
+test('QR · interface physique avant les adaptateurs Hyper-V et origine HTTPS avec port standard',()=>{
+  const nic=address=>[{address,netmask:'255.255.255.0'}]
+  const interfaces=networks({'vEthernet (Wi-Fi)':nic('172.30.2.1'),Ethernet:nic('10.0.1.2'),'Wi‑Fi':nic('192.168.10.1')})
+  assert.deepEqual(interfaces.map(n=>n.label),['Wi‑Fi','Ethernet','vEthernet (Wi-Fi)'])
+  const origin=host=>webQr({headers:{host}},'test').qrText
+  assert.equal(origin('GESTLOCATIF.vercel.app:443'),'https://gestlocatif.vercel.app/scanner.html#token=test')
+  assert.equal(origin('127.0.0.1:80'),'http://127.0.0.1/scanner.html#token=test')
+  for(const invalid of ['domaine.test:0','test@domaine.test','domaine.test/','domaine.test:98765'])
+    assert.throws(()=>origin(invalid),{status:400})
+})
+
+test('QR · un refus HTTPS ne masque pas le QR et ne permet aucun transfert avant connexion',async t=>{
+  if(!networks().length)return t.skip('Aucune interface IPv4 privée')
+  let ready=false
+  const scanner=createScannerNetwork(async(req,res)=>{
+    if(!ready)throw Object.assign(Error('Terminal désactivé'),{status:403})
+    res.writeHead(200).end('{}')
+  })
+  t.after(()=>scanner.close())
+  const token='a'.repeat(64)
+  const opened=await scanner.open({token,expiresAt:Date.now()+120000},()=>true)
+  const target=JSON.parse(opened.qrText)
+  const ca=await peer(target)
+  const send=upload=>new Promise((resolve,reject)=>{
+    const req=request({host:target.host,port:target.port,ca,agent:false,
+      method:upload?'POST':'GET',path:'/api/scanner/pair/'+token+(upload?'/upload':'')},res=>{
+      res.resume()
+      res.on('end',()=>resolve(res.statusCode))
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  assert.equal(await send(false),403)
+  assert.equal(scanner.paired(token),false)
+  ready=true
+  assert.equal(await send(true),404)
+  assert.equal(await send(false),200)
+  assert.equal(scanner.paired(token),true)
+  assert.equal(await send(true),200)
+  assert.equal(scanner.paired(token),false)
 })

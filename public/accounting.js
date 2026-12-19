@@ -168,11 +168,11 @@
             ${ownerBalances.map(o => `<tr><td>${esc(o.ownerName)}</td><td>${money(o.collected)}</td><td>${money(o.commissions)}</td><td>${money(o.ownerExpenses)}</td><td>${money(o.payouts)}</td><td>${signedMoney(o.netAvailable)}</td><td>${signedMoney(o.confirmedBalance)}</td></tr>`).join('') || '<tr><td colspan="7">Aucun mandant.</td></tr>'}
           </tbody>
         </table>
-        <h3>Balance âgée des impayés au ${fmtDate(period.today)}</h3>
+        <h3>Balance âgée des impayés au ${fmtDate(agedReceivables.asOf || period.today)}</h3>
         <table>
-          <thead><tr><th>Locataire</th><th>Bien</th><th>0–30 j</th><th>31–60 j</th><th>&gt; 60 j</th><th>Total dû</th></tr></thead>
+          <thead><tr><th>Locataire</th><th>Bien et bailleur</th><th>0–30 j</th><th>31–60 j</th><th>&gt; 60 j</th><th>Total dû</th></tr></thead>
           <tbody>
-            ${agedReceivables.rows.map(r => `<tr><td>${esc(r.tenantName)}</td><td>${esc(r.propertyName)}</td><td>${money(r.b0_30)}</td><td>${money(r.b31_60)}</td><td>${money(r.b60plus)}</td><td>${money(r.total)}</td></tr>`).join('') || '<tr><td colspan="6">Aucun loyer impayé à cette date.</td></tr>'}
+            ${agedReceivables.rows.map(r => `<tr><td>${esc(r.tenantName)}</td><td>${esc(r.propertyName)} · ${esc(r.ownerName)}</td><td>${money(r.b0_30)}</td><td>${money(r.b31_60)}</td><td>${money(r.b60plus)}</td><td>${money(r.total)}</td></tr>`).join('') || '<tr><td colspan="6">Aucun loyer impayé à cette date.</td></tr>'}
             <tr><th colspan="2">Totaux impayés</th><th>${money(agedReceivables.totals.b0_30)}</th><th>${money(agedReceivables.totals.b31_60)}</th><th>${money(agedReceivables.totals.b60plus)}</th><th>${money(agedReceivables.totals.total)}</th></tr>
           </tbody>
         </table>
@@ -188,7 +188,7 @@
         <div class="panel kpi"><span><i>${icon('coins', 18)}</i>Loyers nets de rejets</span><strong>${signedMoney(kpis.totalCollected)}</strong><small>Honoraires : ${signedMoney(kpis.totalCommissions)}</small></div>
         <div class="panel kpi"><span><i>${icon('bank', 18)}</i>Trésorerie nette période</span><strong>${signedMoney(kpis.treasuryNet)}</strong><small>Entrées ${money(treasury.totals.inflows)} · Sorties ${money(treasury.totals.outflows)}</small></div>
         <div class="panel kpi"><span><i>${icon('wallet', 18)}</i>Dépenses enregistrées</span><strong>${money(kpis.totalExpenses)}</strong><small>Reversements : ${money(kpis.totalPayouts)}</small></div>
-        <div class="panel kpi"><span><i>${icon('trend', 18)}</i>Résultat net agence</span><strong>${signedMoney(kpis.netResult)}</strong><small>Impayés à date : ${money(kpis.totalReceivables)}</small></div>
+        <div class="panel kpi"><span><i>${icon('trend', 18)}</i>Résultat net agence</span><strong>${signedMoney(kpis.netResult)}</strong><small>Impayés au ${fmtDate(report.agedReceivables.asOf || report.period.today)} · ${money(kpis.totalReceivables)}</small></div>
       </div>
       <div class="acc-grid">
         <section class="panel acc-card">
@@ -474,7 +474,7 @@
       </section>
       <section class="acc-section">
         <div class="acc-card-head">
-          <div><h2>Balance âgée des loyers impayés</h2><small>Créances locatives échues et non soldées au ${fmtDate(period.today)}</small></div>
+          <div><h2>Balance âgée des loyers impayés</h2><small>Créances locatives échues et non soldées au ${fmtDate(agedReceivables.asOf || period.today)}</small></div>
         </div>
         <div class="fin-stats acc-stats">
           <span><small>0 – 30 jours</small><strong>${money(agedReceivables.totals.b0_30)}</strong></span>
@@ -495,7 +495,7 @@
                 <td class="num">${r.b31_60 ? money(r.b31_60) : '—'}</td>
                 <td class="num">${r.b60plus ? money(r.b60plus) : '—'}</td>
                 <td class="num"><strong>${money(r.total)}</strong></td>
-              </tr>`).join('') || '<tr><td colspan="8" class="acc-empty">Aucun loyer impayé à la date du jour.</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="8" class="acc-empty">Aucun loyer impayé à cette date.</td></tr>'}
             </tbody>
             <tfoot>
               <tr>
@@ -670,7 +670,7 @@
               ${properties.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(contacts.get(p.ownerId)?.name || '')}</option>`).join('')}
             </select>
           </label>
-          <label>Bail associé (optionnel)
+          <label>Bail associé <small id="acc-lease-hint"></small>
             <select name="leaseId">
               <option value="">— Aucun bail —</option>
               ${leases.map(l => {
@@ -693,11 +693,19 @@
     const f = form.elements
     const syncHints = () => {
       const isOwner = f.imputer.value === 'Propriétaire'
+      f.leaseId.required=f.imputer.value==='Locataire'
+      box.querySelector('#acc-lease-hint').textContent=f.leaseId.required?'(Obligatoire pour le locataire)':'(Optionnel)'
+      for(const opt of f.propertyId.options){
+        const property=propertyMap.get(Number(opt.value))
+        if(!property)continue
+        const ownerId=property.ownerHistory?.find(h=>f.date.value<h.effective)?.from??property.ownerId
+        opt.textContent=property.name+' · '+(contacts.get(ownerId)?.name||'')
+      }
       box.querySelector('#acc-prop-hint').textContent = isOwner
         ? '(Obligatoire pour imputation Propriétaire)'
         : '(Optionnel)'
     }
-    f.imputer.onchange = syncHints
+    f.imputer.onchange = f.date.onchange = syncHints
     f.leaseId.onchange = () => {
       const opt = f.leaseId.selectedOptions[0]
       if (opt?.dataset.prop) f.propertyId.value = opt.dataset.prop

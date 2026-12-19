@@ -38,6 +38,7 @@ async function main(){
       assert.equal(response.status(),201)
       const {token}=await response.json()
       await page.waitForSelector('#pairQr svg')
+      assert.match(await page.innerText('#scanModalBody'),/Espace partagé · Scanner web/)
       const cancellation=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/'+token))
       await page.click(control)
       assert.equal((await cancellation).status(),200)
@@ -72,6 +73,7 @@ async function main(){
     }
     await open()
     await page.waitForSelector('#pairQr svg')
+    assert.match(await page.innerText('#scanModalBody'),/Ce poste · Android en réseau local/)
     assert.match(await page.innerText('#scanModalBody'),/Scanner le QR du PC/)
     assert.doesNotMatch(await page.innerText('#scanModalBody'),/TEST-reseau|PIN|https?:|copier/i)
     assert.equal(await page.locator('#scanModalBody input,#scanModalBody a').count(),0)
@@ -87,6 +89,7 @@ async function main(){
     processing=true
     await page.click('#pairRenewBtn')
     await page.waitForFunction(()=>document.querySelector('#pairPollState')?.textContent.includes('Lecture en cours'))
+    assert.equal(await page.inputValue('#pairNetworks'),'1')
     assert.equal(await qr.count(),0)
     // Le poste efface aussi le résultat temporaire après réception des deux faces.
     const consumed=page.waitForResponse(r=>r.request().method()==='DELETE'&&r.url().endsWith('/test-3'))
@@ -108,6 +111,16 @@ async function main(){
     await page.click('#scanCancelBtn')
     await deleted
     assert.equal(await page.locator('dialog[open]').count(),0)
+    await page.unroute('**/api/scanner/sessions**')
+    // Quand l’agence a désactivé la conservation des originaux, ne pas joindre un document vide.
+    await page.evaluate(()=>openIdScannerModal({category:'document',startMobile:true,onExtracted:()=>{throw Error('Pièce vide')}}))
+    await page.waitForSelector('#pairQr svg')
+    await page.route('**/api/scanner/sessions/*',route=>route.request().method()==='GET'
+      ?route.fulfill({json:{status:'received',result:{imageDataUrl:'',backImageDataUrl:'',extracted:{fields:{},warnings:[]}}}})
+      :route.continue())
+    await page.waitForFunction(()=>document.querySelector('#pairPollState')?.textContent.includes('Aucune pièce à joindre'))
+    assert.equal(await page.locator('#scanApplyBtn').count(),0)
+    await page.click('#scanCancelBtn')
     const android=await browser.newPage({viewport:{width:360,height:780},serviceWorkers:'block'})
     android.setDefaultTimeout(7500)
     await android.addInitScript(()=>{window.Capacitor={getPlatform:()=> 'android',isNativePlatform:()=>true}})
@@ -117,6 +130,7 @@ async function main(){
     await android.waitForFunction(()=>document.querySelector('.loginRetry')?.textContent.includes('Réessayer'))
     await android.click('.loginRetry [data-open-terminal]')
     await android.waitForURL('**/scanner.html')
+    await android.waitForFunction(()=>document.getElementById('pairErr')?.textContent.includes('Lecteur Android indisponible'))
     await android.unroute('**/api/auth/me')
     await android.goto(url)
     await android.waitForSelector('#signIn [data-open-terminal]')

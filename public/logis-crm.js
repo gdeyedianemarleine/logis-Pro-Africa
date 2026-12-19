@@ -41,6 +41,8 @@
 
   let crmStageFilter = 'Tous'
   let crmSearchQuery = ''
+  let segment=null,crmUser=null
+
   let crmViewMode = 'table' // 'table' | 'pipeline'
 
   // =========================================================================
@@ -872,6 +874,12 @@
   // 2. CRM & PROSPECTION PIPELINE
   // =========================================================================
   window.renderCrm = () => {
+    if(crmUser!==sessionUser){
+      crmUser=sessionUser
+      crmStageFilter='Tous'
+      crmSearchQuery=''
+      segment=null
+    }
     const prospects = ((state && state.prospects) || []).slice().sort((a, b) => (b.id || 0) - (a.id || 0))
     const props = new Map(((state && state.properties) || []).map(p => [p.id, p]))
 
@@ -887,8 +895,11 @@
       if (Object.hasOwn(stageCounts, p.stage)) stageCounts[p.stage]++
     }
 
+    const model=agencyAnalysis.opportunities(prospects)
+    if(segment&&!model.groups.some(g=>g.type===segment.type&&g.source===segment.source))segment=null
     const q = normalizeText(crmSearchQuery)
     const filtered = prospects.filter(p => {
+      if(segment&&(p.source!==segment.source||p.desiredType!==segment.type||['Perdu','Converti'].includes(p.stage)))return false
       if (crmStageFilter !== 'Tous' && p.stage !== crmStageFilter) return false
       if (!q) return true
       const propName = p.propertyId ? (props.get(p.propertyId)?.name || '') : ''
@@ -1015,6 +1026,19 @@
         </div>
       </div>
 
+      <details class="lp-card analysis-inbox" id="crmAnalysis" ${segment?'open':''}>
+        <summary><strong>Analyse commerciale · ${model.groups.length} groupes à suivre</strong></summary>
+        <p>${model.trained?'Estimation de conversion par canal et type de bien.':'Historique insuffisant pour estimer la conversion.'}
+        ${model.used} dossiers clôturés exploitables, dont ${model.converted} conversions.
+        ${model.unknown?model.unknown+' prospect(s) actif(s) sans canal ou type renseigné.':''}</p>
+        <small>Modèle bayésien local sur les dossiers convertis et perdus. Minimum de 20 dossiers, dont 5 de chaque issue, et 3 exemples de chaque caractéristique. Ces estimations servent à organiser le suivi commercial. Elles ne déterminent aucune décision de location ou de crédit.</small>
+        <div class="analysis-cards">
+          ${model.groups.map((g,i)=>`<button type="button" data-segment="${i}" aria-pressed="${segment?.source===g.source&&segment?.type===g.type}">
+            <small>${g.score===null?'Estimation indisponible':'Estimation · '+g.score+' %'}</small>
+            <strong>${esc(g.source)} · ${esc(g.type)}</strong>Voir ${g.active} prospect(s) en cours</button>`).join('')||'<p>Aucun groupe actif renseigné.</p>'}
+        </div>
+        ${segment?'<button type="button" class="btn" data-clear-segment>Retirer le filtre commercial</button>':''}
+      </details>
       <section class="panel" style="padding:20px">
         <div class="lp-toolbar">
           <div class="lp-tabs">
@@ -1037,9 +1061,20 @@
         ${crmViewMode === 'pipeline' ? pipelineHtml : tableHtml}
       </section>
     `
+    const analysis=el('crmAnalysis')
+    analysis.querySelectorAll('[data-segment]').forEach(button=>button.onclick=()=>{
+      const g=model.groups[Number(button.dataset.segment)]
+      segment={type:g.type,source:g.source}
+      crmStageFilter='Tous'
+      crmSearchQuery=''
+      renderCrm()
+      el('crmAnalysis').nextElementSibling.scrollIntoView({block:'start'})
+    })
+    const clear=analysis.querySelector('[data-clear-segment]')
+    if(clear)clear.onclick=()=>{segment=null;renderCrm()}
   }
 
-  window.setCrmStageFilter = st => { crmStageFilter = st; renderCrm() }
+  window.setCrmStageFilter = st => { segment=null;crmStageFilter = st; renderCrm() }
   window.setCrmSearch = val => {
     crmSearchQuery = val
     renderCrm()

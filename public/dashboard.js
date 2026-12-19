@@ -10,7 +10,7 @@ function ledger(m){
  const now=today()
  return state.leases.filter(l=>l.start.slice(0,7)<=m&&l.end.slice(0,7)>=m).map(l=>{
    const scheduled=m+'-'+String(l.dueDay).padStart(2,'0')
-   const dueDate=scheduled<l.start?l.start:scheduled
+   const dueDate=scheduled<l.start?l.start:scheduled>l.end?l.end:scheduled
    const balance=Math.max(0,l.rent-(paid.get(l.id)||0))
    return {...l,balance,dueDate,late:balance>0&&dueDate<now}
  })

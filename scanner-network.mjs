@@ -29,14 +29,21 @@ export function networks(interfaces=networkInterfaces()) {
       if(!internal&&sameNetwork(address,address,netmask))found.set(address,{label,address,netmask})
     }
   }
-  const rank=n=>/wi[- ]?fi|wlan|sans fil/i.test(n.label)?0:/virtual|docker|vmware|vpn|vethernet|wsl/i.test(n.label)?2:1
+  // Windows nomme parfois une interface Hyper-V « vEthernet (Wi-Fi) ».
+  // Présenter d’abord le réseau physique, y compris avec le tiret insécable français.
+  const rank=n=>/virtual|docker|vmware|vpn|vethernet|wsl|hyper-v|vbox|tailscale|wireguard/i.test(n.label)?2:
+    /wi[- ‐‑]?fi|wlan|sans fil/i.test(n.label)?0:1
   return [...found.values()].sort((a,b)=>rank(a)-rank(b))
 }
 export function webQr(req,token) {
   const host=req.headers.host||'localhost'
   const protocol=/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)?'http':'https'
-  const origin=new URL(protocol+'://'+host)
-  if(origin.host!==host.toLowerCase())throw Object.assign(Error('Adresse du serveur incorrecte.'),{status:400})
+  let origin
+  try{origin=new URL(protocol+'://'+host)}catch{}
+  // URL normalise les ports standards, même quand le navigateur a précisé :443.
+  const expected=host.toLowerCase().replace(protocol==='https'?/:443$/:/:80$/,'')
+  if(!origin||origin.host!==expected||origin.port==='0')
+    throw Object.assign(Error('Adresse du serveur incorrecte.'),{status:400})
   return {localNetwork:false,qrText:origin.origin+'/scanner.html#token='+token}
 }
 
@@ -57,7 +64,7 @@ export function createScannerNetwork(respond) {
     const interfaces=networks()
     if(!interfaces.length)throw Object.assign(Error('Connectez le PC et le téléphone au même réseau Wi-Fi privé, puis réessayez.'),{status:409})
     if(stopped||active.size>=12)throw Object.assign(Error('Fermez les sessions de scan inutilisées.'),{status:429})
-    const item={servers:[],peer:null,authorized,timer:setTimeout(()=>release(token),Math.max(0,expiresAt-Date.now())).unref()}
+    const item={servers:[],peer:null,connecting:false,authorized,timer:setTimeout(()=>release(token),Math.max(0,expiresAt-Date.now())).unref()}
     active.set(token,item)
     try{
       const {generate}=await import('selfsigned')
@@ -78,7 +85,7 @@ export function createScannerNetwork(respond) {
           res.setHeader('Content-Type','application/json')
           const upload=req.method==='POST'&&req.url===path+'/upload'
           if(!sameNetwork(host,req.socket.remoteAddress,netmask)||!active.has(token)||Date.now()>=expiresAt||
-             (item.peer&&item.peer!==req.socket.remoteAddress)||(upload&&!item.peer)||
+             item.connecting||(item.peer&&item.peer!==req.socket.remoteAddress)||(upload&&!item.peer)||
              (!upload&&!(req.method==='GET'&&req.url===path))||req.headers.origin||req.headers.cookie){
             res.writeHead(404).end('{"error":"Session indisponible."}')
             return
@@ -88,7 +95,16 @@ export function createScannerNetwork(respond) {
           })
           try{
             if(!authorized())throw Object.assign(Error('Session du PC fermée.'),{status:403})
-            if(!upload)item.peer=req.socket.remoteAddress
+            if(!upload&&!item.peer){
+              // Une lecture refusée ou interrompue ne doit pas masquer le QR du poste.
+              const remote=req.socket.remoteAddress
+              item.connecting=true
+              res.once('finish',()=>{
+                if(res.statusCode===200)item.peer=remote
+                item.connecting=false
+              })
+              res.once('close',()=>{if(!res.writableFinished)item.connecting=false})
+            }
             await respond(req,res)
           }catch(error){
             if(res.headersSent)return res.end()

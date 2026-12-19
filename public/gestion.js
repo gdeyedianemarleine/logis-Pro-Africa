@@ -73,7 +73,7 @@
     const project=find('developments',l.developmentId)
     const list=logisLand.reasons(project,l,state.mandates,today())
     if(l.held){
-      const reasons=logisLand.holds(l,state.caseFiles,today())
+      const reasons=globalThis.logisOptionLock?.(l,state.caseFiles,today())??logisLand.holds(l,state.caseFiles,today())
       list.push(...(reasons.length?reasons:['Engagement ou contrôle de commercialisation en cours']))
     }
     if(l.status==='Réservé' && l.reservedPlanRevision!==(project?.planRevision??0))list.push('Plan modifié, réservation à réexaminer')
@@ -547,6 +547,12 @@
       price.min=selling?1:0
       submit.textContent=selling?'Confirmer la vente définitive':'Enregistrer'
       const details=[]
+      if(id&&clientId.required&&status.value!==initial.status){
+        const buyer=Number(clientId.value)||null
+        const locks=globalThis.logisOptionLock?.({...initial,clientId:buyer},state.caseFiles,today())||[]
+        if(locks.length)details.push(...locks)
+        else if(initial.held&&!state.caseFiles)details.push('Engagement en cours. La direction doit vérifier le bénéficiaire.')
+      }
       if(project){
         details.push(...logisLand.reasons(project,{price:price.valueAsNumber||0,freeze:form.elements.freeze.value,usageType:form.elements.usageType.value},state.mandates,today()))
         const remaining=remainingArea(project,id)
@@ -594,7 +600,7 @@
     let lastCompression=''
     const render=()=>{
       area.innerHTML=`<div class="g-actions">
-        ${person?action('id_card','Scanner une pièce','camera')+logisIdentityFaces.actions(current):
+        ${person?action('id_card','Scanner une pièce','camera')+action('qr_identity','Afficher le QR du PC','phone')+logisIdentityFaces.actions(current):
           action('photo','Photo du bien','camera')+action('document','Numériser un document','file')}
         </div>${person?'<small>La photo remplace uniquement la face choisie. Le scan complet permet aussi la lecture des champs.</small>':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
         ${lastCompression?`<small role="status">Dernier ajout · ${esc(lastCompression)}</small>`:''}
@@ -632,7 +638,7 @@
       }
       if(!person && attachments.length>=4)return toast('Retirez une image avant d’en ajouter une autre.','error')
       openIdScannerModal({
-        category:target?'document':category,title:button.textContent.trim(),onCancel:restore,
+        category:target?'document':category==='qr_identity'?'id_card':category,startMobile:category==='qr_identity',title:button.textContent.trim(),onCancel:restore,
         onExtracted:(fields,front,back,compressionInfo)=>{
           if(!active())return
           restore()

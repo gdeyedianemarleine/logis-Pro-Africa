@@ -336,6 +336,10 @@ export function createScannerSessionManager(db = null) {
     try {
       const columns = db.prepare('PRAGMA table_info(scanner_sessions)').all()
       if (columns.some(c => c.name === 'pin')) db.exec('DROP TABLE scanner_sessions')
+      else if (columns.length && !columns.some(c => c.name === 'claimHash')) {
+        // Mise à niveau depuis une table QR sans colonne de réservation du transfert.
+        db.exec('ALTER TABLE scanner_sessions ADD COLUMN claimHash TEXT')
+      }
       db.exec(`
         CREATE TABLE IF NOT EXISTS scanner_sessions (
           token TEXT PRIMARY KEY NOT NULL,

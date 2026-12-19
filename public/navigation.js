@@ -93,6 +93,72 @@
   function refresh(){
     document.querySelectorAll('[data-nav-links]').forEach(node=>node.innerHTML=items())
   }
+  // Recherche locale des écrans affichés au compte courant, sans données client.
+  const words=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean)
+  const synonyms={
+    dashboard:'accueil indicateurs',platform:'accueil super admin',payments:'quittance encaisser loyer justificatif',
+    recovery:'impayés relances',dues:'échéances impayés',contacts:'dossier identité client locataire bailleur',
+    scanner:'numériser scan cni photo smartphone',lots:'parcelles vente terrain',properties:'logements maisons appartements',
+    inspections:'entrée sortie',deposits:'dépôt garantie',maintenance:'réparation travaux ticket',
+    statements:'reversement bailleur',accounting:'journal dépenses charges',crm:'prospect commercial',
+    settings:'réglages agence',caseFiles:'visa validation pièces',reports:'imprimer exporter PDF'
+  }
+  function launcher(){
+    const ctx=current
+    if(!ctx||!ctx.menu.isConnected||document.querySelector('dialog[open]'))return
+    document.body.classList.remove('openNav')
+    const box=modal('Trouver un module',`<div class="np-launch">
+      <input type="search" aria-label="Rechercher un module" placeholder="Ex. quittance, client, dépenses…" autocomplete="off" maxlength="90">
+      <small role="status"></small>
+      <div class="np-matches"></div>
+    </div>`,640)
+    const input=box.querySelector('input'),matches=box.querySelector('.np-matches')
+    const fav=rank(ctx.prefs,ctx.catalog)
+    const list=[...ctx.modules].map(([key,item])=>({
+      ...item,key,terms:words([item.label,item.group,synonyms[key]||''].join(' ')),
+      priority:fav.includes(key)?fav.indexOf(key):fav.length
+    }))
+    const draw=()=>{
+      const query=words(input.value)
+      const routes=list.filter(item=>ctx.allowed(item.key)&&query.every(q=>item.terms.some(t=>t.startsWith(q))))
+        .sort((a,b)=>a.priority-b.priority)
+      box.querySelector('[role=status]').textContent=routes.length?
+        routes.length+' module'+(routes.length>1?'s':'')+' · Entrée pour ouvrir le premier':'Aucun module trouvé. Essayez un autre terme.'
+      matches.innerHTML=routes.map(({key,label,symbol,group})=>
+        `<button type="button" data-module="${key}">${glyph(symbol)}<span>${esc(label)}<small>${esc(group)}</small></span>${icon('arrow',15)}</button>`).join('')
+      matches.scrollTop=0
+    }
+    matches.onclick=e=>{
+      const key=e.target.closest('[data-module]')?.dataset.module
+      if(!key)return
+      if(ctx!==current||!ctx.modules.has(key)||!ctx.allowed(key))return closeModal()
+      go(key)
+    }
+    input.oninput=draw
+    box.querySelector('.np-launch').onkeydown=e=>{
+      if(e.isComposing)return
+      if(e.key==='Enter'&&e.target===input){
+        e.preventDefault()
+        matches.firstElementChild?.click()
+      }
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault()
+        const next=e.key==='ArrowDown'
+        const target=e.target===input?(next?matches.firstElementChild:matches.lastElementChild):
+          (next?e.target.nextElementSibling:e.target.previousElementSibling)
+        ;(target||input).focus()
+      }
+    }
+    draw()
+    input.focus()
+  }
+  if(typeof document!=='undefined')document.addEventListener('keydown',e=>{
+    if(e.key!=='/'||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing||e.defaultPrevented)return
+    if(e.target.isContentEditable||e.target.closest('input,textarea,select,[role=textbox]'))return
+    if(!current?.menu.isConnected||!current.menu.getClientRects().length||document.querySelector('dialog[open]'))return
+    e.preventDefault()
+    launcher()
+  })
   function mount({user,platform,routes,allowed}){
     const menu=document.querySelector('#side nav')
     document.querySelector('[data-platform-shortcuts]')?.remove()
@@ -101,7 +167,8 @@
     const storageKey=scope(user,platform)
     const prefs=read(storageKey)
     appearance(prefs)
-    current={storageKey,catalog,prefs,allowed}
+    const modules=new Map()
+    current={storageKey,catalog,prefs,allowed,modules,menu}
     let section
     const groups=[]
     for(const element of [...menu.children]){
@@ -114,8 +181,10 @@
       }
       if(section)section.append(element)
       const key=element.dataset.route||element.dataset.onclick?.match(/^go\('([A-Za-z0-9-]+)'\)$/)?.[1]
-      if(key&&key!=='dashboard'&&key!=='platform'&&Object.hasOwn(routes,key)&&allowed(key)){
-        catalog.set(key,{label:routes[key][0],symbol:routes[key][1]})
+      if(key&&Object.hasOwn(routes,key)&&allowed(key)){
+        const item={label:routes[key][0],symbol:routes[key][1],group:section?.dataset.navSection||'Accueil'}
+        modules.set(key,item)
+        if(key!=='dashboard'&&key!=='platform')catalog.set(key,item)
       }
     }
     for(const block of groups){
@@ -127,6 +196,11 @@
       <button type="button" aria-label="Personnaliser mes raccourcis" data-customize-nav>${icon('settings',15)}<span>Personnaliser</span></button>`)
     menu.insertBefore(quick,menu.querySelector('.np-group'))
     menu.insertAdjacentHTML('afterbegin',`<div class="np-tools">${toolButtons()}</div>`)
+    if(document.querySelector('#side .sideFoot [data-route="settings"]')&&allowed('settings')){
+      modules.set('settings',{label:routes.settings[0],symbol:routes.settings[1],group:'Agence'})
+    }
+    menu.insertAdjacentHTML('beforebegin',`<button type="button" class="np-find" aria-label="Trouver un module" aria-keyshortcuts="/" title="Trouver un module (/)">${icon('search',17)}<span>Trouver un module</span><kbd>/</kbd></button>`)
+    menu.previousElementSibling.onclick=launcher
     if(platform&&page==='platform'){
       el('heading').insertAdjacentHTML('afterend','<div data-platform-shortcuts>'+dashboard()+'</div>')
     }
