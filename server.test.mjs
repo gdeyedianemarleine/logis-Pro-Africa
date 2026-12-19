@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from './finance.mjs'
 // Tests unitaires pour server.mjs - Serveur et base de données
 import { test } from 'node:test'
 import { equal, deepEqual, ok, notStrictEqual, strictEqual } from 'node:assert/strict'
@@ -44,16 +45,16 @@ test('Types de propriétés invalides rejetés', (t) => {
 })
 
 test('Validation de méthodes de paiement', (t) => {
-  const validMethods = ['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Paystack', 'Virement', 'Chèque']
-  ok(validMethods.includes('Paystack'), 'Paystack valide')
-  ok(validMethods.includes('Wave'), 'Wave valide')
-  ok(validMethods.includes('Orange Money'), 'Orange Money valide')
-  ok(validMethods.includes('MTN Money'), 'MTN Money valide')
-  ok(validMethods.includes('Moov Money'), 'Moov Money valide')
+  const validMethods = PAYMENT_METHODS
+  ok(!validMethods.includes('Paystack'), 'Paystack suspendu')
+  ok(!validMethods.includes('Wave'), 'Wave suspendu')
+  ok(!validMethods.includes('Orange Money'), 'Orange Money suspendu')
+  ok(!validMethods.includes('MTN Money'), 'MTN Money suspendu')
+  ok(!validMethods.includes('Moov Money'), 'Moov Money suspendu')
 })
 
 test('Méthodes de paiement invalides rejetées', (t) => {
-  const validMethods = ['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Paystack', 'Virement', 'Chèque']
+  const validMethods = PAYMENT_METHODS
   ok(!validMethods.includes('PayPal'), 'PayPal invalide')
   ok(!validMethods.includes('Carte'), 'Carte invalide')
 })

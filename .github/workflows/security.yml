@@ -115,13 +115,20 @@ jobs:
                 throw new Error(source + ': CSP missing required directive: ' + dir);
               }
             }
-            if (csp.includes('unsafe-eval')) {
+            // The OCR worker needs 'wasm-unsafe-eval'. It does not authorize JS eval.
+            if (csp.toLowerCase().split(/[;\s]+/).includes("'unsafe-eval'")) {
               throw new Error(source + ': CSP must not allow unsafe-eval');
             }
             if (/(?:default-src|script-src)[^;]*(?:\*|https:|http:)/.test(csp)) {
               throw new Error(source + ': CSP default-src/script-src must not allow wildcards or external schemes');
             }
           };
+
+          const assert = require('node:assert/strict');
+          const sample = requiredDirectives.join('; ') + "; script-src 'self' 'wasm-unsafe-eval'";
+          verifyCsp('OCR', sample);
+          assert.throws(() => verifyCsp('JS', sample + " 'unsafe-eval';"), /must not allow unsafe-eval/);
+          assert.throws(() => verifyCsp('JS', sample + " 'UNSAFE-EVAL'"), /must not allow unsafe-eval/);
 
           // 1. Verify server.mjs
           const serverSrc = fs.readFileSync('server.mjs', 'utf8');

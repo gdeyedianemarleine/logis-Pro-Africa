@@ -5,7 +5,7 @@
    - Dossier complet d'un bien (5 onglets)
    ========================================================================== */
 ;(() => {
-  const PROPERTY_TYPES = ['Appartement', 'Villa', 'Studio', 'Commerce', 'Maison', 'Immeuble']
+  const PROPERTY_TYPES = ['Appartement', 'Villa', 'Studio', 'Chambre salon', 'Chambre', 'Commerce', 'Maison', 'Immeuble']
   const STATUS_FILTERS = ['Tous', 'Occupe', 'Disponible', 'Travaux']
 
   // Zones cartographiques (10 communes d'Abidjan + 3 villes intérieures + Autres)
@@ -71,7 +71,7 @@
       .lp-pat-card { padding:0; overflow:hidden; display:flex; flex-direction:column; transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
       .lp-pat-card:hover { transform:translateY(-2px); box-shadow:var(--shadow-md); border-color:var(--logis-emerald); }
       .lp-pat-banner { position:relative; height:112px; padding:14px 16px; color:#FFFFFF; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
-      .lp-pat-banner svg.lp-pat-bg { position:absolute; right:-10px; bottom:-14px; width:140px; height:110px; opacity:.18; pointer-events:none; }
+      .lp-pat-banner svg.lp-pat-bg { position:absolute; right:0; bottom:0; width:130px; height:96px; opacity:.18; pointer-events:none; }
       .lp-pat-banner-top { position:relative; z-index:1; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
       .lp-pat-type-tag { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,0.18); backdrop-filter:blur(4px); color:#FFFFFF; font-size:11.5px; font-weight:600; }
       .lp-pat-banner-rent { position:relative; z-index:1; display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
@@ -581,8 +581,9 @@
     const p = meta.property
     const now = today()
     const contacts = new Map((state.contacts || []).map(c => [c.id, c]))
-    const mandates = (state.mandates || []).filter(m => m.propertyId === p.id)
-    const activeMandate = mandates.find(m => m.start <= now && now <= m.end) || mandates[0] || null
+    const mandates = (state.mandates || []).filter(m => m.start<=now && now<=m.end)
+    const activeMandate = mandates.find(m=>m.ownerId===p.ownerId && (m.scope==='owner_all'||!m.propertyId))
+      || mandates.find(m=>m.propertyId===p.id && m.scope!=='owner_all')
 
     if (tab === 'general') {
       const pricePerSqm = p.area ? Math.round((Number(p.rent) || 0) / Number(p.area)) : null
@@ -608,7 +609,7 @@
                 <span>Mandat de gestion</span>
                 ${activeMandate
                   ? `<strong>Commission ${esc(activeMandate.commission)} %</strong><small style="display:block;color:var(--logis-muted)">Du ${safeDate(activeMandate.start)} au ${safeDate(activeMandate.end)}</small>`
-                  : '<strong>Aucun mandat enregistré</strong>'}
+                  : '<strong>Aucun mandat en cours</strong>'}
               </div>
             </div>
           </div>
@@ -763,8 +764,8 @@
             <h4 style="margin:0">Actions rapides</h4>
             ${canWrite() ? `<button type="button" class="btn" onclick="closeModal();editRecord('properties', ${p.id})">${icon('edit', 16)} Modifier la fiche du bien</button>` : ''}
             ${canWrite() && typeof openTicketForm === 'function' ? `<button type="button" class="btn" onclick="openTicketForm()">${icon('tools', 16)} Déclarer un incident / travaux</button>` : ''}
-            ${canWrite() && meta.activeLease && typeof collect === 'function' ? `<button type="button" class="btn" onclick="closeModal();collect(${meta.activeLease.id})">${icon('wallet', 16)} Encaisser un loyer</button>` : ''}
-            ${canDelete() ? `<button type="button" class="btn danger" onclick="window.__lpDeleteProperty(${p.id})">${icon('trash', 16)} Supprimer ce bien</button>` : ''}
+            ${canWrite('payments') && meta.activeLease && typeof collect === 'function' ? `<button type="button" class="btn" onclick="closeModal();collect(${meta.activeLease.id})">${icon('wallet', 16)} Encaisser un loyer</button>` : ''}
+            ${canDelete('properties') ? `<button type="button" class="btn danger" onclick="window.__lpDeleteProperty(${p.id})">${icon('trash', 16)} Supprimer ce bien</button>` : ''}
           </div>
         </div>
 
@@ -789,7 +790,7 @@
   }
 
   window.__lpDeleteProperty = async id => {
-    if (!canDelete()) return toast('Droits insuffisants.', 'error')
+    if (!canDelete('properties')) return toast('Droits insuffisants.', 'error')
     if (!confirm('Supprimer définitivement ce bien immobilier ?')) return
     try {
       await removeRow('properties', id)

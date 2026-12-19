@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+env:
+  LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
+  VERSION: ${{ inputs.version }}
+
 jobs:
   verify:
     name: Verify Tests & Syntax
@@ -30,12 +34,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate version format
+      - name: Validate version
         run: |
-          if ! echo "${{ inputs.version }}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
-            echo "Invalid semver version: ${{ inputs.version }}" >&2
-            exit 1
-          fi
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Sélectionner main pour signer."; exit 1; }
+          node scripts/release-version.mjs "$VERSION"
 
       - name: Reject an already released version
         env:
@@ -80,19 +82,39 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Windows bundle & installer
+      - name: Build Windows bundle
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: |
-          if (Test-Path '.\scripts\build_windows.ps1') {
-            .\scripts\build_windows.ps1
-          }
-          if (Test-Path '.\scripts\build_installer.ps1') {
+          .\scripts\build_windows.ps1 -TrySEA
+
+      - name: Verify portable files and smoke test launcher
+        run: |
+          node scripts/build_verify_assets.mjs dist/windows/LogisProAfrica/public
+          if ($LASTEXITCODE -ne 0) { throw 'Ressources Windows incomplètes.' }
+          .\dist\windows\LogisProAfrica\LogisProAfrica.exe --headless --data-dir "$env:RUNNER_TEMP\logis-test" --exit-after 1500
+          if ($LASTEXITCODE -ne 0) { throw 'Le lanceur Windows ne démarre pas.' }
+
+      - name: Install Inno Setup
+        run: |
+          $isccDir = 'C:\Program Files (x86)\Inno Setup 6'
+          if (-not (Test-Path (Join-Path $isccDir 'ISCC.exe'))) {
             choco install innosetup -y --no-progress
-            $isccDir = 'C:\Program Files (x86)\Inno Setup 6'
-            if (Test-Path $isccDir) {
-              Add-Content -Path $env:GITHUB_PATH -Value $isccDir
-            }
-            .\scripts\build_installer.ps1
           }
+          if (Test-Path $isccDir) {
+            Add-Content -Path $env:GITHUB_PATH -Value $isccDir
+          }
+
+      - name: Build Windows installer
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          .\scripts\build_installer.ps1
+
+      - name: Verify Windows signatures
+        run: .\scripts\build_verify_windows.ps1
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
@@ -102,7 +124,7 @@ jobs:
             dist/windows/*.zip
             dist/windows/*.exe
             dist/windows/*.sha256
-          if-no-files-found: warn
+          if-no-files-found: error
 
   build-android:
     name: Build Android Artifacts
@@ -131,12 +153,14 @@ jobs:
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           SDKMAN="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMAN" ]; then
-            yes | "$SDKMAN" --licenses >/dev/null || true
             "$SDKMAN" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           fi
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install Capacitor before loading signing credentials
+        run: npm ci --prefix mobile
 
       - name: Configure Android release signing
         env:
@@ -151,9 +175,11 @@ jobs:
               exit 1
             fi
           done
+          umask 077
           KEYSTORE_PATH="${RUNNER_TEMP}/logis-pro-africa-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
+          ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH" bash scripts/build_verify_android.sh key
           echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
 
       - name: Build Android APK / AAB
@@ -164,7 +190,11 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           chmod +x scripts/build_android.sh
-          bash scripts/build_android.sh all
+          bash scripts/build_android.sh all --skip-install
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/logis-pro-africa-release.keystore"
 
       - name: Verify signed Android release artifacts
         run: |
@@ -172,11 +202,9 @@ jobs:
           AAB="dist/android/logis-pro-africa-release.aab"
           test -s "$APK"
           test -s "$AAB"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
-          AAB_VERIFY="$(jarsigner -verify -verbose "$AAB" 2>&1)"
-          printf '%s\n' "$AAB_VERIFY" | grep -qi 'jar verified.'
+          bash scripts/build_verify_android.sh distribution "$APK" "$AAB"
+          bash scripts/build_verify_android.sh apk "$APK"
+          bash scripts/build_verify_android.sh bundle "$AAB"
 
       - name: Upload Android release artifacts
         uses: actions/upload-artifact@v4
@@ -211,14 +239,14 @@ jobs:
       - name: Generate SHA256SUMS.txt and BUILD_MANIFEST.json
         run: |
           mkdir -p dist/reports
-          node scripts/generate_checksums.mjs dist/release-staging --out-dir dist/reports --version "${{ inputs.version }}"
+          node scripts/generate_checksums.mjs dist/release-staging --out-dir dist/reports --version "$VERSION"
 
       - name: Create Draft GitHub Release (never auto-published)
         env:
+          NOTES: ${{ inputs.release_notes }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v${{ inputs.version }}"
-          NOTES="${{ inputs.release_notes }}"
+          TAG="v$VERSION"
           if [ -z "$NOTES" ]; then
             NOTES="Draft release ${TAG} for LOGIS PRO AFRICA. Review artifacts and SHA256SUMS.txt before publishing."
           fi
@@ -234,7 +262,7 @@ jobs:
           fi
 
           gh release create "$TAG" \
-            --draft \
+            --draft --target "$GITHUB_SHA" \
             $PRERELEASE_FLAG \
             --title "LOGIS PRO AFRICA ${TAG}" \
             --notes "$NOTES" \

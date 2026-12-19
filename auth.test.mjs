@@ -237,3 +237,31 @@ test('Production mode protections - secrets démo identifiables', (t) => {
   ok(demoPassword.includes('2026'), 'Mot de passe demo identifiable')
   strictEqual(demoCode, 'IMMO-DEMO-2026', 'Code demo spécifique')
 })
+test('Le planificateur retrouve les agences initialisées après redémarrage et la session conserve sa date limite', async t => {
+  const { mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const dir = mkdtempSync(join(tmpdir(), 'logis-agences-'))
+  const options = { path: join(dir, 'auth.sqlite'), production: false, agencyName: 'Démo' }
+  let auth = await createAuth(options)
+  t.after(() => {
+    auth.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const req = { method: 'POST', headers: {}, socket: { remoteAddress: '127.0.0.1' } }
+  const res = { setHeader(name, value) {
+    if (name === 'Set-Cookie') req.headers.cookie = value.split(';')[0]
+  } }
+  const login = await auth.handle(req, res, '/api/auth/login', {
+    login: 'admin', password: 'ImmoVia!2026', code: 'IMMO-DEMO-2026'
+  })
+  ok(login.expiresAt > Date.now())
+  auth.mark(1)
+  const other = await auth.handle(req, res, '/api/admin/agencies', { name: 'Agence secondaire' })
+  auth.mark(other.id)
+  await auth.handle(req, res, '/api/admin/agencies', { name: 'Agence sans données' })
+  auth.close()
+  auth = await createAuth(options)
+  deepEqual(auth.initializedAgencies().map(row => row.agencyId), [1, other.id])
+  const me = await auth.handle({ ...req, method: 'GET' }, res, '/api/auth/me')
+  strictEqual(me.expiresAt, login.expiresAt)
+})

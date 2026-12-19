@@ -11,7 +11,50 @@
   const DB_VERSION = 1
   const STORE_SNAPSHOTS = 'snapshots'
   const STORE_OUTBOX = 'outbox'
-  const SNAPSHOT_KEY = 'latest'
+  const SESSION_KEY = 'logis_offline_session_v1'
+  const CURRENT_ACCOUNT = 'logis_active_account_v1'
+
+  function currentUser() {
+    return typeof sessionUser !== 'undefined' ? sessionUser : null
+  }
+
+  function samePermissions(snapshot, user) {
+    return snapshot.role === user?.role &&
+      JSON.stringify(snapshot.restrictions || []) === JSON.stringify(user?.restrictions || [])
+  }
+
+  function scope(user = currentUser()) {
+    // Ne jamais attribuer une opération ancienne sans propriétaire à l’utilisateur suivant.
+    const base = window.LOGIS_API_BASE || (typeof localStorage !== 'undefined' && localStorage.getItem('logis_api_base')) || ''
+    return JSON.stringify([base.replace(/\/+$/, ''), user?.agencyId, user?.id, user?.login])
+  }
+
+  function forgetSession() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY)
+      localStorage.removeItem(CURRENT_ACCOUNT)
+    } catch {}
+  }
+
+  function rememberSession(user, expiresAt) {
+    try {
+      sessionStorage.removeItem(SESSION_KEY)
+      localStorage.setItem(CURRENT_ACCOUNT, scope(user))
+      if (!user?.active || user.mustChangePassword || !(expiresAt > Date.now())) return
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({ user, expiresAt, scope: scope(user) }))
+    } catch {}
+  }
+
+  async function resumeSession() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY))
+      if (!saved?.user?.active || saved.user.mustChangePassword || !(saved.expiresAt > Date.now()) ||
+          saved.scope !== scope(saved.user) || localStorage.getItem(CURRENT_ACCOUNT) !== saved.scope) return null
+      const cached = await readSnapshot(saved.scope)
+      if (!cached.state || !samePermissions(cached,saved.user)) return null
+      return { user: saved.user, expiresAt: saved.expiresAt, state: cached.state }
+    } catch { return null }
+  }
 
   // Ajout d'icônes SVG complémentaires si absentes
   if (typeof paths !== 'undefined') {
@@ -94,6 +137,14 @@
     return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error || new Error('Erreur IndexedDB'))
+    })
+  }
+
+  // Une requête peut réussir alors que la transaction est ensuite annulée (quota).
+  function committed(tx, request) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(request.result)
+      tx.onabort = () => reject(tx.error || new Error('Écriture locale annulée'))
     })
   }
 
@@ -183,14 +234,14 @@
 
   function markProvisionalData(kind, rawData, preservePayload = false) {
     const data = safeClone(rawData || {})
+    // La clé est liée au contenu exact de la première tentative côté serveur.
+    if (preservePayload) return data
     if (kind === 'payments') {
-      if (!preservePayload) {
-        const baseRef = String(data.reference || '').trim()
-        const tag = 'PROVISOIRE'
-        if (!baseRef.toUpperCase().includes(tag)) {
-          const suffix = baseRef ? '-' + baseRef : '-' + (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10))
-          data.reference = (tag + suffix).slice(0, 80)
-        }
+      const baseRef = String(data.reference || '').trim()
+      const tag = 'PROVISOIRE'
+      if (!baseRef.toUpperCase().includes(tag)) {
+        const suffix = baseRef ? '-' + baseRef : '-' + (typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10))
+        data.reference = (tag + suffix).slice(0, 80)
       }
       if (!data.method) data.method = 'Espèces'
     } else if (kind === 'tickets') {
@@ -217,7 +268,9 @@
     }
     const savedAt = new Date().toISOString()
     const record = {
-      key: SNAPSHOT_KEY,
+      key: scope(),
+      role: currentUser()?.role,
+      restrictions: currentUser()?.restrictions || [],
       state: safeClone(target),
       savedAt,
       agencyName: target.agency?.[0]?.name || '',
@@ -231,30 +284,32 @@
     }
 
     const tx = db.transaction(STORE_SNAPSHOTS, 'readwrite')
-    await idbRequest(tx.objectStore(STORE_SNAPSHOTS).put(record))
+    await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(record))
     return { savedAt, storage: 'indexeddb' }
   }
 
-  async function loadCachedState() {
+  async function readSnapshot(key) {
     const db = await openDB()
-    if (!db) {
-      if (!memoryStore.snapshot) return { state: null, savedAt: null }
-      return { state: safeClone(memoryStore.snapshot.state), savedAt: memoryStore.snapshot.savedAt }
-    }
-    const tx = db.transaction(STORE_SNAPSHOTS, 'readonly')
-    const rec = await idbRequest(tx.objectStore(STORE_SNAPSHOTS).get(SNAPSHOT_KEY))
-    if (!rec) return { state: null, savedAt: null }
-    return { state: rec.state || null, savedAt: rec.savedAt || null }
+    const rec = db
+      ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))
+      : memoryStore.snapshot
+    if (!rec || rec.key !== key) return { state: null, savedAt: null }
+    return { state: safeClone(rec.state), savedAt: rec.savedAt, role: rec.role, restrictions: rec.restrictions }
+  }
+
+  async function loadCachedState() {
+    const cached = await readSnapshot(scope())
+    if (!samePermissions(cached,currentUser())) return { state: null, savedAt: null }
+    return cached
   }
 
   async function listOutbox() {
     const db = await openDB()
-    if (!db) {
-      return memoryStore.outbox.slice().sort((a, b) => (b.id || 0) - (a.id || 0))
-    }
-    const tx = db.transaction(STORE_OUTBOX, 'readonly')
-    const rows = await idbRequest(tx.objectStore(STORE_OUTBOX).getAll())
-    return (rows || []).sort((a, b) => (b.id || 0) - (a.id || 0))
+    const rows = db
+      ? await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())
+      : memoryStore.outbox
+    const owner = scope()
+    return rows.filter(item => item.scope === owner).sort((a, b) => b.id - a.id)
   }
 
   async function putOutboxItem(item) {
@@ -271,20 +326,21 @@
       return item
     }
     const tx = db.transaction(STORE_OUTBOX, 'readwrite')
-    const id = await idbRequest(tx.objectStore(STORE_OUTBOX).put(item))
+    const id = await committed(tx, tx.objectStore(STORE_OUTBOX).put(item))
     item.id = id
     return item
   }
 
   async function deleteOutboxItem(id) {
     const numId = Number(id)
+    if (!(await listOutbox()).some(item => item.id === numId)) return false
     const db = await openDB()
     if (!db) {
       memoryStore.outbox = memoryStore.outbox.filter(x => x.id !== numId)
       return true
     }
     const tx = db.transaction(STORE_OUTBOX, 'readwrite')
-    await idbRequest(tx.objectStore(STORE_OUTBOX).delete(numId))
+    await committed(tx, tx.objectStore(STORE_OUTBOX).delete(numId))
     return true
   }
 
@@ -292,17 +348,22 @@
     if (!kind || typeof kind !== 'string') {
       throw new Error('Type de ressource (kind) requis pour la file hors-ligne.')
     }
+    if (typeof canWrite === 'function' && !canWrite(kind)) throw new Error('Droits insuffisants pour cette opération.')
     if (isMobileMoneyOperation(kind, data, label)) {
-      const msg = 'Paiement Mobile Money bloqué hors-ligne : une confirmation réseau en ligne est obligatoire pour Wave, Orange Money, MTN, Moov et Paystack.'
+      const msg = 'Paiement Mobile Money suspendu : enregistrez uniquement un règlement autorisé.'
       notify(msg, 'error')
       throw new Error(msg)
     }
 
+    if (typeof document !== 'undefined' && !(await openDB())) {
+      throw new Error('Stockage persistant indisponible. Réessayez en ligne avant de valider cette opération.')
+    }
     const preparedData = markProvisionalData(kind, data, Boolean(idempotencyKey))
     const cleanLabel = String(label || (kind === 'payments' ? 'Encaissement espèces' : kind === 'tickets' ? 'Ticket de maintenance' : kind)).trim()
     const provisionalLabel = cleanLabel.includes('Provisoire') ? cleanLabel : `${cleanLabel} (Provisoire)`
 
     const item = {
+      scope: scope(),
       createdAt: new Date().toISOString(),
       kind,
       method: 'POST',
@@ -316,6 +377,7 @@
     }
 
     const saved = await putOutboxItem(item)
+    if (isOnline()) scheduleSync()
     notify(`Opération mise en file hors-ligne : ${provisionalLabel}`)
     refreshSyncCenterIfOpen()
     return saved
@@ -337,6 +399,16 @@
       return { synced: 0, errors: 0, unavailable: true }
     }
 
+    syncing = true
+    try {
+      return await flushPending(silentIfEmpty)
+    } finally {
+      syncing = false
+      refreshSyncCenterIfOpen()
+    }
+  }
+
+  async function flushPending(silentIfEmpty) {
     const all = await listOutbox()
     const pending = all
       .filter(item => item.status === 'pending')
@@ -349,79 +421,86 @@
 
     clearTimeout(retryTimer)
     retryTimer = null
-    syncing = true
     refreshSyncCenterIfOpen()
     let syncedCount = 0
     let errorCount = 0
     let latestSyncedPayment = null
     let retryableFailure = false
 
-    try {
-      for (const item of pending) {
-        if (!isOnline()) break
-        try {
-          const saved = await save(item.kind, item.data, null, item.idempotencyKey || null)
-          item.status = 'synced'
-          item.error = null
-          item.syncedAt = new Date().toISOString()
-          await putOutboxItem(item)
-          syncedCount++
-          if (item.kind === 'payments' && saved?.receipt) {
-            notify(`Paiement synchronisé · reçu ${saved.receipt}`)
-            latestSyncedPayment = saved
-          }
-        } catch (err) {
-          const retryable = Boolean(item.idempotencyKey) &&
-            (!Number.isInteger(err?.status) || [401, 408, 429].includes(err.status) || err.status >= 500)
-          item.status = retryable ? 'pending' : 'error'
-          item.error = err?.message || 'Erreur lors de la synchronisation'
-          item.lastAttemptAt = new Date().toISOString()
-          await putOutboxItem(item)
-          errorCount++
-          if (retryable) {
-            retryableFailure = true
-            break
-          }
+    for (const item of pending) {
+      if (!isOnline() || item.scope !== scope()) break
+      try {
+        const saved = await save(item.kind, item.data, null, item.idempotencyKey || null)
+        if (item.kind === 'payments' && (!saved?.receipt || !saved.id)) {
+          throw new Error('Confirmation du reçu manquante.')
+        }
+        item.status = 'synced'
+        item.error = null
+        item.syncedAt = new Date().toISOString()
+        await putOutboxItem(item)
+        syncedCount++
+        if (item.kind === 'payments' && saved?.receipt) {
+          notify(`Paiement synchronisé · reçu ${saved.receipt}`)
+          latestSyncedPayment = saved
+        }
+      } catch (err) {
+        const retryable = Boolean(item.idempotencyKey) &&
+          (!Number.isInteger(err?.status) || [401, 408, 429].includes(err.status) || err.status >= 500 ||
+             (err.status === 409 && /Modification simultanée|État indisponible/i.test(err.message)))
+        item.status = retryable ? 'pending' : 'error'
+        item.error = err?.message || 'Erreur lors de la synchronisation'
+        item.lastAttemptAt = new Date().toISOString()
+        await putOutboxItem(item)
+        errorCount++
+        if (retryable) {
+          retryableFailure = true
+          break
         }
       }
+    }
 
-      if (retryableFailure) {
-        const delay = retryDelay
-        retryDelay = Math.min(retryDelay * 2, 300000)
-        retryTimer = setTimeout(() => {
-          retryTimer = null
-          if (isOnline()) {
-            syncOutbox({ silentIfEmpty: true }).catch(err => {
-              notify('Nouvelle tentative de synchronisation impossible : ' + err.message, 'error')
-            })
-          }
-        }, delay)
-        notify('Connexion instable : nouvel essai automatique de synchronisation programmé.', 'error')
-      } else if (errorCount === 0) {
-        retryDelay = 3000
-      }
-
-      if (latestSyncedPayment && typeof showReceipt === 'function') showReceipt(latestSyncedPayment.id)
-
-      // Rafraîchit le cache local après une synchronisation réussie
-      if (syncedCount > 0 && typeof state !== 'undefined' && state) {
-        try {
-          await cacheState(state)
-        } catch (err) {
-          notify('Synchronisation terminée, mais la copie locale n’a pas pu être actualisée : ' + err.message, 'error')
+    if (retryableFailure) {
+      const delay = retryDelay
+      retryDelay = Math.min(retryDelay * 2, 300000)
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        if (isOnline()) {
+          syncOutbox({ silentIfEmpty: true }).catch(err => {
+            notify('Nouvelle tentative de synchronisation impossible : ' + err.message, 'error')
+          })
         }
-      }
+      }, delay)
+      notify('Connexion instable : nouvel essai automatique de synchronisation programmé.', 'error')
+    } else if (errorCount === 0) {
+      retryDelay = 3000
+    }
 
-      if (syncedCount > 0 && errorCount === 0) {
-        notify(`LOGIS Cloud : ${syncedCount} opération(s) synchronisée(s) avec succès.`)
-      } else if (syncedCount > 0 && errorCount > 0) {
-        notify(`Synchronisation partielle : ${syncedCount} réussie(s), ${errorCount} en erreur.`, 'error')
-      } else if (errorCount > 0) {
-        notify(`Échec de synchronisation sur ${errorCount} opération(s). Les données locales sont préservées.`, 'error')
+    if (latestSyncedPayment && typeof showReceipt === 'function') {
+      const owner = scope()
+      const present = () => {
+        if (owner !== scope()) return
+        const dialog = typeof el === 'function' && el('dialog')
+        if (dialog?.open) dialog.addEventListener('close', present, { once: true })
+        else showReceipt(latestSyncedPayment.id, latestSyncedPayment)
       }
-    } finally {
-      syncing = false
-      refreshSyncCenterIfOpen()
+      present()
+    }
+
+    // Rafraîchit le cache local après une synchronisation réussie
+    if (syncedCount > 0 && typeof state !== 'undefined' && state) {
+      try {
+        await cacheState(state)
+      } catch (err) {
+        notify('Synchronisation terminée, mais la copie locale n’a pas pu être actualisée : ' + err.message, 'error')
+      }
+    }
+
+    if (syncedCount > 0 && errorCount === 0) {
+      notify(`LOGIS Cloud : ${syncedCount} opération(s) synchronisée(s) avec succès.`)
+    } else if (syncedCount > 0 && errorCount > 0) {
+      notify(`Synchronisation partielle : ${syncedCount} réussie(s), ${errorCount} en erreur.`, 'error')
+    } else if (errorCount > 0) {
+      notify(`Échec de synchronisation sur ${errorCount} opération(s). Les données locales sont préservées.`, 'error')
     }
 
     return { synced: syncedCount, errors: errorCount, total: pending.length }
@@ -457,11 +536,12 @@
   }
 
   async function exportSnapshot() {
+    if (!canExport()) return notify('Export interdit pour ce compte.', 'error')
     const cached = await loadCachedState()
     const outbox = await listOutbox()
     const snapshotState = cached.state || (typeof state !== 'undefined' ? state : null)
     if (!snapshotState && !outbox.length) {
-      notify('Aucune donnée locale à exporter. Cliquez d’abord sur « Mettre en cache maintenant ».', 'error')
+      notify('Aucune donnée locale à exporter. Ouvrez votre espace en ligne pour initialiser la copie locale.', 'error')
       return
     }
     const payload = {
@@ -493,7 +573,14 @@
   function kindLabel(kind) {
     const map = {
       tickets: 'Maintenance (Ticket)',
-      payments: 'Encaissement (Espèces)',
+      payments: 'Encaissement',
+      prospects: 'Prospect',
+      mandates: 'Mandat',
+      developments: 'Lotissement',
+      lots: 'Lot',
+      visits: 'Visite',
+      inspections: 'État des lieux',
+      quotes: 'Devis',
       contacts: 'Client',
       properties: 'Bien immobilier',
       leases: 'Bail',
@@ -565,19 +652,12 @@
         </div>
 
         <div class="lp-quick-actions">
-          <button type="button" class="lp-quick-btn" id="lpBtnCacheNow">
-            <i>${icon('cloud', 16)}</i>
-            <span>Mettre en cache maintenant</span>
-          </button>
-          <button type="button" class="lp-quick-btn" id="lpBtnSyncOutbox" ${syncing ? 'disabled' : ''}>
-            <i>${icon('refresh', 16)}</i>
-            <span>${syncing ? 'Synchronisation en cours…' : 'Synchroniser l’Outbox'}</span>
-          </button>
+          <p role="status">Copie locale automatique · ${syncing ? 'Synchronisation en cours…' : 'Envoi automatique dès le retour du réseau'}</p>
           <button type="button" class="lp-quick-btn" id="lpBtnNewOfflineOp">
             <i>${icon('plus', 16)}</i>
             <span>Créer une opération provisoire hors-ligne</span>
           </button>
-          <button type="button" class="lp-quick-btn" id="lpBtnExportSnapshot">
+          <button type="button" class="lp-quick-btn" id="lpBtnExportSnapshot" ${canExport()?'':'disabled'}>
             <i>${icon('download', 16)}</i>
             <span>Exporter snapshot JSON local</span>
           </button>
@@ -590,7 +670,7 @@
               <p style="color:var(--logis-muted);font-size:13px;margin:4px 0 0">
                 Les brouillons de maintenance et encaissements <strong>Espèces</strong> créés hors-ligne sont marqués
                 <span class="lp-pill warn" style="margin:0 4px">Provisoire</span> et synchronisés automatiquement au retour de la connexion.
-                Les confirmations <strong>Mobile Money</strong> (Wave, Orange Money, MTN, Moov, Paystack) sont strictement bloquées hors-ligne.
+                Les confirmations <strong>Mobile Money</strong> sont suspendues.
               </p>
             </div>
             <span class="lp-pill ${online ? 'ok' : 'danger'}">${online ? '● LOGIS Cloud connecté' : '● Mode local actif'}</span>
@@ -667,17 +747,6 @@
     `
 
     // Liaisons d'événements
-    el('lpBtnCacheNow').onclick = async () => {
-      try {
-        const res = await cacheState(typeof state !== 'undefined' ? state : null)
-        notify(`Snapshot local enregistré (${fmtDateTime(res.savedAt)}).`)
-        renderSyncCenter()
-      } catch (err) {
-        notify(err.message || 'Impossible de mettre en cache l’état local.', 'error')
-      }
-    }
-
-    el('lpBtnSyncOutbox').onclick = () => syncOutbox()
     el('lpBtnNewOfflineOp').onclick = () => openOfflineOperationModal(snap)
     el('lpBtnExportSnapshot').onclick = () => exportSnapshot()
 
@@ -791,7 +860,7 @@
         <form id="lpOffCashForm" class="stack" hidden>
           <div style="padding:10px 12px;border-radius:10px;background:var(--logis-surface-alt);border:1px solid var(--logis-border);font-size:12.5px;color:var(--logis-muted)">
             Seuls les encaissements <strong>Espèces</strong> (ou chèque/virement à confirmer) peuvent être enregistrés en mode provisoire hors-ligne.
-            Les paiements <strong>Mobile Money</strong> (Wave, Orange Money, MTN, Moov, Paystack) sont bloqués hors-ligne.
+            Les paiements <strong>Mobile Money</strong> sont suspendus.
           </div>
           <label>Bail / Locataire
             <select name="leaseId" required>
@@ -819,10 +888,6 @@
               <select name="method">
                 <option value="Espèces" selected>Espèces (Provisoire autorisé)</option>
                 <option value="Chèque">Chèque (Provisoire)</option>
-                <option value="Wave">Wave (Bloqué hors-ligne)</option>
-                <option value="Orange Money">Orange Money (Bloqué hors-ligne)</option>
-                <option value="MTN Money">MTN Money (Bloqué hors-ligne)</option>
-                <option value="Moov Money">Moov Money (Bloqué hors-ligne)</option>
               </select>
             </label>
           </div>
@@ -915,20 +980,37 @@
     pill.innerHTML = `<i></i>${online ? 'En ligne' : 'Mode local'}`
   }
 
+  function scheduleSync() {
+    if (retryTimer || !isOnline() || typeof document === 'undefined') return
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      autoSync()
+    }, 1000)
+  }
+
+  async function autoSync() {
+    if (!isOnline() || !currentUser() || syncing || (typeof onPlatform === 'function' && onPlatform())) return
+    try {
+      await syncOutbox({ silentIfEmpty: true })
+    } catch (err) {
+      notify('Synchronisation automatique impossible : ' + err.message, 'error')
+    }
+  }
+
   if (typeof window !== 'undefined') {
-    window.addEventListener('online', async () => {
+    window.addEventListener('online', () => {
       updateNetPill()
       refreshSyncCenterIfOpen()
-      try {
-        const items = await listOutbox()
-        const hasPending = items.some(x => x.status === 'pending')
-        if (hasPending) {
-          await syncOutbox({ silentIfEmpty: true })
-        }
-      } catch (err) {
-        notify('Synchronisation automatique impossible : ' + err.message, 'error')
-      }
+      autoSync()
     })
+    window.addEventListener('focus', autoSync)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync() })
+      // Certains appareils gardent navigator.onLine=true même si le serveur est indisponible.
+      window.setInterval(() => {
+        if (!document.hidden && !retryTimer) autoSync()
+      }, 30000)
+    }
 
     window.addEventListener('offline', () => {
       updateNetPill()
@@ -939,6 +1021,9 @@
     // Exposition de l'API publique
     window.logisOffline = {
       DB_NAME,
+      rememberSession,
+      resumeSession,
+      forgetSession,
       cacheState,
       loadCachedState,
       enqueue,

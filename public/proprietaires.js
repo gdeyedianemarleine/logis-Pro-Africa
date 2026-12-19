@@ -6,6 +6,7 @@
   function propertyOf(ownerId){
     return state.properties.filter(p=>p.ownerId===ownerId)
   }
+  const quantity=properties=>properties.reduce((n,p)=>n+(p.unitCount||1),0)
   function propertyStatus(prop){
     const lease = state.leases.find(l=>l.propertyId===prop.id && l.start<=todayStr() && l.end>=todayStr())
     if(lease) return {text:'Loué',cls:'good'}
@@ -19,6 +20,7 @@
   function paymentsOf(ownerId){
     const ids = new Set(state.properties.filter(pr=>pr.ownerId===ownerId).map(pr=>pr.id))
     return state.payments.filter(p=>{
+      if(p.snapshot?.owner?.id)return p.snapshot.owner.id===ownerId
       const pid = p.snapshot?.property?.id ?? state.leases.find(l=>l.id===p.leaseId)?.propertyId
       return ids.has(pid)
     })
@@ -27,7 +29,12 @@
     const props = propertyOf(ownerId)
     const propIds = new Set(props.map(p=>p.id))
     const leases = (state.leases || []).filter(l=>propIds.has(l.propertyId))
-    const curMonth = todayStr().slice(0,7)
+    const today=todayStr(), curMonth=today.slice(0,7)
+    const paidMonths=new Map()
+    for(const p of paymentsOf(ownerId)){
+      const key=p.leaseId+'/'+p.month
+      paidMonths.set(key,(paidMonths.get(key)||0)+p.amount)
+    }
     let expectedTotal = 0, collectedTotal = 0, unpaidTotal = 0
     const unpaidRows = []
     for(const l of leases){
@@ -35,14 +42,13 @@
       const ten = state.contacts.find(c=>c.id===l.tenantId)
       const startYM = l.start.slice(0,7)
       const endYM = l.end.slice(0,7) < curMonth ? l.end.slice(0,7) : curMonth
-      if(startYM > endYM) continue
+      if(startYM > endYM || l.start>today) continue
       let [y,m] = startYM.split('-').map(Number)
       const [ey,em] = endYM.split('-').map(Number)
-      let guard = 0
-      while((y < ey || (y === ey && m <= em)) && guard < 120){
-        guard++
-        const ym = `${y}-${String(m).padStart(2,'0')}`
-        const paid = state.payments.filter(p=>p.leaseId===l.id && p.month===ym).reduce((s,p)=>s+p.amount,0)
+      while(y < ey || (y === ey && m <= em)){
+        const ym = `${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}`
+        if(ym+'-'+String(l.dueDay||1).padStart(2,'0')>today)break
+        const paid = paidMonths.get(l.id+'/'+ym)||0
         expectedTotal += l.rent
         collectedTotal += Math.min(paid, l.rent)
         const rem = Math.max(0, l.rent - paid)
@@ -58,8 +64,8 @@
   function summarizePayments(ownerId){
     const payments = paymentsOf(ownerId)
     const mandates = mandatesOf(ownerId)
-    const activeMandate = mandates.find(m=>m.start <= todayStr() && todayStr() <= m.end) || mandates[0] || null
-    const globalRate = activeMandate ? Number(activeMandate.commission) : 10
+    const activeMandate = mandates.find(m=>(!m.propertyId||m.scope==='owner_all') && m.start<=todayStr() && todayStr()<=m.end)
+    const globalRate = activeMandate ? Number(activeMandate.commission)+' %' : 'Aucun'
     const reconciledSet = new Set((state.reconciliations || []).map(r=>r.paymentId))
     const transferredByPayment = new Map()
     for(const r of (state.payouts || [])){
@@ -75,14 +81,14 @@
     }
     for(const p of payments){
       stats.total += p.amount
+      const mandate=p.snapshot?.mandate
+      if(mandate)stats.commissions+=Math.round(p.amount*mandate.commission/100)
+      else stats.pendingMandat+=p.amount
       const transferred = transferredByPayment.get(p.id) || 0
       if(reconciledSet.has(p.id)) stats.reversed += transferred
     }
-    // Commission 10% (ou taux du mandat global) calculée sur la masse globale de TOUS les biens du propriétaire
-    stats.commissions = Math.round(stats.total * globalRate / 100)
     const ownerExpenses = (state.expenses || []).filter(e=>e.imputer==='Propriétaire' && e.ownerId===ownerId).reduce((s,e)=>s+e.amount,0)
-    stats.toReverse = Math.max(0, stats.total - stats.commissions - stats.reversed - ownerExpenses)
-    if(!activeMandate && stats.total > 0) stats.pendingMandat = stats.total
+    stats.toReverse = Math.max(0, stats.total - stats.pendingMandat - stats.commissions - stats.reversed - ownerExpenses)
     return stats
   }
 
@@ -119,7 +125,7 @@
               ${o.address?`<div style="font-size:12.5px;color:#68788b">${esc(o.address)}${o.city?esc(', '+o.city):''}</div>`:''}
             </div>
             <div style="text-align:right;font-size:13px;line-height:1.5">
-              <div style="color:#0f172a"><strong>${props.length}</strong> bien(s) · Com. globale <strong>${stats.commissionRate}%</strong></div>
+              <div style="color:#0f172a"><strong>${quantity(props)}</strong> bien(s) · Mandat global <strong>${stats.commissionRate}</strong></div>
               <div style="color:#059669">Encaissés : <strong>${money(stats.total)}</strong></div>
               <div style="color:${rentStatus.unpaidTotal>0?'#dc2626':'#64748b'}">Non encaissés : <strong>${money(rentStatus.unpaidTotal)}</strong></div>
               ${stats.toReverse>0?`<div style="color:#064E3B">Net à reverser : <strong>${money(stats.toReverse)}</strong></div>`:''}
@@ -147,6 +153,8 @@
       return
     }
     const properties = propertyOf(id)
+    const counts=new Map()
+    for(const p of properties)counts.set(p.type,(counts.get(p.type)||0)+(p.unitCount||1))
     const mandates = mandatesOf(id)
     const payments = paymentsOf(id).sort((a,b)=>b.date.localeCompare(a.date))
     const stats = summarizePayments(id)
@@ -155,7 +163,7 @@
 
     const mandatsList = mandates.map(m=>{
       const prop = m.propertyId ? state.properties.find(p=>p.id===m.propertyId) : null
-      const scopeLabel = (!m.propertyId || m.scope==='owner_all') ? `Tous les biens (${properties.length})` : (prop?.name||'—')
+      const scopeLabel = (!m.propertyId || m.scope==='owner_all') ? `Tous les biens (${quantity(properties)})` : (prop?.name||'—')
       const status = m.start <= todayStr() && todayStr() <= m.end ? 'En cours' : m.start > todayStr() ? 'À venir' : 'Échu'
       const cls = status === 'En cours' ? 'good' : 'wait'
       return `<tr>
@@ -166,7 +174,7 @@
       </tr>`
     }).join('') || '<tr><td colspan="4" style="text-align:center;color:#8394a5">Aucun mandat</td></tr>'
 
-    const unpaidList = rentStatus.unpaidRows.slice(0, 30).map(u=>`<tr>
+    const unpaidList = rentStatus.unpaidRows.map(u=>`<tr>
       <td>${esc(u.property)}</td>
       <td>${esc(u.tenant)}</td>
       <td>${esc(u.month)}</td>
@@ -196,14 +204,14 @@
       </tr>`
     }).join('') || '<tr><td colspan="8" style="text-align:center;color:#8394a5">Aucun paiement</td></tr>'
 
-    const identity = ownerRecord.identity ? `<div class="pr-mandat"><strong>Pièce d’identité</strong><small>${esc(ownerRecord.identity)}</small></div>` : ''
+    const identity = window.identityReference(ownerRecord) ? `<div class="pr-mandat"><strong>Pièce d’identité</strong><small>${esc(window.identityReference(ownerRecord))}</small></div>` : ''
 
-    modal('Propriétaire · '+ownerRecord.name,`
+    const node=modal('Propriétaire · '+ownerRecord.name,`
       <div class="stack">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
           <div style="padding:12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0"><small style="color:#065f46">Loyers encaissés</small><div style="font-size:17px;font-weight:800;color:#064E3B">${money(stats.total)}</div></div>
           <div style="padding:12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca"><small style="color:#991b1b">Loyers non encaissés</small><div style="font-size:17px;font-weight:800;color:#dc2626">${money(rentStatus.unpaidTotal)}</div></div>
-          <div style="padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0"><small style="color:#475569">Commission globale (${stats.commissionRate}%)</small><div style="font-size:17px;font-weight:800;color:#0f172a">${money(stats.commissions)}</div></div>
+          <div style="padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0"><small style="color:#475569">Commissions sur reçus</small><div style="font-size:17px;font-weight:800;color:#0f172a">${money(stats.commissions)}</div></div>
           <div style="padding:12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe"><small style="color:#1e40af">Net à reverser</small><div style="font-size:17px;font-weight:800;color:#1d4ed8">${money(stats.toReverse)}</div></div>
         </div>
         <div style="display:flex;gap:20px;flex-wrap:wrap">
@@ -212,7 +220,15 @@
             ${ownerRecord.email?`<div><strong>E-mail</strong><br><a href="mailto:${esc(ownerRecord.email)}">${esc(ownerRecord.email)}</a></div>`:''}
             ${ownerRecord.phone?`<div><strong>Téléphone</strong><br>${esc(ownerRecord.phone)}</div>`:''}
             ${ownerRecord.address?`<div><strong>Adresse</strong><br>${esc(ownerRecord.address)}${ownerRecord.city?esc(', '+ownerRecord.city):''}</div>`:''}
-            <div><strong>Nombre de biens</strong><br>${properties.length} bien(s) · Répartition commission ${stats.commissionRate}% sur l’ensemble du parc</div>
+            <div><strong>Patrimoine · ${quantity(properties)} bien(s)</strong>
+              ${[...counts].map(([type,n])=>`<div>${esc(type)} · ${n}</div>`).join('')}
+              <div>Mandat global en cours · ${stats.commissionRate}</div>
+              ${stats.pendingMandat?`<div>Sans mandat à l’encaissement · ${money(stats.pendingMandat)}</div>`:''}
+            </div>
+            <div class="pr-actions">
+              ${canWrite('properties')?`<button type="button" class="btn primary" data-add-property>Ajouter des biens</button>`:''}
+              ${canWrite('mandates')?`<button type="button" class="btn" data-add-mandate>Mandat global</button>`:''}
+            </div>
           </div>
           <div style="flex:1;min-width:220px">
             <h3>Biens immobiliers</h3>
@@ -222,7 +238,7 @@
         return `<div style="margin-bottom:8px;padding:8px;background:#f7f9fc;border-radius:6px">
           <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px">
             <div style="flex:1">
-              <strong>${esc(pr.name)}</strong>
+              <button type="button" class="g-link" data-property="${pr.id}">${esc(pr.name)}</button>
               ${details?`<div style="font-size:11.5px;color:#064E3B">${esc(details)}</div>`:''}
               ${pr.address?`<div style="font-size:12px;color:#68788b">${esc(pr.address)}${pr.city?esc(', '+pr.city):''}</div>`:''}
             </div>
@@ -251,9 +267,11 @@
       </div>
       <div class="pr-actions">
         <button class="btn" onclick="closeModal()">Fermer</button>
-        ${canWrite()?`<button class="btn primary" onclick="editProprietaire(${ownerRecord.id})">${icon('edit')} Modifier</button>`:''}
-        ${canWrite()?`<button class="btn" onclick="addPropertyForOwner(${ownerRecord.id})">${icon('plus')} Ajouter un bien</button>`:''}
+        ${canWrite('contacts')?`<button class="btn primary" onclick="editProprietaire(${ownerRecord.id})">${icon('edit')} Modifier</button>`:''}
       </div>`, 820)
+    node.querySelector('[data-add-property]')?.addEventListener('click',()=>addPropertyForOwner(id))
+    node.querySelector('[data-add-mandate]')?.addEventListener('click',()=>editRecord('mandates',null,{ownerId:id}))
+    node.querySelectorAll('[data-property]').forEach(b=>b.onclick=()=>showRecord('properties',Number(b.dataset.property)))
   }
 
   window.editProprietaire = function(id){
@@ -265,37 +283,7 @@
     editRecord('contacts', id)
   }
 
-  window.startProprietaire = function(ownerId){
-    if(!canWrite())return
-    const box = modal('Ajouter · Propriétaire','',620)
-    box.innerHTML = `<form class="g-form">
-      <label>Nom complet ou raison sociale *<input name="name" value="" required></label>
-      <label>Téléphone *<input name="phone" type="tel" placeholder="Ex: +225 07 00 00 00" required></label>
-      <label>E-mail<input name="email" type="email" placeholder="exemple@domaine.com"></label>
-      <label>Adresse<input name="address" placeholder="Adresse"></label>
-      <label class="g-wide">Pièce d’identité (type et n°)<input name="identity" placeholder="CNI, passeport, etc."></label>
-      <div class="g-error" role="alert"></div>
-      <div class="g-actions"><button data-action="cancel" class="g-btn" type="button">Annuler</button><button type="submit" class="g-btn g-primary g-push">Enregistrer</button></div>
-    </form>`
-    const form = box.querySelector('form')
-    form.querySelector('[data-action=cancel]').onclick = closeModal
-    form.onsubmit = async e => {
-      e.preventDefault()
-      const submit = form.querySelector('[type=submit]')
-      if(submit.disabled)return
-      const data = {role:owner, name:form.elements.name.value.trim(), phone:form.elements.phone.value.trim()}
-      for(const f of ['email','address','identity'])data[f] = form.elements[f].value.trim() || null
-      submit.disabled = true
-      try {
-        await save('contacts', data)
-        if(form.isConnected)closeModal()
-        toast('Fiche enregistrée')
-      } catch(err) {
-        submit.disabled = false
-        form.querySelector('.g-error').textContent = err.message
-      }
-    }
-  }
+  window.startProprietaire = () => editRecord('contacts',null,{role:owner})
 
   window.addPropertyForOwner = function(ownerId){
     if(!canWrite())return
@@ -303,9 +291,9 @@
   }
 
   window.addMandateForProperty = function(propertyId){
-    if(!canWrite())return
-    if(!confirm('Créer un mandat de gestion pour ce bien ?'))return
-    editRecord('mandates', null, {propertyId})
+    if(!canWrite('mandates'))return
+    const property=state.properties.find(p=>p.id===Number(propertyId))
+    if(property)editRecord('mandates', null, {ownerId:property.ownerId})
   }
 
   window.deleteProperty = async function(propertyId){

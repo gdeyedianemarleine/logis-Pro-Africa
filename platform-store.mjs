@@ -1,3 +1,4 @@
+import brand from './public/saas-branding.json' with { type: 'json' }
 import {randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
 import {signLicensePayload,EDITION_NAMES} from './licensing.mjs'
 
@@ -7,6 +8,7 @@ function requireValue(ok,message,status=422){
 
 // Plans SaaS par défaut (configurables par Super Admin)
 export const DEFAULT_SAAS_PLANS = {
+  'Annuel': { amount: 200000, currency: 'XOF', period: 'yearly', features: ['Installation complète', 'Activation', 'Service après-vente pendant un an'] },
   'Essentiel': { amount: 25000, currency: 'XOF', period: 'monthly', features: ['Contacts, biens, baux', 'Paiements & quittances', 'Visites & états des lieux', 'Journaux d\'audit', 'Support email'] },
   'Pro': { amount: 45000, currency: 'XOF', period: 'monthly', features: ['Tout Essentiel +', 'Rapprochements bancaires', 'Reversements propriétaires', 'Conformité ARTCI', 'Comptabilité SYSCOHADA', 'Devis & réparations', 'Garanties (dépôts/retours)', 'Support prioritaire'] },
   'Entreprise': { amount: null, currency: 'XOF', period: 'custom', features: ['Tout Pro +', 'Multi-agences illimité', 'API & webhooks', 'SSO / SAML', 'SLA garanti', 'Formation incluse', 'Account manager dédié'] }
@@ -22,6 +24,9 @@ export function platformStore(db,{write,log,agency,production,day}){
  CREATE TABLE IF NOT EXISTS agence_suspendre(
   agencyId INTEGER PRIMARY KEY REFERENCES agencies(id),suspendAt TEXT NOT NULL
  );
+ CREATE TABLE IF NOT EXISTS subscription_proformas(
+  agencyId INTEGER NOT NULL REFERENCES agencies(id),revision INTEGER NOT NULL,
+  document TEXT NOT NULL,PRIMARY KEY(agencyId,revision));
  CREATE TABLE IF NOT EXISTS subscription_history(
   agencyId INTEGER NOT NULL,revision INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT DEFAULT CURRENT_TIMESTAMP,
   details TEXT NOT NULL,PRIMARY KEY(agencyId,revision));
@@ -66,16 +71,57 @@ export function platformStore(db,{write,log,agency,production,day}){
  })
  const mark=id=>db.prepare('UPDATE agency_keys SET initialized=1 WHERE agencyId=?').run(id)
  const current=id=>db.prepare('SELECT * FROM subscriptions WHERE agencyId=?').get(id)
- const record=(actor,id,{plan,amount,status,renewal,revision,suspendedAt})=>{
+ const latestProforma=id=>{
+   const row=db.prepare('SELECT document FROM subscription_proformas WHERE agencyId=? ORDER BY revision DESC LIMIT 1').get(id)
+   return row ? JSON.parse(row.document) : null
+ }
+ const record=(actor,id,{plan,amount,status,renewal,revision,suspendedAt,signatory},client)=>{
    requireValue(agency(id),'Agence introuvable.',404)
    requireValue(revision===(current(id)?.revision??0),'Abonnement modifié entre-temps. Actualisez la liste.',409)
    requireValue(typeof plan==='string'&&plan.trim()&&plan.length<=80,'Indiquez une formule de 80 caractères maximum.')
    requireValue(['Actif','Essai','Résilié'].includes(status),'Statut incorrect.')
-   requireValue(Number.isSafeInteger(amount)&&amount>=0&&amount<=1e10,'Tarif mensuel invalide.')
+   requireValue(Number.isSafeInteger(amount)&&amount>=0&&amount<=1e10,'Tarif invalide.')
+   plan=plan.trim()
+   const annual=plan==='Annuel'
+   let proforma=null
+   if(annual){
+     const offer=DEFAULT_SAAS_PLANS.Annuel
+     requireValue(amount===offer.amount,'Le forfait annuel est fixé à 200 000 FCFA.')
+     if(status==='Actif'){
+       const signature=process.env.PROFORMA_SIGNATURE_DATA_URL||''
+       requireValue(!signature||(signature.length<=100000 && /^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(signature)),'Signature PNG ou JPEG mal configurée.')
+       const signer=process.env.PROFORMA_SIGNATORY||signatory
+       requireValue(typeof signer==='string' && signer.trim().length>=2 && signer.length<=120,'Renseignez le signataire habilité.')
+       requireValue(client?.name,'Identité client manquante.')
+       const issuedAt=new Date().toISOString()
+       const previous=current(id)
+       const start=previous?.plan==='Annuel'&&previous.status==='Actif'&&previous.renewal>day(issuedAt)?previous.renewal:day(issuedAt)
+       const end=new Date(start)
+       end.setUTCFullYear(end.getUTCFullYear()+1)
+       if(end.getUTCMonth()!==new Date(start).getUTCMonth())end.setUTCDate(0)
+       renewal=day(end)
+       proforma={
+         reference:`PF-${issuedAt.slice(0,4)}-${String(id).padStart(4,'0')}-${String(revision+1).padStart(4,'0')}`,
+         issuedAt, start, renewal, amount, demo:!production, currency:offer.currency, services:offer.features,
+         client, issuer:{name:brand.name,address:brand.address,phone:brand.phone,email:brand.email,
+           rccm:process.env.PROFORMA_RCCM||'',ncc:process.env.PROFORMA_NCC||'',signatory:signer.trim(),signature},
+         clauses:[
+           'Le forfait comprend l’installation complète, l’activation et le service après-vente pour une année.',
+           'Règlement en FCFA par virement bancaire ou chèque. Taxes applicables selon le régime fiscal.',
+           'Renouvellement à la date anniversaire selon les CGU/CGV. Préavis de résiliation de quinze jours avant le renouvellement.',
+           'Document commercial indicatif. Ne vaut ni preuve de paiement, ni facture normalisée électronique (FNE).'
+         ]
+       }
+     }
+   }
    requireValue(typeof renewal==='string'&&/^\d{4}-\d\d-\d\d$/.test(renewal)&&Number.isFinite(Date.parse(renewal))&&day(renewal)===renewal,'Date incorrecte.')
    db.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?,?,?,?)').run(id,plan.trim(),amount,status,renewal,revision+1,suspendedAt||null)
    const result=current(id)
    db.prepare('INSERT INTO subscription_history(agencyId,revision,actor,details) VALUES(?,?,?,?)').run(id,revision+1,actor,JSON.stringify(result))
+   if(proforma){
+     db.prepare('INSERT INTO subscription_proformas VALUES(?,?,?)').run(id,result.revision,JSON.stringify(proforma))
+     result.proforma=proforma
+   }
    log(actor,'Abonnement · '+status,agency(id).name)
    return result
  }
@@ -127,22 +173,26 @@ export function platformStore(db,{write,log,agency,production,day}){
    return {agencyId: id, agencyName: ag.name}
  }
  const recordWebhookPayment=(data)=>{
+   // Les notifications historiques peuvent être authentifiées sans réactiver un abonnement mobile.
+   if(!['bank_transfer','bank','eft'].includes(data?.channel))return false
    const metaAgencyId=Number(data?.metadata?.agencyId||data?.subscription?.metadata?.agencyId||0)
    const subKey=data?.subscription?.plan?.plan_code?.replace(/^SUB/,'')
    const planName=Object.hasOwn(DEFAULT_SAAS_PLANS,subKey)?subKey:null
    const renewal=day(Date.now()+30*86400000)
    if(Number.isSafeInteger(metaAgencyId)&&metaAgencyId>0&&agency(metaAgencyId)){
-     write(()=>{
+     return write(()=>{
        const cur=current(metaAgencyId)
        const nextPlan=planName||cur?.plan||'Pro'
+       // Une validation explicite est exigée pour le forfait annuel.
+       if(nextPlan==='Annuel'||cur?.plan==='Annuel')return false
        const nextAmount=DEFAULT_SAAS_PLANS[nextPlan]?.amount ?? cur?.amount ?? 45000
        const nextRev=(cur?.revision??0)+1
        db.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?,?,?,NULL)').run(metaAgencyId,nextPlan,nextAmount,'Actif',renewal,nextRev)
        db.prepare('UPDATE agencies SET active=1 WHERE id=?').run(metaAgencyId)
        db.prepare('DELETE FROM agence_suspendre WHERE agencyId=?').run(metaAgencyId)
        log('Paystack','Webhook paiement reçu · '+nextPlan,agency(metaAgencyId).name)
+       return true
      })
-     return true
    }
    return false
  }
@@ -329,7 +379,7 @@ export function platformStore(db,{write,log,agency,production,day}){
      agencies:rows.map(a=>({...a,active:!!a.active,subscription:subscriptions.get(a.id)||null})),
      events:db.prepare('SELECT date,actor,action,target FROM events ORDER BY seq DESC LIMIT 6').all()}
  }
- function route(path,method,actor,data){
+ function route(path,method,actor,data,clientFor){
    if(path==='/api/admin/dashboard'&&method==='GET')return overview()
    if(path==='/api/admin/saas-plans'&&method==='GET')return {plans: DEFAULT_SAAS_PLANS}
    if(path==='/api/admin/subscriptions/sync'&&method==='POST')return syncOverdue(actor)
@@ -375,9 +425,10 @@ export function platformStore(db,{write,log,agency,production,day}){
    requireValue(match,'Ressource introuvable.',404)
    const id=Number(match[1])
    requireValue(Number.isSafeInteger(id)&&agency(id),'Agence introuvable.',404)
-   if(method==='GET')return {history:db.prepare('SELECT * FROM subscription_history WHERE agencyId=? ORDER BY revision DESC').all(id).map(r=>({...JSON.parse(r.details),at:r.at,actor:r.actor}))}
+   if(method==='GET')return {proforma:latestProforma(id),signatory:process.env.PROFORMA_SIGNATORY||'',history:db.prepare('SELECT * FROM subscription_history WHERE agencyId=? ORDER BY revision DESC').all(id).map(r=>({...JSON.parse(r.details),at:r.at,actor:r.actor}))}
    requireValue(method==='PUT','Méthode non autorisée.',405)
-   return write(()=>record(actor,id,data))
+   const client=typeof data.plan==='string'&&data.plan.trim()==='Annuel'&&data.status==='Actif'?clientFor?.(id):null
+   return write(()=>record(actor,id,data,client))
  }
  const getSubscriptionReceipt=(agencyId)=>{
   const ag=agency(agencyId)
@@ -390,7 +441,8 @@ export function platformStore(db,{write,log,agency,production,day}){
   return {
    agency:ag,
    subscription:sub,
-   receipt:{
+   proforma:sub.plan==='Annuel'?latestProforma(agencyId):null,
+   receipt:sub.plan==='Annuel'?null:{
     reference:`SUB-${String(agencyId).padStart(4,'0')}-R${String(sub.revision||1).padStart(3,'0')}`,
     issuedAt:latestAt,
     plan:sub.plan,

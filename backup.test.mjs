@@ -380,3 +380,21 @@ test('Export de snapshot chiffré avec passphrase valide', (t) => {
   strictEqual(decrypted.agencyId, 1, 'Agency ID préservé')
   strictEqual(decrypted.agencyName, 'Agence Test', 'Nom préservé')
 })
+test('Sauvegardes quotidiennes sans chevauchement, reprise des échecs par agence', async () => {
+  const { dailyBackups } = await import('./backup.mjs')
+  let time = Date.UTC(2026, 3, 1)
+  const sent = []
+  const run = dailyBackups(() => [1, 2], async id => {
+    sent.push(id)
+    if (sent.length === 1) throw Error('Hors ligne')
+  }, () => time)
+  const first = run()
+  equal(await run(), undefined)
+  deepEqual(await first, [1])
+  deepEqual(await run(), [])
+  await run()
+  deepEqual(sent, [1, 2, 1])
+  time += 86400000
+  await run()
+  deepEqual(sent, [1, 2, 1, 1, 2])
+})

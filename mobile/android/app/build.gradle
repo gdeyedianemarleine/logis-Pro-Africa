@@ -12,7 +12,7 @@ if (releaseMinor > 999 || releasePatch > 999) {
     throw new GradleException('Android version minor and patch components must be less than 1000.')
 }
 def releaseVersionCode = 30000L + releaseMajor * 1000000L + releaseMinor * 1000L + releasePatch
-if (releaseVersionCode > 2147483647L) {
+if (releaseVersionCode > 2100000000L) {
     throw new GradleException('Android version code exceeds the supported maximum.')
 }
 
@@ -31,6 +31,11 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    // Only the direct-download APK can request installation. Store bundles
+    // and plain Gradle builds omit this permission by default.
+    if (project.hasProperty('directApk')) {
+        sourceSets.release.manifest.srcFile 'src/direct/AndroidManifest.xml'
     }
     signingConfigs {
         release {
@@ -51,6 +56,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Keep test installations and their local files separate from production.
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
         release {
             if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
                 signingConfig signingConfigs.release

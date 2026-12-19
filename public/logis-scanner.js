@@ -70,7 +70,7 @@
   function renderExtractedSummary(extracted, imageDataUrl) {
     const f = extracted?.fields || {}
     const labels = {
-      idType: 'Type de pièce', idNumber: 'N° de pièce', civilite: 'Civilité',
+      birthPlace:'Lieu de naissance', idType: 'Type de pièce', idNumber: 'N° de pièce', civilite: 'Civilité',
       lastName: 'Nom', firstName: 'Prénom(s)', birthDate: 'Date de naissance',
       expiryDate: 'Expiration', nationality: 'Nationalité', profession: 'Profession',
       address: 'Adresse', phone: 'Téléphone', email: 'E-mail'
@@ -96,14 +96,30 @@
   // =========================================================================
   // 1. MODAL UNIVERSELLE DE SCAN (Smartphone Android/iOS, Caméra, MRZ/OCR)
   // =========================================================================
-  window.openIdScannerModal = ({ onExtracted = null, category = 'id_card', title = 'Scanner & Extraire une pièce d’identité' } = {}) => {
+  window.openIdScannerModal = ({ onExtracted = null, onCancel = null, category = 'id_card', title = 'Scanner & Extraire une pièce d’identité' } = {}) => {
     stopPolling()
+    const identity = category === 'id_card'
+    if (!allows('scanner') || !(canWrite('contacts') || (!identity && (canWrite('inspections') || canWrite('properties'))))) return toast('Scanner non autorisé pour ce compte.', 'error')
+    let finished = false
+    const dialog = el('dialog')
+    const cancel = () => {
+      // A close event queued for the preceding form can arrive after showModal().
+      if (dialog.open) {
+        dialog.addEventListener('close', cancel, {once:true})
+        return
+      }
+      stopPolling()
+      if (!finished && onCancel) onCancel()
+      finished = true
+    }
+    dialog.addEventListener('close', cancel, {once:true})
+    const active = slot => !finished && dialog.open && slot.isConnected
     let mode = 'local' // 'local' | 'mobile' | 'mrz'
     let activeSession = null
     let lastExtracted = null
     let lastImage = ''
     let lastBackImage = ''
-    let compressionNote = ''
+
 
     function drawModal() {
       const box = modal(title, `
@@ -111,29 +127,37 @@
           <div class="lp-tabs">
             <button type="button" class="lp-tab ${mode === 'mobile' ? 'active' : ''}" data-m="mobile">${icon('phone', 15)} Smartphone Android / iOS</button>
             <button type="button" class="lp-tab ${mode === 'local' ? 'active' : ''}" data-m="local">${icon('camera', 15)} Caméra / Photo locale</button>
-            <button type="button" class="lp-tab ${mode === 'mrz' ? 'active' : ''}" data-m="mrz">${icon('file', 15)} Zone MRZ / Texte</button>
+            <button type="button" class="lp-tab ${mode === 'mrz' ? 'active' : ''}" data-m="mrz" ${identity ? '' : 'hidden'}>${icon('file', 15)} Zone MRZ / Texte</button>
           </div>
           <div id="scanModalBody"></div>
           <div id="scanModalResult"></div>
           <div style="display:flex;justify-content:flex-end;gap:10px">
             <button type="button" class="btn" id="scanCancelBtn">Fermer</button>
-            ${lastExtracted ? `<button type="button" class="btn primary" id="scanApplyBtn">${icon('check', 16)} ${onExtracted ? 'Pré-remplir le formulaire' : 'Créer client (6 étapes)'}</button>` : ''}
+            ${lastExtracted && (identity || onExtracted) ? `<button type="button" class="btn primary" id="scanApplyBtn">${icon('check', 16)} ${!identity ? 'Joindre au dossier' : onExtracted ? 'Pré-remplir le formulaire' : 'Créer client (6 étapes)'}</button>` : ''}
           </div>
         </div>
       `, 660)
 
       box.querySelectorAll('[data-m]').forEach(b => {
-        b.onclick = () => { stopPolling(); mode = b.dataset.m; drawModal() }
+        b.onclick = () => { stopPolling(); activeSession = null; mode = b.dataset.m; drawModal() }
       })
       box.querySelector('#scanCancelBtn').onclick = () => { stopPolling(); closeModal() }
       const applyBtn = box.querySelector('#scanApplyBtn')
       if (applyBtn) {
         applyBtn.onclick = () => {
           stopPolling()
+          finished = true
+          dialog.removeEventListener('close', cancel)
           const fields = {
             ...(lastExtracted?.fields || {}),
             ...(lastImage ? { idFrontImage: lastImage } : {}),
             ...(lastBackImage ? { idBackImage: lastBackImage } : {})
+          }
+          for (const input of box.querySelectorAll('[data-verify]')) {
+            if (!input.reportValidity()) { finished = false; dialog.addEventListener('close',cancel,{once:true}); return }
+            const key = input.dataset.verify
+            if (input.value.trim()) fields[key] = input.value.trim()
+            else delete fields[key]
           }
           closeModal()
           if (typeof onExtracted === 'function') onExtracted(fields, lastImage, lastBackImage)
@@ -142,7 +166,15 @@
       }
 
       if (lastExtracted) {
-        box.querySelector('#scanModalResult').innerHTML = renderExtractedSummary(lastExtracted, lastImage)
+        const result = box.querySelector('#scanModalResult')
+        result.innerHTML = renderExtractedSummary(lastExtracted, lastImage)
+        if (lastBackImage) result.innerHTML += `<img alt="Verso" src="${esc(lastBackImage)}" style="width:100%;max-height:180px;object-fit:contain">`
+        if (identity) result.innerHTML += `<fieldset class="scan-check"><legend>Vérifiez la pièce avant de continuer</legend>
+          ${Object.entries(LogisScan.labels).map(([key,label])=>`<label>${label}<input data-verify="${key}" type="${key==='birthDate'?'date':'text'}" maxlength="120" value="${esc(lastExtracted.fields[key]||'')}"></label>`).join('')}</fieldset>`
+        else if (!lastExtracted.warnings?.length) result.querySelector('.lp-sim-result small')?.remove()
+        box.prepend(result)
+        box.querySelector('[data-verify]')?.focus()
+
       }
 
       const bodySlot = box.querySelector('#scanModalBody')
@@ -155,6 +187,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ category, target: onExtracted ? 'wizard' : 'center' })
           }).then(sess => {
+            if (!active(bodySlot)) return
             activeSession = sess
             drawModal()
             startPolling(sess.token)
@@ -162,13 +195,14 @@
             bodySlot.innerHTML = `<div class="lp-card" style="color:var(--logis-danger)">${esc(err.message)}</div>`
           })
         } else {
-          const fullUrl = location.origin + activeSession.urlPath
+          const origin = new URL(window.LOGIS_API_BASE || localStorage.getItem('logis_api_base') || location.origin).origin
+          const fullUrl = origin + activeSession.urlPath
           bodySlot.innerHTML = `
             <div class="lp-card" style="display:grid;gap:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
                 <div>
                   <h3 style="margin:0">Terminal Smartphone prêt</h3>
-                  <small>Ouvrez le lien ci-dessous sur votre Android ou iPhone, ou saisissez le code PIN sur <b>${esc(location.origin)}/scanner.html</b></small>
+                  <small>Ouvrez le lien ci-dessous sur votre Android ou iPhone, ou saisissez le code PIN sur <b>${esc(origin)}/scanner.html</b></small>
                 </div>
                 <span class="lp-pill ${lastExtracted ? 'ok' : 'open'}" id="pairPollState">${lastExtracted ? 'Scan reçu' : 'En attente du mobile…'}</span>
               </div>
@@ -195,83 +229,56 @@
           }
         }
       } else if (mode === 'local') {
+        const face = (id, label) => `<label>${label}<input type="file" accept="image/*" id="${id}"></label>`
         bodySlot.innerHTML = `
           <div class="lp-card stack" style="gap:12px">
-            <p style="font-size:13px;color:var(--logis-muted)">Scannez le <strong>Recto</strong> et le <strong>Verso</strong> de la pièce d’identité (CNI, Passeport, Carte de séjour). Les photos sont compressées automatiquement de ~80 % avant analyse OCR/MRZ et pré-remplissage.</p>
-            <div class="lp-grid-2">
-              <label>Face Recto (obligatoire)
-                <input id="localScanFront" type="file" accept="image/*" capture="environment">
-                ${lastImage ? `<img src="${lastImage}" alt="Recto" style="max-height:90px;border-radius:8px;margin-top:6px;object-fit:contain;background:#0f172a">` : ''}
-              </label>
-              <label>Face Verso (zone MRZ / dos)
-                <input id="localScanBack" type="file" accept="image/*" capture="environment">
-                ${lastBackImage ? `<img src="${lastBackImage}" alt="Verso" style="max-height:90px;border-radius:8px;margin-top:6px;object-fit:contain;background:#0f172a">` : ''}
-              </label>
+            <p>${identity ? 'Cadrez la pièce à plat, sans reflet. La lecture se fait sur cet appareil. Ajoutez une ou deux faces.' : 'Choisissez une image nette ou prenez une photo.'}</p>
+            <div class="scan-check">
+              ${face('localScanFront', identity ? 'Recto' : 'Image')}
+              ${identity ? face('localScanBack','Verso · zone MRZ') : ''}
             </div>
-            ${compressionNote ? `<small style="color:var(--logis-primary);font-weight:600">${esc(compressionNote)}</small>` : ''}
-            <label>Libellé (optionnel)
-              <input id="localScanLabel" placeholder="Ex : CNI Recto-Verso M. Kouassi">
-            </label>
-            <button type="button" class="btn primary" id="runLocalScanBtn">${icon('spark', 16)} Compresser (-80 %), Analyser & Extraire</button>
-          </div>
-        `
-        bodySlot.querySelector('#runLocalScanBtn').onclick = async () => {
-          const frontFile = bodySlot.querySelector('#localScanFront').files?.[0]
-          const backFile = bodySlot.querySelector('#localScanBack').files?.[0]
-          if (!frontFile && !backFile) return toast('Choisissez ou capturez au moins le Recto ou le Verso.', 'error')
-          const btn = bodySlot.querySelector('#runLocalScanBtn')
+            <label>Libellé (facultatif)<input id="localScanLabel" maxlength="200"></label>
+            <label><input type="checkbox" style="width:auto" id="scanArchive" ${onExtracted?'':'checked'}> Ajouter à l’historique de l’agence</label>
+            <button type="button" class="btn primary" id="runLocalScanBtn">${identity?'Lire la pièce':'Préparer la photo'}</button>
+            <small role="status" id="scanProgress"></small>
+          </div>`
+        bodySlot.querySelector('#runLocalScanBtn').onclick = async event => {
+          const btn = event.currentTarget
+          const front = bodySlot.querySelector('#localScanFront').files[0]
+          const back = bodySlot.querySelector('#localScanBack')?.files[0]
+          const files = [front,back].filter(Boolean)
+          if (!files.length) return toast('Choisissez au moins une image.', 'error')
+          if (files.some(file=>file.size>20*1024*1024)) return toast('Limite de 20 Mo par image.', 'error')
+          const progress = text => { bodySlot.querySelector('#scanProgress').textContent = text }
+          const archive = bodySlot.querySelector('#scanArchive').checked
+          const label = bodySlot.querySelector('#localScanLabel').value.trim()
           btn.disabled = true
-          btn.textContent = 'Compression (-80 %) & Extraction OCR en cours…'
           try {
-            const labelBase = bodySlot.querySelector('#localScanLabel').value.trim()
-            const notes = []
-            let mergedFields = {}
-            let bestSource = 'local'
-            let bestConf = 0
-            let warnings = []
-            if (frontFile) {
-              const compFront = await compressPhoto80(frontFile)
-              lastImage = compFront.dataUrl
-              notes.push(`Recto : ${compFront.originalKb} Ko → ${compFront.compressedKb} Ko (-${compFront.savedPercent} %)`)
-              const resF = await api('scanner/extract', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ category, label: labelBase ? `${labelBase} (Recto)` : 'Pièce ID (Recto)', imageDataUrl: compFront.dataUrl, saveScan: true })
-              })
-              if (resF.extracted?.fields) mergedFields = { ...mergedFields, ...resF.extracted.fields }
-              bestSource = resF.extracted?.source || bestSource
-              bestConf = Math.max(bestConf, resF.extracted?.confidence || 0)
-              warnings.push(...(resF.extracted?.warnings || []))
-            }
-            if (backFile) {
-              const compBack = await compressPhoto80(backFile)
-              lastBackImage = compBack.dataUrl
-              notes.push(`Verso : ${compBack.originalKb} Ko → ${compBack.compressedKb} Ko (-${compBack.savedPercent} %)`)
-              const resB = await api('scanner/extract', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ category, label: labelBase ? `${labelBase} (Verso)` : 'Pièce ID (Verso)', imageDataUrl: compBack.dataUrl, saveScan: true })
-              })
-              if (resB.extracted?.fields) {
-                for (const [k, v] of Object.entries(resB.extracted.fields)) {
-                  if (v && (!mergedFields[k] || String(v).length > String(mergedFields[k]).length)) mergedFields[k] = v
-                }
+            if (navigator.onLine && !(await api('scanner/config').catch(err=>{ if(err.network)return {enabled:true}; throw err })).enabled) throw Error('Module scanner désactivé pour cette agence.')
+            const pages = identity ? await LogisScan.recognize(files,progress) : []
+            const extracted = identity ? LogisScan.extract(pages) : {fields:{},source:'Capture'}
+            const imageDataUrl = front ? (await compressPhoto80(front,1600)).dataUrl : ''
+            const backImageDataUrl = back ? (await compressPhoto80(back,1600)).dataUrl : ''
+            if (!active(bodySlot)) return
+            if (archive) {
+              try {
+                await api('scanner/extract',{method:'POST',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({category,label,imageDataUrl,backImageDataUrl,pages})})
+                toast('Scan ajouté à l’historique.')
+              } catch (err) {
+                if (!err.network) throw err
+                extracted.warnings = [...(extracted.warnings||[]),'Hors connexion. Ce scan ne figure pas dans l’historique.']
               }
-              if ((resB.extracted?.confidence || 0) >= bestConf) {
-                bestConf = resB.extracted?.confidence || bestConf
-                bestSource = resB.extracted?.source || bestSource
-              }
-              warnings.push(...(resB.extracted?.warnings || []))
             }
-            compressionNote = notes.join(' · ')
-            lastExtracted = { fields: mergedFields, source: bestSource, confidence: bestConf, warnings: [...new Set(warnings)] }
-            toast('Pièce d’identité compressée et analysée avec succès.')
+            if (!active(bodySlot)) return
+            lastExtracted = extracted
+            lastImage = imageDataUrl
+            lastBackImage = backImageDataUrl
             drawModal()
-          } catch (err) {
-            toast(err.message, 'error')
-            btn.disabled = false
-            btn.textContent = 'Compresser (-80 %), Analyser & Extraire'
-          }
+          } catch(err) {
+            progress(err.message)
+            toast(err.message,'error')
+          } finally { btn.disabled = false }
         }
       } else if (mode === 'mrz') {
         bodySlot.innerHTML = `
@@ -292,14 +299,8 @@
           const txt = bodySlot.querySelector('#mrzTextArea').value.trim()
           if (!txt) return toast('Saisissez ou collez une zone MRZ ou un texte.', 'error')
           try {
-            const res = await api('scanner/extract', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ category, mrzText: txt, rawText: txt, saveScan: true, label: 'Extraction MRZ / CNI' })
-            })
-            lastImage = ''
-            lastExtracted = res.extracted
-            toast('Informations extraites avec succès.')
+            lastImage = lastBackImage = ''
+            lastExtracted = LogisScan.extract([{text:txt}])
             drawModal()
           } catch (err) { toast(err.message, 'error') }
         }
@@ -312,14 +313,24 @@
         if (!el('dialog')?.open) { stopPolling(); return }
         try {
           const s = await api('scanner/sessions/' + encodeURIComponent(token))
+          if (token !== activeSession?.token || finished || !dialog.open) return
           if (s.status === 'received' && s.result) {
             stopPolling()
+            lastBackImage = s.result.backImageDataUrl || ''
             lastImage = s.result.imageDataUrl || ''
             lastExtracted = s.result.extracted || { fields: {}, source: 'mobile', confidence: 0, warnings: [] }
             toast('Scan reçu depuis votre smartphone !')
             drawModal()
           }
-        } catch { stopPolling() }
+        } catch (err) {
+          if (err.network && activeSession?.token === token && Date.parse(activeSession.expiresAt)>Date.now()) return
+          stopPolling()
+          if (dialog.open && !finished) {
+            const status = el('pairPollState')
+            if (status) status.textContent = 'Session interrompue'
+            toast(err.message, 'error')
+          }
+        }
       }, 1500)
     }
 
@@ -351,9 +362,9 @@
     if (scannerTab === 'capture') {
       slot.innerHTML = `
         <div class="lp-kpis">
-          <div class="lp-kpi accent"><span>Statut du module</span><strong>${cfg.enabled ? 'Actif' : 'Désactivé'}</strong><small>Mode OCR : ${esc(cfg.ocrMode)}</small></div>
+          <div class="lp-kpi accent"><span>Statut du module</span><strong>${cfg.enabled ? 'Actif' : 'Désactivé'}</strong><small>OCR local</small></div>
           <div class="lp-kpi"><span>Terminal Android / iOS</span><strong>${cfg.allowMobileTerminal ? 'Autorisé' : 'Bloqué'}</strong><small>Session valide ${cfg.sessionTtlMinutes} min</small></div>
-          <div class="lp-kpi"><span>Moteur OCR</span><strong>${cfg.ocrMode === 'cloud_ai' && cfg.hasServerAiKey ? 'Cloud Vision' : 'Tesseract OSS'}</strong><small>100 % open source · Sans clé API</small></div>
+          <div class="lp-kpi"><span>Moteur OCR</span><strong>Tesseract.js</strong><small>100 % open source · Sans clé API</small></div>
           <div class="lp-kpi"><span>Pré-remplissage client</span><strong>${cfg.autoPrefill ? 'Automatique' : 'Manuel'}</strong><small>Assistant 6 étapes</small></div>
         </div>
 
@@ -397,7 +408,7 @@
                     const f = s.extracted || {}
                     const summary = [f.lastName, f.firstName, f.idType && f.idNumber ? `${f.idType} ${f.idNumber}` : ''].filter(Boolean).join(' · ')
                     return `<tr>
-                      <td>${/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s.image || '') ? `<img src="${esc(s.image)}" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--logis-border)">` : '<span class="lp-pill muted">Texte/MRZ</span>'}</td>
+                      <td>${s.hasImages ? `<button class="btn" onclick="showScanImages(${s.id})">Voir</button>` : 'Texte'}</td>
                       <td><b>${esc(s.label || 'Scan')}</b><small>${fmtDate(s.createdAt.slice(0, 10))} · ${esc(s.actor || '—')}</small></td>
                       <td><span class="lp-pill info">${esc(s.category)}</span><small>${esc(s.source || 'local')}</small></td>
                       <td>${esc(summary || 'Aucune donnée identité')}</td>
@@ -445,30 +456,10 @@
           </label>
         </div>
 
-        <div class="lp-grid-2">
-          <label>Mode d’extraction OCR
-            <select name="ocrMode">
-              <option value="auto" ${cfg.ocrMode === 'auto' ? 'selected' : ''}>Open Source Local (Tesseract.js + MRZ ICAO — sans clé API)</option>
-              <option value="local" ${cfg.ocrMode === 'local' ? 'selected' : ''}>Local strict (Tesseract.js + MRZ ICAO hors-ligne)</option>
-              <option value="freellmapi" ${cfg.ocrMode === 'freellmapi' ? 'selected' : ''}>IA Vision locale (freeLLMAPI, sans clé API)</option>
-              <option value="cloud_ai" ${cfg.ocrMode === 'cloud_ai' ? 'selected' : ''}>IA Vision distante (facultatif, nécessite une clé API)</option>
-            </select>
-          </label>
-          <label>Modèle IA Vision
-            <input name="aiModel" value="${esc(cfg.aiModel || 'gemini-2.5-flash')}" placeholder="gemini-2.5-flash">
-          </label>
-        </div>
-        <div id="freellmapiPortWrap" ${cfg.ocrMode !== 'freellmapi' ? 'style="display:none"' : ''}>
-          <div class="lp-grid-2">
-            <label>Port freeLLMAPI
-              <input name="freellmapiPort" type="number" min="1" max="65535" value="${cfg.freellmapiPort || 9090}">
-            </label>
-          </div>
-        </div>
-
+        <p>La reconnaissance utilise Tesseract et la zone MRZ sur l’appareil. Aucune clé ni service d’analyse externe ne sont nécessaires.</p>
         <div class="lp-grid-3">
           <label>Taille max photo (Ko)
-            <input type="number" name="maxPhotoKb" min="256" max="4096" step="64" value="${cfg.maxPhotoKb}">
+            <input type="number" name="maxPhotoKb" min="256" max="4096" step="1" value="${cfg.maxPhotoKb}">
           </label>
           <label>Qualité JPEG (0.50 – 0.95)
             <input type="number" name="defaultDocumentQuality" min="0.5" max="0.95" step="0.05" value="${cfg.defaultDocumentQuality}">
@@ -477,11 +468,6 @@
             <input type="number" name="sessionTtlMinutes" min="3" max="60" value="${cfg.sessionTtlMinutes}">
           </label>
         </div>
-
-        <label>Clé API IA Vision (optionnel — stockée uniquement côté serveur)
-          <input type="password" name="customApiKey" autocomplete="new-password" placeholder="${cfg.hasServerAiKey ? 'Clé déjà configurée (laissez vide pour conserver)' : 'Collez votre clé API Gemini pour l’OCR photo automatique'}">
-          <small>Statut actuel : ${cfg.hasServerAiKey ? '<b style="color:var(--logis-emerald)">Clé IA Vision active côté serveur</b>' : '<b>Aucune clé IA Vision</b> — le parseur MRZ ICAO & texte local reste pleinement opérationnel.'}</small>
-        </label>
 
         ${canConfig ? `
           <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -493,12 +479,6 @@
     `
 
     const form = el('scannerConfigForm')
-    const portWrap = el('freellmapiPortWrap')
-    if (form.elements.ocrMode && portWrap) {
-      form.elements.ocrMode.onchange = () => {
-        portWrap.style.display = form.elements.ocrMode.value === 'freellmapi' ? '' : 'none'
-      }
-    }
     if (!canConfig) {
       form.querySelectorAll('input,select').forEach(x => x.disabled = true)
       return
@@ -521,16 +501,11 @@
         allowMobileTerminal: form.elements.allowMobileTerminal.checked,
         autoPrefill: form.elements.autoPrefill.checked,
         keepOriginalImage: form.elements.keepOriginalImage.checked,
-        ocrMode: fd.get('ocrMode'),
-        aiModel: fd.get('aiModel'),
+        ocrMode: 'local',
         maxPhotoKb: Number(fd.get('maxPhotoKb')),
         defaultDocumentQuality: Number(fd.get('defaultDocumentQuality')),
         sessionTtlMinutes: Number(fd.get('sessionTtlMinutes'))
       }
-      const freellmapiPort = fd.get('freellmapiPort')
-      if (freellmapiPort) payload.freellmapiPort = Number(freellmapiPort)
-      const key = String(fd.get('customApiKey') || '').trim()
-      if (key) payload.customApiKey = key
       try {
         await api('scanner/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
         toast('Configuration du scanner enregistrée.')
@@ -541,10 +516,19 @@
 
   window.setScannerTab = t => { scannerTab = t; renderScannerCenter() }
 
-  window.prefillClientFromScan = id => {
+  window.showScanImages = async id => {
+    try {
+      const data = await api('scanner/scans/'+id)
+      modal('Document numérisé', [data.image,data.backImage].map((src,i)=>src?`<img src="${esc(src)}" alt="${i?'Verso':'Recto'}" style="width:100%">`:'').join(''),850)
+    } catch(err) { toast(err.message,'error') }
+  }
+  window.prefillClientFromScan = async id => {
     const scan = (window._cachedScans || []).find(s => s.id === id)
     if (!scan) return
-    if (typeof openClientWizard === 'function') openClientWizard(scan.extracted || {})
+    try {
+      const images = scan.hasImages ? await api('scanner/scans/'+id) : {}
+      openClientWizard({...scan.extracted,idFrontImage:images.image||'',idBackImage:images.backImage||''})
+    } catch(err) { toast(err.message,'error') }
   }
 
   window.removeScanItem = async id => {

@@ -9,7 +9,7 @@
     'Autre'
   ]
   const IMPUTERS = ['Propriétaire', 'Agence', 'Locataire']
-  const METHODS = ['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Virement', 'Chèque']
+  const METHODS = ['Espèces', 'Virement', 'Chèque']
   const TABS = [
     ['synthese', 'Synthèse & Trésorerie'],
     ['depenses', 'Dépenses & Charges'],
@@ -70,6 +70,7 @@
   }
 
   function exportFecCsv(report) {
+    if (!canExport()) return
     if (!report) return toast('Aucune donnée comptable à exporter.', 'error')
     const header = [
       'JournalCode', 'JournalLib', 'EcritureNum', 'EcritureDate',
@@ -257,7 +258,7 @@
             ${IMPUTERS.map(i => `<option value="${esc(i)}" ${expImputer === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}
           </select>
         </div>
-        ${canWrite() ? `<button class="btn primary" id="acc-exp-add">${icon('plus', 17)} Enregistrer une dépense</button>` : ''}
+        ${canWrite('expenses') ? `<button class="btn primary" id="acc-exp-add">${icon('plus', 17)} Enregistrer une dépense</button>` : ''}
       </div>
       <div class="fin-stats acc-stats">
         <span><small>Total filtré (${rows.length})</small><strong>${money(total)}</strong></span>
@@ -282,7 +283,7 @@
                 <td><span class="acc-badge ${impClass}">${esc(e.imputer)}</span></td>
                 <td>${esc(e.method)}</td>
                 <td class="num"><strong>${money(e.amount)}</strong></td>
-                <td class="acc-row-actions">${canDelete() ? `<button class="icon-btn" data-del-expense="${e.id}" aria-label="Supprimer la dépense ${esc(e.reference)}" title="Supprimer">${icon('trash', 16)}</button>` : ''}</td>
+                <td class="acc-row-actions">${canDelete('expenses') ? `<button class="icon-btn" data-del-expense="${e.id}" aria-label="Supprimer la dépense ${esc(e.reference)}" title="Supprimer">${icon('trash', 16)}</button>` : ''}</td>
               </tr>`
             }).join('') || '<tr><td colspan="9" class="acc-empty">Aucune dépense enregistrée sur cette période.</td></tr>'}
           </tbody>
@@ -576,8 +577,8 @@
             <button class="btn" id="acc-refresh">${icon('refresh', 16)} Actualiser</button>
           </div>
           <div class="acc-exports">
-            ${canWrite() ? `<button class="btn primary" id="acc-top-add">${icon('plus', 16)} Nouvelle dépense</button>` : ''}
-            <button class="btn" id="acc-csv">${icon('download', 16)} Exporter CSV (FEC / SYSCOHADA)</button>
+            ${canWrite('expenses') ? `<button class="btn primary" id="acc-top-add">${icon('plus', 16)} Nouvelle dépense</button>` : ''}
+            <button class="btn" id="acc-csv" ${canExport()?'':'disabled'}>${icon('download', 16)} Exporter CSV (FEC / SYSCOHADA)</button>
             <button class="btn" id="acc-print">${icon('print', 16)} Imprimer / PDF</button>
           </div>
         </div>
@@ -628,7 +629,7 @@
   }
 
   window.openExpenseForm = () => {
-    if (!canWrite()) return toast('Droits insuffisants.', 'error')
+    if (!canWrite('expenses')) return toast('Droits insuffisants.', 'error')
     ensurePeriod()
     const contacts = new Map((state.contacts || []).map(c => [c.id, c]))
     const properties = (state.properties || []).slice().sort((a, b) => a.name.localeCompare(b.name))
@@ -717,7 +718,7 @@
         const notes = String(fd.get('notes') || '').trim()
         if (notes) payload.notes = notes
 
-        await save('expenses', payload)
+        if(!await saveOrQueue('expenses',payload,null,'Dépense · '+money(payload.amount)))return closeModal()
         closeModal()
         toast('Dépense enregistrée')
       } catch (err) {

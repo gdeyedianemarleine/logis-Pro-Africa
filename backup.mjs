@@ -747,3 +747,25 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     getBackupReport
   }
 }
+
+// Serveurs persistants uniquement. Un échec ne décale pas les autres agences.
+export function dailyBackups(agencyIds, upload, now = Date.now) {
+  const completed = new Map()
+  let active = false
+  return async function run() {
+    if (active) return
+    active = true
+    const failures = []
+    try {
+      const today = new Date(now()).toISOString().slice(0, 10)
+      for (const id of agencyIds()) {
+        if (completed.get(id) === today) continue
+        try {
+          await upload(id)
+          completed.set(id, today)
+        } catch { failures.push(id) }
+      }
+      return failures
+    } finally { active = false }
+  }
+}

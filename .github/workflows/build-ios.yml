@@ -1,0 +1,150 @@
+name: Build iOS
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      distribution:
+        description: 'Distribution sur main uniquement'
+        type: choice
+        default: simulator
+        options: [simulator, ipa, testflight]
+      version:
+        description: 'Version App Store X.Y.Z, facultative'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    env:
+      LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Vérifier les prérequis et la version
+        env:
+          REQUESTED: ${{ inputs.version }}
+          TARGET: ${{ inputs.distribution }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$TARGET" != simulator && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Sélectionner la branche main pour signer ou envoyer à TestFlight."
+            exit 1
+          fi
+          if [[ -z "$REQUESTED" ]]; then
+            REQUESTED=$(git tag --points-at HEAD --sort=-version:refname | sed -nE 's/^v([0-9]+[.][0-9]+[.][0-9]+)$/\1/p' | sed -n '1p')
+          fi
+          VERSION=$(node scripts/release-version.mjs "$REQUESTED")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Version iOS $VERSION, build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          command -v pod
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Synchroniser les ressources et les plugins
+        run: |
+          cd mobile
+          npm ci
+          sips -z 1024 1024 ../public/icon512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          npx cap sync ios
+          test -s ios/App/App.xcworkspace/contents.xcworkspacedata
+          test -s ios/App/Pods/Manifest.lock
+          node ../scripts/mobile-config.mjs ios
+      - name: Compiler et vérifier pour le simulateur
+        run: |
+          xcodebuild -workspace mobile/ios/App/App.xcworkspace -scheme App \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/simulator" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build
+          cd "$RUNNER_TEMP/simulator/Build/Products/Debug-iphonesimulator"
+          node "$GITHUB_WORKSPACE/scripts/build_verify_assets.mjs" App.app/public --mobile
+          ditto -c -k --keepParent App.app "$RUNNER_TEMP/LogisProAfrica-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: ${{ runner.temp }}/LogisProAfrica-Simulator.zip
+          if-no-files-found: error
+      - name: Tester avant signature
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.distribution == 'ipa' || inputs.distribution == 'testflight')
+        run: npm ci && npm test
+      - name: Signer pour App Store Connect si le profil est configuré
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.distribution == 'ipa' || inputs.distribution == 'testflight')
+        id: sign
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$IOS_P12_BASE64$IOS_P12_PASSWORD$IOS_PROFILE_BASE64" ]]; then
+            echo "::warning::Profil iOS absent, simulateur uniquement."
+            exit 0
+          fi
+          bash scripts/sign_ios.sh
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: ios-app-store
+          path: |
+            ${{ runner.temp }}/export/*.ipa
+            ${{ runner.temp }}/export/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Envoyer à TestFlight si la clé API est configurée
+        id: upload
+        if: steps.sign.outputs.signed == 'true' && (github.event_name == 'push' || inputs.distribution == 'testflight')
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$ASC_KEY_ID$ASC_ISSUER_ID$ASC_KEY_BASE64" ]]; then
+            echo "IPA signée disponible. Envoi TestFlight non configuré." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_BASE64:?}"
+          [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]+$ ]]
+          xcrun --find altool
+          (cd "$RUNNER_TEMP/export" && shasum -a 256 -c SHA256SUMS.txt)
+          node scripts/build_verify_api.mjs
+          umask 077
+          mkdir -p "$HOME/.private_keys"
+          key="$HOME/.private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          test ! -e "$key"
+          trap 'rm -f "$key"' EXIT
+          printf %s "$ASC_KEY_BASE64" | base64 -D > "$key"
+          unset ASC_KEY_BASE64
+          openssl pkey -in "$key" -passin pass: -noout
+          xcrun altool --validate-app -f "$RUNNER_TEMP"/export/*.ipa -t ios \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          xcrun altool --upload-app -f "$RUNNER_TEMP"/export/*.ipa -t ios \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          echo "IPA envoyée à App Store Connect. Le traitement TestFlight reste à confirmer chez Apple." >> "$GITHUB_STEP_SUMMARY"
+          echo 'uploaded=true' >> "$GITHUB_OUTPUT"
+      - name: Soumettre la version préparée à la revue Apple
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.IOS_AUTO_SUBMIT == 'true'
+        timeout-minutes: 40
+        env:
+          UPLOADED: ${{ steps.upload.outputs.uploaded }}
+          IOS_AUTO_SUBMIT: ${{ vars.IOS_AUTO_SUBMIT }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          test "$UPLOADED" = true || { echo "::error::IPA non envoyée. Vérifiez les six secrets Apple."; exit 1; }
+          node scripts/apple-review.mjs
+          echo "Version $VERSION ($BUILD_NUMBER) soumise à Apple, en attente d’approbation." >> "$GITHUB_STEP_SUMMARY"

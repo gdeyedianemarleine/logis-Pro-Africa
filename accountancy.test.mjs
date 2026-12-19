@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from './finance.mjs'
 // Tests unitaires pour accountancy.mjs - Comptabilité SYSCOHADA Côte d'Ivoire
 import { test } from 'node:test'
 import { equal, deepEqual, ok, notStrictEqual, strictEqual } from 'node:assert/strict'
@@ -343,11 +344,11 @@ test('Validation des rôles utilisateurs', (t) => {
 })
 
 test('Validation des modes de paiement XOF', (t) => {
-  const validMethods = ['Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Paystack', 'Virement', 'Chèque']
+  const validMethods = PAYMENT_METHODS
 
-  ok(validMethods.includes('Paystack'), 'Paystack supporté')
-  ok(validMethods.includes('Wave'), 'Wave supporté')
-  ok(validMethods.includes('Orange Money'), 'Orange Money supporté')
+  ok(!validMethods.includes('Paystack'), 'Paystack suspendu')
+  ok(!validMethods.includes('Wave'), 'Wave suspendu')
+  ok(!validMethods.includes('Orange Money'), 'Orange Money suspendu')
 })
 
 test('Calcul du solde restant', (t) => {

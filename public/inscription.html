@@ -104,8 +104,7 @@
         <div class="form-group">
           <label for="plan">Formule souhaitée *</label>
           <select id="plan" name="plan">
-            <option value="essentiel">Essentiel - 25 000 FCFA/mois</option>
-            <option value="pro">Pro - 45 000 FCFA/mois</option>
+            <option value="annuel">Annuel - 200 000 FCFA/an</option>
             <option value="entreprise">Entreprise - Sur devis</option>
           </select>
         </div>
@@ -126,9 +125,8 @@
         <div class="form-group">
           <label for="paymentMethod">Méthode de paiement *</label>
           <select id="paymentMethod" name="paymentMethod">
-            <option value="mobile-money">Mobile Money (Wave, Orange Money, MTN MoMo)</option>
             <option value="virement">Virement bancaire</option>
-            <option value="paystack">Paystack</option>
+            <option value="cheque">Chèque</option>
           </select>
         </div>
       </div>
@@ -187,8 +185,7 @@
     planSelect.addEventListener('change', function() {
       const plan = this.value;
       const details = {
-        essentiel: ['✅ Jusqu\'à 30 biens gérés', '✅ 3 utilisateurs autorisés', '✅ Gestion locative complète', '✅ Quittances et reçus', '✅ Export PDF des états des lieux'],
-        pro: ['✅ Biens illimités', '✅ Jusqu\'à 15 utilisateurs', '✅ Lotissements et foncier', '✅ États des lieux photo', '✅ Gestion des cautions', '✅ Vérification Paystack', '✅ Comptabilité SYSCOHADA & rapprochements'],
+        annuel: ['Installation complète', 'Activation', 'Service après-vente pendant un an', 'Proforma disponible après validation'],
         entreprise: ['✅ Multi-agences illimité', '✅ Utilisateurs illimités', '✅ Paramétrage de rétention dédié', '✅ Accompagnement personnalisé', '✅ Intégration API sur mesure']
       };
 
@@ -199,7 +196,7 @@
     planSelect.dispatchEvent(new Event('change'));
     const urlParams = new URLSearchParams(window.location.search);
     const planParam = urlParams.get('plan');
-    if (planParam && ['essentiel', 'pro', 'entreprise'].includes(planParam)) {
+    if (planParam && ['annuel', 'entreprise'].includes(planParam)) {
       planSelect.value = planParam;
       planSelect.dispatchEvent(new Event('change'));
     }

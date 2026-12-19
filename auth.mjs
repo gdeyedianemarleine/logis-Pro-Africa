@@ -10,7 +10,27 @@ const lifetime=8*60*60
 const digest=value=>createHash('sha256').update(value).digest('hex')
 const random=n=>randomBytes(n).toString('base64url')
 const same=(a,b)=>timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))
-const publicUser=u=>u ? {id:u.id,name:u.name,login:u.login,role:u.role,agencyId:u.agencyId,active:!!u.active,mustChangePassword:!!u.mustChangePassword} : null
+// Un compte ne peut que restreindre son rôle. Le Super Admin reste protégé.
+const restrictionLabels = Object.freeze({
+  readOnly:'Lecture seule pour les opérations métier',
+  payments:'Encaissement des loyers et ventilation des arriérés',
+  deposits:'Dépôts de garantie, décomptes et restitutions',
+  expenses:'Saisie et modification des dépenses',
+  reconciliations:'Rapprochements bancaires',
+  payouts:'Reversements aux propriétaires',
+  cashboxes:'Ouverture et clôture de caisse',
+  lots:'Réservations, ventes et modifications de lots',
+  delete:'Suppression des fiches et anonymisation',
+  scanner:'Scanner, images des pièces d’identité et pièces jointes des biens',
+  exports:'Exports de données, y compris les sauvegardes',
+  backup:'Administration des sauvegardes et des imports'
+})
+function encodeRestrictions(values) {
+  check(Array.isArray(values) && values.every(key=>typeof key==='string' && Object.hasOwn(restrictionLabels,key)),
+    'Restriction de compte inconnue.')
+  return JSON.stringify(Object.keys(restrictionLabels).filter(key=>values.includes(key)))
+}
+const publicUser=u=>u ? {id:u.id,name:u.name,login:u.login,role:u.role,restrictions:JSON.parse(u.restrictions||'[]'),agencyId:u.agencyId,active:!!u.active,mustChangePassword:!!u.mustChangePassword} : null
 const publicAgency=a=>a ? {id:a.id,name:a.name,active:!!a.active} : null
 const deny='Accès refusé. Vérifiez vos identifiants et, si activée, la double authentification. Utilisez un code temporaire neuf.'
 function check(ok,message,status=422) {
@@ -70,6 +90,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   `)
   if (!db.prepare("PRAGMA table_info(users)").all().some(c => c.name === 'mustChangePassword')) {
     db.exec('ALTER TABLE users ADD COLUMN mustChangePassword INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='restrictions')) {
+    db.exec("ALTER TABLE users ADD COLUMN restrictions TEXT NOT NULL DEFAULT '[]'")
   }
   function write(fn) {
     db.exec('BEGIN IMMEDIATE')
@@ -253,6 +276,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const passwordOK=same(derived.hash,candidate.hash)
     const codeOK=hasCode ? same(digest(input),candidate.code) : true
     const secret=random(32)
+    const expiresAt=Date.now()+lifetime*1000
     const authenticated=write(()=>{
       const current=u && user(u.id)
       if (!passwordOK || !codeOK || !valid || !current?.active || current.version!==u.version || !agency(current.agencyId)?.active) {
@@ -265,13 +289,13 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       }
       db.prepare('DELETE FROM limits WHERE bucket=?').run(bucket)
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(token(req),Date.now())
-      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(secret),u.id,Date.now()+lifetime*1000)
+      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(secret),u.id,expiresAt)
       log(u.login,'Connexion',u.login)
       return publicUser(current)
     })
     check(authenticated,deny,401)
     cookie(res,secret)
-    return {user:authenticated}
+    return {user:authenticated,expiresAt}
   }
   function registerCode() {
     const code=random(18)
@@ -280,7 +304,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return code
   }
   function addUser(actor,data,credentials) {
-    keys(data,['login','name','role','agencyId','password'])
+    keys(data,['login','name','role','agencyId','password','restrictions'])
     const id=login(data.login)
     check(!byLogin(id),'Cet identifiant existe déjà.',409)
     check(Number.isSafeInteger(data.agencyId) && agency(data.agencyId)?.active,'Agence absente ou suspendue.')
@@ -288,8 +312,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     check(nextRole!=='superadmin','Un seul compte superadmin est autorisé.',409)
     const code=registerCode()
     const mustChange=actor==='Démonstration'?0:1
-    const result=db.prepare('INSERT INTO users(agencyId,login,name,role,salt,hash,code,mustChangePassword) VALUES(?,?,?,?,?,?,?,?)')
-      .run(data.agencyId,id,name(data.name),nextRole,credentials.salt,credentials.hash,digest(code),mustChange)
+    const restrictions=encodeRestrictions(data.restrictions===undefined?[]:data.restrictions)
+    const result=db.prepare('INSERT INTO users(agencyId,login,name,role,salt,hash,code,mustChangePassword,restrictions) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(data.agencyId,id,name(data.name),nextRole,credentials.salt,credentials.hash,digest(code),mustChange,restrictions)
     log(actor,'Création du compte',id)
     return {user:publicUser(user(result.lastInsertRowid)),code}
   }
@@ -320,12 +345,17 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     })
   }
   function updateUser(actor,id,data,credentials) {
-    keys(data,['name','role','active','password','rotateCode','revoke'])
+    keys(data,['name','role','active','password','rotateCode','revoke','restrictions'])
     const u=user(id)
     check(u,'Compte introuvable.',404)
     check(actor!==u.login || (data.active!==false && (!Object.hasOwn(data,'role') || data.role===u.role)),
       'Impossible de désactiver, rétrograder ou modifier votre propre rôle.',409)
     const changes=[]
+    if (Object.hasOwn(data,'restrictions')) {
+      check(u.role!=='superadmin','Le compte Super Admin est protégé.',409)
+      u.restrictions=encodeRestrictions(data.restrictions)
+      changes.push('Restrictions du compte '+u.restrictions)
+    }
     if (Object.hasOwn(data,'active')) {
       u.active=bool(data.active)
       changes.push(u.active?'Activation':'Suspension')
@@ -354,8 +384,8 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     }
     if (Object.hasOwn(data,'revoke') && bool(data.revoke)) changes.push('Sessions révoquées')
     check(changes.length,'Aucun changement demandé.')
-    db.prepare('UPDATE users SET name=?,role=?,active=?,salt=?,hash=?,code=?,mustChangePassword=?,version=version+1 WHERE id=?')
-      .run(u.name,u.role,u.active,u.salt,u.hash,u.code,u.mustChangePassword?1:0,id)
+    db.prepare('UPDATE users SET name=?,role=?,active=?,salt=?,hash=?,code=?,mustChangePassword=?,restrictions=?,version=version+1 WHERE id=?')
+      .run(u.name,u.role,u.active,u.salt,u.hash,u.code,u.mustChangePassword?1:0,u.restrictions,id)
     db.prepare('DELETE FROM sessions WHERE userId=?').run(id)
     log(actor,changes.join(' · '),u.login)
     return {user:publicUser(u),...(code?{code}:{})}
@@ -387,10 +417,14 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     cookie(res,freshSecret)
     return {user:updated,ok:true}
   }
-  async function handle(req,res,pathname,data={}) {
+  async function handle(req,res,pathname,data={},clientFor) {
     const method=req.method
     if (pathname.startsWith('/api/auth/mfa/')) return mfa(req,pathname.slice('/api/auth/mfa/'.length),data)
-    if (pathname==='/api/auth/me' && method==='GET') return {user:session(req),demo:!production}
+    if (pathname==='/api/auth/me' && method==='GET') {
+      const user=session(req)
+      const expiresAt=user ? db.prepare('SELECT expires FROM sessions WHERE token=?').get(token(req)).expires : null
+      return {user,demo:!production,expiresAt}
+    }
     if (pathname==='/api/auth/login' && method==='POST') return signIn(req,res,data)
     if (pathname==='/api/auth/change-password' && method==='POST') return changePassword(req,res,data)
     if (pathname==='/api/auth/logout' && method==='POST') {
@@ -403,8 +437,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     check(pathname.startsWith('/api/admin/'),'Ressource introuvable.',404)
     const actor=requireAdmin(req)
     if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname)||/^\/api\/admin\/workstations(\/[1-9]\d*\/(generate-code|revoke))?$/.test(pathname))
-      return platform.route(pathname,method,actor,data)
+      return platform.route(pathname,method,actor,data,clientFor)
     if (pathname==='/api/admin/overview' && method==='GET') return {
+      restrictionLabels,
       users:db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser),
       agencies:db.prepare('SELECT * FROM agencies ORDER BY id').all().map(publicAgency),
       events:db.prepare('SELECT date,actor,action,target FROM events ORDER BY seq DESC LIMIT 200').all()
@@ -449,6 +484,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       return id ? updateUser(actor,id,data,credentials) : addUser(actor,data,credentials)
     })
   }
+  const initializedAgencies=()=>db.prepare('SELECT agencyId FROM agency_keys WHERE initialized=1 ORDER BY agencyId').all()
   const unbound=()=>db.prepare('SELECT agencyId FROM agency_keys WHERE initialized=-1').all()
   const unused=id=>db.prepare('UPDATE agency_keys SET initialized=0 WHERE agencyId=? AND initialized=-1').run(id)
   const workstations={
@@ -459,7 +495,12 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     generateCode:platform.generateWorkstationCode,
     revoke:platform.revokeWorkstation
   }
-  return {handle,session,agency,close:()=>db.close(),unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,subscriptionReceipt:platform.getSubscriptionReceipt}
+  function canScan(id){
+    const account=publicUser(user(id))
+    return Boolean(account?.active && agency(account.agencyId)?.active &&
+      !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
+  }
+  return {handle,session,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

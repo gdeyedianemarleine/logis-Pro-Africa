@@ -28,7 +28,8 @@ window.renderDeposits=()=>{
  draw()
 }
 const frame=(d,content)=>`<div class="dpBox">${head(d)}${content}</div>`
-const card=(iconName,title,sub,action,run,done=false,available=done)=>`<button class="dpCard" data-go="${run}" ${!canWrite()&&!available?'disabled':''}><i>${icon(iconName,19)}</i><span>${esc(title)}<small>${esc(sub)}</small></span><strong>${done?icon('tick',15):''}${canWrite()?action:available?'Consulter':'—'}</strong>${canWrite()||available?icon('right',16):''}</button>`
+const canAct=run=>canWrite(({deposit:'deposits',visit:'visits','Entrée':'inspections','Sortie':'inspections',quote:'quotes',settle:'settlements',payment:'returns'})[run])
+const card=(iconName,title,sub,action,run,done=false,available=done)=>`<button class="dpCard" data-go="${run}" ${!canAct(run)&&!available?'disabled':''}><i>${icon(iconName,19)}</i><span>${esc(title)}<small>${esc(sub)}</small></span><strong>${done?icon('tick',15):''}${canAct(run)?action:available?'Consulter':'—'}</strong>${canAct(run)||available?icon('right',16):''}</button>`
 window.openDeposit=(id=null)=>{
  if(!id){
  if(!state.leases.length&&!canWrite())return modal('Cautions et départs','<p>Aucun bail enregistré.</p>')
@@ -61,47 +62,77 @@ window.openDeposit=(id=null)=>{
  }
  box.querySelectorAll('[data-go]').forEach(b=>b.onclick=actions[b.dataset.go])
 }
+// Une avance est déjà comptabilisée dans les loyers. Ne jamais ajouter le montant
+// prévu au contrat aux encaissements réels. Ventilation sur les premiers mois.
+window.leaseAdvanceDetails = lease => {
+ const planned=Number(lease.advance||0)
+ const rent=Number(lease.rent||0)
+ const monthIndex=ym=>Number(ym.slice(0,4))*12+Number(ym.slice(5,7))
+ const first=monthIndex(lease.start)
+ const used=new Map()
+ const rows=[]
+ for(const payment of (state.payments||[]).filter(p=>p.leaseId===lease.id&&p.receipt)
+   .sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id)){
+   const offset=monthIndex(payment.month)-first
+   if(offset<0||offset*rent>=planned)continue
+   const limit=Math.min(rent,planned-offset*rent)
+   const consumed=used.get(payment.month)||0
+   const amount=Math.min(payment.amount,limit-consumed)
+   if(amount<=0)continue
+   used.set(payment.month,consumed+amount)
+   rows.push({...payment,amount})
+ }
+ return {planned,paid:rows.reduce((n,p)=>n+p.amount,0),rows}
+}
 function depositView(d){
  const a=d.deposit
- const advance=Number(d.lease?.advance||0)
- const totalEntry=Number(a.amount||0)+advance
- const html=`<div style="border:2px solid #064E3B;border-radius:12px;padding:18px;background:#fff">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px">
-    <div><h2 style="margin:0;color:#064E3B">Reçu de Caution &amp; Avance sur Loyers</h2><small>${esc(d.agency.name)} · ${esc(d.agency.phone||'')}</small></div>
-    <div style="text-align:right"><strong>Bail n° ${d.lease.id}</strong><br><small>Réf. ${esc(a.reference)} · ${fmtDate(a.date)}</small></div>
-  </div>
-  <p style="margin:0 0 12px"><strong>Locataire :</strong> ${esc(d.tenant.name)}<br><strong>Bien loué :</strong> ${esc(d.property.name)} (${esc(d.property.address||'')})<br><strong>Mode de règlement :</strong> ${esc(a.method)}</p>
+ const advance=window.leaseAdvanceDetails(d.lease)
+ const doc=window.agencyDocument('deposit')
+ const total=Number(a.amount)+advance.paid
+ const title=total>0?doc.title:'Situation de la caution et de l’avance · Aucun versement'
+ const row=(label,amount)=>`<tr><th style="text-align:left;padding:8px;border-bottom:1px solid #cbd5e1">${label}</th><td style="text-align:right;padding:8px;font-weight:700">${money(amount)}</td></tr>`
+ const html=`<article data-deposit-paper style="border:2px solid ${doc.color};border-radius:12px;padding:18px;background:#fff;color:#172334;overflow-wrap:anywhere">
+  ${doc.header}
+  <h2 style="margin:0;color:${doc.color}">${esc(title)}</h2>
+  <p>${esc(d.agency.name)} · ${esc(d.agency.phone||'')} · Bail n° ${d.lease.id}</p>
+  <p><strong>Locataire</strong> · ${esc(d.tenant.name)}<br><strong>Bien loué</strong> · ${esc(d.property.name)} (${esc(d.property.address||'')})</p>
+  <p>Caution du ${fmtDate(a.date)} · ${esc(a.method)} · Réf. ${esc(a.reference)} · ${esc(a.agent)}</p>
   <table style="width:100%;border-collapse:collapse;margin:12px 0">
     <tbody>
-      <tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Dépôt de garantie (Caution)</th><td style="text-align:right;padding:8px;border:1px solid #cbd5e1;font-weight:700">${money(a.amount)}</td></tr>
-      <tr><th style="text-align:left;padding:8px;border:1px solid #cbd5e1;background:#f8fafc">Montant d’avance sur loyers</th><td style="text-align:right;padding:8px;border:1px solid #cbd5e1;font-weight:700">${money(advance)}</td></tr>
-      <tr><th style="text-align:left;padding:10px;border:1px solid #064E3B;background:#ecfdf5;color:#064E3B">Total encaissé à l’entrée (Caution + Avance)</th><td style="text-align:right;padding:10px;border:1px solid #064E3B;background:#ecfdf5;color:#064E3B;font-size:16px;font-weight:800">${money(totalEntry)}</td></tr>
+      ${row('Caution prévue au bail',d.lease.deposit)}
+      ${row('Avance sur loyers prévue au bail',advance.planned)}
+      ${row('Dépôt de garantie réellement versé',a.amount)}
+      ${row('Avance couverte par les premiers loyers reçus',advance.paid)}
+      ${row('Total des versements justifiés',total)}
     </tbody>
   </table>
-  <p style="font-size:12.5px;color:#475569">Agent encaisseur : <strong>${esc(a.agent)}</strong> · Conforme à la Loi n° 2019-576 (plafond 2 mois de caution et 2 mois d’avance).</p>
-  <footer style="margin-top:20px;display:flex;justify-content:space-between;font-size:12.5px;border-top:1px dashed #cbd5e1;padding-top:10px"><span>Signature de l’agence / bailleur</span><span>Signature du locataire</span></footer>
- </div>`
- const box=modal('Reçu de Caution & Avance',`<div class="dpBox">${html}<div class="dpActions"><button class="btn" id="dpBack">Retour</button>${d.settlement||!canWrite()?'':'<button id="dpEdit" class="btn">Modifier</button>'}<button class="btn primary" id="dpPrint">${icon('print',16)} Imprimer / PDF</button></div></div>`,680)
+  ${advance.planned?`<p>Premières échéances couvertes, dans la limite de l’avance prévue au bail. Ces montants sont déjà comptabilisés en loyers.</p>
+   ${advance.rows.map(p=>`<p>${esc(p.receipt)} · ${fmtDate(p.date)} · ${esc(p.month)} · ${money(p.amount)}</p>`).join('')}`:''}
+  ${doc.footer}
+  <footer style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;font-size:12px;border-top:1px dashed #cbd5e1;padding-top:10px"><span>Signature de l’agence / bailleur</span><span>Signature du locataire</span></footer>
+ </article>`
+ const box=modal(title,`<div class="dpBox">${html}<div class="dpActions"><button class="btn" id="dpBack">Retour</button>${d.settlement||!canWrite('deposits')?'':'<button id="dpEdit" class="btn">Modifier</button>'}${canDelete()?'<button class="btn" id="dpModel">Personnaliser</button>':''}<button class="btn primary" id="dpPrint">${icon('print',16)} Imprimer / PDF</button></div></div>`,680)
  el('dpBack').onclick=()=>openDeposit(d.lease.id)
- el('dpPrint').onclick=()=>printSheet('Reçu de Caution et Avance - Bail '+d.lease.id,html)
- if(!d.settlement&&canWrite())box.querySelector('#dpEdit').onclick=()=>edit(d,'deposits')
+ el('dpPrint').onclick=()=>printSheet(title+' - Bail '+d.lease.id,html)
+ if(canDelete())el('dpModel').onclick=()=>window.openDocumentCustomizerModal('deposit',()=>depositView(d))
+ if(!d.settlement&&canWrite('deposits'))box.querySelector('#dpEdit').onclick=()=>edit(d,'deposits')
 }
 function numbers(amount,deposit){
  return `<div class="dpFigures">${[['Retenue',Math.min(amount,deposit)],['À restituer',Math.max(0,deposit-amount)],['Complément',Math.max(0,amount-deposit)]].map(([label,n])=>`<div><small>${label}</small><b>${money(n)}</b></div>`).join('')}</div>`
 }
 function edit(d,key){
- if(!canWrite())return
+ if(!canWrite(key))return toast('Droits insuffisants.','error')
  const dep=key==='deposits',set=key==='settlements',prev=dep?d.deposit:null
  const max=dep?d.lease.deposit:d.quote.tenantTotal
  const label=dep?'Dépôt de garantie':set?'Décompte de sortie':d.settlement.refund?'Restitution au locataire':'Complément encaissé'
  const minDate=set?[d.deposit.date,d.quote.date].sort().at(-1):dep?'':d.settlement.date
- const methodList=dep?['Espèces','Wave','Orange Money','Virement','Chèque','MTN Money','Moov Money','Aucun versement']:['Espèces','Wave','Orange Money','Virement','Chèque','MTN Money','Moov Money']
+ const methodList=dep?['Espèces','Virement','Chèque','Aucun versement']:['Espèces','Virement','Chèque']
  const formHtml=`<form class="dpForm">
  ${dep?note('Montant prévu au bail · '+money(max)+'. Consignez le montant effectivement reçu, zéro compris.'):set?note('Dépôt versé · '+money(d.deposit.amount)+'<br>Part du locataire au devis · '+money(max)+'. Vérifiez les justificatifs et l’accord des parties. Excluez l’usure normale.'):note('Montant · '+money(due(d))+'. Confirmez uniquement après règlement intégral. Aucun transfert n’est déclenché.')}
  ${dep||set?`<label>${dep?'Montant réellement versé':'Frais de réparation approuvés'} (FCFA)<input required type="number" name="amount" min="0" max="${max}" step="1" value="${prev?.amount??(max===0?0:'')}"></label>`:''}
  ${set?'<div id="dpCalc"></div>':''}
  <label>Date ${dep?'de versement':set?'du décompte':'du règlement'}<input type="date" required name="date" ${minDate?`min="${esc(minDate)}"`:''} max="${today()}" value="${prev?.date||today()}"></label>
- ${set?'':`<label>Mode de paiement<input required name="method" list="dpMethods" maxlength="80" value="${esc(prev?.method)}"><datalist id="dpMethods">${methodList.map(v=>'<option>'+v+'</option>').join('')}</datalist></label>`}
+ ${set?'':`<label>Mode de paiement<select required name="method"><option value="">Sélectionner</option>${methodList.map(v=>'<option'+(prev?.method===v?' selected':'')+'>'+v+'</option>').join('')}</select></label>`}
  <label>${set?'Référence de l’accord écrit ou du justificatif':'Référence du versement ou justificatif'}<input name="reference" maxlength="160" required value="${esc(prev?.reference)}"></label>
  <label>Agent<input name="agent" readonly value="${esc(sessionUser.name)}"></label>
  ${set?'<label>Observations<textarea name="notes" maxlength="2000" placeholder="Détail des frais acceptés ou écartés…"></textarea></label>':''}
@@ -127,7 +158,7 @@ function edit(d,key){
  await save(key,data,prev?.id)
  if(form.isConnected){
  const fresh=dossier(d.lease.id)
- if(dep)openDeposit(d.lease.id)
+ if(dep)depositView(fresh)
  else statement(fresh)
  }
  toast('Dossier mis à jour')
@@ -136,7 +167,8 @@ function edit(d,key){
 }
 function statement(d){
  const s=d.settlement,t=transfer(d),{agency,property,owner,tenant,quote,deposit}=s.snapshot
- const html=`<h1>Décompte de sortie n° ${s.id}</h1><p>${esc(agency.name)} · ${esc(agency.address)} · ${esc(agency.phone)}</p>
+ const doc=window.agencyDocument('settlement')
+ const html=`${doc.header}<h1 style="color:${doc.color}">${esc(doc.title)} n° ${s.id}</h1><p>${esc(agency.name)} · ${esc(agency.address)} · ${esc(agency.phone)}</p>
  <p>${fmtDate(s.date)} · Bail n° ${s.leaseId} · ${esc(property.name)}, ${esc(property.address)}</p>
  <p>Propriétaire · ${esc(owner.name)}<br>Locataire · ${esc(tenant.name)}</p>
  <h2>Devis n° ${quote.id} · ${money(quote.total)}</h2>
@@ -145,8 +177,8 @@ function statement(d){
  <h2>Dépôt versé · ${money(deposit.amount)}</h2><p>${fmtDate(deposit.date)} · ${esc(deposit.reference)}</p>
  <table><tbody>${[['Retenue sur le dépôt',s.retained],['Restitution au locataire',s.refund],['Complément du locataire',s.extra]].map(([k,v])=>`<tr><th>${k}</th><td>${money(v)}</td></tr>`).join('')}</tbody></table>
  <p>${t?`Règlement enregistré · ${money(t.amount)} · ${fmtDate(t.date)} · ${esc(t.method)}<br>Référence · ${esc(t.reference)} · ${esc(t.agent)}`:due(d)?'Solde en attente de règlement. Ce décompte ne prouve pas le versement.':'Aucun solde à régler.'}</p>
- <p>Agent · ${esc(s.agent)}. Ce décompte couvre uniquement le dépôt et les réparations.</p><footer>Signatures de l’agence et du locataire</footer>`
- modal('Décompte de sortie',`<div class="dpBox"><div class="dpActions"><button class="btn" id="dpBack">Retour</button><button class="btn primary" id="dpPrint">${icon('print')} Imprimer / PDF</button></div><article class="dpPaper">${html}</article></div>`,720)
+ <p>Agent · ${esc(s.agent)}. Ce décompte couvre uniquement le dépôt et les réparations.</p><footer>Signatures de l’agence et du locataire</footer>${doc.footer}`
+ modal(doc.title,`<div class="dpBox"><div class="dpActions"><button class="btn" id="dpBack">Retour</button><button class="btn primary" id="dpPrint">${icon('print')} Imprimer / PDF</button></div><article class="dpPaper">${html}</article></div>`,720)
  el('dpBack').onclick=()=>openDeposit(d.lease.id)
  el('dpPrint').onclick=()=>printSheet('Décompte n° '+s.id,html)
 }

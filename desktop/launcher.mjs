@@ -14,6 +14,7 @@
  *    logs to logs/desktop.log, and shuts down cleanly on SIGINT/SIGTERM.
  */
 
+import { createDesktopInstaller } from './update.mjs'
 import { createServer, get as httpGet } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
@@ -596,7 +597,7 @@ export async function main() {
 
     // 4. Boot application(dbPath, false)
     const { application } = await import('../server.mjs')
-    appHandle = await application(dbPath, false)
+    appHandle = await application(dbPath, false, createDesktopInstaller(APP_ROOT, dirs, shutdown))
 
     httpServer = createServer((req, res) => {
       appHandle.respond(req, res).catch((err) => {

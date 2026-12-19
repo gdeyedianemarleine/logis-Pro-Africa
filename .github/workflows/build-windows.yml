@@ -2,14 +2,14 @@ name: Build Windows
 
 on:
   push:
-    branches: [main, master]
+    branches: ['**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
 
 concurrency:
-  group: build-windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-windows-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -45,13 +45,21 @@ jobs:
           }
           .\scripts\build_windows.ps1 -TrySEA
 
+      - name: Verify portable files and smoke test launcher
+        run: |
+          node scripts/build_verify_assets.mjs dist/windows/LogisProAfrica/public
+          if ($LASTEXITCODE -ne 0) { throw 'Ressources Windows incomplètes.' }
+          .\dist\windows\LogisProAfrica\LogisProAfrica.exe --headless --data-dir "$env:RUNNER_TEMP\logis-test" --exit-after 1500
+          if ($LASTEXITCODE -ne 0) { throw 'Le lanceur Windows ne démarre pas.' }
+
       - name: Install Inno Setup
         run: |
-          choco install innosetup -y --no-progress
           $isccDir = 'C:\Program Files (x86)\Inno Setup 6'
-          if (Test-Path $isccDir) {
-            Add-Content -Path $env:GITHUB_PATH -Value $isccDir
+          if (-not (Test-Path (Join-Path $isccDir 'ISCC.exe'))) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation de Inno Setup impossible.' }
           }
+          Add-Content -Path $env:GITHUB_PATH -Value $isccDir
 
       - name: Build Windows installer
         run: |

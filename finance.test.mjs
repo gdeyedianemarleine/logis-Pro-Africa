@@ -1,7 +1,7 @@
 // Tests unitaires pour finance.mjs - Validation financière
 import { test } from 'node:test'
 import { equal, deepEqual, ok, throws, notStrictEqual, strictEqual } from 'node:assert/strict'
-import { financeSchema, validateFinance } from './finance.mjs'
+import { PAYMENT_METHODS, financeSchema, validateFinance } from './finance.mjs'
 
 test('Définition du schéma reproductions', (t) => {
   ok(financeSchema.reconciliations, 'reconciliations doit être défini')
@@ -162,11 +162,11 @@ test('Référence dupliquée rejetée', (t) => {
 })
 
 test('Mode de reversement valide', (t) => {
-  const validMethods = ['Virement', 'Chèque', 'Espèces', 'Wave', 'Orange Money', 'MTN Money', 'Moov Money']
+  const validMethods = PAYMENT_METHODS
 
   ok(validMethods.includes('Virement'), 'Virement valide')
-  ok(validMethods.includes('Wave'), 'Wave valide')
-  ok(validMethods.includes('Orange Money'), 'Orange Money valide')
+  ok(!validMethods.includes('Wave'), 'Wave suspendu')
+  ok(!validMethods.includes('Orange Money'), 'Orange Money suspendu')
   ok(!validMethods.includes('PayPal'), 'PayPal invalide')
 })
 

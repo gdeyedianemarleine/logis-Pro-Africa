@@ -127,6 +127,10 @@
         <button type="button" class="cat-btn" data-cat="document">Document</button>
       </div>
 
+      <div class="grid2" id="faces">
+        <button type="button" class="cat-btn active" id="frontSide">Recto</button>
+        <button type="button" class="cat-btn" id="backSide">Verso</button>
+      </div>
       <div class="cam-box" id="camBox">
         <video id="video" class="hidden" playsinline autoplay muted></video>
         <img id="previewImg" class="hidden" alt="Aperçu du scan">
@@ -159,7 +163,7 @@
     </section>
   </main>
 
-  <script>
+  <script src="/ocr/tesseract.min.js"></script><script src="/identity-parser.js"></script><script src="/scan-engine.js"></script><script>
     ;(() => {
       const $ = id => document.getElementById(id)
       const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -170,7 +174,23 @@
       let currentCode = new URLSearchParams(location.search).get('token') || ''
       let category = 'id_card'
       let config = { defaultDocumentQuality: 0.85, maxPhotoKb: 1500 }
-      let capturedDataUrl = ''
+      let side = 0
+      let faces = ['', '']
+      function selectSide(i) {
+        stopCamera()
+        side = i
+        for(const [index,id] of ['frontSide','backSide'].entries()){
+          $(id).classList.toggle('active',index===side)
+          $(id).textContent=(index?'Verso':'Recto')+(faces[index]?' ✓':'')
+        }
+        $('camPlaceholder').classList.toggle('hidden',Boolean(faces[side]))
+        $('previewImg').classList.toggle('hidden',!faces[side])
+        if(faces[side]) $('previewImg').src=faces[side]
+        else $('previewImg').removeAttribute('src')
+      }
+      $('frontSide').onclick=()=>selectSide(0)
+      $('backSide').onclick=()=>selectSide(1)
+      window.addEventListener('pagehide',stopCamera)
       let liveStream = null
 
       function setStatus(text, cls = '') {
@@ -198,6 +218,7 @@
           const res = await fetch(apiUrl('/api/scanner/pair/' + encodeURIComponent(clean)), { cache: 'no-store' })
           const data = await res.json()
           if (!res.ok) throw Error(data.error || 'Session introuvable.')
+          if(data.status!=='waiting')throw Error('Code déjà utilisé. Demandez une nouvelle session.')
           currentCode = clean
           category = data.category || 'id_card'
           config = data.config || config
@@ -207,6 +228,11 @@
           $('scanCard').classList.remove('hidden')
           setStatus('Appairé · ' + data.pin)
           updateCategoryUI()
+          $('faces').classList.toggle('hidden',category!=='id_card')
+          $('mrzInput').closest('details').hidden=category!=='id_card'
+          $('sendBtn').textContent=category==='id_card'?'Lire et transmettre les faces':'Envoyer au poste'
+          $('sendBtn').disabled=true
+          selectSide(0)
         } catch (err) {
           setStatus('Non appairé', 'err')
           $('pairErr').textContent = err.message
@@ -215,6 +241,8 @@
 
       function updateCategoryUI() {
         document.querySelectorAll('#catBar .cat-btn').forEach(b => {
+          b.disabled=true
+          b.hidden=b.dataset.cat!==category
           b.classList.toggle('active', b.dataset.cat === category)
         })
       }
@@ -230,7 +258,7 @@
         ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
         let q = Number(config.defaultDocumentQuality) || 0.85
         let url = canvas.toDataURL('image/jpeg', q)
-        while ((url.length * 3 / 4) / 1024 > (config.maxPhotoKb || 1500) && q > 0.45) {
+        while ((url.length * 3 / 4) / 1024 > (Math.min(config.maxPhotoKb || 1500, 650)) && q > 0.35) {
           q -= 0.1
           url = canvas.toDataURL('image/jpeg', q)
         }
@@ -238,7 +266,8 @@
       }
 
       function setPreview(dataUrl) {
-        capturedDataUrl = dataUrl
+        faces[side] = dataUrl
+        selectSide(side)
         stopCamera()
         $('camPlaceholder').classList.add('hidden')
         $('previewImg').src = dataUrl
@@ -250,6 +279,13 @@
       $('pairBtn').onclick = () => connectSession($('pinInput').value)
       $('changePairBtn').onclick = () => {
         stopCamera()
+        $('scanCard').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=false)
+        currentCode=''
+        faces=['','']
+        selectSide(0)
+        $('mrzInput').value=$('docLabel').value=$('fileInput').value=''
+        $('extractResult').replaceChildren()
+        $('sendMsg').textContent=''
         $('scanCard').classList.add('hidden')
         $('pairCard').classList.remove('hidden')
         setStatus('Non appairé', 'warn')
@@ -264,9 +300,12 @@
       $('fileInput').onchange = e => {
         const file = e.target.files?.[0]
         if (!file) return
+        e.target.value=''
+        if(file.size>20*1024*1024){$('sendMsg').textContent='Image trop grande (20 Mo maximum).';return}
         const reader = new FileReader()
         reader.onload = () => {
           const img = new Image()
+          img.onerror=()=>{ $('sendMsg').textContent='Image illisible. Essayez un JPEG ou PNG.' }
           img.onload = () => setPreview(compressCanvas(img))
           img.src = reader.result
         }
@@ -306,7 +345,7 @@
       }
 
       $('mrzInput').oninput = () => {
-        if ($('mrzInput').value.trim().length > 10) $('sendBtn').disabled = false
+        $('sendBtn').disabled=!faces.some(Boolean) && !$('mrzInput').value.trim()
       }
 
       $('sendBtn').onclick = async () => {
@@ -316,13 +355,18 @@
         $('extractResult').classList.add('hidden')
         try {
           const mrzVal = $('mrzInput').value.trim()
+          const captured = faces.slice()
+          const session = currentCode
+          const pages = category==='id_card' ? await LogisScan.recognize(captured.filter(Boolean), text=>{ $('sendMsg').textContent=text }) : []
+          if(mrzVal) pages.push({text:mrzVal})
+          if (session!==currentCode || captured.some((value,i)=>value!==faces[i])) throw Error('Capture modifiée. Recommencez.')
           const res = await fetch(apiUrl('/api/scanner/pair/' + encodeURIComponent(currentCode) + '/upload'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               category,
               label: $('docLabel').value.trim(),
-              imageDataUrl: capturedDataUrl,
+              imageDataUrl: captured[0], backImageDataUrl: captured[1], pages,
               mrzText: mrzVal,
               rawText: mrzVal
             })
@@ -335,13 +379,17 @@
           const entries = Object.entries(f).filter(([, v]) => v)
           if (entries.length) {
             $('extractResult').innerHTML = '<b>Informations extraites :</b>' +
-              entries.map(([k, v]) => `<div class="row"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join('')
+              entries.map(([k, v]) => `<div class="row"><span>${escHtml(LogisScan.labels[k]||k)}</span><strong>${escHtml(v)}</strong></div>`).join('')
             $('extractResult').classList.remove('hidden')
           } else if (data.extracted?.warnings?.length) {
             $('extractResult').innerHTML = data.extracted.warnings.map(w => `<div>${escHtml(w)}</div>`).join('')
             $('extractResult').classList.remove('hidden')
           }
-          $('sendBtn').disabled = false
+          $('sendBtn').disabled = true
+          $('sendBtn').textContent = 'Session terminée'
+          $('changePairBtn').textContent = 'Nouveau scan'
+          $('scanCard').querySelectorAll('input,textarea,button:not(#changePairBtn)').forEach(el=>el.disabled=true)
+          stopCamera()
         } catch (err) {
           $('sendMsg').style.color = '#F87171'
           $('sendMsg').textContent = err.message

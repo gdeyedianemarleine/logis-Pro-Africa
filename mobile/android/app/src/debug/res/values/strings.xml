@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LOGIS PRO AFRICA · TEST</string>
+    <string name="title_activity_main">LOGIS PRO AFRICA · TEST</string>
+    <string name="package_name">com.logisproafrica.app.test</string>
+    <string name="custom_url_scheme">com.logisproafrica.app.test</string>
+</resources>

@@ -1,20 +1,20 @@
-import {financeSchema,validateFinance} from './finance.mjs'
+import './public/scan-engine.js'
+import {PAYMENT_METHODS,financeSchema,validateFinance} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
 import {logisSchema,logisNumericFields,logisDateFields,logisChoices,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
-import {sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion,resolvePackageForPlatform,sanitizeUpdateForClient} from './updater-service.mjs'
+import {verifyPackageBytes,sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion,resolvePackageForPlatform,sanitizeUpdateForClient} from './updater-service.mjs'
 import {createConformite} from './conformite.mjs'
 import {validateTarifs} from './tarifs.mjs'
-import {verifyPaystack} from './paystack.mjs'
 import { DEFAULT_SAAS_PLANS } from './platform-store.mjs'
-import { createBackupService } from './backup.mjs'
+import { createBackupService, dailyBackups } from './backup.mjs'
 import {createRgpd} from './rgpd.mjs'
 import {existsSync} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createAuth } from './auth.mjs'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -32,7 +32,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='backup' ? 8*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='contacts' ? 2*1024 : 128
+  const maxKb = kind==='backup' ? 8*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -47,7 +47,30 @@ async function body(req,kind) {
   check(value && typeof value === 'object' && !Array.isArray(value), 'Objet JSON requis.', 400)
   return value
 }
+async function readScan(data,category,cfg) {
+  const identity=category==='id_card'
+  function photo(value) {
+    if(!value)return ''
+    check(typeof value==='string' && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value),'Image JPEG, PNG ou WebP requise.',422)
+    check(value.length*0.75<=cfg.maxPhotoKb*1024,'Photo trop volumineuse.',413)
+    return value
+  }
+  const imageDataUrl=photo(data.imageDataUrl)
+  const backImageDataUrl=identity?photo(data.backImageDataUrl):''
+  const rawText=typeof data.rawText==='string'?data.rawText.slice(0,4000):''
+  const mrzText=typeof data.mrzText==='string'?data.mrzText.slice(0,1000):''
+  const pages=Array.isArray(data.pages)?data.pages.slice(0,3).map(p=>({text:String(p?.text||'').slice(0,4000)})):[]
+  check(imageDataUrl||backImageDataUrl||identity&&(rawText||mrzText||pages.some(p=>p.text.trim())),'Scan vide.',422)
+  let extracted={fields:{},source:'capture',confidence:1,warnings:[]}
+  if(identity){
+    if(pages.length)extracted=globalThis.LogisScan.extract(pages)
+    else extracted=await extractIdentity({imageDataUrl,rawText,mrzText,config:{...cfg,ocrMode:'local'}})
+  }
+  return {imageDataUrl,backImageDataUrl,extracted}
+}
+
 const types = {
+  '.traineddata':'application/octet-stream',
   '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.mjs':'text/javascript',
   '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg',
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',
@@ -71,8 +94,8 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
-  contacts:'name role phone email? address? identity? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
-  properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId',
+  contacts:'name role phone email? address? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
+  properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId attachments?',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes?',
   mandates:'propertyId? ownerId? scope? start end commission notes?',
   developments:'name city reference? area ownerId',
@@ -167,6 +190,15 @@ const rolePermissions = {
 }
 
 function can(kind, perm, user) {
+  if (!user) return false
+  const denied=user.restrictions||[]
+  if (kind==='scanner') return !denied.includes('scanner')
+  if (kind==='backup' && (denied.includes('backup') || denied.includes('exports') || denied.includes('scanner'))) return false
+  if (perm!=='read') {
+    if (denied.includes('readOnly') || denied.includes(kind)) return false
+    if (perm==='del' && denied.includes('delete')) return false
+    if (['returns','settlements'].includes(kind) && denied.includes('deposits')) return false
+  }
   const perms = rolePermissions[user?.role] || {}
   const p = perms[kind]
   return p ? p[perm] || 0 : 0
@@ -191,6 +223,8 @@ db.exec(`
    kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
    PRIMARY KEY(kind, id)
  );
+ CREATE INDEX IF NOT EXISTS payments_by_month
+   ON records(json_extract(data,'$.leaseId'),json_extract(data,'$.month')) WHERE kind='payments';
  CREATE TABLE IF NOT EXISTS receipts (
    seq INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, payload TEXT, paymentId TEXT UNIQUE NOT NULL
  );
@@ -219,6 +253,9 @@ db.exec(`
  );
 `)
 
+if (!db.prepare("PRAGMA table_info(scanner_scans)").all().some(c=>c.name==='backImage'))
+  db.exec("ALTER TABLE scanner_scans ADD COLUMN backImage TEXT NOT NULL DEFAULT ''")
+
 if(!db.prepare("PRAGMA table_info(audit)").all().some(c=>c.name==='actor'))
   db.exec('ALTER TABLE audit ADD COLUMN actor TEXT')
 
@@ -246,8 +283,9 @@ const state = () => Object.fromEntries(kinds.map(k => [k, list(k)]))
 
 const choices = {
   role:['Locataire','Propriétaire','Prospect'],
-  'properties.type':['Appartement','Villa','Studio','Commerce','Maison','Immeuble'],
+  'properties.type':['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'],
   'lots.status':['Disponible','Réservé','Vendu'],
+  // Les anciens modes permettent de vérifier les clés des opérations déjà validées.
   'payments.method':['Espèces','Wave','Orange Money','MTN Money','Moov Money','Paystack','Virement','Chèque'],
   'deposits.method':['Espèces','Wave','Orange Money','MTN Money','Moov Money','Virement','Chèque','Aucun versement'],
   'returns.method':['Espèces','Wave','Orange Money','MTN Money','Moov Money','Virement','Chèque'],
@@ -271,7 +309,16 @@ function fields(kind,id,source) {
       check(spec.endsWith('?'), 'Tous les champs obligatoires doivent être renseignés.')
       continue
     }
-    if(field==='tarifs') v=validateTarifs(v); else if (field==='items') {
+    if(field==='attachments'){
+      check(Array.isArray(v) && v.length<=4,'Quatre pièces maximum par bien.')
+      v=v.map(item=>{
+        check(item && ['photo','document'].includes(item.category),'Catégorie de pièce invalide.')
+        const image=item.image
+        check(typeof image==='string' && image.length<=500000 &&
+          /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image),'Image de bien invalide ou trop volumineuse.')
+        return {category:item.category,image}
+      })
+    } else if(field==='tarifs') v=validateTarifs(v); else if (field==='items') {
       check(Array.isArray(v),'Liste de lignes requise.')
     } else if (numeric.includes(field)) {
       check(typeof v === 'number' || typeof v === 'string', 'Nombre attendu.')
@@ -294,7 +341,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date',...logisDateFields].includes(field)) {
+      if (['start','end','date','birthDate','idExpiry',...logisDateFields].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -314,8 +361,9 @@ function active(lease) {
 function validate(kind,r,old) {
   if (r.ownerId) check(get('contacts',r.ownerId).role === 'Propriétaire','Propriétaire requis.')
   if (r.tenantId) check(get('contacts',r.tenantId).role === 'Locataire','Locataire requis.')
+  if(kind==='contacts' && r.birthDate)check(r.birthDate<=today(),'La naissance ne peut pas être future.')
   if (kind === 'contacts' && old && old.role !== r.role) {
-    for (const k of ['properties','developments','leases'])
+    for (const k of ['properties','developments','leases','mandates'])
       check(!list(k).some(x=>x.ownerId===r.id || x.tenantId===r.id),'Ce contact est déjà lié à un dossier.')
   }
   if (kind === 'leases') {
@@ -325,16 +373,22 @@ function validate(kind,r,old) {
   }
   if (kind === 'mandates') {
     check(r.start < r.end,'La fin doit suivre la date de début.')
-    check(r.ownerId || r.propertyId,'Sélectionnez un propriétaire ou un bien immobilier.')
-    if (r.propertyId && !r.ownerId) r.ownerId = get('properties', r.propertyId).ownerId
-    if (!r.scope) r.scope = r.propertyId ? 'property' : 'owner_all'
-    if (r.scope === 'owner_all' || !r.propertyId) {
-      r.scope = 'owner_all'
-      check(!list('mandates').some(x=>x.id !== r.id && (x.scope === 'owner_all' || !x.propertyId) && x.ownerId === r.ownerId &&
-        x.start <= r.end && x.end >= r.start),'Un mandat global existe déjà sur cette période pour ce propriétaire.')
+    const propertyOwner=r.propertyId && get('properties',r.propertyId).ownerId
+    check(!propertyOwner || !r.ownerId || r.ownerId===propertyOwner,'Le bien ne correspond pas au propriétaire.')
+    r.ownerId ??= propertyOwner
+    check(r.ownerId,'Sélectionnez le propriétaire du mandat.')
+    // Garder le périmètre d’un contrat historique, même lors d’une correction.
+    if (old?.propertyId && old.scope!=='owner_all') {
+      check(old.propertyId===r.propertyId,'Le bien du mandat historique ne peut pas être remplacé.')
+      r.scope='property'
+      check(!list('mandates').some(x=>x.id!==r.id && x.propertyId===r.propertyId &&
+        x.start<=r.end && x.end>=r.start),'Un contrat existe déjà sur cette période pour ce bien.')
     } else {
-      check(!list('mandates').some(x=>x.id !== r.id && x.propertyId === r.propertyId &&
-        x.start <= r.end && x.end >= r.start),'Un contrat existe déjà sur cette période pour ce bien.')
+      if(old)check(old.ownerId===r.ownerId,'Un mandat existant ne peut pas changer de propriétaire.')
+      delete r.propertyId
+      r.scope='owner_all'
+      check(!list('mandates').some(x=>x.id!==r.id && (x.scope==='owner_all'||!x.propertyId) && x.ownerId===r.ownerId &&
+        x.start<=r.end && x.end>=r.start),'Un mandat global existe déjà sur cette période pour ce propriétaire.')
     }
   }
   if (kind === 'leases') {
@@ -345,7 +399,7 @@ function validate(kind,r,old) {
     if (deposit) check(r.deposit>=deposit.amount,'Dépôt inférieur au montant déjà reçu.',409)
     check(r.dueDay >= 1 && r.dueDay <= 28, 'Échéance du 1 au 28.')
     const propertyType = get('properties',r.propertyId).type
-    const isResidential = ['Appartement', 'Villa', 'Studio', 'Maison'].includes(propertyType)
+    const isResidential = ['Appartement', 'Villa', 'Studio', 'Chambre salon', 'Chambre', 'Maison'].includes(propertyType)
     if (isResidential) {
       check(r.deposit <= 2*r.rent && r.advance <= 2*r.rent,'Pour les biens résidentiels, le dépôt et l’avance sont limités chacun à deux mois de loyer.')
     }
@@ -368,6 +422,10 @@ function validate(kind,r,old) {
   }
   if (kind==='mandates') check(r.commission<=100,'Commission supérieure à 100 %.')
   if (kind==='lots') {
+    if(r.status==='Disponible')check(!r.clientId,'Un lot disponible ne peut pas être attribué à un client.')
+    if(r.status==='Réservé')check(r.clientId,'Sélectionnez le client de la réservation.')
+    if(old?.status==='Réservé' && old.clientId && r.status!=='Disponible')
+      check(r.clientId===old.clientId,'Ce lot est réservé à un autre client. Libérez la réservation avant de changer de client.',409)
     if(r.status==='Vendu')check(r.price>0&&r.clientId&&r.reference,'Une vente exige un acheteur, un prix positif et une référence foncière.')
 
     const others = list(kind).filter(x=>x.developmentId===r.developmentId && x.id!==r.id)
@@ -376,30 +434,137 @@ function validate(kind,r,old) {
   }
   if (kind==='developments') check(list('lots').filter(l=>l.developmentId===r.id).reduce((s,l)=>s+l.area,0)<=r.area+1e-6,'Superficie inférieure à celle des lots.')
 }
-function receive(r,token,payload) {
-  check(get('agency',1).phone,'Renseignez les coordonnées de votre agence dans les paramètres avant le premier encaissement.')
+function paymentReplay(token, data) {
+  if (!token) return null
+  const previous = db.prepare('SELECT payload,paymentId FROM receipts WHERE token=?').get(token)
+  if (!previous) return null
+  const row = fields('payments',0,data)
+  check(previous.payload===JSON.stringify({...row,id:undefined}),'Clé déjà utilisée pour un autre encaissement.',409)
+  return get('payments',previous.paymentId)
+}
+function receiptContact(id) {
+  // Ne pas recopier deux pièces d’identité numérisées dans chaque reçu.
+  const {idFrontImage,idBackImage,...contact} = get('contacts',id)
+  return contact
+}
+function receive(r,token,payload,sameTransfer) {
+  const agency = get('agency',1)
+  check(agency.phone,'Renseignez les coordonnées de votre agence dans les paramètres avant le premier encaissement.')
   const lease = get('leases',r.leaseId)
   check(/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month) && covers(lease,r.month),'Mois hors de la période du bail.')
   check(r.date <= new Date().toISOString().slice(0,10),'Date de paiement future.')
-  const property = get('properties',lease.propertyId)
-  if(r.reference&&['Wave','Orange Money','MTN Money','Moov Money','Paystack','Virement'].includes(r.method)){
-    const fold=v=>v.trim().toUpperCase()
-    check(!list('payments').some(p=>p.method===r.method&&p.reference&&fold(p.reference)===fold(r.reference)),
+  const {attachments,...property} = get('properties',lease.propertyId)
+  if(!sameTransfer&&r.reference&&r.method==='Virement'){
+    const fold=v=>v.normalize('NFKC').replace(/\s+/gu,'').toUpperCase()
+    const reference=fold(r.reference)
+    const references=db.prepare(`SELECT json_extract(data,'$.reference') AS ref FROM records
+      WHERE kind='payments' AND json_extract(data,'$.method')=?`).all(r.method)
+    check(!references.some(p=>p.ref&&fold(p.ref)===reference),
       'Référence déjà enregistrée pour ce mode de paiement. Vérifiez le reçu existant.',409)
   }
-  const paid = list('payments').filter(p=>p.leaseId===r.leaseId && p.month===r.month).reduce((s,p)=>s+p.amount,0)
+  const {paid} = db.prepare(`SELECT COALESCE(SUM(json_extract(data,'$.amount')),0) AS paid
+    FROM records WHERE kind='payments' AND json_extract(data,'$.leaseId')=? AND json_extract(data,'$.month')=?`)
+    .get(r.leaseId,r.month)
   const balance = lease.rent - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
-  const mandate = list("mandates").find(m=>(m.propertyId===property.id || (m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))) && m.start<=r.date && m.end>=r.date) ?? null
-  r.snapshot = {lease,property,mandate,balance,agency:get('agency',1),owner:get('contacts',property.ownerId),tenant:get('contacts',lease.tenantId)}
+  const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
+  const mandate = mandates.find(m=>m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))
+    ?? mandates.find(m=>m.propertyId===property.id && m.scope!=='owner_all') ?? null
+  r.snapshot = {lease,property,mandate,balance,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
   r.receipt = 'RL-' + r.date.slice(0,4) + '-' + String(seq).padStart(6,'0')
 }
-function mutate(kind,id,data,key,actor) {
+// Un seul règlement, un reçu par échéance. Vérifier le solde de chaque
+// mois dans la transaction, sans déplacer une somme vers un autre mois.
+function arrears(data,key,user) {
+  check(typeof key==='string' && key.length>0 && key.length<=128,'Clé d’encaissement requise.',400)
+  const {leaseId,date,method,reference,amount,allocations}=data
+  check(Number.isSafeInteger(leaseId)&&leaseId>0,'Bail requis.')
+  check(Number.isSafeInteger(amount)&&amount>0 && Array.isArray(allocations) &&
+    allocations.length>0 && allocations.length<=600,'Ventilation invalide.')
+  const payload=JSON.stringify({leaseId,date,method,reference,amount,allocations,actor:user.id})
+  const existing=db.prepare("SELECT payload,recordId FROM idempotency_keys WHERE kind='payments' AND token=?").get(key)
+  if(existing){
+    check(existing.payload===payload,'Cette clé a déjà servi à un autre versement.',409)
+    return {replay:true,rows:JSON.parse(existing.recordId).map(id=>get('payments',id))}
+  }
+  check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
+  const lease=get('leases',leaseId)
+  const today=new Date().toISOString().slice(0,10)
+  const balances=db.prepare(`SELECT json_extract(data,'$.month') AS month,SUM(json_extract(data,'$.amount')) AS paid
+    FROM records WHERE kind='payments' AND json_extract(data,'$.leaseId')=? GROUP BY month`).all(lease.id)
+  const paid=new Map(balances.map(r=>[r.month,r.paid]))
+  const rows=[]
+  let remaining=amount
+  const cursor=new Date(lease.start.slice(0,7)+'-01T00:00:00Z')
+  while(remaining>0){
+    const month=cursor.toISOString().slice(0,7)
+    const due=month+'-'+String(lease.dueDay).padStart(2,'0')
+    check(lease.start<=today && due<=today && covers(lease,month),'Les arriérés ont changé. Actualisez la ventilation.',409)
+    cursor.setUTCMonth(cursor.getUTCMonth()+1)
+    const applied=Math.min(remaining,lease.rent-(paid.get(month)||0))
+    if(applied<=0)continue
+    const plan=allocations[rows.length]
+    check(plan?.month===month && plan?.applied===applied,'Solde modifié. Actualisez les arriérés.',409)
+    const part={leaseId,month,date,method,reference,amount:applied,agent:user.name}
+    rows.push(mutate('payments',null,part,null,user.login,rows.length>0).row)
+    remaining-=applied
+  }
+  check(rows.length===allocations.length,'Ventilation incohérente.',409)
+  db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('payments',?,?,?)")
+    .run(key,payload,JSON.stringify(rows.map(row=>row.id)))
+  return {rows}
+}
+// Une empreinte suffit pour vérifier une nouvelle tentative, sans conserver
+// de deuxième copie des pièces et données personnelles dans la file des clés.
+function creationFingerprint(kind,payload) {
+  return kind==='properties'||kind==='contacts'
+    ? 'sha256:'+createHash('sha256').update(payload).digest('hex')
+    : payload
+}
+// Une transaction et une clé pour toute la série, y compris après une reconnexion.
+// Les anciens clients envoient unitCount sans demander de division en fiches.
+function splitProperties(data,old,key,actor) {
+  const base=fields('properties',0,{...old,...data})
+  const count=base.unitCount
+  if(old)check(old.unitCount>1 && old.unitCount===count,'Cette fiche a déjà été divisée ou sa quantité a changé.',409)
+  check(count>=2 && count<=500,'La série doit comporter de 2 à 500 biens.')
+  const payload=JSON.stringify({...base,id:undefined,splitUnits:true})
+  if(key && !old){
+    const previous=db.prepare("SELECT payload,recordId FROM idempotency_keys WHERE kind='properties' AND token=?").get(key)
+    if(previous){
+      check(previous.payload===payload || previous.payload===creationFingerprint('properties',payload),'Clé déjà utilisée pour un autre enregistrement.',409)
+      return {row:get('properties',previous.recordId),replay:true}
+    }
+  }
+  const names=new Set(list('properties').filter(x=>x.ownerId===base.ownerId && x.id!==old?.id &&
+    x.city===base.city && x.address===base.address).map(x=>x.name.toUpperCase()))
+  let first
+  for(let i=1;i<=count;i++){
+    const name=base.name+' · '+base.type+' '+String(i).padStart(String(count).length,'0')
+    check(!names.has(name.toUpperCase()),'Cette série existe déjà à cette adresse. Modifiez la désignation.',409)
+    const details={...base,name,unitCount:1}
+    if(i>1 || (old && !Object.hasOwn(data,'attachments')))delete details.attachments
+    else details.attachmentRevision=data.attachmentRevision
+    const unit=mutate('properties',i===1?old?.id:null,details,null,actor).row
+    first??=unit
+  }
+  if(key && !old)db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('properties',?,?,?)")
+    .run(key,creationFingerprint('properties',payload),String(first.id))
+  return {row:first}
+}
+function mutate(kind,id,data,key,actor,sameTransfer=false) {
   const old = id ? get(kind,id) : null
+  if(kind==='properties' && data?.splitUnits===true)return splitProperties(data,old,key,actor)
   if(Object.hasOwn(financeSchema,kind))check(!old&&data,'Écriture financière définitive.',405)
   check(kind!=='payments'|| !old,'Les reçus émis sont définitifs.',405)
   check(kind!=='agency'|| (old && data),'Agence unique.',405)
+  if (kind==='lots' && old) {
+    check(old.status!=='Vendu','Ce lot est déjà vendu. La vente est définitive.',409)
+    check(data || old.status!=='Réservé','Libérez la réservation avant de supprimer le lot.',409)
+    if(data?.expectedRevision!==undefined)
+      check(data.expectedRevision===(old.revision??0),'Ce lot a été modifié. Actualisez la fiche avant de continuer.',409)
+  }
   if (old && workflow[kind]) guardChange(kind,old,data)
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
@@ -411,39 +576,46 @@ function mutate(kind,id,data,key,actor) {
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
-    if (!old && kind !== 'payments' && token) {
+    if (kind==='payments') {
+      const replay = paymentReplay(token,data)
+      if (replay) return {row:replay,replay:true}
+    } else if (!old && token) {
       const candidate = fields(kind, 0, {...old,...data})
       const payload = JSON.stringify({...candidate,id:undefined})
       const existing = db.prepare('SELECT payload,recordId FROM idempotency_keys WHERE kind=? AND token=?').get(kind,token)
       if (existing) {
-        check(existing.payload===payload,'Clé déjà utilisée pour un autre enregistrement.',409)
+        check(existing.payload===payload || existing.payload===creationFingerprint(kind,payload),'Clé déjà utilisée pour un autre enregistrement.',409)
         return {row:get(kind,existing.recordId),replay:true}
       }
     }
     const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
     row = fields(kind,nextId,{...old,...data})
     const payload = JSON.stringify({...row,id:undefined})
+    // Après recherche de la clé, afin de ne jamais facturer deux fois en cas de reprise.
+    if (['payments','returns','deposits'].includes(kind)) {
+      const zeroDeposit=kind==='deposits' && row.method==='Aucun versement' && row.amount===0
+      check(zeroDeposit || PAYMENT_METHODS.includes(row.method),'Choisissez espèces, virement ou chèque.')
+    }
     validate(kind,row,old)
+    if(kind==='properties'){
+      if(old && Object.hasOwn(data,'attachments'))
+        check(data.attachmentRevision===(old.attachmentRevision??0),'Les pièces ont changé. Rechargez la fiche avant de continuer.',409)
+      if(row.attachments || old?.attachmentRevision)
+        row.attachmentRevision=(old?.attachmentRevision||0)+(Object.hasOwn(data,'attachments')?1:0)
+    }
+    if(kind==='lots')row.revision=(old?.revision??0)+1
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     if (kind==='payments') {
-      if (token) {
-        const existing = db.prepare('SELECT * FROM receipts WHERE token=?').get(token)
-        if (existing) {
-          check(existing.payload===payload,'Clé déjà utilisée pour un autre encaissement.',409)
-          return {row:get(kind,existing.paymentId),replay:true}
-        }
-      }
-      if(row.method==='Paystack')row.verification=data.proof
-      receive(row,token,payload)
+      receive(row,token,payload,sameTransfer)
     }
     save.run(kind,String(row.id),JSON.stringify(row))
     if (!old && kind !== 'payments' && token) {
       db.prepare('INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES(?,?,?,?)')
-        .run(kind,token,payload,String(row.id))
+        .run(kind,token,creationFingerprint(kind,payload),String(row.id))
     }
   }
   db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data ? old?'update':'create':'delete',kind,row.id,actor)
@@ -489,8 +661,8 @@ function linked(kind,leaseId,type) {
   return result && JSON.parse(result.data)
 }
 function partySnapshot(lease) {
-  const property=get('properties',lease.propertyId)
-  return {lease,property,tenant:get('contacts',lease.tenantId),owner:get('contacts',property.ownerId),agency:get('agency',1)}
+  const {attachments,...property}=get('properties',lease.propertyId)
+  return {lease,property,tenant:receiptContact(lease.tenantId),owner:receiptContact(property.ownerId),agency:get('agency',1)}
 }
 function rowText(value,required=false,max=500) {
   check(value==null || typeof value==='string','Texte attendu.')
@@ -622,12 +794,13 @@ function validateWorkflow(kind,r,old,data) {
     db.prepare('INSERT OR REPLACE INTO scanner_settings(id,data) VALUES(1,?)').run(JSON.stringify(next))
     return next
   }
-  const listScans = () => db.prepare('SELECT id,createdAt,actor,category,label,source,confidence,extracted,image FROM scanner_scans ORDER BY id DESC LIMIT 60').all()
+  const scanImages = id => db.prepare('SELECT image,backImage FROM scanner_scans WHERE id=?').get(Number(id))
+  const listScans = () => db.prepare('SELECT id,createdAt,actor,category,label,source,confidence,extracted,length(image)+length(backImage) AS hasImages FROM scanner_scans ORDER BY id DESC LIMIT 60').all()
     .map(r => ({ ...r, extracted: r.extracted ? JSON.parse(r.extracted) : {} }))
-  const addScan = ({ actor, category, label, source, confidence, extracted, image }) => {
+  const addScan = ({ actor, category, label, source, confidence, extracted, image, backImage }) => {
     const createdAt = new Date().toISOString()
-    const info = db.prepare('INSERT INTO scanner_scans(createdAt,actor,category,label,source,confidence,extracted,image) VALUES(?,?,?,?,?,?,?,?)')
-      .run(createdAt, actor || '', category || 'document', String(label || '').slice(0, 200), source || 'local', Number(confidence) || 0, JSON.stringify(extracted || {}), image || '')
+    const info = db.prepare('INSERT INTO scanner_scans(createdAt,actor,category,label,source,confidence,extracted,image,backImage) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(createdAt, actor || '', category || 'document', String(label || '').slice(0, 200), source || 'local', Number(confidence) || 0, JSON.stringify(extracted || {}), image || '', backImage || '')
     return { id: Number(info.lastInsertRowid), createdAt, actor, category, label, source, confidence, extracted, image }
   }
   const deleteScan = (scanId) => {
@@ -640,11 +813,23 @@ function validateWorkflow(kind,r,old,data) {
     const r = db.prepare('SELECT data FROM enterprise_settings WHERE id=1').get()
     return sanitizeEnterpriseConfig({}, r ? JSON.parse(r.data) : {})
   }
-  const setEnterpriseConfig = (input) => {
+  const setEnterpriseConfig = (input,actor) => transaction(() => {
     const next = sanitizeEnterpriseConfig(input, getEnterpriseConfig())
     db.prepare('INSERT OR REPLACE INTO enterprise_settings(id,data) VALUES(1,?)').run(JSON.stringify(next))
+    // Ne jamais remplacer les coordonnées déjà utilisées pour les quittances.
+    if (input.location || input.legal || input.management) {
+      const agency=get('agency',1)
+      const values={phone:next.location.phone,email:next.location.email,address:next.location.address,
+        license:next.legal.agrementNumber,name:next.legal.companyName,agent:next.management.managerName}
+      const missing=Object.entries(values).filter(([k,v])=>!agency[k] && v &&
+        (k!=='email' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)))
+      if(missing.length){
+        save.run('agency','1',JSON.stringify({...agency,...Object.fromEntries(missing)}))
+        db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update','agency','1',?)").run(actor)
+      }
+    }
     return next
-  }
+  })
   const getEnterpriseLicense = () => {
     const r = db.prepare('SELECT data FROM enterprise_license WHERE id=1').get()
     return r ? JSON.parse(r.data) : { ...DEFAULT_LICENSE }
@@ -666,14 +851,15 @@ function validateWorkflow(kind,r,old,data) {
   const store = {db, state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     write:(...args)=>transaction(()=>mutate(...args)),
-    getScannerConfig, setScannerConfig, listScans, addScan, deleteScan,
+    arrears:(...args)=>transaction(()=>arrears(...args)),
+    getScannerConfig, setScannerConfig, listScans, scanImages, addScan, deleteScan,
     getEnterpriseConfig, setEnterpriseConfig, getEnterpriseLicense, setEnterpriseLicense,
     getUpdaterConfig, setUpdaterConfig
   }
   store.rgpd = createRgpd(db, {get,list,check})
   return store
 }
-export async function application(DB_PATH,cloud=false){
+export async function application(DB_PATH,cloud=false,desktopInstall=null){
 const auth = await createAuth({
   path:DB_PATH===':memory:' ? DB_PATH : DB_PATH+'.auth.sqlite', production,
   agencyName:production?'Mon agence':seed.agency[0].name, cloud
@@ -726,14 +912,36 @@ function broadcast(agencyId,event) {
     }else res.write(event?'data: '+JSON.stringify(event)+'\n\n':': ping\n\n')
   }
 }
-if(!cloud)setInterval(()=>broadcast(),5000).unref()
+const heartbeat=!cloud && setInterval(()=>broadcast(),5000).unref()
+let backupTimer, closed=false
+function uploadBackup(agencyId){
+  check(!closed,'Serveur arrêté.',503)
+  const store=storeFor({agencyId})
+  return createBackupService(store.db,{
+    agencyName:store.get('agency',1)?.name||'Agence',agencyId,kinds:store.kinds
+  }).createBackup({actor:'Sauvegarde automatique',encryptPassphrase:process.env.VAULT_KEY,type:'full'})
+}
+// Vercel utilise son propre cron. Sur un poste persistant, la copie distante
+// nécessite un espace Blob privé dédié, configuré par l’administrateur.
+if(!cloud && production && DB_PATH!==':memory:' && process.env.BLOB_READ_WRITE_TOKEN &&
+    /^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY||'')){
+  const run=dailyBackups(()=>auth.initializedAgencies().map(row=>row.agencyId),uploadBackup)
+  const tick=async()=>{
+    try{
+      const failures=await run()
+      if(failures?.length)console.warn('Sauvegardes à réessayer pour les agences',failures)
+    }catch{console.warn('Sauvegarde distante différée')}
+    if(!closed)backupTimer=setTimeout(tick,300000).unref()
+  }
+  backupTimer=setTimeout(tick,10000).unref()
+}
 async function respond(req,res){
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','same-origin')
   res.setHeader('X-Frame-Options','DENY')
   res.setHeader('Permissions-Policy','camera=(self), geolocation=(self), microphone=()')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   const origin=req.headers.origin
   if(origin && isAllowedOrigin(origin, req)){
     res.setHeader('Access-Control-Allow-Origin', origin)
@@ -751,7 +959,8 @@ async function respond(req,res){
   }
   if(!pathname.startsWith('/api/'))return serveFile(res,pathname)
   res.setHeader('Content-Type','application/json; charset=utf-8')
-  const json=data=>res.end(JSON.stringify(data))
+  let redactImages
+  const json=data=>res.end(JSON.stringify(data,redactImages))
   const [, ,kind,id,...rest]=pathname.split('/')
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
@@ -766,20 +975,18 @@ async function respond(req,res){
     check(process.env.VAULT_KEY&&/^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY),'Clé de chiffrement des sauvegardes invalide.',503)
     check(process.env.BLOB_READ_WRITE_TOKEN,'Stockage cloud Vercel Blob non configuré.',503)
     const backups=[]
-    for(const [agencyId,agencyStore] of agencies){
-      const backupSvc=createBackupService(agencyStore.db,{
-        agencyName:agencyStore.get('agency',1)?.name||'Agence',
-        agencyId,
-        kinds:agencyStore.kinds
-      })
-      const saved=await backupSvc.createBackup({
-        actor:'Sauvegarde automatique',
-        encryptPassphrase:process.env.VAULT_KEY,
-        type:'full'
-      })
-      backups.push({agencyId,key:saved.key,exportedAt:saved.exportedAt})
+    // Une invocation serverless ne charge initialement que l’agence principale.
+    const failures=[]
+    for(const {agencyId} of auth.initializedAgencies()){
+      try {
+        const saved=await uploadBackup(agencyId)
+        backups.push({agencyId,key:saved.key,exportedAt:saved.exportedAt})
+      } catch {
+        failures.push(agencyId)
+      }
     }
-    return json({ok:true,created:backups.length,backups})
+    if(failures.length)res.statusCode=503
+    return json({ok:!failures.length,created:backups.length,backups,failures})
   }
   if(kind==='webhook'&&pathname==='/api/webhook/paystack'){
     check(method==='POST','Méthode non autorisée.',405)
@@ -825,7 +1032,14 @@ async function respond(req,res){
   }
   if(kind==='auth'||kind==='admin'){
     const data=method==='GET'?undefined:await body(req,kind)
-    const result=await auth.handle(req,res,pathname,data)
+    const result=await auth.handle(req,res,pathname,data,agencyId=>{
+      // Lecture limitée aux coordonnées commerciales de l’agence validée.
+      const store=storeFor({agencyId})
+      const {legal,location}=store.getEnterpriseConfig()
+      const profile=store.get('agency',1)
+      return {agencyId,name:legal.companyName||profile.name,address:location.address||profile.address,
+        phone:location.phone||profile.phone,email:location.email||profile.email,rccm:legal.rccm,ncc:legal.ncc}
+    })
     if(method!=='GET')broadcast()
     return json(result)
   }
@@ -851,7 +1065,8 @@ async function respond(req,res){
     check(typeof data.responsable==='string'&&data.responsable.trim().length>=2&&data.responsable.trim().length<=150,'Nom du responsable requis.',422)
     check(typeof data.email==='string'&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email.trim()),'Courriel professionnel invalide.',422)
     check(typeof data.telephone==='string'&&data.telephone.trim().length>=6&&data.telephone.trim().length<=40,'Téléphone requis.',422)
-    check(['essentiel','pro','entreprise'].includes(data.plan),'Formule invalide.',422)
+    check(['annuel','entreprise'].includes(data.plan),'Formule invalide.',422)
+    check(['virement','cheque'].includes(data.paymentMethod),'Choisissez un virement bancaire ou un chèque.',422)
     check(data.cgu===true&&data.confidentialite===true,'Acceptez les CGU et la politique de confidentialité.',422)
     const store1=storeFor({agencyId:1})
     store1.db.exec('CREATE TABLE IF NOT EXISTS public_leads(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL, at TEXT DEFAULT CURRENT_TIMESTAMP)')
@@ -867,6 +1082,7 @@ async function respond(req,res){
     const code=decodeURIComponent(rest[0])
     const sess=scannerSessions.resolveSession(code)
     check(sess,'Session d’appairage introuvable ou expirée. Générez un nouveau QR Code sur le poste principal.',404)
+    check(auth.canScan(sess.userId),'Scanner désactivé pour ce compte.',403)
     const pairStore=storeFor({agencyId:sess.agencyId})
     const cfg=pairStore.getScannerConfig()
     check(cfg.enabled && cfg.allowMobileTerminal,'Le terminal smartphone est désactivé dans la configuration de l’agence.',403)
@@ -881,19 +1097,12 @@ async function respond(req,res){
     if(method==='POST' && rest.length===2 && rest[1]==='upload'){
       check(sess.status==='waiting','Ce QR Code a déjà été utilisé. Générez une nouvelle session sur le poste principal.',409)
       const data=await body(req,'scanner')
-      const imageDataUrl=typeof data.imageDataUrl==='string'?data.imageDataUrl:''
-      if(imageDataUrl){
-        check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl),'Format d’image non supporté (JPEG, PNG ou WebP requis).',422)
-        const approxKb=Math.round((imageDataUrl.length*3/4)/1024)
-        check(approxKb<=cfg.maxPhotoKb,`Image trop volumineuse (${approxKb} Ko > limite ${cfg.maxPhotoKb} Ko).`,413)
-      }
-      const category=['id_card','photo','document'].includes(data.category)?data.category:sess.category
-      const rawText=typeof data.rawText==='string'?data.rawText.slice(0,4000):''
-      const mrzText=typeof data.mrzText==='string'?data.mrzText.slice(0,1000):''
+      const category=sess.category
+      check(!data.category || data.category===category,'Catégorie incompatible avec cette session.',422)
       const label=typeof data.label==='string'?data.label.trim().slice(0,200):''
-      const extracted=category==='id_card'||mrzText||rawText
-        ? await extractIdentity({imageDataUrl,rawText,mrzText,config:cfg})
-        : {fields:{},source:'capture-mobile',confidence:1,warnings:[]}
+      const {imageDataUrl,backImageDataUrl,extracted}=await readScan(data,category,cfg)
+      check(auth.canScan(sess.userId),'Scanner désactivé pour ce compte.',403)
+      check(sess.status==='waiting','Session déjà utilisée.',409)
       const storedScan=pairStore.addScan({
         actor:`${sess.actor} (Mobile)`,
         category,
@@ -901,13 +1110,14 @@ async function respond(req,res){
         source:extracted.source,
         confidence:extracted.confidence,
         extracted:extracted.fields,
-        image:cfg.keepOriginalImage?imageDataUrl:''
+        image:cfg.keepOriginalImage?imageDataUrl:'', backImage:cfg.keepOriginalImage?backImageDataUrl:''
       })
       scannerSessions.completeSession(sess.token,{
         scanId:storedScan.id,
         category,
         label:storedScan.label,
         imageDataUrl:cfg.keepOriginalImage?imageDataUrl:'',
+        backImageDataUrl:cfg.keepOriginalImage?backImageDataUrl:'',
         extracted
       })
       broadcast(sess.agencyId,{kind:'scanner',method:'UPLOAD',scanId:storedScan.id})
@@ -919,6 +1129,10 @@ async function respond(req,res){
   check(user,'Authentification requise.',401)
   check(!req.headers['x-user-id'] || req.headers['x-user-id']===String(user.id),'Compte de session modifié.',401)
 
+  if (!can('scanner','read',user)) {
+    // Les instantanés historiques peuvent également contenir des images.
+    redactImages=(key,value)=>['idFrontImage','idBackImage','attachments'].includes(key) ? undefined : value
+  }
   if(kind==='workstations'){
     if(id==='register' && method==='POST' && !rest.length){
       const data=await body(req,'agency')
@@ -944,6 +1158,7 @@ async function respond(req,res){
   const store=storeFor(user)
 
   if(kind==='scanner'){
+    check(can('scanner','read',user),'Scanner désactivé pour ce compte.',403)
     if(id==='config' && !rest.length){
       if(method==='GET') return json(publicScannerConfig(store.getScannerConfig()))
       if(method==='PUT'){
@@ -960,17 +1175,10 @@ async function respond(req,res){
       check(cfg.enabled,'Le module scanner/OCR est désactivé dans la configuration.',403)
       const data=await body(req,'scanner')
       const category=['id_card','photo','document'].includes(data.category)?data.category:'id_card'
-      const canScan=can('contacts','write',user) || (category!=='id_card' && can('inspections','write',user))
+      const canScan=can('contacts','write',user) || (category!=='id_card' && (can('inspections','write',user)||can('properties','write',user)))
       check(canScan,'Droits insuffisants.',403)
-      const imageDataUrl=typeof data.imageDataUrl==='string'?data.imageDataUrl:''
-      if(imageDataUrl){
-        check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl),'Format d’image non supporté.',422)
-        const approxKb=Math.round((imageDataUrl.length*3/4)/1024)
-        check(approxKb<=cfg.maxPhotoKb,`Image trop volumineuse (${approxKb} Ko > limite ${cfg.maxPhotoKb} Ko).`,413)
-      }
-      const rawText=typeof data.rawText==='string'?data.rawText.slice(0,4000):''
-      const mrzText=typeof data.mrzText==='string'?data.mrzText.slice(0,1000):''
-      const extracted=await extractIdentity({imageDataUrl,rawText,mrzText,config:cfg})
+      const {imageDataUrl,backImageDataUrl,extracted}=await readScan(data,category,cfg)
+      check(auth.session(req)?.id===user.id,'Session expirée.',401)
       let scanId=null
       if(data.saveScan!==false){
         const saved=store.addScan({
@@ -980,7 +1188,7 @@ async function respond(req,res){
           source:extracted.source,
           confidence:extracted.confidence,
           extracted:extracted.fields,
-          image:cfg.keepOriginalImage?imageDataUrl:''
+          image:cfg.keepOriginalImage?imageDataUrl:'', backImage:cfg.keepOriginalImage?backImageDataUrl:''
         })
         scanId=saved.id
       }
@@ -992,8 +1200,9 @@ async function respond(req,res){
         check(cfg.enabled && cfg.allowMobileTerminal,'Le terminal mobile est désactivé dans la configuration.',403)
         const data=await body(req,'scanner')
         const category=['id_card','photo','document'].includes(data.category)?data.category:'id_card'
-        const canScan=can('contacts','write',user) || (category!=='id_card' && can('inspections','write',user))
+        const canScan=can('contacts','write',user) || (category!=='id_card' && (can('inspections','write',user)||can('properties','write',user)))
         check(canScan,'Droits insuffisants.',403)
+        check(auth.session(req)?.id===user.id,'Session expirée.',401)
         const sess=scannerSessions.createSession({
           agencyId:user.agencyId,
           userId:user.id,
@@ -1020,6 +1229,12 @@ async function respond(req,res){
       check(false,'Action session introuvable.',404)
     }
     if(id==='scans'){
+      if(method==='GET' && rest.length===1){
+        check(can('contacts','read',user),'Droits insuffisants.',403)
+        const images=store.scanImages(rest[0])
+        check(images,'Scan introuvable.',404)
+        return json(images)
+      }
       if(method==='GET' && !rest.length){
         check(can('contacts','read',user),'Droits insuffisants.',403)
         return json({scans:store.listScans()})
@@ -1038,10 +1253,11 @@ async function respond(req,res){
       if(method==='GET') return json(publicEnterpriseConfig(store.getEnterpriseConfig()))
       if(method==='PUT'){
         check(can('agency','write',user),'Configuration entreprise réservée aux responsables.',403)
-        const data=await body(req,'agency')
+        const data=await body(req,'enterprise')
         check(auth.session(req)?.id===user.id,'Session expirée.',401)
-        const updated=store.setEnterpriseConfig(data)
-        return json(publicEnterpriseConfig(updated))
+        const updated=store.setEnterpriseConfig(data,user.login)
+        broadcast(user.agencyId,{kind:'enterprise',method:'PUT'})
+        return json({...publicEnterpriseConfig(updated),agencyProfile:store.get('agency',1)})
       }
       check(false,'Méthode non autorisée.',405)
     }
@@ -1095,7 +1311,7 @@ async function respond(req,res){
     const arch=url.searchParams.get('arch')||''
     const cfg=store.getUpdaterConfig()
     try{
-      const rel=await checkGithubUpdates(cfg)
+      const rel=await checkGithubUpdates(cfg,globalThis.fetch,os)
       const pkg=resolvePackageForPlatform(rel,{os,arch})
       if(id==='resolve'){
         return json({
@@ -1116,12 +1332,13 @@ async function respond(req,res){
       if(process.env.GITHUB_TOKEN) headers.Authorization=`Bearer ${process.env.GITHUB_TOKEN}`
       const upstream=await fetch(pkg.downloadUrl,{headers,redirect:'follow'})
       check(upstream.ok,`Téléchargement temporairement indisponible (${upstream.status}).`,502)
+      const buf=Buffer.from(await upstream.arrayBuffer())
+      check(verifyPackageBytes(buf,pkg),'Paquet absent, incomplet ou empreinte SHA-256 invalide.',502)
       const safeName=String(pkg.fileName||'LogisProAfrica_Installer').replace(/[^\w.-]/g,'_')
       res.setHeader('Content-Type','application/octet-stream')
       res.setHeader('Content-Disposition',`attachment; filename="${safeName}"`)
       res.setHeader('Cache-Control','private, no-store')
       if(pkg.size>0) res.setHeader('Content-Length',String(pkg.size))
-      const buf=Buffer.from(await upstream.arrayBuffer())
       return res.end(buf)
     }catch(err){
       if(err.status) throw err
@@ -1134,9 +1351,9 @@ async function respond(req,res){
       if(method==='GET'){
         const cfg=store.getUpdaterConfig()
         if(user.role!=='superadmin'){
-          return json({enabled:cfg.enabled,channel:cfg.channel,autoCheck:cfg.autoCheck,notifyUsers:cfg.notifyUsers,currentVersion:getCurrentAppVersion()})
+          return json({enabled:cfg.enabled,channel:cfg.channel,autoCheck:cfg.autoCheck,checkIntervalHours:cfg.checkIntervalHours,notifyUsers:cfg.notifyUsers,currentVersion:getCurrentAppVersion()})
         }
-        return json({...cfg,currentVersion:getCurrentAppVersion()})
+        return json({...cfg,desktopInstall:Boolean(desktopInstall),currentVersion:getCurrentAppVersion()})
       }
       if(method==='PUT'){
         check(user.role==='superadmin','Configuration des mises à jour réservée au Super Admin.',403)
@@ -1149,13 +1366,24 @@ async function respond(req,res){
     if(id==='check' && method==='GET' && !rest.length){
       const cfg=store.getUpdaterConfig()
       try{
-        const result=await checkGithubUpdates(cfg)
+        const result=await checkGithubUpdates(cfg,globalThis.fetch,url.searchParams.get('os')||'')
         if(result.updateAvailable && cfg.notifyUsers){
           broadcast(user.agencyId,{kind:'updates',method:'AVAILABLE',latestVersion:result.latestVersion})
         }
         return json(user.role==='superadmin'?result:sanitizeUpdateForClient(result))
       }catch(e){
         return json({ok:false,currentVersion:getCurrentAppVersion(),updateAvailable:false,error:'Vérification des mises à jour indisponible.'})
+      }
+    }
+    if(id==='install' && method==='POST' && !rest.length){
+      check(!cloud && desktopInstall && user.role==='superadmin','Installation locale réservée au super administrateur.',403)
+      check(req.socket.remoteAddress==='127.0.0.1' && origin==='http://127.0.0.1:'+req.socket.localPort,'Poste local requis.',403)
+      const data=await body(req,'agency')
+      try {
+        await desktopInstall(data.version,()=>auth.session(req)?.id===user.id)
+        return json({ok:true})
+      } catch {
+        check(false,'Installation non lancée. Vérifiez la version, la signature et la sauvegarde locale.',502)
       }
     }
     if(id==='download' && method==='POST' && !rest.length){
@@ -1215,7 +1443,8 @@ async function respond(req,res){
       const postData = await body(req, kind)
       check(auth.session(req)?.id===user.id,'Session expirée.',401)
       const mode = postData.mode === 'replace' ? 'replace' : 'dry-run'
-      if(mode==='replace') check(can('backup','write',user),'Droits insuffisants.',403)
+      // Une restauration remplace toutes les écritures, même celles qui sont restreintes.
+      if(mode==='replace') check(can('backup','write',user) && !user.restrictions.length,'Restauration interdite pour ce compte.',403)
       const result = postData.key && !postData.snapshot
         ? await backupSvc.restoreBackup(postData.key, { mode, passphrase: postData.passphrase, actor: user.login })
         : backupSvc.restoreSnapshot(postData.snapshot, { mode, passphrase: postData.passphrase, actor: user.login })
@@ -1263,6 +1492,8 @@ async function respond(req,res){
     return json(result)
   }
   if(kind==='rgpd'){
+    if(id==='export' || rest.includes('export')) check(!user.restrictions.includes('exports'),'Export interdit pour ce compte.',403)
+    if(id==='anonymize' || rest.includes('anonymize')) check(can('contacts','del',user),'Anonymisation interdite pour ce compte.',403)
     check(can('rgpd','read',user),'Espace RGPD réservé aux responsables.',403)
     if(method!=='GET') check(can('rgpd','write',user),'Droits insuffisants.',403)
     const data=method==='GET'?undefined:await body(req,kind)
@@ -1284,31 +1515,49 @@ async function respond(req,res){
   }
   if (method === 'GET' && pathname === '/api/state') {
     const records=store.state()
+    // Transmettre les modèles du seul espace connecté, y compris pour l’impression hors ligne.
+    const {documentTemplates,branding}=store.getEnterpriseConfig()
+    records.documentSettings={agencyId:user.agencyId,documentTemplates,branding}
     if(can('conformite','read',user))records.conformite=store.conformite('GET',undefined,undefined,user).rows
     if(!can('reconciliations','read',user))for(const k of Object.keys(financeSchema))delete records[k]
     if (new URL(req.url,'http://localhost').searchParams.get('photos')==='0') {
+      for(const property of records.properties)if(property.attachments){
+        property.attachmentCount=property.attachments.length
+        delete property.attachments
+      }
       for(const report of records.inspections) for(const item of report.items){
         if(item.photo){delete item.photo;item.hasPhoto=true}
       }
     }
     return json(records)
   }
+  if(pathname==='/api/payments/fifo' && method==='POST'){
+    check(can('payments','write',user),'Droits insuffisants.',403)
+    const data=await body(req,kind)
+    check(auth.session(req)?.id===user.id,'Session expirée.',401)
+    const result=store.arrears(data,req.headers['idempotency-key'],user)
+    if(!result.replay){
+      res.statusCode=201
+      broadcast(user.agencyId,{kind,method})
+    }
+    return json({payments:result.rows})
+  }
   check(store.kinds.includes(kind) && !rest.length, 'Ressource introuvable.',404)
-  if (method === 'GET') return json(id ? store.get(kind,id) : store.list(kind))
+  if (method === 'GET') {
+    check(can(kind,'read',user),'Droits insuffisants.',403)
+    return json(id ? store.get(kind,id) : store.list(kind))
+  }
   check(id ? ['PUT','DELETE','PATCH'].includes(method) : method === 'POST', 'Méthode non autorisée.',405)
   if(method==='DELETE') check(can(kind,'del',user),'Droits insuffisants.',403)
   else check(can(kind,'write',user),'Droits insuffisants.',403)
   const data=method==='DELETE'?null:await body(req,kind)
   check(auth.session(req)?.id===user.id,'Session expirée.',401)
-  if(data&&['payments','deposits','settlements','returns','expenses'].includes(kind))data.agent=user.name
-  if(kind==='payments'&&data?.method==='Paystack'){
-    check(['superadmin','manager','comptable'].includes(user.role),'Vérification Paystack réservée aux responsables et comptables.',403)
-    const secret=process.env['PAYSTACK_SECRET_KEY_'+user.agencyId]||(user.agencyId===1?process.env.PAYSTACK_SECRET_KEY:'')
-    const proof=await verifyPaystack({reference:data.reference,amount:Number(data.amount)},{secret})
-    check(proof.paidAt.slice(0,10)===data.date,'La date diffère de celle de Paystack.')
-    check(auth.session(req)?.id===user.id,'Session expirée.',401)
-    data.proof=proof
+  if(data && kind==='properties' && !can('scanner','read',user))
+    check(!Object.hasOwn(data,'attachments'),'Modification des pièces interdite.',403)
+  if(data && kind==='contacts' && !can('scanner','read',user)) {
+    check(!Object.hasOwn(data,'idFrontImage') && !Object.hasOwn(data,'idBackImage'),'Modification des pièces interdite.',403)
   }
+  if(data&&['payments','deposits','settlements','returns','expenses'].includes(kind))data.agent=user.name
   const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
@@ -1316,7 +1565,13 @@ async function respond(req,res){
   }
   json(result.row)
 }
-return {respond,close(){for(const store of agencies.values())store.close();auth.close()}}
+return {respond,close(){
+  closed=true
+  clearInterval(heartbeat)
+  clearTimeout(backupTimer)
+  for(const store of agencies.values())store.close()
+  auth.close()
+}}
 } catch (err) {
   for (const store of agencies.values()) { try { store.close() } catch {} }
   try { auth.close() } catch {}

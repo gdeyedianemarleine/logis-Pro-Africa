@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
 
 export const expenseSchema = Object.freeze({
@@ -20,15 +21,7 @@ export const EXPENSE_IMPUTERS = Object.freeze([
   'Locataire'
 ])
 
-export const EXPENSE_METHODS = Object.freeze([
-  'Espèces',
-  'Wave',
-  'Orange Money',
-  'MTN Money',
-  'Moov Money',
-  'Virement',
-  'Chèque'
-])
+export const EXPENSE_METHODS = PAYMENT_METHODS
 
 const CHANNELS = Object.freeze([
   'Espèces',

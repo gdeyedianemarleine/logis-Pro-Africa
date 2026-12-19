@@ -143,7 +143,7 @@
       next.disabled=view.index===total-1
       pages.querySelector('b').textContent=(view.index+1)+' / '+total
       pages.querySelector('span').textContent=count?(start+1)+' – '+Math.min(start+pageSize,count)+' sur '+count:'0 résultat'
-      download.disabled=!count
+      download.disabled=!canExport()||!count
       download.title='Exporter les '+count+' opérations filtrées'
     }
     form.onsubmit=e=>e.preventDefault()
@@ -156,7 +156,7 @@
       const button=e.target.closest('button[data-index]')
       if(button) openCurrent(filtered[Number(button.dataset.index)])
     }
-    download.onclick=()=>exportRows(filtered)
+    download.onclick=()=>canExport()&&exportRows(filtered)
     function shift(n) {view.index+=n;draw();section.scrollIntoView({block:'start'})}
     prev.onclick=()=>shift(-1)
     next.onclick=()=>shift(1)

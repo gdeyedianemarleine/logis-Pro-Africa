@@ -205,7 +205,7 @@
         errBox.textContent = 'La date de fin doit être postérieure à la date de début.'
         return
       }
-      const isResidential = ['Appartement', 'Villa', 'Studio', 'Maison'].includes(property.type)
+      const isResidential = ['Appartement', 'Villa', 'Studio', 'Chambre salon', 'Chambre', 'Maison'].includes(property.type)
       if (isResidential && (depositVal > 2 * rentVal || advanceVal > 2 * rentVal)) {
         errBox.hidden = false
         errBox.textContent = `Pour les biens résidentiels, le dépôt et l’avance sont limités chacun à 2 mois de loyer (max ${money(2 * rentVal)}).`
@@ -264,7 +264,7 @@
         return `Bonjour ${tenant.name},\n\nSauf erreur ou omission de notre part, nous n’avons pas encore reçu l’intégralité de votre loyer pour le bien « ${property.name} » (${property.address}, ${property.city}).\n\nDétail des échéances concernées :\n${detail}\n\nTotal à régulariser : ${money(totalToClaim)}.\n\nMerci de procéder au règlement dans les meilleurs délais auprès de ${agency.name} (${agency.phone}) et de nous transmettre votre référence de paiement.\n\nCordialement,\n${agency.name}`
       }
       if (tone === 'Relance ferme') {
-        return `Objet : Relance pour loyer(s) impayé(s) — ${property.name}\n\nMadame, Monsieur ${tenant.name},\n\nMalgré nos précédents rappels, votre compte locatif présente à ce jour un solde débiteur de ${money(totalToClaim)} au titre du bail n° ${lease.id} (${property.name}, ${property.address}) :\n${detail}\n\nNous vous prions de bien vouloir régulariser cette somme sous huitaine (8 jours) à compter de la réception de la présente, par Wave, Orange Money, MTN Money, Moov Money, virement ou espèces au guichet de ${agency.name}.\n\nÀ défaut, nous serons contraints d’engager les procédures prévues par la loi et votre contrat de bail.\n\n${agency.name} · ${agency.phone}`
+        return `Objet : Relance pour loyer(s) impayé(s) — ${property.name}\n\nMadame, Monsieur ${tenant.name},\n\nMalgré nos précédents rappels, votre compte locatif présente à ce jour un solde débiteur de ${money(totalToClaim)} au titre du bail n° ${lease.id} (${property.name}, ${property.address}) :\n${detail}\n\nNous vous prions de bien vouloir régulariser cette somme sous huitaine (8 jours) à compter de la réception de la présente, par chèque, virement ou espèces au guichet de ${agency.name}.\n\nÀ défaut, nous serons contraints d’engager les procédures prévues par la loi et votre contrat de bail.\n\n${agency.name} · ${agency.phone}`
       }
       const legalBasis = property.type === 'Commerce'
         ? `conformément aux dispositions de l’article 133 de l’Acte Uniforme OHADA portant sur le Droit Commercial Général (AUDCG), nous vous mettons formellement en demeure de régler l’intégralité des loyers impayés dans un délai impératif d’UN (1) MOIS à compter de la présente notification, faute de quoi le bailleur (${owner?.name || 'le mandant'}) saisira la juridiction compétente aux fins de résiliation du bail et d’expulsion.`
@@ -422,7 +422,7 @@
 
               const actionHtml = pList.length && balance === 0
                 ? `<button type="button" class="adv-cell-btn" data-receipt="${pList[pList.length - 1].id}">Reçu ${esc(pList[pList.length - 1].receipt)}</button>`
-                : balance > 0 && canWrite() && ym <= curYm
+                : balance > 0 && canWrite('payments') && ym <= curYm
                   ? `<button type="button" class="adv-cell-btn" data-collect="${ym}">Encaisser (${money(balance)})</button>`
                   : pList.length
                     ? `<button type="button" class="adv-cell-btn" data-receipt="${pList[pList.length - 1].id}">Voir reçu</button>`
@@ -468,7 +468,7 @@
         </section>
 
         <div class="adv-quick-actions">
-          ${canWrite() ? `<button type="button" class="btn primary" id="adv-qa-collect">${icon('wallet', 16)} Encaisser</button>` : ''}
+          ${canWrite('payments') ? `<button type="button" class="btn primary" id="adv-qa-collect">${icon('wallet', 16)} Encaisser</button>` : ''}
           <button type="button" class="btn" id="adv-qa-remind">${icon('clock', 16)} Relancer</button>
           ${canWrite() ? `<button type="button" class="btn" id="adv-qa-renew">${icon('refresh', 16)} Renouveler</button>` : ''}
           <button type="button" class="btn" id="adv-qa-notice">${icon('file', 16)} Avis d’échéance</button>
@@ -512,7 +512,7 @@
       const lObj = bundle.lease || lease || { rent: p.amount }
       const bal = typeof bundle.balance === 'number' ? bundle.balance : Math.max(0, lObj.rent - paidForMonth(p.leaseId, p.month))
       const prior = Math.max(0, lObj.rent - p.amount - bal)
-      const title = bal > 0 ? 'Reçu de paiement partiel' : 'Quittance de loyer'
+      const doc = window.agencyDocument(bal > 0 ? 'partial' : 'receipt')
       const fld = (label, val) => `<div><span>${esc(label)}</span><strong>${esc(val)}</strong></div>`
 
       return `<article class="lr-paper adv-batch-receipt">
@@ -520,14 +520,17 @@
           <div><strong>${esc(agency?.name || '')}</strong><small>${esc(agency?.address || '')}<br>${esc([agency?.phone, agency?.email].filter(Boolean).join(' · '))}${agency?.license ? '<br>Agrément ' + esc(agency.license) : ''}</small></div>
           <div>N° ${esc(p.receipt)}<small>${fmtDate(p.date)}</small></div>
         </header>
-        <h2>${title}</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
+        ${doc.header}<h2 style="color:${doc.color}">${esc(doc.title)}</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
         <section>${fld('Locataire', tenant?.name || '—')}${fld('Propriétaire', owner?.name || '—')}
         ${fld('Bien loué', property?.name || '—')}${fld('Adresse', [property?.address, property?.city].filter(Boolean).join(', ') || '—')}</section>
         <div class="lr-total">${fld('Montant reçu', money(p.amount))}
         ${letters(p.amount)}${p.amount % 1e6 === 0 ? ' de' : ''} franc${p.amount === 1 ? '' : 's'} CFA</div>
         <section>${fld('Mode de règlement', p.method)}${fld('Référence', p.reference || '—')}
+          ${fld('Caution prévue au bail', money(lObj.deposit || 0))}${fld('Avance prévue au bail', money(lObj.advance || 0))}
           ${fld('Loyer mensuel', money(lObj.rent))}${fld('Versements antérieurs', money(prior))}
           ${fld('Total versé pour le mois', money(prior + p.amount))}${fld('Solde restant', money(bal))}</section>
+        ${bal > 0 ? '<p>Versement partiel · Ne vaut pas quittance.</p>' : ''}
+        ${doc.footer}
         <footer>${fld('Agent collecteur', p.agent || '—')}<span>Signature et cachet de l’agence</span></footer>
       </article>`
     }).join('')
@@ -617,7 +620,7 @@
       <div class="adv-analytics">
         <div class="adv-toolbar">
           <small>Exercice cumulé ${esc(year)} (du 01/01/${esc(year)} au ${fmtDate(now)}) · ${rows.length} bien(s) · Taux d’occupation : <b>${globalOccupancy} %</b></small>
-          <button type="button" class="btn" id="adv-port-csv">${icon('download', 16)} Exporter CSV</button>
+          <button type="button" class="btn" id="adv-port-csv" ${canExport()?'':'disabled'}>${icon('download', 16)} Exporter CSV</button>
         </div>
         <div class="adv-kpi-grid">
           <div class="adv-kpi-card"><span>Loyers mensuels cumulés</span><strong>${money(totals.monthlyRent)}</strong><small>${totals.occupied} bien(s) loué(s) sur ${rows.length}</small></div>
@@ -674,6 +677,7 @@
     }
 
     host.querySelector('#adv-port-csv').onclick = () => {
+      if (!canExport()) return
       const header = ['Bien', 'Type', 'Ville', 'Propriétaire', 'Occupation', 'Loyer mensuel (FCFA)', `Encaissé YTD ${year}`, `Dépenses YTD ${year}`, 'Revenu net (FCFA)', 'Taux de recouvrement (%)']
       const csvRows = [header.map(csvCell).join(';')]
       for (const r of rows) {

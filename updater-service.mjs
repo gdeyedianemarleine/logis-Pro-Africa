@@ -6,6 +6,7 @@
 
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
@@ -123,7 +124,7 @@ export function normalizeGithubRelease(release, currentVersion, shaMap = {}) {
       name: a.name,
       size: Number(a.size) || 0,
       downloadUrl: a.browser_download_url,
-      sha256: shaMap[a.name] || null
+      sha256: shaMap[a.name] || (/^sha256:[a-f0-9]{64}$/i.test(a.digest) ? a.digest.slice(7) : null)
     }
   }
 
@@ -140,7 +141,7 @@ export function normalizeGithubRelease(release, currentVersion, shaMap = {}) {
       windowsPortable: pickAsset(n => /Portable\.zip$/i.test(n)),
       windowsExe: pickAsset(n => /^LogisProAfrica\.exe$/i.test(n)),
       windowsLauncher: pickAsset(n => /^LogisProAfrica\.cmd$/i.test(n)),
-      androidApk: pickAsset(n => /\.apk$/i.test(n)),
+      androidApk: pickAsset(n => /-signed\.apk$/i.test(n)) || pickAsset(n => /\.apk$/i.test(n) && !/(?:debug|unsigned)\.apk$/i.test(n)),
       androidAab: pickAsset(n => /\.aab$/i.test(n)),
       checksums: pickAsset(n => /SHA256SUMS\.txt$/i.test(n)),
       manifest: pickAsset(n => /update-manifest\.json$/i.test(n))
@@ -157,7 +158,7 @@ export function resolvePackageForPlatform(release, { os = '', arch = '' } = {}) 
   const assets = release?.assets || {}
   let selected = null
   let installerType = 'pwa'
-  if (osNorm.includes('win')) {
+  if (/^(windows|win32|win64|win$)/.test(osNorm)) {
     selected = assets.windowsSetup || assets.windowsExe || assets.windowsPortable || null
     installerType = 'windows-exe'
   } else if (osNorm.includes('android')) {
@@ -212,7 +213,7 @@ export function sanitizeUpdateForClient(result) {
 /**
  * Interroge GitHub Releases pour vérifier les nouvelles versions disponibles.
  */
-export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch) {
+export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch, os = '') {
   const cfg = sanitizeUpdaterConfig({}, config)
   const currentVersion = getCurrentAppVersion()
   if (!cfg.enabled) {
@@ -233,28 +234,28 @@ export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch) {
     'User-Agent': `LogisProAfrica/${currentVersion}`
   }
 
-  const endpoint = cfg.channel === 'beta'
-    ? `https://api.github.com/repos/${encodeURIComponent(cfg.githubOwner)}/${encodeURIComponent(cfg.githubRepo)}/releases?per_page=10`
-    : `https://api.github.com/repos/${encodeURIComponent(cfg.githubOwner)}/${encodeURIComponent(cfg.githubRepo)}/releases/latest`
-
-  const resp = await fetchImpl(endpoint, { headers, signal: AbortSignal.timeout(12000) })
-  if (resp.status === 404) {
-    return {
-      ok: true,
-      configured: true,
-      currentVersion,
-      updateAvailable: false,
-      checkedAt: new Date().toISOString(),
-      message: 'Aucune release publiée pour le moment sur ce dépôt GitHub.'
-    }
+  const base = `https://api.github.com/repos/${encodeURIComponent(cfg.githubOwner)}/${encodeURIComponent(cfg.githubRepo)}/releases`
+  // A signed build may ship for only one platform. Never pair its tag or
+  // checksum file with the installer from a different release.
+  const platform = /^(?:windows|win32|win64|win|android)$/i.test(os) ? os : ''
+  const listing = Boolean(platform) || cfg.channel === 'beta'
+  let release
+  const timeout = AbortSignal.timeout(12000)
+  for (let page = 1; page <= 5; ++page) {
+    const endpoint = listing ? `${base}?per_page=100&page=${page}` : base + '/latest'
+    const resp = await fetchImpl(endpoint, { headers, signal: timeout })
+    if (resp.status === 404) break
+    if (!resp.ok) throw Error(`GitHub Releases inaccessible (HTTP ${resp.status}).`)
+    const json = await resp.json()
+    const releases = Array.isArray(json) ? json : [json]
+    release = releases.find(candidate => {
+      if (candidate.draft || (cfg.channel !== 'beta' && candidate.prerelease)) return false
+      if (!platform) return true
+      const normalized = normalizeGithubRelease(candidate, currentVersion)
+      return resolvePackageForPlatform(normalized, {os:platform}).available
+    })
+    if (release || !listing || releases.length < 100) break
   }
-  if (!resp.ok) {
-    throw Error(`GitHub Releases inaccessible (HTTP ${resp.status}).`)
-  }
-  const json = await resp.json()
-  const release = Array.isArray(json)
-    ? json.find(r => !r.draft && (cfg.channel === 'beta' || !r.prerelease))
-    : json
   if (!release) {
     return { ok: true, configured: true, currentVersion, updateAvailable: false, checkedAt: new Date().toISOString(), message: 'Aucune version publiée.' }
   }
@@ -287,14 +288,25 @@ export async function downloadAndVerifyAsset({ downloadUrl, fileName, expectedSh
   const rawName = String(fileName || 'update.bin').split(/[\\/]/).pop()
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || 'update.bin'
   if (!existsSync(destDir)) mkdirSync(destDir, { recursive: true })
-  const destPath = join(destDir, safeName)
+  if (!/^[a-f0-9]{64}$/i.test(expectedSha256)) throw Error('Empreinte SHA-256 obligatoire.')
+  const dir = await mkdtemp(join(destDir, 'verified-'))
+  const destPath = join(dir, safeName)
+  try {
+    const resp = await fetchImpl(downloadUrl, { signal: AbortSignal.timeout(120000) })
+    if (!resp.ok || !resp.body) throw Error(`Échec du téléchargement (HTTP ${resp.status}).`)
 
-  const resp = await fetchImpl(downloadUrl, { signal: AbortSignal.timeout(120000) })
-  if (!resp.ok || !resp.body) throw Error(`Échec du téléchargement (HTTP ${resp.status}).`)
+    await pipeline(Readable.fromWeb(resp.body), createWriteStream(destPath))
 
-  await pipeline(Readable.fromWeb(resp.body), createWriteStream(destPath))
+    const check = verifyFileSha256(destPath, expectedSha256)
+    if (!check.ok) throw Error(check.error)
+    return { ok: true, path: destPath, sha256: check.actual, verified: true }
+  } catch (err) {
+    await rm(dir, { force: true, recursive: true })
+    throw err
+  }
+}
 
-  const check = verifyFileSha256(destPath, expectedSha256)
-  if (!check.ok) throw Error(check.error)
-  return { ok: true, path: destPath, sha256: check.actual, verified: true }
+export function verifyPackageBytes(bytes, pkg) {
+  if (!/^[a-f0-9]{64}$/i.test(pkg.sha256) || (pkg.size && pkg.size !== bytes.length)) return false
+  return createHash('sha256').update(bytes).digest('hex') === pkg.sha256.toLowerCase()
 }

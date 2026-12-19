@@ -1,32 +1,32 @@
 ;(()=>{
   const standalone=matchMedia('(display-mode: standalone)')
   window.addEventListener('appinstalled',()=>{
-    document.querySelectorAll('[data-install]').forEach(button=>button.remove())
+    document.querySelectorAll('[data-pwa-install]').forEach(button=>button.remove())
     if(document.querySelector('#installGuide'))closeModal()
-    toast('ImmoVia est installé.')
+    toast('LOGIS PRO AFRICA est installé.')
   })
   function guide(){
-    modal('Installer ImmoVia',`<div id="installGuide" class="stack">
+    modal('Installer LOGIS PRO AFRICA',`<div id="installGuide" class="stack">
       ${!isSecureContext?'<p>Ouvrez l’adresse HTTPS de votre agence pour installer l’application.</p>':''}
       <p><b>Android</b><br>Dans Chrome, ouvrez le menu ⋮ puis « Ajouter à l’écran d’accueil » et « Installer ».</p>
       <p><b>iPhone et iPad</b><br>Dans Safari, choisissez « Partager », puis « Sur l’écran d’accueil » et « Ajouter ».</p>
-      <p><b>Ordinateur</b><br>Dans Chrome ou Edge, sélectionnez l’icône d’installation dans la barre d’adresse ou recherchez « Installer ImmoVia » dans le menu du navigateur.</p>
-      <small>Utilisez un appareil de confiance. Une connexion au serveur reste nécessaire après l’installation.</small>
+      <p><b>Ordinateur</b><br>Dans Chrome ou Edge, sélectionnez l’icône d’installation dans la barre d’adresse ou recherchez « Installer LOGIS PRO AFRICA » dans le menu du navigateur.</p>
+      <small>Utilisez un appareil de confiance. Connectez-vous une première fois pour préparer l’accès hors ligne.</small>
     </div>`,465)
   }
   function addButton(target,style){
-    if(!target||target.parentNode.querySelector('[data-install]'))return
+    if(!target||target.parentNode.querySelector('[data-pwa-install]'))return
     const button=document.createElement('button')
     button.type='button'
     button.className=style
-    button.dataset.install=''
-    button.innerHTML=icon('download',17)+' Installer ImmoVia'
+    button.dataset.pwaInstall=''
+    button.innerHTML=icon('download',17)+' Installer LOGIS PRO AFRICA'
     button.onclick=guide
     target.before(button)
   }
   function offer(){
+    if (typeof isAdmin !== 'function' || !isAdmin() || window.Capacitor?.isNativePlatform?.()) return
     if(standalone.matches||navigator.standalone)return
-    addButton(document.querySelector('#login .loginFoot'),'installLink')
     addButton(document.getElementById('signOut'),'btn')
   }
   const observer=new MutationObserver(offer)
@@ -38,12 +38,12 @@
     const pill=document.getElementById('netStatusPill')
     if(pill){
       pill.className='net-pill '+(navigator.onLine?'':'offline')
-      pill.innerHTML='<i></i>'+(navigator.onLine?'En ligne':'Hors-ligne · Cache local')
+      pill.innerHTML='<i></i>'+(navigator.onLine?'En ligne':'Hors connexion')
     }
   }
   window.addEventListener('offline',()=>{
     syncOnlineUi()
-    if(typeof toast==='function') toast('Mode hors-ligne activé. Consultation du cache local et file Outbox disponibles.')
+    if(typeof toast==='function') toast('Vous travaillez hors connexion.')
   })
   window.addEventListener('online',async()=>{
     syncOnlineUi()
@@ -53,7 +53,7 @@
       if(response.ok){
         const {user}=await response.json()
         if(typeof sessionUser!=='undefined'&&sessionUser&&user?.id!==sessionUser.id){location.reload();return}
-        if(typeof toast==='function') toast('Connexion serveur rétablie.')
+        if(typeof toast==='function') toast('Connexion rétablie.')
       }
     }catch{}
   })
