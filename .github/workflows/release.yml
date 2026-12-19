@@ -37,6 +37,17 @@ jobs:
             exit 1
           fi
 
+      - name: Reject an already released version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          TAG="v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists. Choose an unused version for a new draft." >&2
+            exit 1
+          fi
+
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
