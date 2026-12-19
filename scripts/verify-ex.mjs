@@ -17,8 +17,19 @@ const base=join(dir,'base.sqlite'),db=join(dir,'test.sqlite')
 let app,ui
 const server=createServer((req,res)=>app.respond(req,res).catch(err=>res.writeHead(err.status||500).end(JSON.stringify({error:err.message}))))
 const effects=process.env.EX_EFFECTS==='1'?await import('./ex-effects.mjs'):null
-const applying=process.env.EX_APPLY==='1'
+const instant=process.env.EX_INSTANT==='1'
+const automate=instant||process.env.EX_AUTO==='1'
+const applying=automate||process.env.EX_APPLY==='1'
+const existing=new Set([26,27,57,127,312,314,383,388,389,390,395,441])
 const results=[]
+let observed
+async function checkAutomation(group,file,after,before,ctx,result){
+  observed=[]
+  try{
+    await (await import('./check-'+group+'.mjs')).verify(file,after,before,ctx)
+    result.operations=observed
+  }finally{observed=null}
+}
 try{
   app=await application(base)
   server.listen(0,'127.0.0.1')
@@ -33,6 +44,7 @@ try{
       const res=await fetch(url+path,{method,headers:{cookie,...(key?{'Idempotency-Key':key}:{}),'content-type':'application/json'},body:JSON.stringify(data)})
       const body=await res.json()
       if(status?res.status!==status:!res.ok)throw Error(path+' '+res.status+' '+body.error)
+      if(observed&&method!=='GET')observed.push({resource:path.split('/')[0],method,status:res.status})
       return body
     }
   }
@@ -47,6 +59,7 @@ try{
     if(!e.caseType||num<from||num>to||process.argv[3]&&!e.id.match(process.argv[3]))continue
     if(effects&&!['EX013','EX014','EX138','EX179','EX252','EX373'].includes(e.id))continue
     if(applying&&['EX013','EX014','EX138','EX179','EX252','EX373'].includes(e.id))continue
+    if(automate&&existing.has(num))continue
     let input
     const result={id:e.id,caseType:e.caseType,ok:false}
     try{
@@ -59,55 +72,96 @@ try{
       const row=ui?await ui.review(e,{evidence:'PV '+e.id,...input}):await post('caseFiles',{evidence:'PV '+e.id,...input,caseType:e.caseType,originEx:e.id,stage:'review'})
       assert.equal(row.stage,'review')
       await visa(row,post,403)
-      const approved=ui?await ui.approve(row):await visa(row)
-      assert.equal(approved.stage,'approved')
-      assert.notEqual(approved.approvedBy,approved.preparedBy)
-      await visa(row,manager,409)
-      app.close();app=null
-      app=await application(db)
-      const after=await post('state?photos=0')
-      const persisted=after.caseFiles.find(r=>r.id===row.id)
-      assert.equal(persisted.originEx,e.id)
-      assert.equal(persisted.stage,'approved')
-      assert.equal(persisted.revision,2)
-      assert.deepEqual(persisted.details,row.details)
-      assert.deepEqual(persisted.metrics,approved.metrics)
-      if(ui)assert.deepEqual(await ui.read(row),persisted)
-      if(input.verify)await input.verify(persisted,after)
-      if(applying){
-        const path='case-applications/'+row.id
+      if(instant){
         const before=await post('state?photos=0')
-        const {preview}=await post(path,{action:'preview',expectedRevision:2})
-        const unchanged=await post('state?photos=0')
-        for(const key of ['lots','caseFiles','contacts','properties','tickets','payments'])assert.deepEqual(unchanged[key],before[key])
-        const request={action:'apply',expectedRevision:2,confirmation:String(row.id),token:preview.token}
-        await post(path,{...request,confirmation:''},'POST',422)
-        await post(path,{...request,expectedRevision:1},'POST',409)
-        await post(path,{...request,token:'expired'},'POST',409)
-        const applied=ui?await ui.apply(row):await post(path,request)
-        assert.deepEqual(applied.application.result,preview.result)
-        assert.deepEqual(applied.application.changes,preview.changes)
-        assert.equal((await post(path,request)).replay,true)
+        const request={stage:'approved',applyOnApproval:true,expectedRevision:1}
+        const route='caseFiles/'+row.id
+        await post(route,request,'PATCH',403)
+        const key='visa-'+e.id
+        const approved=ui?await ui.approveInstant(row):await manager(route,request,'PATCH',200,key)
+        assert.ok(approved.application?.automation,'Aucune activation')
+        assert.equal(approved.revision,3)
+        if(!ui)assert.deepEqual(await manager(route,request,'PATCH',200,key),approved)
+        await manager(route,request,'PATCH',409)
         app.close();app=null;app=await application(db)
         const latest=await post('state?photos=0')
         const file=latest.caseFiles.find(r=>r.id===row.id)
-        assert.equal(file.revision,3)
-        assert.deepEqual(file.application,applied.application)
+        assert.deepEqual(file.application,approved.application)
         if(ui)assert.deepEqual(await ui.read(file),file)
-        await (await import('./assert-'+group+'.mjs')).verify(file,latest,before)
-        Object.assign(result,{applied:true,outcome:preview.result,changes:preview.changes})
-        const close={action:'close',confirmation:String(row.id),expectedRevision:3,note:'Référence du suivi'}
-        await post(path,{...close,note:''},'POST',422)
-        assert.equal((await post(path,close)).application.closed.note,close.note)
-        assert.ok((await post(path,close)).replay)
+        await checkAutomation(group,file,latest,before,{post,manager,approve,today:ctx.today},result)
+        Object.assign(result,{ok:true,browser:!!ui,instant:true,automation:file.application.automation})
+      }else{
+        const approved=ui?await ui.approve(row):await visa(row)
+        assert.equal(approved.stage,'approved')
+        assert.notEqual(approved.approvedBy,approved.preparedBy)
+        await visa(row,manager,409)
+        app.close();app=null
+        app=await application(db)
+        const after=await post('state?photos=0')
+        const persisted=after.caseFiles.find(r=>r.id===row.id)
+        assert.equal(persisted.originEx,e.id)
+        assert.equal(persisted.stage,'approved')
+        assert.equal(persisted.revision,2)
+        assert.deepEqual(persisted.details,row.details)
+        assert.deepEqual(persisted.metrics,approved.metrics)
+        if(ui)assert.deepEqual(await ui.read(row),persisted)
+        if(input.verify)await input.verify(persisted,after)
+        if(applying){
+          const path='case-applications/'+row.id
+          const before=await post('state?photos=0')
+          const {preview}=await post(path,{action:'preview',expectedRevision:2})
+          const unchanged=await post('state?photos=0')
+          for(const key of ['lots','caseFiles','contacts','properties','tickets','payments'])assert.deepEqual(unchanged[key],before[key])
+          const request={action:'apply',expectedRevision:2,confirmation:String(row.id),token:preview.token}
+          await post(path,{...request,confirmation:''},'POST',422)
+          await post(path,{...request,expectedRevision:1},'POST',409)
+          await post(path,{...request,token:'expired'},'POST',409)
+          const applied=ui?await ui.apply(row):await post(path,request)
+          assert.deepEqual(applied.application.result,preview.result)
+          assert.deepEqual(applied.application.changes,preview.changes)
+          assert.equal((await post(path,request)).replay,true)
+          app.close();app=null;app=await application(db)
+          const latest=await post('state?photos=0')
+          const file=latest.caseFiles.find(r=>r.id===row.id)
+          assert.equal(file.revision,3)
+          assert.deepEqual(file.application,applied.application)
+          if(ui)assert.deepEqual(await ui.read(file),file)
+          await (await import('./assert-'+group+'.mjs')).verify(file,latest,before)
+          if(automate){
+            const a=file.application.automation
+            assert.ok(a?.register&&a.entries.length,'Registre absent')
+            assert.deepEqual(a,preview.automation)
+            await checkAutomation(group,file,latest,before,{post,manager,approve,today:ctx.today},result)
+            result.automation=a
+          }
+          Object.assign(result,{applied:true,outcome:preview.result,changes:preview.changes})
+          const close={action:'close',confirmation:String(row.id),expectedRevision:3,note:'Référence du suivi'}
+          if(automate){
+            const issue={...close,action:'dispute',index:0,note:'Écart de contrôle'}
+            await post(path,{...issue,index:-1},'POST',422)
+            await post(path,{...issue,action:'resolve'},'POST',409)
+            const disputed=await post(path,issue)
+            assert.equal(disputed.application.reviews[0][0].status,'En écart')
+            await post(path,issue,'POST',409)
+            await post(path,{...close,expectedRevision:4},'POST',409)
+            const resolved=await manager(path,{...issue,action:'resolve',expectedRevision:4,note:'Source rapprochée'})
+            assert.equal(resolved.application.reviews[0][1].status,'Résolu')
+            assert.deepEqual(resolved.application.automation,result.automation)
+            close.expectedRevision=5
+            result.resolved=true
+          }
+          await post(path,{...close,note:''},'POST',422)
+          assert.equal((await post(path,close)).application.closed.note,close.note)
+          assert.ok((await post(path,close)).replay)
+        }
+        if(effects){
+          await effects.execute(ctx,persisted,after,async()=>{app.close();app=null;app=await application(db)},ui)
+          await input.after?.()
+          result.executed=true
+        }
+        Object.assign(result,{ok:true,browser:!!ui,metrics:persisted.metrics,revision:applying?3:persisted.revision})
       }
-      if(effects){
-        await effects.execute(ctx,persisted,after,async()=>{app.close();app=null;app=await application(db)},ui)
-        await input.after?.()
-        result.executed=true
-      }
-      Object.assign(result,{ok:true,browser:!!ui,metrics:persisted.metrics,revision:applying?3:persisted.revision})
-    }catch(error){result.error=error.message;process.exitCode=1}
+    }catch(error){result.error=error.message;if(process.env.EX_DEBUG)console.error(error.stack);process.exitCode=1}
     finally{await input?.cleanup?.();app?.close();app=null}
     results.push(result)
     console.log(e.id,e.caseType,result.ok?'OK':result.error)

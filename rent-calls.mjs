@@ -1,3 +1,4 @@
+import {termAmount} from './rent-due.mjs'
 // EX369. Registre interne d’échéances, sans mouvement financier ni émission de reçu.
 import {ownerForTerm} from './owner-transfer.mjs'
 
@@ -72,12 +73,7 @@ export function createRentCalls(db){
             const d=file.details
             const length=d.basis==='30 jours'?30:new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()
             if(!Number.isInteger(d.occupied)||d.occupied<1||d.occupied>length||!Number.isSafeInteger(d.prepaid)||d.prepaid<0)continue
-            // Le visa conserve le loyer proratisé, révisions en cours de mois incluses.
-            // Le solde affiché au visa inclut déjà les paiements. Ne jamais le redéduire.
-            const frozen=String(file.metrics?.['Loyer proratisé']??'').replace(/\s/g,'')
-            const rent=/^\d+FCFA$/.test(frozen)?Number(frozen.slice(0,-4)):Math.round(l.rent*d.occupied/length)
-            if(!Number.isSafeInteger(rent))continue
-            amount=d.waived==='Oui'?0:Math.max(0,rent-d.prepaid)
+            amount=termAmount(l,month,file)
           }
           insert.run(l.id,month,due,today,l.propertyId,l.tenantId,l.rent,amount,mandate?.id??null,file?.id??null)
         }

@@ -1,3 +1,5 @@
+import {rentDue,termBalances} from './rent-due.mjs'
+import {enforceActivities} from './business-automation.mjs'
 import './public/ex-domain.js'
 import {salesSource} from './effects-sales.mjs'
 import {applyCase,applicationHandler,digest} from './case-applications.mjs'
@@ -666,12 +668,13 @@ function receive(r,token,payload,sameTransfer) {
       'Référence déjà enregistrée pour ce mode de paiement. Vérifiez le reçu existant.',409)
   }
   const paid=paidByMonth(r.leaseId,r.month).get(r.month)||0
-  const balance = lease.rent - paid - r.amount
+  const netRent=rentDue({caseFiles:list('caseFiles')},lease,r.month)
+  const balance = netRent - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
   const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
   const mandate = mandates.find(m=>m.ownerId===property.ownerId && (m.scope==='owner_all' || !m.propertyId))
     ?? mandates.find(m=>m.propertyId===property.id && (!m.ownerId||m.ownerId===property.ownerId) && m.scope!=='owner_all') ?? null
-  r.snapshot = {lease,property,mandate,balance,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
+  r.snapshot = {lease,property,mandate,balance,netRent,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
   r.verificationToken=agencyId+'.'+randomBytes(32).toString('hex')
   r.receipt = 'RL-' + r.date.slice(0,4) + '-' + String(seq).padStart(6,'0')
@@ -695,6 +698,7 @@ function arrears(data,key,user) {
   const lease=get('leases',leaseId)
   const today=new Date().toISOString().slice(0,10)
   const paid=paidByMonth(lease.id)
+  const terms={caseFiles:list('caseFiles')}
   const rows=[]
   let remaining=amount
   const cursor=new Date(lease.start.slice(0,7)+'-01T00:00:00Z')
@@ -703,7 +707,7 @@ function arrears(data,key,user) {
     const due=month+'-'+String(lease.dueDay).padStart(2,'0')
     check(lease.start<=today && due<=today && covers(lease,month),'Les arriérés ont changé. Actualisez la ventilation.',409)
     cursor.setUTCMonth(cursor.getUTCMonth()+1)
-    const applied=Math.min(remaining,lease.rent-(paid.get(month)||0))
+    const applied=Math.min(remaining,rentDue(terms,lease,month)-(paid.get(month)||0))
     if(applied<=0)continue
     const plan=allocations[rows.length]
     check(plan?.month===month && plan?.applied===applied,'Solde modifié. Actualisez les arriérés.',409)
@@ -949,6 +953,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       for (const k of kinds) if (schema[k].includes(fk))
         check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
     }
+    if(kind==='expenses')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
     if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
@@ -1023,6 +1028,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
+    enforceActivities(kind,row,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
     if (kind==='payments') {
       receive(row,token,payload,sameTransfer)
     }
@@ -1299,10 +1305,7 @@ function validateWorkflow(kind,r,old,data) {
   })
   const syncRentCalls=createRentCalls(db)
   syncRentCalls()
-  const store = {db, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
-    audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
-    executeCase,
-    applyCase:(id,data,user)=>transaction(()=>applyCase(id,data,user,{
+  const processApplication=(id,data,user)=>applyCase(id,data,user,{
       db,get,list,check,save,agencyId,mutate,writable:kind=>can(kind,'write',user),
       valid:file=>exTypes.get(file.originEx)===file.caseType,
       context:()=>{
@@ -1315,7 +1318,22 @@ function validateWorkflow(kind,r,old,data) {
             return data&&createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex')
           }}
       }
-    })),
+  })
+  const store = {db, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
+    audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
+    executeCase,
+    applyCase:(id,data,user)=>transaction(()=>processApplication(id,data,user)),
+    approveAndApply:(id,data,key,user)=>transaction(()=>{
+      check(data.stage==='approved'&&id,'Visa requis.',422)
+      const saved=writeMutation('caseFiles',id,data,key,user.login,false,user.role,user.id)
+      if(saved.replay)return saved
+      const expectedRevision=saved.row.revision
+      const {preview}=processApplication(id,{expectedRevision,action:'preview'},user)
+      check(preview.automation&&!preview.changes.length,
+        'Une modification de fiche exige un aperçu. Utilisez le visa simple puis confirmez le traitement.',409)
+      processApplication(id,{action:'apply',expectedRevision,confirmation:String(saved.row.id),token:preview.token},user)
+      return {row:get('caseFiles',id)}
+    }),
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
@@ -1693,6 +1711,16 @@ async function respond(req,res,localTerminal=false){
   }
 
   const store=storeFor(user)
+  function checkActivityDomain(id){
+      const file=store.get('caseFiles',id)
+      const activity=globalThis.logisExCatalog.find(e=>e.id===file.originEx&&e.caseType===file.caseType)
+      check(activity,'Activité non identifiée.',409)
+      const service=auth.service(user.agencyId)
+      const domain=globalThis.logisExDomain(activity,caseTools.find(file.caseType).link)
+      const transaction=service==='land'||store.list('caseFiles').some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
+        c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
+      check(!(domain==='land'&&service==='rental'||domain==='rental'&&transaction),'Traitement hors du service activé.',403)
+  }
 
   if(kind==='geo-vault'){
     check(!rest.length&&((method==='GET'&&!id)||method==='POST'),'Méthode non autorisée.',405)
@@ -1738,16 +1766,7 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind)
     const current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId&&can('caseFiles','write',current),'Responsable habilité requis.',403)
-    if(kind==='case-applications'){
-      const file=store.get('caseFiles',id)
-      const activity=globalThis.logisExCatalog.find(e=>e.id===file.originEx&&e.caseType===file.caseType)
-      check(activity,'Activité non identifiée.',409)
-      const service=auth.service(user.agencyId)
-      const domain=globalThis.logisExDomain(activity,caseTools.find(file.caseType).link)
-      const transaction=service==='land'||store.list('caseFiles').some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
-        c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
-      check(!(domain==='land'&&service==='rental'||domain==='rental'&&transaction),'Traitement hors du service activé.',403)
-    }
+    if(kind==='case-applications')checkActivityDomain(id)
     const result=kind==='case-applications'?store.applyCase(id,data,current):store.executeCase(id,data,current)
     if(!result.replay&&!result.preview)broadcast(user.agencyId,{kind:'caseFiles',id,method})
     return json(result)
@@ -2242,7 +2261,10 @@ async function respond(req,res,localTerminal=false){
     if(cloud&&process.env.VAULT_KEY)records.editVersions=Object.fromEntries(guarded.map(resource=>[
       resource,Object.fromEntries(records[resource].map(row=>[row.id,versionOf(resource,row)]))
     ]))
-    if(can('leases','read',user)&&can('payments','read',user))records.rentCalls=store.syncRentCalls()
+    if(can('leases','read',user)&&can('payments','read',user)){
+      records.rentCalls=store.syncRentCalls()
+      records.rentTerms=termBalances(records)
+    }
     // Les agents voient le statut du reçu, sans accès au justificatif bancaire.
     projectCheckReturns(records)
     const heldByGeo=store.geo.blocked()
@@ -2323,7 +2345,14 @@ async function respond(req,res,localTerminal=false){
       'Un autre poste a modifié cette fiche. Conservez votre saisie, puis rouvrez la fiche pour comparer les changements.',409)
     delete data.expectedVersion
   }
-  const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
+  const instant=kind==='caseFiles'&&data?.applyOnApproval===true
+  if(instant){
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId&&can('caseFiles','write',current),'Responsable habilité requis.',403)
+    checkActivityDomain(id)
+  }
+  const result=instant?store.approveAndApply(id,data,req.headers['idempotency-key'],user):
+    store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
     if(method==='POST')res.statusCode=201

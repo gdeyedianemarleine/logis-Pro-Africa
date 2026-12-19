@@ -313,12 +313,13 @@
       const due = month + '-' + String(l.dueDay || 1).padStart(2, '0')
       const d = due < l.start ? l.start : due > l.end ? l.end : due
       const sum = paid(l, month)
-      const balance = Math.max(0, l.rent - sum)
+      const netRent=state.rentTerms?.[l.id+'/'+month]??l.rent
+      const balance = Math.max(0, netRent - sum)
       const status = !balance ? 3 : d < localToday() ? 0 : sum ? 1 : 2
       // La dernière émission peut correspondre à un versement antidaté.
       const latestPayment = payments.reduce((last, p) =>
         !p.rejectedAt && p.leaseId === l.id && p.month === month && (!last || p.id > last.id) ? p : last, null)
-      return { ...related(l), d, sum, balance, status, latestPayment }
+      return { ...related(l), netRent, d, sum, balance, status, latestPayment }
     }).sort((a, b) => a.status - b.status || a.d.localeCompare(b.d)) : []
 
     let index = 0
@@ -326,7 +327,7 @@
 
     function renderKpis(filteredRows) {
       if (dues) {
-        const expected = duesRows.reduce((s, r) => s + Number(r.lease.rent || 0), 0)
+        const expected = duesRows.reduce((s, r) => s + Number(r.netRent || 0), 0)
         const collected = duesRows.reduce((s, r) => s + Number(r.sum || 0), 0)
         const remaining = duesRows.reduce((s, r) => s + Number(r.balance || 0), 0)
         const rate = expected > 0 ? Math.min(100, Math.round((collected / expected) * 100)) : 0
@@ -423,7 +424,7 @@
           cells = [
             contact,
             fullDate(row.d),
-            money(row.lease.rent),
+            money(row.netRent),
             money(row.sum),
             '<span class="' + (row.balance ? 'lr-v3-balance-due' : 'lr-v3-balance-ok') + '">' + money(row.balance) + '</span>',
             '<span class="lp-pill ' + pillClass[row.status] + '">' + esc(statuses[row.status]) + '</span>',
@@ -488,7 +489,7 @@
     const box = modal('Encaisser un loyer', `
       <form class="lr-form">
         <label class="wide">Locataire et bien
-          <select name="leaseId" required><option value="">Sélectionner un bail</option>${[...state.leases].sort((a, b) => Number(active(b, period) && paid(b, period) < b.rent) - Number(active(a, period) && paid(a, period) < a.rent)).map(l => {
+          <select name="leaseId" required><option value="">Sélectionner un bail</option>${[...state.leases].sort((a, b) => Number(active(b, period) && paid(b, period) < (state.rentTerms?.[b.id+"/"+period]??b.rent)) - Number(active(a, period) && paid(a, period) < (state.rentTerms?.[a.id+"/"+period]??a.rent))).map(l => {
             const { tenant, property } = related(l)
             return `<option value="${l.id}" ${l.id === Number(leaseId) ? 'selected' : ''}>${esc(tenant.name)} · ${esc(property.name)} (${fullDate(l.start)})</option>`
           }).join('')}</select>
@@ -526,10 +527,11 @@
         return
       }
       const previous = paid(l, m.value)
-      const due = Math.max(0, l.rent - previous)
-      const pct = l.rent > 0 ? Math.min(100, Math.round((previous / l.rent) * 100)) : 0
+      const netRent=state.rentTerms?.[l.id+'/'+m.value]??l.rent
+      const due = Math.max(0, netRent - previous)
+      const pct = netRent > 0 ? Math.min(100, Math.round((previous / netRent) * 100)) : 100
       summary.innerHTML =
-        field('Loyer mensuel', money(l.rent)) +
+        field(netRent===l.rent?'Loyer mensuel':'Loyer net du terme', money(netRent)) +
         field('Déjà versé', money(previous)) +
         field('Reste dû', due ? money(due) : 'Soldé') +
         `<div class="lr-collect-progress"><div class="lp-bar-track"><div class="lp-bar-fill" style="width:${pct}%"></div></div></div>`
@@ -632,7 +634,8 @@
           earlier.month===p.month&&earlier.id<p.id?Number(earlier.amount||0):0),0)))
     const rent = Number(lease.rent || 0)
     const amount = Number(p.amount || 0)
-    const prior = Math.max(0, rent - amount - balance)
+    const netRent=snap.netRent??rent
+    const prior = Math.max(0, netRent - amount - balance)
     const totalPaidMonth = prior + amount
     const isFull = !p.rejectedAt && balance === 0
 
@@ -723,6 +726,7 @@
               <tr><td>Mode de règlement</td><td>${esc(p.method || '—')}</td></tr>
               <tr><td>Référence transaction</td><td>${esc(p.reference || '—')}</td></tr>
               <tr><td>Loyer mensuel contractuel</td><td>${money(rent)}</td></tr>
+              ${netRent!==rent?'<tr><td>Loyer net du terme visé</td><td>'+money(netRent)+'</td></tr>':''}
               <tr><td>Caution prévue au bail (hors règlement)</td><td>${money(lease.deposit || 0)}</td></tr>
               <tr><td>Avance prévue au bail (hors total)</td><td>${money(lease.advance || 0)}</td></tr>
               ${p.rejectedAt ? '<tr><td colspan="2">Versement exclu des encaissements</td></tr>' : `<tr><td>Versements antérieurs (même période)</td><td>${money(prior)}</td></tr>

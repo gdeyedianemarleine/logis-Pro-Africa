@@ -395,7 +395,7 @@
       for (const ym of months) {
         const dDate = dueDateForMonth(l, ym)
         if (dDate > nowDate) continue
-        const rent = Number(l.rent || 0)
+        const rent = state.rentTerms?.[l.id+'/'+ym]??Number(l.rent || 0)
         const paid = paidForLeaseMonth(l.id, ym)
         const bal = Math.max(0, rent - paid)
         totalDue += rent
@@ -603,7 +603,7 @@
     const property = getProperty(l.propertyId)
     const owner = property ? getContact(property.ownerId) : null
     const dDate = dueDateForMonth(l, ym)
-    const rent = Number(l.rent || 0)
+    const rent = state.rentTerms?.[l.id+'/'+ym]??Number(l.rent || 0)
     const alreadyPaid = paidForLeaseMonth(l.id, ym)
     const currentBal = Math.max(0, rent - alreadyPaid)
 
@@ -611,7 +611,7 @@
     let priorArrears = 0
     const prevMonths = monthsBetween(l.start.slice(0, 7), ym).filter(m => m < ym)
     for (const pm of prevMonths) {
-      priorArrears += Math.max(0, rent - paidForLeaseMonth(l.id, pm))
+      priorArrears += Math.max(0, (state.rentTerms?.[l.id+'/'+pm]??l.rent) - paidForLeaseMonth(l.id, pm))
     }
 
     const totalToPay = currentBal + priorArrears
@@ -1117,7 +1117,7 @@
     for (let m = 1; m <= 12; m++) {
       const ym = `${y}-${String(m).padStart(2, '0')}`
       const active = leaseActiveInMonth(l, ym)
-      const called = active ? Number(l.rent || 0) : 0
+      const called = active ? (state.rentTerms?.[l.id+'/'+ym]??Number(l.rent || 0)) : 0
       const pays = list('payments').filter(p => !p.rejectedAt).filter(p => p.leaseId === l.id && p.month === ym)
       const paid = pays.reduce((s, p) => s + Number(p.amount || 0), 0)
       const diff = called - paid

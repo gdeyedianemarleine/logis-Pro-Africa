@@ -681,3 +681,12 @@
 .app-effect dd {margin:0}
 .app-effect :is(input,select) {width:100%;min-width:0;box-sizing:border-box}
 @media(max-width:520px){.app-effect dl{display:block}.app-effect dd{margin-bottom:.7rem}}
+.app-effect [data-book] {border:1px solid #63989e66;border-radius:14px;padding:1rem;margin:1rem 0;min-width:0}
+.app-effect [data-book] h4 {font-size:1.05rem;margin:0 0 .35rem}
+.app-effect [data-book] ol {max-height:22rem;overflow:auto;padding:0;list-style:none}
+.app-effect [data-book] li {padding:.75rem .3rem;display:flex;align-items:baseline;flex-wrap:wrap;gap:.45rem 1rem;border-top:1px solid #63989e55}
+.app-effect [data-book] strong {margin-left:auto}
+.app-effect [data-book] small {flex-basis:100%}
+.app-effect [data-book] details {margin-top:1rem}
+.app-effect [data-book] summary {cursor:pointer;font-weight:600}
+.app-effect [data-book] label {display:block;margin:.7rem 0}

@@ -249,7 +249,7 @@ export function apply(file,ctx){
     case 'principalFunds':{
       const confirmed=confirmedOwnerBalances(state,d.date).get(id)||0
       const available=money('Disponible')
-      const ceiling=Math.max(0,Math.min(available,confirmed))
+      const ceiling=Math.max(0,Math.min(available,confirmed-money('Réserve au crédit du mandant')))
       const lines=Object.keys(m).filter(k=>k.startsWith('Bien nº '))
       return result('Relevé consolidé · mandant '+id,d.requested>ceiling?'Écart avec le journal. Suspendre le projet de reversement.':'Rapprocher le projet des reçus, des frais et des réserves.',
         {'Période':d.start+' au '+d.date,'Détail par immeuble':compact(lines.map(k=>k+' = '+m[k]))||'Aucun reçu',

@@ -1,3 +1,5 @@
+import {rentDue} from './rent-due.mjs'
+import {blockedByLand} from './automation-land.mjs'
 // EX441–500. Effets des dossiers sur visa. Les états publics du registre ne
 // reprennent ni identités, ni messages libres, ni casiers, ni contenu des scans.
 const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000)
@@ -31,11 +33,12 @@ function rentReport(state,start,end,at,forecast,check){
       if(m<l.start.slice(0,7)||m>l.end.slice(0,7))continue
       const date=minDate(l.end,maxDate(l.start,m+'-'+String(l.dueDay).padStart(2,'0')))
       if(date<start||date>end)continue
-      const credited=Math.min(l.rent,paid.get(l.id+'/'+m)||0)
-      due+=l.rent
+      const amount=rentDue(state,l,m)
+      const credited=Math.min(amount,paid.get(l.id+'/'+m)||0)
+      due+=amount
       covered+=credited
-      if(credited===l.rent)continue
-      buckets[Math.floor(days(start,date)/30)]+=l.rent-credited
+      if(credited===amount)continue
+      buckets[Math.floor(days(start,date)/30)]+=amount-credited
       remaining.add(l.id)
       if(!first||date<first)first=date
     }
@@ -52,6 +55,29 @@ function rentReport(state,start,end,at,forecast,check){
     {'Jours 1 à 30':money(buckets[0]),'Jours 31 à 60':money(buckets[1]),'Jours 61 à 90':money(buckets[2]),
       'Baux à suivre':remaining.size,'Total attendu':money(due-covered),'Promesses à contrôler':pledges.length,
       'Promesses hors total':money(pledges.reduce((s,r)=>s+BigInt(r.promisedAmount||0),0n))},first)
+}
+
+// Aucune référence de litige commune aux deux formulaires. Un même dossier
+// ne compte qu’une fois. Plusieurs dossiers exigent un rapprochement humain.
+export function termBalance(state,lease,term,metrics,current,check){
+  const month=term.slice(0,7)
+  const read=k=>Number(String(metrics[k]).replace(/\s|FCFA/g,''))
+  const due=rentDue(state,lease,month)
+  const principal=read('Loyer exigible hors charges')
+  const remaining=read('Reste dû')
+  const pending=read('Dont en attente de rapprochement')
+  check([principal,due,remaining,pending].every(x=>Number.isSafeInteger(x)&&x>=0)&&
+    due===principal&&remaining<=due,'Solde de loyer incohérent. Recontrôlez le terme visé.',409)
+  const reservations=new Map()
+  for(const f of state.caseFiles){
+    if(f.stage!=='approved'||!f.application?.automation||f.application.closed||f.linkedId!==lease.id||
+       !['disputedRent','friendlyReminder'].includes(f.caseType)||f.details.term.slice(0,7)!==month||!f.details.disputed)continue
+    reservations.set(f.id,f.details.disputed)
+  }
+  if(current?.details.disputed)reservations.set(current.id,current.details.disputed)
+  const ambiguous=reservations.size>1&&remaining>0
+  const held=ambiguous?0:Math.min(remaining,reservations.values().next().value||0)
+  return {remaining,pending,held,ambiguous,net:ambiguous?0:Math.max(0,remaining-held-pending),due:metrics['Échéance']}
 }
 
 export function apply(file,ctx){
@@ -105,9 +131,8 @@ export function apply(file,ctx){
         check(/^\d+FCFA$/.test(raw),'Montant de l’échéance indisponible.',409)
         return Number(raw.slice(0,-4))
       }
-      const debt=number('Reste dû'),held=Math.min(d.disputed||0,debt),pending=number('Dont en attente de rapprochement')
-      const collectible=Math.max(0,debt-held-pending)
-      const values={'Terme':d.term.slice(0,7),'Dette rapprochée':money(debt),'Réserve contestée':money(held),
+      const {remaining:debt,held,pending,ambiguous,net:collectible}=termBalance(state,get('leases',id),d.term,metrics,file,check)
+      const values={'Terme':d.term.slice(0,7),'Dette rapprochée':money(debt),'Réserve contestée':ambiguous?'Contestations à rapprocher':money(held),
         'Encaissements à pointer':money(pending),'Principal à relancer':money(collectible)}
       if(type==='friendlyReminder'){
         const action=!debt?'Annulée':!collectible?'Suspendue':'Programmée'
@@ -117,14 +142,14 @@ export function apply(file,ctx){
       }
       if(type==='paymentPromise'){
         const left=Math.min(collectible,number('Reliquat de la promesse'))
-        return report('Suivi du paiement promis',left?(today>d.deadline?'Reprendre contact pour le reliquat seulement.':'Attendre la date convenue avant toute relance.'):
+        return report('Suivi du paiement promis',ambiguous?'Rapprocher les contestations avant toute relance.':left?(today>d.deadline?'Reprendre contact pour le reliquat seulement.':'Attendre la date convenue avant toute relance.'):
           'Contrôler les reçus et les éventuels règlements en attente avant clôture.',
           {...values,'Promesse encore exigible':money(left),'Part non couverte par la promesse':money(collectible-left),
-            'Retard de la promesse en jours':left?late(d.deadline):0},left?d.deadline:pending?today:undefined)
+            'Retard de la promesse en jours':left?late(d.deadline):0},left?d.deadline:pending||ambiguous?today:undefined)
       }
       const age=late(metrics['Échéance'])
       const charges=BigInt(d.legal||0)+BigInt(d.other||0)
-      return report(code==='EX458'?'Suivi des frais de justice':'Ventilation du contentieux',charges?'Rapprocher séparément les frais de procédure des factures du conseil.':'Affecter le solde au suivi de sa tranche d’ancienneté.',
+      return report(code==='EX458'?'Suivi des frais de justice':'Ventilation du contentieux',ambiguous?'Suspendre les relances et rapprocher les contestations de ce mois.':charges?'Rapprocher séparément les frais de procédure des factures du conseil.':'Affecter le solde au suivi de sa tranche d’ancienneté.',
         {...values,'Retard en jours':debt?age:0,'Tranche actuelle':metrics.Ancienneté,'Frais séparés du loyer':money(charges),
           'Frais rapportés au principal':rate(Number(charges),debt)},debt||charges?today:undefined)
     }
@@ -289,7 +314,7 @@ export function apply(file,ctx){
       const lots=state.lots.filter(l=>l.developmentId===id&&l.status!=='Inactif'&&(d.scope!=='Phase'||key(l.phaseCode)===key(d.phase)))
       const blocked=ctx.geoBlocked?.(lots.map(l=>l.id))||new Set()
       const project=get('developments',id)
-      const available=lots.filter(l=>l.status==='Disponible'&&!l.freeze&&!blocked.has(l.id)&&
+      const available=lots.filter(l=>l.status==='Disponible'&&!l.freeze&&!blocked.has(l.id)&&!blockedByLand(l,{state,today,get})&&
         !globalThis.logisLand.reasons(project,l,state.mandates,today).length&&!globalThis.logisOptionLock({...l,clientId:null},list,today).length)
       return report('Contrôle du stock avant publication','Recontrôler chaque fiche et ses engagements lors de la réservation.',
         {'Périmètre actif':lots.length,'Lots mobilisables':available.length,'Exclus sans double décompte':lots.length-available.length,

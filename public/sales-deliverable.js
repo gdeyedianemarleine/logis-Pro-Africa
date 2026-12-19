@@ -54,7 +54,9 @@
       const initial=plans.find(r=>r.id!==plan.id&&key(r.details.reference)===key(plan.details.compare))
       const active=initial&&prospectSales.planStatus(initial,state,date)
       if(!active)return null
-      const preview=prospectSales.planStatus({...plan,details:{...plan.details,compare:undefined}},{caseFiles:[]},date)
+      // Simuler les nouvelles échéances sur la chaîne des remises du plan actif.
+      // Le numéro de dossier affiché reste celui de la proposition.
+      const preview=prospectSales.planStatus({...initial,details:{...plan.details,compare:initial.details.compare}},state,date)
       scenarios.push([initial,active,'En vigueur'],[plan,preview,'Proposition non activée'])
     }
     const result=[[...address,'Dossier','Plan','Situation','Rythme','Terme','Échéance','Principal (FCFA)',

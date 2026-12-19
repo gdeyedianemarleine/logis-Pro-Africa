@@ -98,9 +98,19 @@ export async function openBrowsers(url){
         await open(reviewer,row.originEx,row.id)
         return submit(reviewer,'approved')
       },
+      async approveInstant(row){
+        await open(reviewer,row.originEx,row.id)
+        return submit(reviewer,'instant')
+      },
       async read(row){
         await open(author,row.originEx,row.id)
         if(row.application)assert.ok((await author.textContent('[data-app-result]')).includes(row.application.result.title))
+        if(row.application?.automation){
+          const book=row.application.automation
+          assert.equal(await author.textContent('[data-book-title]'),book.register)
+          assert.equal(await author.locator('[data-book-line]').count(),book.entries.length)
+          assert.ok((await author.textContent('[data-book]')).includes(book.entries[0].label))
+        }
         return author.evaluate(id=>{
           const form=document.querySelector('#dialog[open] .case-form')
           if(!form?.querySelector('fieldset[disabled]')||!form.querySelector('details'))throw Error('Historique ou verrou absent')

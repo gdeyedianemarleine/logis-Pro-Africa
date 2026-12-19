@@ -30,7 +30,7 @@ export function projectCheckReturns(state){
     if(p.rejectedAt)continue
     const term=key(p),sum=paid.get(term)+p.amount
     paid.set(term,sum)
-    const balance=p.snapshot?.lease?.rent-sum
+    const balance=(p.snapshot?.netRent??p.snapshot?.lease?.rent)-sum
     if(balance>p.snapshot?.balance)p.correctedBalance=balance
   }
 }
@@ -49,7 +49,7 @@ export const postedExpense=e=>e.stage!=='draft'&&e.stage!=='review'&&e.status!==
 
 // Disponible réellement rapproché, toutes périodes et tous biens confondus.
 // Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
-function ownerMovements(state, cutoff, change) {
+export function ownerMovements(state, cutoff, change) {
   const rejected=rejectedChecks(state.caseFiles,cutoff)
   const proofs=new Map((state.reconciliations||[]).filter(r=>r.date<=cutoff).map(r=>[r.paymentId,r]))
   for(const p of state.payments||[]){

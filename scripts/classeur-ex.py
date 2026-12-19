@@ -8,7 +8,8 @@ folder=Path(sys.argv[1])
 with (folder/'Recette-500.csv').open(encoding='utf-8-sig',newline='') as f:
     header,*data=csv.reader(f,delimiter=';')
 assert len(data)==500 and all(len(row)==16 and row[0]==f'EX{i:03}' for i,row in enumerate(data,1))
-updated=any(r[5]=='Résultat au dossier' for r in data)
+automation=(folder/'Automatisations-411.csv').exists()
+updated=automation or any(r[5]=='Résultat au dossier' for r in data)
 book=xlsxwriter.Workbook(folder/'Recette-500.xlsx',{'strings_to_formulas':False,'strings_to_urls':False})
 home=book.add_worksheet('Vue agence')
 tests=book.add_worksheet('Essais')
@@ -36,7 +37,7 @@ for i,s in enumerate([
 ],1):
     home.merge_range(i,0,i,8,s,rows[i%2])
     home.set_row(i,32)
-home.write_row(5,0,['Module','P1','P2','Résultat interne','Fiche modifiée ou opération','Directs','Validés en agence','À corriger','Détail'] if updated else ['Module','P1','P2','Visas seuls','Effets testés après visa','Directs','Validés en agence','À corriger','Détail'],teal)
+home.write_row(5,0,['Module','P1','P2','Registres 411' if automation else 'Résultat interne','Fiche modifiée ou opération','Directs','Validés en agence','À corriger','Détail'] if updated else ['Module','P1','P2','Visas seuls','Effets testés après visa','Directs','Validés en agence','À corriger','Détail'],teal)
 home.set_row(5,37)
 for i in range(25):
     block=data[i*20:i*20+20]
@@ -48,7 +49,7 @@ for i in range(25):
     for j,(key,label) in enumerate([('B','P1'),('B','P2'),('F','Contrôle avec visa'),('F','Opération exécutée'),('F','Parcours direct'),('N','Validé'),('N','À corriger')],1):
         categories=[label]
         if updated and j==3:
-            categories=['Résultat au dossier','Suivi avec échéance']
+            categories=['Contrôle en écriture testé','Registre calculé'] if automation else ['Résultat au dossier','Suivi avec échéance']
         elif updated and j==4:
             categories.append('Écriture sur fiche liée')
         count=sum(r[ord(key)-65] in categories for r in block)
@@ -56,7 +57,7 @@ for i in range(25):
     home.write_url(x,8,f'internal:Essais!A{first}',link,'Ouvrir')
 home.write('A32','Total',teal)
 home.set_row(31,32)
-internal=sum(r[5] in ['Résultat au dossier','Suivi avec échéance','Contrôle avec visa'] for r in data)
+internal=sum(r[5] in ['Résultat au dossier','Suivi avec échéance','Contrôle avec visa','Registre calculé','Contrôle en écriture testé'] for r in data)
 for c,n in zip('BCDEFGH',[340,160,internal,429-internal,71,sum(r[13]=='Validé' for r in data),sum(r[13]=='À corriger' for r in data)]):
     home.write_formula(c+'32',f'=SUM({c}7:{c}31)',teal,n)
 home.freeze_panes(6,1)
@@ -73,4 +74,24 @@ tests.data_validation('N3:N502',{'validate':'list','source':['À recueillir','Va
 tests.freeze_panes(2,2)
 tests.autofilter('A2:P502')
 tests.repeat_rows(0,1)
+if automation:
+    details=book.add_worksheet('Automatisations')
+    with (folder/'Automatisations-411.csv').open(encoding='utf-8-sig',newline='') as f:
+        heads,*cases=csv.reader(f,delimiter=';')
+    assert len(cases)==411 and len(heads)==12
+    details.hide_gridlines(2)
+    details.merge_range('A1:L1','Automatisations · 411 scénarios de démonstration',navy)
+    details.set_row(0,36)
+    details.write_row(1,0,heads,teal)
+    details.set_row(1,56)
+    for j,w in enumerate([12,24,10,34,40,10,20,21,19,45,42,50]):
+        details.set_column(j,j,w)
+    for i,r in enumerate(cases,2):
+        r[5]=int(r[5])
+        details.write_row(i,0,r,rows[i%2])
+        details.set_row(i,110)
+    details.freeze_panes(2,1)
+    details.autofilter('A2:L413')
+    home.write_url('A34','internal:Automatisations!A1',link,'Voir les 411 scénarios')
+    home.set_row(33,32)
 book.close()

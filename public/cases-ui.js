@@ -250,6 +250,20 @@
     const approve=form.querySelector('button[value=approved]')
     const ownReview=approve&&([row.authorId,row.preparedId].includes(sessionUser.id)||
       sessionUser.login&&[row.author,row.preparedBy].includes(sessionUser.login))
+    const canActivate=approve&&!ownReview&&originEx&&
+      ![13,14,26,27,57,127,138,179,252,312,314,373,383,388,389,390,395,441].includes(+originEx.slice(2))
+    if(canActivate){
+      const button=document.createElement('button')
+      button.className='btn primary'
+      button.type='submit'
+      button.value='instant'
+      button.textContent='Viser et activer'
+      approve.after(button)
+      approve.textContent='Viser seulement'
+      const explanation=document.createElement('p')
+      explanation.textContent='L’activation produit le registre et applique ses contrôles aux prochaines opérations. Si une fiche liée doit être modifiée, utilisez le visa simple et vérifiez l’aperçu.'
+      approve.parentElement.before(explanation)
+    }
     if(ownReview){
       approve.disabled=true
       const note=document.createElement('p')
@@ -311,6 +325,7 @@
         const result=(!verification&&stage==='approved'||stage==='archived')?{metrics:row.metrics,errors:[]}:
           caseTools.review(def,details(),{record,id:row?.id,state,nextDate:get('nextDate',1)||undefined,stage:stage==='review'?'approved':'review',today:today()})
         if(verification&&approve)approve.disabled=!!ownReview||!!result.errors.length
+        if(canActivate)form.querySelector('[value=instant]').disabled=approve.disabled
         out.innerHTML=(verification&&stage==='approved'?'<strong>'+stageLabel(row)+'</strong>':'')+
           `<div class="case-stats">${metrics(result.metrics)}</div>`+
           (result.errors.length?'<ul>'+result.errors.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>':'')
@@ -359,6 +374,11 @@
         if(result.due)line('p','Échéance · '+result.due)
         line('p','Traitement interne par '+actor+' · '+fmtDate(at.slice(0,10)))
         for(const change of changes)line('div',change.kind+' n° '+change.id+' · '+Object.keys(change.values).join(', '))
+        if(row.application.automation){
+          line('h3',row.application.automation.register)
+          for(const entry of row.application.automation.entries)
+            line('p',Object.entries(entry).map(([k,v])=>['label','value'].includes(k)?v:k+' '+v).join(' · '))
+        }
         if(closed)line('p','Clôture par '+closed.actor+' · '+closed.note)
       }
       page.print()
@@ -366,7 +386,9 @@
     const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
     form.onsubmit=async event=>{
       event.preventDefault()
-      const target=event.submitter?.value
+      const instant=event.submitter?.value==='instant'
+      if(instant&&(!canActivate||approve.disabled))return
+      const target=instant?'approved':event.submitter?.value
       if(!target||form.dataset.busy||row?.execution)return
       const msg=form.querySelector('[role=alert]')
       if(!get('linkedId',0))return msg.textContent='Choisissez une fiche liée.'
@@ -375,9 +397,10 @@
       try{
         const payload=read?(stage==='approved'?{closure:form.elements.closure.value}:{}):{originEx,linkedId:+get('linkedId',0),caseType:def.id,details:details(),
           evidence:get('evidence',1),assignee:get('assignee',1),reviewSector:get('reviewSector',1),nextDate:get('nextDate',1),note:get('note',1)}
-        await save('caseFiles',{...payload,stage:target,expectedRevision:row?.revision},row?.id,row?null:key)
+        if(instant)payload.applyOnApproval=true
+        await save('caseFiles',{...payload,stage:target,expectedRevision:row?.revision},row?.id,row&&!instant?null:key)
         closeModal()
-        toast(stages[target])
+        toast(instant?'Visa et activation enregistrés':stages[target])
       }catch(e){msg.textContent=e.message}
       finally{delete form.dataset.busy}
     }
