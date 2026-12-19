@@ -55,7 +55,7 @@ jobs:
         # La version candidate ne crée ni tag ni publication.
         env:
           LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
-          VERSION: ${{ github.ref == 'refs/heads/candidate/android-3.0.18' && '3.0.18' || '' }}
+          VERSION: ${{ github.ref == 'refs/heads/candidate/android-3.0.19' && '3.0.19' || '' }}
         run: |
           if [ ! -f scripts/build_android.sh ]; then
             echo "Missing scripts/build_android.sh" >&2
@@ -111,9 +111,9 @@ jobs:
           if-no-files-found: error
 
   signed-candidate:
-    name: Signer uniquement la candidate Android 3.0.18
+    name: Signer uniquement la candidate Android 3.0.19
     needs: build-android
-    if: github.event_name == 'push' && github.repository == 'gdeyedianemarleine/logis-Pro-Africa' && github.ref == 'refs/heads/candidate/android-3.0.18'
+    if: github.event_name == 'push' && github.repository == 'gdeyedianemarleine/logis-Pro-Africa' && github.ref == 'refs/heads/candidate/android-3.0.19'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -138,7 +138,7 @@ jobs:
           aab=dist/android/logis-pro-africa-release.aab
           bash scripts/build_verify_android.sh distribution "$apk" "$aab"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.logisproafrica.app' versionCode='3030018' versionName='3.0.18'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.logisproafrica.app' versionCode='3030019' versionName='3.0.19'" "$RUNNER_TEMP/badging"
           grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/badging"
           for path in assets/public/mobile-api.js base/assets/public/mobile-api.js; do
             file="$apk"
@@ -160,17 +160,17 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           bash scripts/build_verify_android.sh key
           mkdir signed
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS --out signed/LogisProAfrica-3.0.18.apk dist/android/logis-pro-africa-release-unsigned.apk
-          jarsigner -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASS -keypass:env ANDROID_KEY_PASS -sigfile LOGIS -signedjar signed/LogisProAfrica-3.0.18.aab dist/android/logis-pro-africa-release.aab "$ANDROID_KEY_ALIAS"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS --out signed/LogisProAfrica-3.0.19.apk dist/android/logis-pro-africa-release-unsigned.apk
+          jarsigner -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASS -keypass:env ANDROID_KEY_PASS -sigfile LOGIS -signedjar signed/LogisProAfrica-3.0.19.aab dist/android/logis-pro-africa-release.aab "$ANDROID_KEY_ALIAS"
       - name: Vérifier le certificat historique des deux fichiers
         run: |
-          bash scripts/build_verify_android.sh apk signed/LogisProAfrica-3.0.18.apk
-          bash scripts/build_verify_android.sh bundle signed/LogisProAfrica-3.0.18.aab
+          bash scripts/build_verify_android.sh apk signed/LogisProAfrica-3.0.19.apk
+          bash scripts/build_verify_android.sh bundle signed/LogisProAfrica-3.0.19.aab
           cd signed
           sha256sum *.apk *.aab > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-android-3.0.18
+          name: signed-android-3.0.19
           path: |
             signed/*.apk
             signed/*.aab
