@@ -154,6 +154,15 @@ function transientFailure(err){
 // Les créations sans dépendance locale peuvent attendre la validation serveur.
 // Les modifications, ventes et validations définitives exigent un contrôle en ligne.
 async function saveOrQueue(resource,data,id,label){
+ if(resource==='lots'&&data.status==='Vendu'&&window.logisOffline){
+   const current=sessionUser
+   if(!canWrite('lots'))throw Error('Droits insuffisants.')
+   if(navigator.onLine!==false)try{return await save(resource,data,id)}catch(err){
+     if(current!==sessionUser||!transientFailure(err))throw err
+   }
+   await window.logisOffline.saleIntent(data,id)
+   return null
+ }
  if(id || (resource==='lots' && data.status!=='Disponible'))return save(resource,data,id)
  if(!canWrite(resource))throw Error('Droits insuffisants.')
  const user=sessionUser
@@ -175,7 +184,7 @@ function go(key){
  if(page===key)render()
 }
 async function navigate(){
- const route=location.hash.slice(1)
+ const route=location.hash.startsWith('#lots/')?'lots':location.hash.slice(1)
  page=Object.hasOwn(nav,route)&&allows(route)?route:(isAdmin()?'platform':'dashboard')
  if(!onPlatform()&&!state){
    try{state=await api('state?photos=0');cacheCurrentState()}
@@ -194,17 +203,19 @@ async function navigate(){
  }
  closeModal()
  render()
+ if(page==='lots')window.followLotQr?.()
  window.scrollTo(0,0)
 }
 function render(){
  if(onPlatform()){state=null;if(typeof renderBottomNav==='function')renderBottomNav();return renderPlatform()}
  const agency=state.agency[0]
  const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
- const link=(k,badge='')=>`<button class="navItem ${page===k?'selected':''}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
+ const hiddenRental=k=>state.transactionOnly&&['leases','dues','payments','statements','recovery','deposits','inspections','maintenance'].includes(k)
+ const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>Agence immobilière</small></span>${icon('chevron',15)}</button>
- <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>Gestion locative</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
+ <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${state.transactionOnly?'Transactions':'Gestion locative'}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
  <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`

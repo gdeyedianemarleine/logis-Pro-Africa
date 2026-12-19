@@ -16,8 +16,8 @@ const bad=(pattern,...args)=>assert.match(evaluate(...args).errors.join(' '),pat
 const amount=value=>Number(value.replace(/[^0-9-]/g,''))
 
 test('Registre des contrôles de patrimoine, travaux, baux et charges',()=>{
-  assert.equal(logisCases.length,30)
-  assert.equal(new Set(logisCases.map(x=>x.id)).size,30)
+  assert.equal(logisCases.length,33)
+  assert.equal(new Set(logisCases.map(x=>x.id)).size,33)
   for(const d of logisCases){
     assert.equal(new Set(d.fields.map(([k])=>k)).size,d.fields.length)
     assert.ok([7,14,19,20].includes(d.module))
@@ -138,4 +138,34 @@ test('EX389–398 · garantie, service refusé, contestation et sinistre partag�
   assert.equal(m['Biens concernés'],'2')
   assert.equal(m.Expertise,'Rapport attendu')
   assert.equal(amount(m['Reste non couvert']),4000)
+})
+
+test('EX138 et EX373 · fusion et bailleur préservent les affectations historiques',()=>{
+  const merge={second:5,target:'AB',effective:'2026-03-01',visa:'V'}
+  const leases=[{id:3,propertyId:5,end:'2026-02-28'}]
+  assert.match(ok('unitMerge',merge,{leases})['Baux conservés'],/Bail 3 sur local 5/)
+  bad(/bail/,'unitMerge',{...merge,effective:'2026-02-28'},{leases})
+  bad(/distinct/,'unitMerge',{...merge,second:1})
+  const data={properties:[{id:5,ownerId:8}],contacts:[{id:9,role:'Propriétaire'}],payments:[
+    {leaseId:1,month:'2026-01',amount:500,date:'2026-06-20',snapshot:{owner:{id:7}}},
+    {leaseId:1,month:'2026-05',amount:300,snapshot:{owner:{id:8}}}
+  ]}
+  const copy=structuredClone(data)
+  const change={owner:9,effective:'2026-03-01',deed:'A'}
+  const history=ok('leaseLandlordChange',change,data)['Loyers des mois antérieurs par bailleur']
+  assert.match(history,/7 · 500/)
+  assert.doesNotMatch(history,/300/)
+  bad(/distinct/,'leaseLandlordChange',{...change,owner:8},data)
+  assert.deepEqual(data,copy)
+})
+test('EX268 · ouverture puis fermeture datée d’un accès',()=>{
+  const path={code:'A',effective:'2026-01-01',status:'Ouvert',route:'Nord'}
+  const closed={code:'a',effective:'2026-01-02',status:'Fermé'}
+  const caseFiles=[row('siteAccess',path)]
+  ok('siteAccess',path)
+  bad(/ouverture/,'siteAccess',closed)
+  ok('siteAccess',closed,{caseFiles})
+  caseFiles.push(row('siteAccess',closed,1,13))
+  assert.deepEqual(logisSiteRoutes(caseFiles,1,path.effective),[path])
+  assert.deepEqual(logisSiteRoutes(caseFiles,1,closed.effective),[])
 })

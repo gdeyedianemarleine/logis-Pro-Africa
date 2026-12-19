@@ -133,6 +133,15 @@ test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrem
       date: todayIso, openingBalance: 10000, status: 'Ouverte'
     })
     assert.equal(cDup.status, 409)
+    assert.equal(cOpen.data.desk,'Principal')
+    const second={date:todayIso,desk:' Guichet    B ',openingBalance:7500,status:'Ouverte'}
+    const other=await req('POST','/api/cashboxes',second)
+    assert.equal(other.status,201)
+    assert.equal(other.data.desk,'Guichet B')
+    assert.equal(other.data.theoreticalBalance,7500)
+    assert.equal((await req('POST','/api/cashboxes',{...second,desk:'guichet B'})).status,409)
+    assert.equal((await req('PUT','/api/cashboxes/'+other.data.id,{...second,desk:'C'})).status,409)
+    assert.equal((await req('PUT','/api/cashboxes/'+other.data.id,{...second,countedBalance:7500,status:'Clôturée'})).status,200)
 
     const cClose = await req('PUT', '/api/cashboxes/' + cOpen.data.id, {
       date: todayIso,
@@ -166,5 +175,27 @@ test('Intégration API LOGIS PRO : Maintenance, Caisse verrouillée et Recouvrem
     assert.equal(rOk.data.promisedAmount, 75000)
   } finally {
     app.close()
+  }
+})
+
+test('EX401 • séparation des guichets par caissier et agrégation sans doublon',async()=>{
+  const {assignCashDesk,validateLogis}=await import('./logis-domain.mjs')
+  const date='2026-01-02'
+  const boxes=[1,2].map(cashierId=>({date,cashierId,desk:'G'+cashierId,status:'Ouverte',openingBalance:500}))
+  const payments=[{date,amount:1000,method:'Espèces'}],expenses=[]
+  const ctx={list:k=>({cashboxes:boxes,payments,expenses})[k],check:(ok,msg)=>assert.ok(ok,msg)}
+  for(const userId of [1,2]){
+    const p={date,amount:userId*800,method:'Espèces'},e={date,amount:100,method:'Espèces'}
+    assignCashDesk(p,null,{...ctx,userId})
+    assignCashDesk(e,null,{...ctx,userId})
+    payments.push(p)
+    expenses.push(e)
+  }
+  for(const b of boxes){
+    const closed={...b,status:'Clôturée',countedBalance:0}
+    validateLogis('cashboxes',closed,b,ctx)
+    assert.equal(closed.expectedCash,b.cashierId*800)
+    assert.equal(closed.theoreticalBalance,b.cashierId*800+400)
+    assert.equal(closed.receiptCount,1)
   }
 })

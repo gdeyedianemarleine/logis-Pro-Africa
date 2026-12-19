@@ -344,7 +344,94 @@
     return true
   }
 
-  async function enqueue(kind, data, label, idempotencyKey = null) {
+  // Brouillon indépendant de la file à transmettre. L’identité est figée à l’ouverture.
+  function inspectionDraft(leaseId,type) {
+    const user=currentUser()
+    const owner=scope()
+    const key='inspection:'+JSON.stringify([owner,leaseId,type])
+    const allowed=()=>user && owner===scope() && (typeof canWrite!=='function'||canWrite('inspections'))
+    return {
+      async load() {
+        if(!allowed())return null
+        const db=await openDB()
+        const record=db ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))
+          : JSON.parse(localStorage.getItem(key))
+        return allowed() && record && samePermissions(record,currentUser()) ? record.draft : null
+      },
+      async store(draft) {
+        if(!allowed())throw Error('Session du constat terminée.')
+        const record={key,role:user.role,restrictions:user.restrictions||[],draft:safeClone(draft)}
+        const db=await openDB()
+        if(!db)return draft ? localStorage.setItem(key,JSON.stringify(record)) : localStorage.removeItem(key)
+        const tx=db.transaction(STORE_SNAPSHOTS,'readwrite')
+        const store=tx.objectStore(STORE_SNAPSHOTS)
+        await committed(tx,draft ? store.put(record) : store.delete(key))
+      }
+    }
+  }
+
+  async function listInspectionDrafts() {
+    const owner=scope()
+    const db=await openDB()
+    const keys=db ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).getAllKeys()) : Object.keys(localStorage)
+    if(owner!==scope()||!currentUser()||!canWrite('inspections'))return []
+    const drafts=[]
+    for(const key of keys){
+      if(typeof key!=='string'||!key.startsWith('inspection:'))continue
+      try{
+        const [account,leaseId,type]=JSON.parse(key.slice('inspection:'.length))
+        if(owner===account && Number.isSafeInteger(leaseId) && ['Entrée','Sortie'].includes(type))drafts.push({leaseId,type})
+      }catch{}
+    }
+    return drafts
+  }
+
+  function restricted(kind,data) {
+    return (kind==='lots' && data?.status!=='Disponible') || (kind==='inspections' && data?.status!=='Brouillon') ||
+      (kind==='caseFiles' && data?.stage!=='draft')
+  }
+
+  async function saleIntent(data,id) {
+    const owner=scope()
+    if(!currentUser() || (typeof canWrite==='function'&&!canWrite('lots')))throw Error('Droits insuffisants.')
+    if(typeof document!=='undefined' && !(await openDB()))throw Error('Stockage persistant indisponible.')
+    if(owner!==scope())throw Error('Session modifiée.')
+    const item=await putOutboxItem({scope:owner,createdAt:new Date().toISOString(),kind:'lots',method:'LOCAL',
+      recordId:id||null,status:'intent',data:{...safeClone(data),status:'Intention'},
+      label:'Intention de vente · lot '+data.number+' · aucune transmission automatique'})
+    notify('Intention locale enregistrée. Vérifiez en ligne si la vente a déjà été enregistrée avant toute décision.')
+    refreshSyncCenterIfOpen()
+    return item
+  }
+
+  // En cas de réponse perdue, le POST rejoué garde sa clé. Un PUT garde sa révision.
+  async function submitField(kind,data,id,label) {
+    if(typeof canWrite==='function'&&!canWrite(kind))throw Error('Droits insuffisants.')
+    if(!['visits','inspections'].includes(kind)||restricted(kind,data))throw Error('Validation en ligne obligatoire.')
+    const owner=scope()
+    const token=generateIdempotencyKey()
+    if((await listOutbox()).some(item=>item.kind===kind && ['pending','error'].includes(item.status) &&
+      (id && item.recordId===id || kind==='inspections' && item.data.leaseId===data.leaseId && item.data.type===data.type)))
+      throw Error('Une version attend déjà dans le centre de synchronisation.')
+    if(owner!==scope())throw Error('Session modifiée.')
+    if(isOnline()){
+      try{return await save(kind,data,id,token)}
+      catch(err){
+        if(owner!==scope() || (!err.network && ![408,429,502,503,504].includes(err.status) && !(id && err.status===409)))throw err
+        if(id && err.status===409){
+          await enqueue(kind,data,label,token,id,err)
+          return null
+        }
+      }
+    }
+    await enqueue(kind,data,label,token,id)
+    return null
+  }
+
+  async function enqueue(kind, data, label, idempotencyKey = null, recordId = null, conflict = null) {
+    const owner=scope()
+    if(restricted(kind,data))throw Error('Validation en ligne obligatoire.')
+    if(recordId && (!['visits','inspections'].includes(kind)||!Number.isSafeInteger(data.revision)))throw Error('Révision requise.')
     if (!kind || typeof kind !== 'string') {
       throw new Error('Type de ressource (kind) requis pour la file hors-ligne.')
     }
@@ -358,6 +445,7 @@
     if (typeof document !== 'undefined' && !(await openDB())) {
       throw new Error('Stockage persistant indisponible. Réessayez en ligne avant de valider cette opération.')
     }
+    if(owner!==scope())throw Error('Session modifiée.')
     const preparedData = markProvisionalData(kind, data, Boolean(idempotencyKey))
     const cleanLabel = String(label || (kind === 'payments' ? 'Encaissement espèces' : kind === 'tickets' ? 'Ticket de maintenance' : kind)).trim()
     const provisionalLabel = cleanLabel.includes('Provisoire') ? cleanLabel : `${cleanLabel} (Provisoire)`
@@ -366,19 +454,22 @@
       scope: scope(),
       createdAt: new Date().toISOString(),
       kind,
-      method: 'POST',
+      recordId,
+      method: recordId?'PUT':'POST',
       data: preparedData,
       label: provisionalLabel,
       provisional: true,
       tag: 'Provisoire',
       idempotencyKey: idempotencyKey || generateIdempotencyKey(),
-      status: 'pending',
-      error: null
+      status: conflict?'error':'pending',
+      conflict: Boolean(conflict),
+      error: conflict?.message || null
     }
 
     const saved = await putOutboxItem(item)
     if (isOnline()) scheduleSync()
-    notify(`Opération mise en file hors-ligne : ${provisionalLabel}`)
+    if(conflict)notify('Modification concurrente. Comparez les deux versions dans le centre de synchronisation.', 'error')
+    else notify(`Opération mise en file hors-ligne : ${provisionalLabel}`)
     refreshSyncCenterIfOpen()
     return saved
   }
@@ -430,7 +521,10 @@
     for (const item of pending) {
       if (!isOnline() || item.scope !== scope()) break
       try {
-        const saved = await save(item.kind, item.data, null, item.idempotencyKey || null)
+        if(restricted(item.kind,item.data)||item.method==='LOCAL')throw Object.assign(Error('Validation en ligne obligatoire.'),{status:403})
+        const saved = await save(item.kind, item.data, item.recordId || null, item.idempotencyKey || null)
+        if(['visits','inspections'].includes(item.kind)&&!saved?.id)throw Error('Confirmation manquante.')
+        if(item.scope!==scope())break
         if (item.kind === 'payments' && (!saved?.receipt || !saved.id)) {
           throw new Error('Confirmation du reçu manquante.')
         }
@@ -447,6 +541,7 @@
         const retryable = Boolean(item.idempotencyKey) &&
           (!Number.isInteger(err?.status) || [401, 408, 429].includes(err.status) || err.status >= 500 ||
              (err.status === 409 && /Modification simultanée|État indisponible/i.test(err.message)))
+        item.conflict=Boolean(!retryable && item.recordId && err.status===409 && ['visits','inspections'].includes(item.kind))
         item.status = retryable ? 'pending' : 'error'
         item.error = err?.message || 'Erreur lors de la synchronisation'
         item.lastAttemptAt = new Date().toISOString()
@@ -475,6 +570,7 @@
       retryDelay = 3000
     }
 
+    if (pending[0].scope!==scope())return {synced:syncedCount, errors:errorCount, total:pending.length}
     if (latestSyncedPayment && typeof showReceipt === 'function') {
       const owner = scope()
       const present = () => {
@@ -506,10 +602,57 @@
     return { synced: syncedCount, errors: errorCount, total: pending.length }
   }
 
+  async function compareConflict(id) {
+    const item=(await listOutbox()).find(x=>x.id===Number(id) && x.conflict)
+    if(!item || !['visits','inspections'].includes(item.kind) || !item.recordId)throw Error('Conflit introuvable.')
+    const remote=await api(item.kind+'/'+item.recordId)
+    if(item.scope!==scope() || remote.id!==item.recordId || !Number.isSafeInteger(remote.revision))throw Error('Fiche distante indisponible.')
+    const resolve=async choice=>{
+      if(!['local','remote'].includes(choice)||item.scope!==scope()||!(await listOutbox()).some(x=>x.id===item.id&&x.conflict))throw Error('Conflit obsolète.')
+      if(choice==='local'){
+        if(remote.status==='Validé'||!canWrite(item.kind)||!['manager','superadmin'].includes(currentUser()?.role))
+          throw Error('Visa de la direction requis sur un dossier modifiable.')
+        await save(item.kind,{...item.data,revision:remote.revision},item.recordId)
+      }
+      if(item.scope!==scope())throw Error('Session modifiée.')
+      item.status='synced'
+      item.conflict=false
+      item.error=null
+      item.syncedAt=new Date().toISOString()
+      item.label+=choice==='local'?' · version locale retenue':' · version distante conservée'
+      await putOutboxItem(item)
+      refreshSyncCenterIfOpen()
+    }
+    return {local:item.data,remote,resolve}
+  }
+
+  async function openConflict(id) {
+    const {local,remote,resolve}=await compareConflict(id)
+    const view=data=>esc(JSON.stringify(data,(k,v)=>k==='photo'?'Photo jointe':v,2))
+    const box=modal('Comparer avant de décider',`
+      <div class="stack">
+        <label>Version locale<textarea rows="10" readonly>${view(local)}</textarea></label>
+        <label>Version distante<textarea rows="10" readonly>${view(remote)}</textarea></label>
+        <button class="btn" data-choice="remote">Conserver la version distante</button>
+        ${remote.status!=='Validé'&&['manager','superadmin'].includes(currentUser()?.role)?'<button class="btn primary" data-choice="local">Remplacer par ma version</button>':''}
+      </div>`,700)
+    box.querySelectorAll('[data-choice]').forEach(button=>button.onclick=async()=>{
+      if(button.dataset.choice==='local'&&!confirm('Remplacer la version distante affichée par la version locale ?'))return
+      box.inert=true
+      try{
+        await resolve(button.dataset.choice)
+        if(button.isConnected)closeModal()
+        notify('Conflit traité.')
+      }catch(error){notify(error.message,'error')}
+      finally{box.inert=false}
+    })
+  }
+
   async function retryItem(id) {
     const all = await listOutbox()
     const item = all.find(x => x.id === Number(id))
     if (!item) return notify('Opération introuvable dans l’Outbox.', 'error')
+    if(item.status==='intent'||item.status==='synced'||item.conflict||item.method==='LOCAL')return false
     item.status = 'pending'
     item.error = null
     await putOutboxItem(item)
@@ -590,6 +733,7 @@
   }
 
   function outboxStatusPill(status) {
+    if(status==='intent')return '<span class="lp-pill warn">Intention locale</span>'
     if (status === 'synced') return '<span class="lp-pill ok">● Synchronisé</span>'
     if (status === 'error') return '<span class="lp-pill danger">● Erreur</span>'
     return '<span class="lp-pill warn">● En attente</span>'
@@ -605,14 +749,17 @@
     const container = typeof el === 'function' ? el('content') : document.getElementById('content')
     if (!container) return
 
+    const owner = scope()
     const online = isOnline()
     const [cached, outbox] = await Promise.all([loadCachedState(), listOutbox()])
 
+    if(owner!==scope())return
     const pendingCount = outbox.filter(x => x.status === 'pending').length
     const errorCount = outbox.filter(x => x.status === 'error').length
     const syncedCount = outbox.filter(x => x.status === 'synced').length
 
     const filtered = outbox.filter(item => {
+      if(outboxFilter==='intent')return item.status==='intent'
       if (outboxFilter === 'pending') return item.status === 'pending'
       if (outboxFilter === 'synced') return item.status === 'synced'
       if (outboxFilter === 'error') return item.status === 'error'
@@ -684,6 +831,7 @@
                 ['all', `Toutes (${outbox.length})`],
                 ['pending', `En attente (${pendingCount})`],
                 ['synced', `Synchronisées (${syncedCount})`],
+                ['intent','Intentions ('+outbox.filter(x=>x.status==='intent').length+')'],
                 ['error', `Erreurs (${errorCount})`]
               ].map(([key, lbl]) =>
                 `<button type="button" class="lp-tab ${outboxFilter === key ? 'active' : ''}" data-filter="${key}">${lbl}</button>`
@@ -724,7 +872,7 @@
                     <td>${outboxStatusPill(item.status)}</td>
                     <td>
                       <div style="display:flex;gap:6px;align-items:center">
-                        ${item.status === 'error' || (item.status === 'pending' && online)
+                        ${item.conflict ? '<button class="btn" data-compare="'+Number(item.id)+'">Comparer</button>' : item.status === 'error' || (item.status === 'pending' && online)
                           ? `<button type="button" class="btn" style="min-height:32px;padding:4px 10px" data-retry="${item.id}">${icon('refresh', 14)} Réessayer</button>`
                           : ''}
                         <button type="button" class="icon-btn" title="Voir les détails" data-inspect="${item.id}">${icon('eye', 16)}</button>
@@ -764,10 +912,14 @@
       btn.onclick = () => retryItem(btn.dataset.retry)
     })
 
+    container.querySelectorAll('[data-compare]').forEach(btn=>{
+      btn.onclick=()=>openConflict(btn.dataset.compare).catch(err=>notify(err.message,'error'))
+    })
+
     container.querySelectorAll('[data-inspect]').forEach(btn => {
       btn.onclick = () => {
         const found = outbox.find(x => x.id === Number(btn.dataset.inspect))
-        if (!found) return
+        if (!found || found.scope!==scope()) return
         modal(`Opération hors-ligne #${found.id}`, `
           <div class="stack">
             <div class="lp-sim-result">
@@ -777,7 +929,8 @@
               <div class="lp-sim-row"><span>Clé d’idempotence</span><strong style="font-family:monospace;font-size:12px">${esc(found.idempotencyKey || '—')}</strong></div>
             </div>
             ${found.error ? `<div style="padding:10px 12px;border-radius:10px;background:#FEF2F2;color:#B91C1C;font-size:13px">${esc(found.error)}</div>` : ''}
-            <label>Données en attente (JSON)
+            ${found.status==='intent'?'<p>Aucun droit sur le lot. Consultez sa situation en ligne avant de poursuivre. Une réponse perdue peut masquer une vente déjà enregistrée.</p>':''}
+            <label>Données locales (JSON)
               <textarea rows="9" readonly style="font-family:monospace;font-size:12px">${esc(JSON.stringify(found.data, null, 2))}</textarea>
             </label>
             <div style="display:flex;justify-content:flex-end">
@@ -1027,6 +1180,11 @@
       cacheState,
       loadCachedState,
       enqueue,
+      inspectionDraft,
+      listInspectionDrafts,
+      saleIntent,
+      submitField,
+      compareConflict,
       syncOutbox,
       listOutbox,
       retryItem,

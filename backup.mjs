@@ -307,6 +307,8 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
   const agencyName = agencyMeta.agencyName || agencyMeta.name || records.agency?.[0]?.name || 'Agence'
   const agencyId = agencyMeta.agencyId ?? agencyMeta.id ?? 1
   const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
+  if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_events'").get())
+    data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
   const counts = computeDataCounts(data, allowedKinds)
   const checksum = sha256Hex(JSON.stringify(data))
   const envelope = {
@@ -485,6 +487,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       : (typeof auditFn === 'function' ? auditFn() : [])
 
     const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
+    if(hasTable('stock_events'))data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
     const envelope = {
@@ -581,6 +584,35 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
         }
       }
 
+      // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
+      if(hasTable('client_links')) db.exec('DELETE FROM client_links')
+      if(hasTable('stock_events')){
+        db.exec('DELETE FROM stock_events')
+        const events=envelope.data.stockEvents
+        if(events!==undefined){
+          check(Array.isArray(events)&&events[0]?.lot===0,'Historique de stock invalide.')
+          const insert=db.prepare('INSERT INTO stock_events(stamp,lot,snapshot) VALUES(?,?,?)')
+          for(const {stamp,lot,snapshot} of events){
+            check(Number.isSafeInteger(lot)&&lot>=0&&typeof stamp==='string'&&Number.isFinite(Date.parse(stamp))&&
+              new Date(stamp).toISOString()===stamp,'Événement de stock invalide.')
+            if(snapshot!==null){
+              check(typeof snapshot==='string'&&lot>0,'État de stock invalide.')
+              const allowed=['number','blockCode','developmentId','price','status','area','freeze','usageType']
+              const item=JSON.parse(snapshot)
+              check(item?.status&&Object.keys(item).every(k=>allowed.includes(k)&&typeof item[k]!=='object'),'Lot historique invalide.')
+            }
+            insert.run(stamp,lot,snapshot)
+          }
+        }else{
+          const stamp=new Date().toISOString()
+          db.prepare('INSERT INTO stock_events(stamp,lot) VALUES(?,0)').run(stamp)
+          const insert=db.prepare('INSERT INTO stock_events(stamp,lot,snapshot) VALUES(?,?,?)')
+          for(const lot of db.prepare("SELECT id,data FROM records WHERE kind='lots'").all()){
+            const {number,blockCode,developmentId,price,status,area,freeze,usageType}=JSON.parse(lot.data)
+            insert.run(stamp,lot.id,JSON.stringify({number,blockCode,developmentId,price,status,area,freeze,usageType}))
+          }
+        }
+      }
       db.prepare('INSERT INTO audit(action, kind, id, actor) VALUES(?,?,?,?)')
         .run('restore', 'agency', String(agencyId), actor || 'Système')
 

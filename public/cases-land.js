@@ -52,6 +52,14 @@
     return {lengths, surface:Math.abs(twice)/2}
   }
 
+  const ruralRows=(ctx,type)=>related(ctx,type).filter(c=>c.linkedId===ctx.record.id&&c.stage==='approved').map(c=>c.details)
+  const ruralErrors=ctx=>ctx.record.regime==='Urbain'?['Ce lotissement relève du régime urbain.']:[]
+  function attendance(raw,allowed){
+    const rows=names(raw).map(value=>value.split(':').map(fold))
+    return rows.length&&new Set(rows.map(([name])=>name)).size===rows.length&&
+      rows.every(([name,value,...extra])=>name&&value&&!extra.length&&(!allowed||allowed.includes(value)))
+  }
+
   globalThis.logisCases.push(
     definition(8,'landOrigin','Identification et provenance du terrain',project,[
       choice('regime','Régime présumé','Urbain','Rural','Inconnu'),
@@ -129,6 +137,58 @@
       if(d.publication==='Accomplie'&&(!d.newHolder||!d.confirmed||d.confirmed<d.issued||d.confirmed>ctx.today||!d.evidence))
         errors.push('Confirmation de mutation incomplète ou date incohérente.')
       return {errors,metrics:{'ACD':d.acd,'Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
+    }),
+    // EX183, EX189–193, EX200. Les déclarations ne valent pas décision foncière.
+    definition(10,'ruralClaim','Droits revendiqués sur une parcelle',project,[
+      text('parcel','Parcelle'),text('claimant','Revendiquant'),text('right','Droit revendiqué'),text('proof','Référence de la déclaration'),date('filed','Date de déclaration')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const claims=ruralRows(c,'ruralClaim')
+      if(claims.some(x=>fold(x.proof)===fold(d.proof)))errors.push('Déclaration déjà enregistrée.')
+      if(d.filed>c.today)errors.push('La déclaration doit déjà avoir été déposée.')
+      const rows=claims.filter(x=>fold(x.parcel)===fold(d.parcel)).concat(d)
+      return {errors,metrics:{'Déclarations sans arbitrage':rows.map(x=>x.claimant+' — '+x.right+' ('+x.proof+')').join(' ; ')}}
+    }),
+    definition(10,'ruralRequest','Ouverture d’une enquête foncière',project,[
+      text('parcel','Parcelle'),text('request','Référence de demande'),date('filed','Dépôt de la demande'),
+      date('plannedStart','Début prévu de publicité'),date('plannedEnd','Fin prévue de publicité')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      if(d.filed>c.today||d.plannedStart<d.filed||d.plannedEnd<d.plannedStart)errors.push('Vérifiez la date de dépôt et le calendrier prévu.')
+      if(ruralRows(c,'ruralRequest').some(x=>fold(x.request)===fold(d.request)))errors.push('Demande déjà ouverte.')
+      return {errors,metrics:{'Demande':d.request,'Publicité prévue':d.plannedStart+' au '+d.plannedEnd}}
+    }),
+    definition(10,'ruralInquiry','Reconnaissance contradictoire et procès-verbal',project,[
+      text('request','Référence de demande approuvée'),date('visit','Reconnaissance sur place'),
+      text('actors','Intervenants (nom : qualité, séparés par ;)'),text('neighbors','Riverains (nom : présent, absent ou représenté, séparés par ;)'),
+      text('report','Référence du procès-verbal'),num('version','Version'),choice('signed','Procès-verbal signé','Oui','Non'),
+      date('start','Début réel de publicité',true),date('end','Fin réelle de publicité',true),
+      text('result','Résultat après publicité',true)
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const req=ruralRows(c,'ruralRequest').find(x=>fold(x.request)===fold(d.request))
+      if(!req)errors.push('Ouvrez et faites approuver la demande avant toute enquête.')
+      if(d.visit<req?.filed||d.visit>c.today)errors.push('La reconnaissance doit suivre la demande et avoir déjà eu lieu.')
+      if(!attendance(d.actors))errors.push('Précisez la qualité de chaque intervenant sans doublon.')
+      if(!attendance(d.neighbors,['PRÉSENT','ABSENT','REPRÉSENTÉ']))errors.push('Précisez la présence de chaque riverain sans doublon.')
+      if(!d.version||ruralRows(c,'ruralInquiry').some(x=>fold(x.request)===fold(d.request)&&x.version>=d.version))errors.push('Indiquez une nouvelle version du procès-verbal.')
+      if(d.signed!=='Oui'&&(c.stage==='approved'||d.result))errors.push('Un procès-verbal non signé reste provisoire.')
+      if(d.start&&(d.start<d.visit||d.start>c.today)||d.end&&(!d.start||d.end<d.start||d.end>c.today)||d.result&&!d.end)errors.push('Vérifiez la publicité réelle avant de consigner le résultat.')
+      return {errors,metrics:{'Intervenants et qualités':d.actors,'Présence des riverains':d.neighbors,
+        'Procès-verbal':d.report+' v'+d.version+(d.signed==='Oui'?' signé':' provisoire'),
+        'Publicité':d.start?d.start+' au '+(d.end||'jour en cours'):'Prévue du '+req?.plannedStart+' au '+req?.plannedEnd,
+        'Résultat':d.result||'En attente'}}
+    }),
+    definition(10,'ruralPacket','Bordereau des pièces rurales',project,[
+      text('request','Demande approuvée'),text('recipient','Interlocuteur rural')
+    ],(d,c)=>{
+      const errors=ruralErrors(c)
+      const req=ruralRows(c,'ruralRequest').find(x=>fold(x.request)===fold(d.request))
+      const pv=ruralRows(c,'ruralInquiry').filter(x=>fold(x.request)===fold(d.request)&&x.signed==='Oui').sort((a,b)=>b.version-a.version)[0]
+      const claims=ruralRows(c,'ruralClaim').filter(x=>req&&fold(x.parcel)===fold(req.parcel))
+      if(!req||!pv)errors.push('Demande et procès-verbal signé approuvés requis.')
+      return {errors,metrics:{'Destinataire':d.recipient,'Parcelle':req?.parcel||'À préciser','Demande':d.request,
+        'Procès-verbal signé':pv?pv.report+' v'+pv.version:'Manquant','Déclarations':claims.map(x=>x.proof).join(', ')||'Aucune'}}
     }),
     definition(10,'ruralRights','Certificat rural et oppositions',project,[
       text('village','Territoire villageois'),choice('boundary','Limite','Reconnue','Incertaine'),

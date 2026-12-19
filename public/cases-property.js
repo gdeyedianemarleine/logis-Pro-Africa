@@ -407,5 +407,60 @@
     const share=Math.floor(d.amount/ids.length)+(ids.indexOf(c.record.id)<d.amount%ids.length?1:0)
     return {'Biens desservis':String(ids.length),'Quote-part à parts égales':money(share)}
   })
+  // EX138. Rapprochement sans transfert des anciens baux.
+  building('unitMerge','Projet de fusion de deux locaux',[
+    num('second','N° du second local'),txt('target','Référence de la future porte'),date('effective','Date de fusion'),txt('visa','Autorisation de fusion')
+  ],(d,c,fail)=>{
+    const properties=c.state.properties||[]
+    const other=properties.find(x=>same(x.id,d.second))
+    if(!other||same(c.record.id,d.second)){fail('Choisissez un second local distinct.');return {}}
+    if(!same(other.ownerId,c.record.ownerId))fail('Les propriétaires doivent correspondre.')
+    const ids=[c.record.id,other.id]
+    if(properties.some(x=>clean(x.name)===clean(d.target)))fail('La nouvelle référence doit être distincte.')
+    if(cases(c,'unitMerge',true).some(r=>ids.some(id=>same(id,r.linkedId)||same(id,r.details.second))||clean(d.target)===clean(r.details.target)))fail('Une fusion est déjà prévue pour ces locaux ou cette référence.')
+    const leases=(c.state.leases||[]).filter(x=>ids.some(id=>same(id,x.propertyId)))
+    if(leases.some(l=>!l.end||l.end>=d.effective))fail('Un bail couvre ou dépasse la date de fusion.')
+    return {'Nouvelle porte proposée':d.target,'Locaux sources':ids.join(' + '),'Baux conservés':leases.map(l=>'Bail '+l.id+' sur local '+l.propertyId).join(', ')||'Aucun'}
+  })
+
+  // EX268. Une fermeture approuvée remplace le dernier itinéraire connu.
+  globalThis.logisSiteRoutes=(files,id,today)=>{
+    const routes=new Map()
+    for(const r of files||[]){
+      if(r.caseType!=='siteAccess'||r.stage!=='approved'||!same(r.linkedId,id)||r.details.effective>today)continue
+      const key=clean(r.details.code)
+      if(!routes.has(key)||routes.get(key).effective<r.details.effective)routes.set(key,r.details)
+    }
+    return [...routes.values()].filter(d=>d.status==='Ouvert')
+  }
+  works('siteAccess','Accès provisoire au chantier',[
+    txt('code','Code du chemin'),date('effective','Date d’effet'),pick('status','État','Ouvert','Fermé'),txt('route','Itinéraire si ouvert',true)
+  ],(d,c,fail)=>{
+    const prior=approved(c,'siteAccess').filter(x=>clean(x.code)===clean(d.code)).sort((a,b)=>b.effective.localeCompare(a.effective))[0]
+    if(prior&&prior.effective>=d.effective)fail('La date doit suivre le dernier changement.')
+    if(d.status==='Ouvert'&&!d.route)fail('Indiquez un itinéraire pour cet accès.')
+    if(d.status==='Fermé'&&prior?.status!=='Ouvert')fail('Aucune ouverture approuvée pour ce chemin.')
+    return {'Chemin':d.code,'État':d.status,'Itinéraire':d.status==='Ouvert'?d.route:'Retiré dès la fermeture'}
+  })
+
+  // EX373. Les quittances conservent l’identité capturée lors de l’encaissement.
+  lease('leaseLandlordChange','Changement de bailleur',[
+    num('owner','N° du nouveau propriétaire'),date('effective','Date d’effet'),txt('deed','Référence de l’acte')
+  ],(d,c,fail)=>{
+    const property=(c.state.properties||[]).find(p=>same(p.id,c.record.propertyId))
+    const prior=approved(c,'leaseLandlordChange').sort((a,b)=>b.effective.localeCompare(a.effective))[0]
+    const previous=prior?.owner??property?.ownerId
+    if(!previous||same(previous,d.owner)||!(c.state.contacts||[]).some(x=>same(x.id,d.owner)&&x.role==='Propriétaire'))fail('Indiquez un propriétaire distinct et connu.')
+    if(d.effective<c.record.start||d.effective>c.record.end||prior&&prior.effective>=d.effective)fail('Vérifiez la date d’effet dans la chronologie du bail.')
+    const history=new Map()
+    for(const p of c.state.payments||[]){
+      if(!same(p.leaseId,c.record.id)||p.month>=d.effective.slice(0,7))continue
+      const key=p.snapshot?.owner?.id??p.snapshot?.property?.ownerId??'à vérifier'
+      history.set(key,(history.get(key)||0)+p.amount)
+    }
+    return {'Bailleur précédent':String(previous??'Inconnu'),'Nouveau bailleur proposé':d.owner+' à compter du '+d.effective,
+      'Loyers des mois antérieurs par bailleur':Array.from(history,([id,n])=>'N° '+id+' · '+money(n)).join(' ; ')||'Aucun encaissement'}
+  })
+
   globalThis.logisCases.push(...defs)
 })()

@@ -706,7 +706,7 @@
             <div class="lp-paper-verify">
               ${doc.showQrCode ? `<div>
                 <div style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;color:#64748B;margin-bottom:3px">Code de vérification documentaire</div>
-                <div class="lp-paper-code">${esc(verifyCode)}</div>
+                <div class="lp-paper-code">${esc(verifyCode)}</div>${window.receiptQr?.(p)||''}
               </div>` : ''}
               <div>
                 <span style="color:#64748B">Agent collecteur :</span>

@@ -191,3 +191,36 @@ test('EX443 · rattacher le segment à un relevé visé du même terrain, y comp
   assert.match(run('landDispute',{...d,to:'C'},ctx).errors[0],/côté/)
   assert.match(run('landDispute',{...d,survey:29},ctx).errors[0],/introuvable/)
 })
+
+test('EX183 et EX189–193, EX200 · enquête rurale et bordereau sans pièces urbaines',()=>{
+  const caseFiles=[]
+  const ctx={record:{...project,regime:'Rural'},state:{caseFiles}}
+  const add=(caseType,details)=>caseFiles.push({caseType,details,linkedId:7,stage:'approved',id:caseFiles.length+1})
+  const claim={parcel:'P1',claimant:'Awa',right:'Usage',proof:'A1',filed:today}
+  add('ruralClaim',claim)
+  const second={...claim,claimant:'Adama',right:'Propriété',proof:'A2'}
+  const result=run('ruralClaim',second,ctx)
+  assert.deepEqual(result.errors,[])
+  assert.match(result.metrics['Déclarations sans arbitrage'],/Awa.*Adama/)
+  add('ruralClaim',second)
+  const request={parcel:'P1',request:'R1',filed:'2026-01-01',plannedStart:'2026-01-05',plannedEnd:'2026-01-08'}
+  const inquiry={request:'R1',visit:'2026-01-02',actors:'Awa : exploitante; Adama : riverain',neighbors:'Adama : présent; Eve : absENT',report:'PV1',version:1,signed:'Non'}
+  const check=(patch={},stage='approved')=>run('ruralInquiry',{...inquiry,...patch},{...ctx,stage})
+  assert.match(check().errors[0],/demande/)
+  assert.deepEqual(run('ruralRequest',request,ctx).errors,[])
+  add('ruralRequest',request)
+  assert.match(check().errors[0],/provisoire/)
+  assert.match(check({},'review').metrics.Publicité,/Prévue du 2026-01-05/)
+  assert.equal(check({actors:'Awa',neighbors:'Eve',signed:'Oui'}).errors.length,2)
+  assert.ok(check({result:'OK',signed:'Oui'}).errors.length)
+  const signed={signed:'Oui',start:'2026-01-04',end:today,result:'OK'}
+  assert.deepEqual(check(signed).errors,[])
+  assert.equal(check(signed).metrics.Publicité,'2026-01-04 au '+today)
+  add('ruralInquiry',{...inquiry,...signed})
+  add('urbanDeed',{report:'SECRET'})
+  add('ruralClaim',{...claim,parcel:'P2',proof:'SECRET'})
+  const packet=run('ruralPacket',{request:'R1',recipient:'Service rural'},ctx)
+  assert.deepEqual(packet.errors,[])
+  assert.equal(packet.metrics.Déclarations,'A1, A2')
+  assert.doesNotMatch(JSON.stringify(packet.metrics),/SECRET/)
+})

@@ -602,6 +602,28 @@ test('Encaissement de loyer génère un reçu durable et rejoue sans doublon', a
     assert.equal(replay.status, 200)
     assert.equal(replay.json.id, payment.json.id)
     assert.equal(replay.json.receipt, payment.json.receipt)
+    const qr=payment.json.verificationToken
+    assert.match(qr,/^1[.][a-f0-9]{64}$/)
+    assert.equal(replay.json.verificationToken,qr)
+    const verify=await callApp(app,'GET','/api/verify-receipt/'+qr)
+    assert.equal(verify.raw,'Référence '+payment.json.receipt+' confirmée')
+    const stock=await callApp(app,'GET','/api/stock-at?date='+today,{cookie})
+    assert.equal(stock.status,200,stock.raw)
+    assert.equal(stock.json.rows.length,state.json.lots.length)
+    const grant={access:'Locataire',contact:lease.tenantId,source:lease.id,hours:1}
+    const shared=await callApp(app,'POST','/api/client-links',{cookie,body:grant})
+    assert.equal(shared.status,201,shared.raw)
+    const {token,code,id}=shared.json
+    const consult=(token,code)=>callApp(app,'POST','/api/shared-report',{body:{token,code}})
+    assert.equal((await consult(token,'x'+code)).status,404)
+    assert.equal((await consult(token.replace(/^1/,'2'),code)).status,404)
+    const report=await consult(token,code)
+    assert.equal(report.status,200,report.raw)
+    assert.ok(report.json.lines.some(line=>line[1]===payment.json.receipt))
+    assert.doesNotMatch(report.raw,/phone|idNumber|birthDate|snapshot|bank/i)
+    await callApp(app,'DELETE','/api/client-links/'+id,{cookie})
+    assert.equal((await consult(token,code)).status,404)
+
 
     const refreshed = await callApp(app, 'GET', '/api/state?photos=0', { cookie })
     assert.equal(refreshed.json.payments.filter(item => item.id === payment.json.id).length, 1)
@@ -650,6 +672,9 @@ test('Les clés idempotentes protègent aussi les opérations hors ligne après 
     })
     assert.equal(restored.status, 200)
 
+    assert.equal(backup.json.data.stockEvents[0].lot,0)
+    const after=await callApp(app,'GET','/api/backup/export',{cookie})
+    assert.deepEqual(after.json.data.stockEvents,backup.json.data.stockEvents)
     const replayAfterRestore = await callApp(app, 'POST', '/api/contacts', {
       cookie,
       body,
@@ -1148,6 +1173,11 @@ test('Contrôles métiers • cycle, double visa, refus des lectures et verrou d
       return login(user.login,user.password,code)
     }
     const manager=await add('manager'),agent=await add('agent')
+    const financial={bankAccountNumber:'123456789',bankIban:'CI11223344'}
+    await req(admin,'PUT','enterprise/config',{financial})
+    const masked=await req(agent,'GET','enterprise/config')
+    assert.equal(masked.financial.bankIban,'••••3344')
+    assert.equal(masked.financial.bankAccountNumber,'••••6789')
     const initial={caseType:'clientProfile',linkedId:1,stage:'draft',details:{}}
     const draft=await req(admin,'POST','caseFiles',initial,201)
     const path='caseFiles/'+draft.id
@@ -1169,6 +1199,14 @@ test('Contrôles métiers • cycle, double visa, refus des lectures et verrou d
     await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3},422)
     await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3,closure:'Fin de visite, PJ-002'})
     await req(manager,'PATCH',path,{stage:'draft',expectedRevision:4},409)
+    const original=await req(admin,'POST','caseFiles',{caseType:'originalLoan',stage:'review',linkedId:1,evidence:'PJ',
+      details:{locker:'A-23',holder:'Chef',reference:'DOS-1',out:'2025-01-01',due:'2025-01-02'}},201)
+    assert.equal(original.details.locker,'A-23')
+    const file='caseFiles/'+original.id
+    assert.equal((await req(manager,'GET',file)).details.locker,undefined)
+    assert.equal((await req(manager,'PATCH',file,{stage:'approved',expectedRevision:1})).details.locker,undefined)
+    assert.equal((await req(admin,'GET',file)).details.locker,'A-23')
+
   } finally {app.close()}
 })
 

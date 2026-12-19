@@ -78,6 +78,7 @@
     }
     update()
     form.oninput=update
+    if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
     const print=form.querySelector('[data-print]')
     if(print)print.onclick=()=>{
       const page=window.open('','_blank')
@@ -123,6 +124,10 @@
       }catch(e){msg.textContent=e.message}
       finally{delete form.dataset.busy}
     }
+  }
+  window.newCaseFile=id=>{
+    const def=caseTools.find(id)
+    if(def&&state.caseFiles&&canWrite('caseFiles'))editor(def)
   }
   window.renderCaseFiles=()=>{
     const root=el('content'), rows=state.caseFiles

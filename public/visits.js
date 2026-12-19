@@ -200,9 +200,11 @@
       else data.leaseId=null
       if(id) data.revision=v.revision
       const button=form.querySelector('[type=submit]')
+      if(button.disabled)return
       button.disabled=true
       try {
-        const saved=await saveOrQueue('visits',data,id,'Visite · '+data.date)
+        const submit=window.logisOffline?.submitField || saveOrQueue
+        const saved=await submit('visits',data,id,'Visite · '+data.date)
         if(!saved)return closeModal()
         period=saved.date.slice(0,7)
         selected=query=filter=''

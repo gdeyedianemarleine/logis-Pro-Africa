@@ -202,7 +202,7 @@
     {
       id:'originalLoan', module:24, title:'Registre de prêt des originaux', link:'contacts',
       fields:[
-        ['reference','Référence interne de l’original','text'],['holder','Emprunteur','text'],
+        ['reference','Référence interne de l’original','text'],['holder','Emprunteur','text'],['locker','Casier · auteur uniquement','text',true],
         ['out','Date de sortie','date'],['due','Retour attendu','date'],['returned','Retour constaté','date',true]
       ],
       evaluate(d,ctx) {

@@ -4,7 +4,7 @@
 
 export const logisSchema = Object.freeze({
   tickets: 'propertyId leaseId? title category priority status technician? estimatedCost? actualCost? payer? date resolvedDate? notes?',
-  cashboxes: 'date openingBalance countedBalance? status notes? cashier?',
+  cashboxes: 'date openingBalance countedBalance? status notes? cashier? desk?',
   recoveries: 'leaseId date channel promisedDate? promisedAmount? status notes?'
 })
 
@@ -26,7 +26,22 @@ export const logisChoices = Object.freeze({
   'recoveries.status': ['Relancé', 'Promesse', 'Respectée', 'Rompue', 'Contentieux']
 })
 
-export function validateLogis(kind, row, old, { get, list, check, actor }) {
+const deskName = value => (value || 'Principal').normalize('NFKC').trim().replace(/\s+/g,' ')
+const deskKey = value => deskName(value).toLocaleUpperCase('fr')
+
+// Affectation exclusivement côté serveur. Les écritures antérieures sans guichet
+// restent affectées au principal et ne sont jamais comptées à plusieurs guichets.
+export function assignCashDesk(row, old, {list, actor, userId}) {
+  if(old && old.date===row.date){
+    row.cashDesk=old.cashDesk||'Principal'
+    return
+  }
+  const active=list('cashboxes').filter(b=>b.status==='Ouverte'&&b.date===row.date&&
+    (b.cashierId!=null ? b.cashierId===userId : b.openedBy===actor))
+  row.cashDesk=active.at(-1)?.desk||'Principal'
+}
+
+export function validateLogis(kind, row, old, { get, list, check, actor, userId }) {
   const todayIso = new Date().toISOString().slice(0, 10)
 
   if (kind === 'tickets') {
@@ -52,18 +67,26 @@ export function validateLogis(kind, row, old, { get, list, check, actor }) {
   }
 
   if (kind === 'cashboxes') {
+    row.desk=deskName(row.desk || old?.desk)
+    check(row.desk.length>0 && row.desk.length<=60,'Guichet requis (60 caractères maximum).')
     if (old) {
       check(old.status !== 'Clôturée', 'Cette caisse est clôturée et verrouillée définitivement.', 409)
       check(old.date === row.date, 'La date d’une session de caisse ne peut pas être modifiée.', 409)
+      check(deskKey(old.desk)===deskKey(row.desk),'Impossible de changer le guichet de cette session.',409)
+      check(row.openingBalance===old.openingBalance,'Le fonds initial de la session est verrouillé.',409)
+      row.desk=deskName(old.desk)
     } else {
-      const sameDay = list('cashboxes').find(c => c.date === row.date)
-      check(!sameDay, 'Une session de caisse existe déjà pour cette date.', 409)
+      const conflict=list('cashboxes').some(c=>deskKey(c.desk)===deskKey(row.desk)&&
+        (c.date===row.date || c.status==='Ouverte'))
+      check(!conflict,'Une session existe pour ce guichet à cette date ou reste ouverte.',409)
     }
     check(row.date <= todayIso, 'Impossible d’ouvrir une caisse à une date future.')
 
-    // Agrégation temps réel des encaissements et dépenses du jour
-    const dayPayments = list('payments').filter(p => p.date === row.date)
-    const dayExpenses = list('expenses').filter(e => e.date === row.date)
+    row.openedBy=old?.openedBy||actor
+    row.cashierId=old?old.cashierId:userId
+    const sameDesk = item=>item.date===row.date&&deskKey(item.cashDesk)===deskKey(row.desk)
+    const dayPayments = list('payments').filter(sameDesk)
+    const dayExpenses = list('expenses').filter(sameDesk)
     const expectedCash = dayPayments.filter(p => p.method === 'Espèces').reduce((s, p) => s + p.amount, 0)
     const totalMobileMoney = dayPayments
       .filter(p => ['Wave', 'Orange Money', 'MTN Money', 'Moov Money', 'Paystack'].includes(p.method))

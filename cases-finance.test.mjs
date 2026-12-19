@@ -164,3 +164,29 @@ test('EX457, EX459, EX460 • double opposition et réouverture sans modificatio
   assert.equal(run('litigationReopen',{original:14},context(lease,original)).metrics['Étapes conservées'],'4')
   assert.ok(run('litigationReopen',{original:14},context(record,original)).errors.length)
 })
+
+test('EX403–411 • retour historique, dédoublonnage, frais et option expirée sans effet financier',()=>{
+  const {operators,header,parseArchive}=globalThis.logisOperatorArchive
+  assert.deepEqual(operators.slice(0,4),['Wave','Orange Money','MTN Money','Moov Money'])
+  const [{receipt,details}]=parseArchive(header+'\nWave;Collecte-A;TX-94;R1;2026-02-04;100000;225;Banque-12;2026-02-02')
+  assert.equal(receipt,'R1')
+  assert.throws(()=>parseArchive(header+'\nWave;X;Y;Z;A;ABC;0;R;'))
+  const p={...payment,method:'Wave'}
+  const ctx={record:p,state:{payments:[p],caseFiles:[]}}
+  const snapshot=structuredClone(ctx)
+  const r=run('operatorArchive',details,ctx)
+  assert.deepEqual(r.errors,[])
+  assert.equal(amount(r,'Net crédité déclaré'),99775)
+  assert.equal(r.metrics['Référence de collecte'],'WAVE/COLLECTE-A/TX-94')
+  assert.match(r.metrics.Option,/non réactivée/)
+  for(const invalid of [{operator:'Moov Money'},{proof:''},{fees:120000},{gross:20000}]){
+    assert.ok(run('operatorArchive',{...details,...invalid},ctx).errors.length)
+  }
+  assert.deepEqual(ctx,snapshot)
+  for(const stage of ['review','approved','archived']){
+    ctx.state.caseFiles=[{...file('operatorArchive',details,p.id),stage}]
+    const duplicate=run('operatorArchive',{...details,event:'tx-94'},ctx)
+    assert.match(duplicate.errors[0],/R1/)
+    assert.equal(duplicate.metrics['Reçu initial'],'R1')
+  }
+})

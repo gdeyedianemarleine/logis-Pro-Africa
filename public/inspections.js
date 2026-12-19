@@ -30,7 +30,21 @@
         <input type="search" aria-label="Rechercher" placeholder="Bien, locataire, agent…">
         <select aria-label="Type"><option value="">Tous les types</option>${options([IN,OUT])}</select>
         <select aria-label="Statut"><option value="">Tous les statuts</option>${options([DRAFT,READY])}</select>
-      </div><div class="ins-list"></div></section>`
+      </div><div data-local-drafts></div><div class="ins-list"></div></section>`
+    const drafts=root.querySelector('[data-local-drafts]')
+    if(window.logisOffline && canWrite('inspections')){
+      window.logisOffline.listInspectionDrafts().then(rows=>{
+        if(!drafts.isConnected)return
+        for(const {leaseId,type} of rows){
+          if(!state.leases.some(l=>l.id===leaseId))continue
+          const button=document.createElement('button')
+          button.className='btn'
+          button.textContent='Reprendre le brouillon local · '+type+' · '+leaseTitle(leaseId)
+          button.onclick=()=>editInspection(leaseId,type)
+          drafts.append(button)
+        }
+      }).catch(()=>toast('Liste des brouillons locaux indisponible.','error'))
+    }
     const [query,type,status]=root.querySelectorAll('input,select')
     const list=root.querySelector('.ins-list')
     function draw(){
@@ -130,14 +144,23 @@
 
   window.editInspection=async(leaseId=null,type=IN)=>{
     if(!leaseId)return canWrite('inspections')?choose(type):go('inspections')
+    const user=sessionUser
     const d=dossier(leaseId)
+    const draft=window.logisOffline?.inspectionDraft(leaseId,type)
+    let local=null
+    if(draft && canWrite('inspections')){
+      try{local=await draft.load()}catch{toast('Lecture du brouillon local impossible.','error')}
+      if(user!==sessionUser)return
+    }
     const exiting=type===OUT
-    const remote=[d.entry,exiting?d.exit:null].filter(r=>r?.items.some(i=>i.hasPhoto))
+    const remote=[d.entry,exiting?d.exit:null].filter(r=>r?.items.some(i=>i.hasPhoto)
+      && !(local && r.type===type && local.revision===r.revision && r.status===DRAFT)
+      && !(r.type===IN && exiting && navigator.onLine===false))
     if(remote.length){
       const loading=modal('État des lieux','<p>Chargement des photos…</p>').firstChild
       try{
         const full=await Promise.all(remote.map(r=>api('inspections/'+r.id)))
-        if(!loading.isConnected||!el('dialog').open)return
+        if(user!==sessionUser||!loading.isConnected||!el('dialog').open)return
         for(const r of full)d[r.type===IN?'entry':'exit']=r
       }catch(err){loading.textContent=err.message;return}
     }
@@ -150,7 +173,20 @@
       box.querySelector('button').onclick=()=>editInspection(leaseId,OUT)
       return
     }
-    let items=structuredClone(saved?.items||[])
+    // Ne jamais appliquer silencieusement le brouillon à une révision plus récente.
+    if(local && local.revision!==saved?.revision){
+      const compare=modal('Le constat a changé',`<div class="stack">
+        <label>Brouillon local<textarea rows="8" readonly>${esc(JSON.stringify(local,null,2))}</textarea></label>
+        <label>Version du dossier<textarea rows="8" readonly>${esc(JSON.stringify(saved||null,null,2))}</textarea></label>
+        ${btn('discard','Écarter le brouillon local et ouvrir la fiche')}
+      </div>`)
+      compare.querySelector('[data-cmd=discard]').onclick=async()=>{
+        if(!confirm('Retirer le brouillon local ?'))return
+        try{await draft.store(null);editInspection(leaseId,type)}catch(err){toast(err.message,'error')}
+      }
+      return
+    }
+    let items=structuredClone(local?.items||saved?.items||[])
     if(exiting && entry){
       // À la sortie : uniquement les éléments qui ont été cochés à l'entrée
       const allowed=new Set(entry.items.map(x=>x.room.toLowerCase()+'::'+x.label.toLowerCase()))
@@ -172,7 +208,7 @@
     const bathsList=Array.from({length:nbBaths},(_,n)=>nbBaths>1?'Douche / WC '+(n+1):'Douche / WC')
     const terracesList=Array.from({length:nbTerraces},(_,n)=>nbTerraces>1?'Terrasse '+(n+1):'Terrasse')
     const rooms=[...new Set([...names(items),...salonsList,...bedrooms,...kitchensList,...bathsList,...terracesList,'Entrée','Extérieur'])]
-    const defaults=saved||{date:today(),agent:sessionUser.name,keys:exiting?'':0}
+    const defaults=local||saved||{date:today(),agent:sessionUser.name,keys:exiting?'':0}
     const field=(k,title,t='text',attrs='')=>`<label>${title}<input name="${k}" type="${t}" value="${esc(defaults[k]??'')}" ${attrs}></label>`
     const lockExitToEntry=Boolean(exiting && entry)
     const box=modal('État des lieux · '+type,`<section class="ins">
@@ -183,7 +219,7 @@
         ${field('date','Date','date',`max="${today()}" required`)}${field('agent','Agent','text','required')}
         ${field('water','Index eau (m³)')}${field('electricity','Index électricité (kWh)')}
         ${field('keys',exiting?'Clés rendues':'Clés remises','number','min="0" required')}
-        <label class="ins-full">Observations et réserves<textarea name="notes" rows="2" maxlength="8000">${esc(saved?.notes||'')}</textarea></label>
+        <label class="ins-full">Observations et réserves<textarea name="notes" rows="2" maxlength="8000">${esc(defaults.notes||'')}</textarea></label>
       </form>
       <div class="ins-title"><h2>Inventaire${lockExitToEntry?' (éléments cochés à l’entrée)':''}</h2><span class="ins-tag"></span></div>
       ${lockExitToEntry?'':`<div class="ins-chooser">
@@ -197,6 +233,7 @@
       </div>`}
       <div class="ins-items"></div>
       <div class="ins-save">
+        <small role="status" data-draft>${local?'Brouillon local restauré.':'La saisie est conservée sur cet appareil.'}</small>
         <div class="ins-error" role="alert"></div>
         <div class="ins-bar">${btn('draft','Enregistrer le brouillon')}${btn('validate','Valider','check','btn primary')}</div>
       </div>
@@ -209,6 +246,15 @@
     const checkCatalog=root.querySelector('#insCheckCatalog')
     const issue=root.querySelector('.ins-error')
     let pending=0
+    let tracking=false
+    function remember(){
+      if(!tracking || !draft || !root.isConnected || root.inert)return
+      const hint=root.querySelector('[data-draft]')
+      hint.textContent='Sauvegarde locale…'
+      draft.store({...Object.fromEntries(new FormData(form)),items,revision:saved?.revision}).then(()=>{
+        hint.textContent='Brouillon local conservé. Enregistrez pour synchroniser.'
+      }).catch(()=>{hint.textContent='Sauvegarde locale impossible. Vérifiez le stockage avant de quitter.'})
+    }
     function count(){
       root.querySelector('.ins-title span').textContent=progress(items)
     }
@@ -244,6 +290,7 @@
       }
     }
     function draw(){
+      remember()
       count()
       list.innerHTML=names(items).map(name=>{
         const rows=items.map((i,n)=>{
@@ -269,12 +316,15 @@
     }
     drawChecklist()
     draw()
+    tracking=true
+    form.oninput=remember
     list.oninput=e=>{
       const i=items[e.target.closest('[data-index]').dataset.index]
       if(e.target.matches('select')){
         i.condition=e.target.value
         count()
       } else if(e.target.matches('.ins-note'))i.notes=e.target.value
+      remember()
     }
     list.onchange=async e=>{
       if(!e.target.matches('input[type=file]')||!e.target.files.length)return
@@ -349,9 +399,13 @@
       }
       root.inert=true
       try{
-        const row=status===READY?await save('inspections',data,saved?.id):await saveOrQueue('inspections',data,saved?.id,'Brouillon d’état des lieux')
+        if(user!==sessionUser)throw Error('Session modifiée.')
+        const submit=window.logisOffline?.submitField || saveOrQueue
+        const row=status===READY?await save('inspections',data,saved?.id):await submit('inspections',data,saved?.id,'Brouillon d’état des lieux')
+        tracking=false
+        try{await draft?.store(null)}catch{toast('Copie locale non effacée.','error')}
+        if(user!==sessionUser || !root.isConnected)return
         if(!row)return closeModal()
-        if(!root.isConnected)return
         if(status===READY)review(row,entry)
         else closeModal()
         toast(status===READY?'État des lieux validé':'Brouillon enregistré')

@@ -65,3 +65,15 @@ test('Compte sans accès aux pièces et priorité aux références exactes',()=>
   assert.equal(limited[0].birthDate,'')
   assert.equal(limited[0].expiry,'')
 })
+
+test('Visa et dissociation sans réécriture des pièces',()=>{
+  const before=JSON.stringify(data)
+  const link={caseType:'identityUnion',linkedId:1,details:{secondary:2},stage:'approved'}
+  const rows=()=>dossiers({...data,caseFiles:[link]},'2026-01-01')
+  assert.equal(search(rows(),'#2')[0].id,1)
+  assert.equal(rows().length,2)
+  assert.ok(rows()[0].roles.includes('Locataire'))
+  link.stage='archived'
+  assert.equal(search(rows(),'#2')[0].id,2)
+  assert.equal(JSON.stringify(data),before)
+})

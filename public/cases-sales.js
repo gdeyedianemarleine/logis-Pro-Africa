@@ -83,6 +83,90 @@
       'Affaires converties, fiche incluse':converted.size+' / '+new Set(group.map(x=>key(x.reference))).size}
   })
 
+  // Une demande complémentaire conserve son identifiant de source et la même affaire.
+  define(15,'salesMessage','Rattacher une demande à une affaire','contacts',[
+    reference,['opportunity','Référence de l’affaire visée','text'],['received','Réception','date'],
+    ['channel','Canal',['WhatsApp','Appel','Site','Agence','Courriel']],['summary','Objet de la demande','text']
+  ],(d,ctx,error)=>{
+    const source=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))
+    if(!source || source.details.result!=='En cours')error('Affaire ouverte introuvable pour ce client.')
+    if(d.received>ctx.today||d.received<source?.details.opened)error('Date de réception incohérente.')
+    const n=approvedFor(ctx,'salesMessage').filter(x=>key(x.details.opportunity)===key(d.opportunity)).length
+    return {'Affaire':source?.details.reference,'Total des demandes':(source?.details.messages||0)+n+1}
+  })
+
+  define(15,'salesResponse','Délai de première réponse en heures ouvrées','contacts',[
+    ['opportunity','Référence de l’affaire visée','text'],['arrival','Heure de première demande (HH:MM)','text'],
+    ['answered','Première réponse','date'],['time','Heure de réponse (HH:MM)','text'],
+    ['start','Ouverture (HH:MM)','text'],['end','Fermeture (HH:MM)','text'],
+    ['week','Jours ouverts (1 lundi à 7 dimanche, ex. 1,2,3,4,5)','text'],
+    ['holidays','Fermetures exceptionnelles (AAAA-MM-JJ, séparées par des virgules)','text',true]
+  ],(d,ctx,error)=>{
+    const match=c=>key(c.details.opportunity)===key(d.opportunity)
+    const opened=approvedFor(ctx,'salesOpportunity').find(x=>key(x.details.reference)===key(d.opportunity))?.details.opened
+    if(!opened)return error('Affaire introuvable pour ce client.')
+    if(approvedFor(ctx,'salesResponse').some(match))return error('Première réponse déjà enregistrée.')
+    if(![d.arrival,d.time,d.start,d.end].every(v=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))||d.start>=d.end)return error('Horaires invalides.')
+    if(d.answered+d.time<opened+d.arrival||d.answered>ctx.today||days(opened,d.answered)>3660)return error('Période de réponse invalide ou supérieure à dix ans.')
+    const week=list(d.week), holidays=list(d.holidays)
+    if(!week.length||week.some(x=>!(/^[1-7]$/).test(x))||holidays.some(x=>!/^\d{4}-\d\d-\d\d$/.test(x)||!Number.isFinite(Date.parse(x))||new Date(x).toISOString().slice(0,10)!==x))return error('Calendrier invalide.')
+    const minute=v=>60*Number(v.slice(0,2))+Number(v.slice(3))
+    let sum=0
+    for(let t=Date.parse(opened);t<=Date.parse(d.answered);t+=day){
+      const date=new Date(t),iso=date.toISOString().slice(0,10)
+      if(!week.includes(String(date.getUTCDay()||7))||holidays.includes(iso))continue
+      sum+=Math.max(0,Math.min(minute(d.end),iso===d.answered?minute(d.time):1440)-Math.max(minute(d.start),iso===opened?minute(d.arrival):0))
+    }
+    return {'Délai ouvré':Math.floor(sum/60)+' h '+String(sum%60).padStart(2,'0')+' min'}
+  })
+
+  const available=(lot,state,today)=>lot && lot.status==='Disponible'&&!lot.held&&!lot.freeze&&
+    (!lot.usageType||lot.usageType==='Commercialisable')&&!logisOptionLock({...lot,clientId:null},state.caseFiles,today).length
+  define(15,'salesSelection','Sélection privée à échéance','contacts',[
+    reference,['lots','N° de fiches lots, séparés par des virgules','text'],['expires','Dernier jour de consultation interne','date']
+  ],(d,ctx,error)=>{
+    const ids=list(d.lots)
+    if(!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!available(ctx.state.lots?.find(l=>same(l.id,id)),ctx.state,ctx.today)))error('Choisir des lots distincts disponibles.')
+    if(d.expires<ctx.today)error('Sélection expirée.')
+    return {'Lots':ids.length,'Consultation':'Atelier CRM local jusqu’au '+d.expires}
+  })
+
+  define(15,'salesObservation','Observation terrain après visite','lots',[
+    ['tour','Référence du bon de visite','text'],['observation','Constat sur place','text'],
+    ['photo','État de la photo',['Aucune','Interne','Contestée']],['proof','Référence interne du cliché','text',true]
+  ],(d,ctx,error)=>{
+    const tour=approved(ctx,'salesTour').find(c=>key(c.details.reference)===key(d.tour)&&includesLot(c,ctx.record.id))
+    if(tour?.details.status!=='Effectuée')error('Visite effectuée introuvable pour ce lot.')
+    if(d.photo!=='Aucune'&&!d.proof)error('Indiquer la référence interne de la photo.')
+    return {'Diffusion de photo':d.photo==='Aucune'?'Sans objet':'Interdite','Visite':d.tour}
+  })
+
+  function candidates(lot,state,today,channel){
+    if(!available(lot,state,today))return []
+    const city=key(state.developments?.find(p=>same(p.id,lot.developmentId))?.city)
+    if(!city)return []
+    const files=state.caseFiles||[]
+    const searches=files.filter(c=>c.caseType==='buyerSearch'&&c.stage==='approved')
+    const preferences=files.filter(c=>c.caseType==='clientCommunication'&&c.details.channel===channel&&c.stage!=='archived')
+    return (state.contacts||[]).filter(p=>{
+      const prefs=preferences.filter(c=>same(c.linkedId,p.id))
+      if(!prefs.length||prefs.some(c=>c.stage!=='approved'||c.details.commercial!=='Oui'||!(c.details.effective<=today)))return false
+      if(!p[channel==='Courriel'?'email':'phone'])return false
+      const own=searches.filter(c=>same(c.linkedId,p.id))
+      return !own.some(c=>c.details.paused==='Oui') && own.some(({details:r})=>r.paused==='Non'&&list(r.cities).includes(city)&&r.minimum<=lot.area&&lot.price<=r.budget)
+    }).map(p=>p.id)
+  }
+  define(15,'salesPriceDrop','Relances après baisse de prix','lots',[
+    ['listing','N° du dossier de prix par canal visé','number'],['channel','Canal de relance',['Téléphone','Courriel']]
+  ],(d,ctx,error)=>{
+    const prior=approvedFor(ctx,'salesListing').find(c=>same(c.id,d.listing))?.details.published
+    if(!(ctx.record.price>0&&ctx.record.price<prior))return error('Prix précédent supérieur requis sur le même lot.')
+    if(!available(ctx.record,ctx.state,ctx.today))return error('Lot indisponible.')
+    const ids=candidates(ctx.record,ctx.state,ctx.today,d.channel)
+    return {'Baisse':money(prior-ctx.record.price),'Candidats à vérifier dans l’atelier CRM':ids.length,'Envoi':'Aucun'}
+  })
+  globalThis.prospectSales={available,candidates,list}
+
   define(15,'salesListing','Prix par canal et retrait des annonces','lots',[
     ['channel','Canal','text'],['published','Prix annoncé (FCFA)','number'],['connector','Retrait intégré',yesNo]
   ],(d,ctx,error)=>{

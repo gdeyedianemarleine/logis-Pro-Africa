@@ -64,6 +64,19 @@
     for(const v of data.visits||[])link(v.clientId,null,[v.reference,'Visite '+v.id],{date:v.date,time:v.time,label:[v.type,v.status].filter(Boolean).join(' · ')})
     for(const p of data.payments||[])link(p.snapshot?.tenant?.id??tenants.get(p.leaseId),'Locataire',[p.receipt,p.reference],
       {date:p.date,label:'Règlement · '+(p.receipt||p.id)})
+    for(const link of data.caseFiles||[]){
+      if(link.stage!=='approved'||link.caseType!=='identityUnion')continue
+      const primary=contacts.get(link.linkedId),secondary=contacts.get(link.details.secondary)
+      if(!primary||!secondary||primary===secondary)continue
+      primary.roles=new Set([...primary.roles,...secondary.roles])
+      primary.refs.push(...secondary.refs)
+      primary.aliases.push(...secondary.aliases)
+      primary.flags.push('Fiche associée #'+secondary.id)
+      primary.timeline.push(...secondary.timeline)
+      primary.secondaryId=secondary.id
+      primary.secondaryPhone=secondary.phone
+      contacts.delete(secondary.id)
+    }
     for(const row of contacts.values()){
       row.timeline.sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')))
       row.roles=[...row.roles]
@@ -82,8 +95,8 @@
     if(!id&&exact.length&&/\d/.test(q)&&!number)return exact
     const words=raw.split(/\s+/).map(fold).filter(Boolean)
     return rows.filter(row=>{
-      if(id)return row.id===Number(id[1])
-      if(number&&(number.startsWith('+')?row.phone.startsWith(number):row.phone.includes(number)))return true
+      if(id)return row.id===Number(id[1])||row.secondaryId===Number(id[1])
+      if(number&&[row.phone,row.secondaryPhone].some(p=>p&&(number.startsWith('+')?p.startsWith(number):p.includes(number))))return true
       return words.every(w=>row.aliases.some(a=>a.includes(w)))||
         row.searchRefs.some(ref=>ref===q||q.length>=3&&ref.includes(q))
     })

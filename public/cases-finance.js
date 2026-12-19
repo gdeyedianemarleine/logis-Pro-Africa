@@ -31,7 +31,49 @@
   const validated = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.caseType===type&&
     (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))
   const periodClosed = (ctx,day) => approved(ctx,'monthLock').some(c=>c.details.date.slice(0,7)===day.slice(0,7))
+  // Les archives sont rapprochées d’un reçu existant. Aucune ligne ne peut
+  // ouvrir un paiement, prolonger une option ou produire une écriture.
+  const operators=['Wave','Orange Money','MTN Money','Moov Money','Paystack']
+  const operatorRef=d=>[d.operator,d.wallet,d.event].map(fold).join('/')
+  const header='operateur;compte;transaction;recu;date;brut;frais;preuve;expiration'
+  function parseArchive(text){
+    const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(l=>l.trim())
+    if(lines.shift()?.trim().toLowerCase()!==header||!lines.length)throw Error('En-tête ou contenu du relevé invalide.')
+    return lines.map((line,i)=>{
+      const cells=line.split(';').map(v=>v.trim())
+      const [operator,wallet,event,receipt,date,gross,fees,proof,expires]=cells
+      if(cells.length!==9||!receipt||!/^\d+$/.test(gross)||!/^\d+$/.test(fees)||cells.some(s=>s.length>160))
+        throw Error('Ligne '+(i+2)+' invalide. Vérifiez les neuf colonnes et les montants entiers.')
+      return {receipt,details:{operator,wallet,event,date,gross:Number(gross),fees:Number(fees),proof,expires:expires||undefined}}
+    })
+  }
+  globalThis.logisOperatorArchive={operators,header,parseArchive,operatorRef}
   const controls=[
+    {
+      id:'operatorArchive',module:21,title:'Retour opérateur historique · contrôle sans encaissement',link:'payments',
+      fields:[['operator','Opérateur historique',operators],['wallet','Alias du compte de collecte','text'],['event','Identifiant de transaction','text'],
+        ['date','Date du retour opérateur','date'],['gross','Brut client (FCFA)','number'],['fees','Frais opérateur (FCFA)','number'],
+        ['proof','Référence du justificatif opérateur authentifié','text'],['expires','Expiration de l’option','date',true]],
+      evaluate(d,ctx){
+        const errors=[],p=ctx.record
+        if(d.operator!==p.method||!operators.includes(d.operator))errors.push('Choisissez le reçu historique du même opérateur.')
+        if([d.wallet,d.event].some(v=>!v.trim()||v.normalize('NFKC').includes('/')))errors.push('Alias et transaction requis sans barre oblique.')
+        if(!d.gross||d.fees>d.gross||d.date>ctx.today||d.date<p.date)errors.push('Date ou montants du retour incohérents.')
+        if(!d.proof?.trim())errors.push('Pièce opérateur authentifiée requise.')
+        const duplicate=(ctx.state.caseFiles||[]).find(c=>(ctx.id==null||c.id!==ctx.id)&&c.caseType==='operatorArchive'&&
+          (['review','approved'].includes(c.stage)||c.approvedBy)&&
+          (operatorRef(c.details)===operatorRef(d)||c.linkedId===p.id))
+        const initial=duplicate&&(ctx.state.payments||[]).find(r=>r.id===duplicate.linkedId)
+        if(duplicate)errors.push('Retour déjà documenté sur le reçu '+(initial?.receipt||duplicate.linkedId)+'.')
+        const delta=d.gross-p.amount
+        if(delta&&ctx.stage==='approved')errors.push('Écart de montant à résoudre manuellement.')
+        const late=d.expires&&d.date>d.expires
+        return {errors,metrics:{'Référence de collecte':operatorRef(d),'Reçu initial':initial?.receipt||p.receipt,
+          'Brut client':fcfa(d.gross),'Frais':fcfa(d.fees),'Net crédité déclaré':fcfa(d.gross-d.fees),'Écart brut':fcfa(delta),
+          'Vérification':delta?'Rapprochement manuel':'Contrôle documentaire uniquement',
+          'Option':late?'Retour tardif, option non réactivée':'Sans modification'}}
+      }
+    },
     {
       id:'cashCount',module:21,title:'Billetage et écart de clôture',link:'agency',
       fields:[['desk','Guichet','text'],date,['expected','Solde théorique (FCFA)','number'],

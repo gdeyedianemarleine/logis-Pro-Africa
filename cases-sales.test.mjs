@@ -209,3 +209,69 @@ test('Les contrôles sans option, contrat ou plan visé rendent une erreur explo
   invalid(/introuvable/,'optionChange',{source:55,operation:'Substitution',agreement:'Test'})
   assert.deepEqual(review('saleDiscount',{reference:'S',plan:55,amount:5,reason:'Test'}).metrics,{})
 })
+
+await import('./public/prospect-tools.js')
+const {prospectTools,prospectSales}=globalThis
+test('EX282, EX284 · rattachement et réponse hors week-end et fermeture',()=>{
+  const source=file('salesOpportunity',{reference:'OP',opened:'2026-03-27',messages:1,result:'En cours'},11)
+  const msg={reference:'M',opportunity:'op',channel:'Site',received:today,summary:'Terrain'}
+  assert.equal(valid('salesMessage',msg,[source],contacts[0])['Total des demandes'],2)
+  invalid(/introuvable/,'salesMessage',msg,[source],contacts[1])
+  const reply={opportunity:'OP',arrival:'16:30',time:'09:30',answered:'2026-03-31',start:'09:00',end:'17:00',week:'1,2,3,4,5',holidays:'2026-03-30'}
+  assert.equal(valid('salesResponse',reply,[source],contacts[0])['Délai ouvré'],'1 h 00 min')
+  invalid(/Calendrier/,'salesResponse',{...reply,week:'9'},[source],contacts[0])
+})
+test('EX285, EX286 · expiration, retrait et annonce sans données personnelles',()=>{
+  const details={reference:'S',lots:'1,2',expires:today}
+  valid('salesSelection',details,[],contacts[0])
+  const s={...state,caseFiles:[file('salesSelection',details,11)],lots:lots.map(l=>({...l,area:300,number:'0777777777',note:'secret'}))}
+  assert.equal(prospectTools.selection(733,s,today).length,2)
+  assert.doesNotMatch(prospectTools.selection(733,s,today).join(),/0777777777|secret/)
+  assert.deepEqual(prospectTools.selection(733,s,'2026-04-02'),[])
+  s.lots[0].held=true
+  assert.equal(prospectTools.selection(733,s,today).length,1)
+})
+test('EX294, EX296 · bon groupé et photo contestée',()=>{
+  const tour=file('salesTour',{reference:'V',others:'2,3',status:'Effectuée'})
+  assert.equal(prospectTools.visitLines(tour,state).length,3)
+  const d={tour:'V',observation:'Accès',photo:'Contestée',proof:'INTERNE'}
+  assert.equal(valid('salesObservation',d,[tour],lots[1])['Diffusion de photo'],'Interdite')
+  tour.details.status='Absence'
+  assert.deepEqual(prospectTools.visitLines(tour,state),[])
+  invalid(/introuvable/,'salesObservation',d,[tour])
+})
+test('EX299 · recherche, budget, canal, refus et baisse confirmée',()=>{
+  const lot={...lots[0],area:300}
+  const search=file('buyerSearch',{cities:'Abidjan',minimum:290,budget:100000,paused:'Non'},11)
+  const consent=file('clientCommunication',{channel:'Téléphone',effective:today,commercial:'Oui'},11)
+  const s={contacts:[{id:11,phone:'1234'}],developments:[{...project,city:'Abidjan'}],caseFiles:[search,consent]}
+  const ids=()=>prospectSales.candidates(lot,s,today,'Téléphone')
+  assert.deepEqual(ids(),[11])
+  assert.deepEqual(prospectSales.candidates(lot,s,today,'Courriel'),[])
+  search.details.minimum=301
+  assert.deepEqual(ids(),[])
+  search.details.minimum=290
+  consent.details.commercial='Non'
+  assert.deepEqual(ids(),[])
+  valid('salesPriceDrop',{listing:733,channel:'Téléphone'},[file('salesListing',{published:120000})])
+  invalid(/supérieur/,'salesPriceDrop',{listing:733,channel:'Téléphone'},[file('salesListing',{published:80000})])
+})
+
+test('EX287, EX288 · le filigrane utilise une surface vierge, les métadonnées ne sont jamais recopiées',async t=>{
+  const original=Object.freeze({type:'image/jpeg',size:4500,metadata:{gps:'privé'}})
+  const bitmap={width:4000,height:2000,close(){this.closed=true}}
+  const operations=[]
+  const canvas={getContext:()=>({
+    drawImage:(...args)=>operations.push(args),fillRect:()=>{},fillText:text=>operations.push(text)
+  })}
+  t.after(()=>{delete globalThis.createImageBitmap;delete globalThis.document})
+  globalThis.createImageBitmap=async image=>{assert.equal(image,original);return bitmap}
+  globalThis.document={createElement:type=>{assert.equal(type,'canvas');return canvas}}
+  await assert.rejects(prospectTools.watermark(original,''),/filigrane/)
+  await assert.rejects(prospectTools.watermark({type:'image/svg+xml'},'Agence'),/JPEG/)
+  const result=await prospectTools.watermark(original,'Agence')
+  assert.deepEqual(operations,[[bitmap,0,0,2048,1024],'Agence'])
+  assert.ok(bitmap.closed)
+  assert.equal(result.metadata,undefined)
+  assert.equal(original.metadata.gps,'privé')
+})

@@ -163,6 +163,7 @@
           ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
         </select>`:''}
         ${r==='contacts'?action('match','Comparer des fiches','search'):''}
+        ${r==='lots'?action('historyLots','Stock à date','calendar'):''}
         ${r==='lots'&&canWrite('lots')?action('importLots','Importer des lots','plus'):''}
         ${r==='lots'?'<select data-stock aria-label="Disponibilité commerciale"><option value="">Tout le stock</option><option value="yes">Vendables</option><option value="no">Libres sous contrôle</option></select><select data-block aria-label="Îlot"><option value="">Tous les îlots</option>'+[...new Set(state.lots.map(l=>l.blockCode).filter(Boolean))].sort().map(code=>`<option>${esc(code)}</option>`).join('')+'</select>':''}
         ${r==='leases'&&canDelete()?action('customize','Personnaliser contrat','settings'):''}
@@ -175,6 +176,7 @@
       projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
     }
     if(r==='contacts')panel.querySelector('[data-action=match]').onclick=()=>openClientMatch(view.query)
+    if(r==='lots')panel.querySelector('[data-action=historyLots]').onclick=()=>openStockHistory()
     const upload=panel.querySelector('[data-action=importLots]')
     if(upload)upload.onclick=()=>openLotImport()
     const stock=panel.querySelector('[data-stock]'), block=panel.querySelector('[data-block]')
@@ -219,7 +221,11 @@
     panel.querySelector('select').onchange=e=>{view.filter=e.target.value;view.offset=0;draw()}
     const customBtn=panel.querySelector('[data-action=customize]')
     if(customBtn) customBtn.onclick=()=>typeof window.openDocumentCustomizerModal==='function'&&window.openDocumentCustomizerModal('lease')
-    if(canExport())panel.querySelector('[data-action=csv]').onclick=()=>{
+    if(canExport())panel.querySelector('[data-action=csv]').onclick=async()=>{
+      if(r==='contacts'){
+        try{await api('export-check',{method:'POST'})}
+        catch(e){return toast(e.message,'error')}
+      }
       const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
       const table=[fields.map(f=>f.label),...rows.map(x=>fields.map(f=>f.type==='number'?x[f.key]??'':value(r,x,f.key)))]
       if(r==='lots'){
@@ -280,6 +286,11 @@
         ${removable?action('delete','Supprimer','trash','g-danger'):''}
         ${r==='contacts'&&canDelete()?(canExport()?action('rgpd-export','Export RGPD','download'):'')+(canDelete('contacts')?action('rgpd-anon','Anonymiser','shield'):''):''}
         ${contract(r)?action('print','Document','print'):''}
+        ${r==='lots'&&canExport()?action('qr','Fiche avec QR','print'):''}
+        ${r==='developments'&&canWrite('developments')?action('survey','Plan et bornage','map'):''}
+        ${r==='developments'&&state.caseFiles?action('works','Avancement technique','file'):''}
+        ${r==='properties'&&state.tickets?action('maintenanceBook','Carnet d’entretien','file'):''}
+        ${r==='contacts'&&state.caseFiles&&canWrite('caseFiles')&&canExport()?action('share','Partage privé','shield'):''}
         ${r==='developments'?action('simulate','Simuler un découpage','lots'):''}
         ${r==='developments'&&canWrite('lots')&&remainingArea(row)>0?action('newLot','Ajouter un lot','plus'):''}
         ${editable?action('edit','Modifier','edit','g-push'):''}
@@ -295,6 +306,10 @@
       }catch(err){toast(err.message,'error')}
     }
     const newLot=node.querySelector('[data-action=newLot]')
+    for(const [name,handler] of Object.entries({qr:()=>printLotQr(row),survey:()=>openSurvey(row),works:()=>openWorksReport(id),maintenanceBook:()=>openMaintenanceBook(id),share:()=>openClientSharing(row)})){
+      const button=node.querySelector('[data-action='+name+']')
+      if(button)button.onclick=handler
+    }
     if(r==='developments')node.querySelector('[data-action=simulate]').onclick=()=>openLandSimulation(row,remainingArea(row))
     if(newLot)newLot.onclick=()=>editRecord('lots',null,{developmentId:id})
     if(editable)node.querySelector('[data-action=edit]').onclick=()=>editRecord(r,id)
@@ -385,7 +400,7 @@
       } else area.removeAttribute('max')
       if(area.valueAsNumber>0 && price.valueAsNumber>0)
         details.push('Prix au m² · '+money(Math.round(price.valueAsNumber/area.valueAsNumber)))
-      if(selling)details.push('Client, prix positif et référence foncière obligatoires. La vente sera verrouillée.')
+      if(selling)details.push('Hors connexion, seule une intention locale est conservée. Vérifiez le stock en ligne avant de confirmer. Client, prix positif et référence foncière obligatoires. La vente sera verrouillée.')
       else if(status.value==='Réservé')details.push('Client obligatoire. Libérez le lot avant de changer de client.')
       else if(initial.status==='Réservé')details.push('Enregistrer libérera le lot et retirera le client.')
       hint.textContent=details.join(' • ')

@@ -851,7 +851,7 @@
           <tbody>
             ${filtered.map(p => {
               const prop = p.propertyId ? props.get(p.propertyId) : null
-              const canConvert = canWrite() && p.stage !== 'Converti'
+              const canConvert = canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
               return `<tr>
                 <td>
                   <b>${esc(p.name)}</b>
@@ -866,7 +866,7 @@
                 </td>
                 <td>${esc(p.source || '—')}</td>
                 <td>
-                  ${canWrite()
+                  ${canWrite('prospects')
                     ? `<select aria-label="Changer l’étape de ${esc(p.name)}" onchange="updateProspectStage(${p.id}, this.value)" style="min-height:32px;padding:4px 8px;font-size:12.5px">
                         ${STAGES.map(st => `<option value="${st}" ${p.stage === st ? 'selected' : ''}>${st}</option>`).join('')}
                       </select>`
@@ -878,7 +878,7 @@
                 <td>
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                     ${canConvert ? `<button type="button" class="btn primary" style="min-height:32px;padding:4px 10px;font-size:12px" title="Convertir en locataire" onclick="convertProspectToTenant(${p.id})">${icon('check', 14)} Convertir</button>` : ''}
-                    ${canWrite() ? `<button type="button" class="icon-btn" title="Modifier" onclick="openProspectForm(${p.id})">${icon('edit', 16)}</button>` : ''}
+                    ${canWrite('prospects') ? `<button type="button" class="icon-btn" title="Modifier" onclick="openProspectForm(${p.id})">${icon('edit', 16)}</button>` : ''}
                     ${canDelete('prospects') ? `<button type="button" class="icon-btn" title="Supprimer" onclick="deleteProspect(${p.id})">${icon('trash', 16)}</button>` : ''}
                   </div>
                 </td>
@@ -901,7 +901,7 @@
               </div>
               ${items.map(p => {
                 const prop = p.propertyId ? props.get(p.propertyId) : null
-                const canConvert = canWrite() && p.stage !== 'Converti'
+                const canConvert = canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
                 return `
                   <div style="background:var(--logis-surface-alt);border:1px solid var(--logis-border);border-radius:12px;padding:12px;display:grid;gap:6px">
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
@@ -909,7 +909,7 @@
                         <strong style="font-size:13.5px">${esc(p.name)}</strong>
                         <div style="font-size:12px;color:var(--logis-muted)">${esc(p.phone)}${p.source ? ' · ' + esc(p.source) : ''}</div>
                       </div>
-                      ${canWrite() ? `<button type="button" class="icon-btn" title="Modifier" onclick="openProspectForm(${p.id})">${icon('edit', 15)}</button>` : ''}
+                      ${canWrite('prospects') ? `<button type="button" class="icon-btn" title="Modifier" onclick="openProspectForm(${p.id})">${icon('edit', 15)}</button>` : ''}
                     </div>
                     <div style="font-size:12.5px">
                       ${esc(prop ? prop.name : (p.desiredType || 'Type libre'))}
@@ -966,8 +966,9 @@
             <button type="button" class="btn" title="Changer de vue" onclick="setCrmViewMode('${crmViewMode === 'table' ? 'pipeline' : 'table'}')">
               ${icon(crmViewMode === 'table' ? 'panel' : 'filter', 16)} ${crmViewMode === 'table' ? 'Vue Pipeline' : 'Vue Tableau'}
             </button>
-            ${canWrite() ? `<button type="button" class="btn" onclick="openTenantWizard()">${icon('user', 16)} Assistant Locataire (6 étapes)</button>` : ''}
-            ${canWrite() ? `<button type="button" class="btn primary" onclick="openProspectForm()">${icon('plus', 17)} Nouveau prospect</button>` : ''}
+            <button type="button" class="btn" onclick="openProspectTools()">Atelier de prospection</button>
+            ${canWrite('contacts') ? `<button type="button" class="btn" onclick="openTenantWizard()">${icon('user', 16)} Assistant Locataire (6 étapes)</button>` : ''}
+            ${canWrite('prospects') ? `<button type="button" class="btn primary" onclick="openProspectForm()">${icon('plus', 17)} Nouveau prospect</button>` : ''}
           </div>
         </div>
 
@@ -977,14 +978,20 @@
   }
 
   window.setCrmStageFilter = st => { crmStageFilter = st; renderCrm() }
-  window.setCrmSearch = val => { crmSearchQuery = val; renderCrm() }
+  window.setCrmSearch = val => {
+    crmSearchQuery = val
+    renderCrm()
+    const field = el('content').querySelector('input[type="search"]')
+    field?.focus()
+    field?.setSelectionRange(val.length,val.length)
+  }
   window.setCrmViewMode = mode => { crmViewMode = mode; renderCrm() }
 
   // =========================================================================
   // 3. FORMULAIRE PROSPECT (CRÉATION / ÉDITION)
   // =========================================================================
   window.openProspectForm = (id = null) => {
-    if (!canWrite()) return toast('Droits insuffisants.', 'error')
+    if (!canWrite('prospects')) return toast('Droits insuffisants.', 'error')
     const current = id ? ((state && state.prospects) || []).find(p => p.id === id) : null
     const props = (state && state.properties) || []
 
@@ -1053,7 +1060,17 @@
         phone: form.elements.phone.value,
         email: form.elements.email.value
       })
+      const phone = normalizePhone(form.elements.phone.value)
+      const email = form.elements.email.value.trim().toLowerCase()
+      const prior = (state.prospects || []).filter(p => p.id !== id &&
+        ((phone.length >= 7 && normalizePhone(p.phone) === phone) || (email && p.email?.trim().toLowerCase() === email)))
       dupSlot.innerHTML = renderDuplicateAlert(matches)
+      if (prior.length) {
+        const notice = document.createElement('p')
+        notice.textContent = 'Demandes existantes à vérifier avant création · ' +
+          prior.slice(0,5).map(p => '#' + p.id + ' ' + p.name + ' (' + p.stage + ')').join(' · ')
+        dupSlot.append(notice)
+      }
     }
     form.elements.name.oninput = refreshDup
     form.elements.phone.oninput = refreshDup
@@ -1114,7 +1131,7 @@
   // 4. ACTIONS PIPELINE : CHANGEMENT D'ÉTAPE, CONVERSION 1-CLIC & SUPPRESSION
   // =========================================================================
   window.updateProspectStage = async (id, newStage) => {
-    if (!canWrite()) return toast('Droits insuffisants.', 'error')
+    if (!canWrite('prospects')) return toast('Droits insuffisants.', 'error')
     const p = ((state && state.prospects) || []).find(x => x.id === id)
     if (!p || p.stage === newStage) return
     const payload = {
@@ -1139,7 +1156,7 @@
   }
 
   window.convertProspectToTenant = async id => {
-    if (!canWrite()) return toast('Droits insuffisants.', 'error')
+    if (!canWrite('prospects') || !canWrite('contacts')) return toast('Droits insuffisants.', 'error')
     const p = ((state && state.prospects) || []).find(x => x.id === id)
     if (!p) return toast('Prospect introuvable.', 'error')
     if (p.stage === 'Converti') return toast('Ce prospect est déjà converti.', 'error')

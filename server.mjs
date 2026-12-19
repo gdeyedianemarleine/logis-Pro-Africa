@@ -1,15 +1,17 @@
 import './public/land-rules.js'
 import './public/cases-core.js'
+import './public/document-packet.js'
 import './public/cases-agency.js'
 import './public/cases-people.js'
 import './public/cases-finance.js'
 import './public/cases-land.js'
 import './public/cases-property.js'
 import './public/cases-sales.js'
+import './public/case-identity.js'
 import './public/scan-engine.js'
 import {PAYMENT_METHODS,financeSchema,validateFinance} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
-import {logisSchema,logisNumericFields,logisDateFields,logisChoices,validateLogis} from './logis-domain.mjs'
+import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
@@ -22,7 +24,7 @@ import {createRgpd} from './rgpd.mjs'
 import {existsSync} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createAuth } from './auth.mjs'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -215,7 +217,7 @@ function can(kind, perm, user) {
   return p ? p[perm] || 0 : 0
 }
 
-function createStore(path, agencyName, demo, binding, cloud = false) {
+function createStore(path, agencyName, demo, binding, cloud = false, agencyId=1) {
 const exists=path!==':memory:'&&existsSync(path)
 check(binding && !(binding.initialized===1 && !exists),'Base liée introuvable. Vérifiez la restauration.',503)
 const db = new DatabaseSync(path)
@@ -245,6 +247,13 @@ db.exec(`
  );
  CREATE TABLE IF NOT EXISTS audit (
    seq INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, kind TEXT, id TEXT
+ );
+ CREATE TABLE IF NOT EXISTS client_links (
+   id INTEGER PRIMARY KEY AUTOINCREMENT, contact INTEGER NOT NULL, label TEXT NOT NULL,
+   digest TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, summary TEXT NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS stock_events (
+   seq INTEGER PRIMARY KEY AUTOINCREMENT, stamp TEXT NOT NULL, lot INTEGER NOT NULL, snapshot TEXT
  );
  CREATE TABLE IF NOT EXISTS scanner_settings (
    id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL CHECK(json_valid(data))
@@ -542,6 +551,7 @@ function receive(r,token,payload,sameTransfer) {
     ?? mandates.find(m=>m.propertyId===property.id && m.scope!=='owner_all') ?? null
   r.snapshot = {lease,property,mandate,balance,agency,owner:receiptContact(property.ownerId),tenant:receiptContact(lease.tenantId)}
   const seq = db.prepare('INSERT INTO receipts(token,payload,paymentId) VALUES(?,?,?)').run(token,payload,String(r.id)).lastInsertRowid
+  r.verificationToken=agencyId+'.'+randomBytes(32).toString('hex')
   r.receipt = 'RL-' + r.date.slice(0,4) + '-' + String(seq).padStart(6,'0')
 }
 // Un seul règlement, un reçu par échéance. Vérifier le solde de chaque
@@ -577,7 +587,7 @@ function arrears(data,key,user) {
     const plan=allocations[rows.length]
     check(plan?.month===month && plan?.applied===applied,'Solde modifié. Actualisez les arriérés.',409)
     const part={leaseId,month,date,method,reference,amount:applied,agent:user.name}
-    rows.push(mutate('payments',null,part,null,user.login,rows.length>0).row)
+    rows.push(mutate('payments',null,part,null,user.login,rows.length>0,user.role,user.id).row)
     remaining-=applied
   }
   check(rows.length===allocations.length,'Ventilation incohérente.',409)
@@ -623,6 +633,11 @@ function splitProperties(data,old,key,actor) {
     .run(key,creationFingerprint('properties',payload),String(first.id))
   return {row:first}
 }
+function recordLot(row,deleted=false){
+  const {number,blockCode,developmentId,price,status,area,freeze,usageType}=row
+  db.prepare('INSERT INTO stock_events(stamp,lot,snapshot) VALUES(?,?,?)').run(new Date().toISOString(),row.id,
+    deleted?null:JSON.stringify({number,blockCode,developmentId,price,status,area,freeze,usageType}))
+}
 function importLots({rows,batchId},user){
   check(Array.isArray(rows)&&rows.length>0&&rows.length<=200,'Import limité à 200 lignes.')
   check(typeof batchId==='string'&&/^[a-z0-9-]{16,64}$/i.test(batchId),'Identifiant d’import invalide.')
@@ -655,6 +670,10 @@ function controlCase(row,old,data,actor,userId){
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
   if(old){
+    if(old.caseType==='originalLoan'&&old.authorId!==userId){
+      check(!data.details?.locker,'Casier réservé au dépositaire.',403)
+      if(old.details.locker)row.details={...old.details,locker:old.details.locker}
+    }
     check(old.revision===data.expectedRevision,'Dossier modifié. Rechargez avant de poursuivre.',409)
     check(old.caseType===row.caseType && old.linkedId===row.linkedId,'La fiche liée doit rester identique.',409)
   }
@@ -689,7 +708,11 @@ function controlCase(row,old,data,actor,userId){
   }
   if(row.stage==='review'||row.stage==='approved'){
     check(row.evidence,'Référence justificative obligatoire.')
-    const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage,nextDate:row.nextDate})
+    const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage,nextDate:row.nextDate,
+      scanDigest:(id,face)=>{
+        const data=scanImages(id)?.[face]
+        return data&&createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex')
+      }})
     check(!result.errors.length,result.errors.join(' · '))
     row.metrics=result.metrics
   }else if(row.stage==='archived')row.metrics=old.metrics
@@ -716,12 +739,15 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
+    if(kind==='contacts')check(!list('caseFiles').some(f=>f.caseType==='identityUnion'&&f.details.secondary===old.id),
+      'Une liaison entre fiches fait référence à ce contact.',409)
     check(kind!=='caseFiles','Archivez le contrôle pour conserver sa trace.',405)
     check(!list('caseFiles').some(f=>f.linkedId===old.id&&caseTools.find(f.caseType)?.link===kind),'Fiche rattachée à un dossier de contrôle.',409)
     for (const [fk,target] of Object.entries(refs)) if (kind===target) {
       for (const k of kinds) if (schema[k].includes(fk))
         check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
     }
+    if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -759,8 +785,9 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(kind==='developments')row.planRevision=(old?.planRevision??0)+Number(!old ||
       ['planVersion','ownerId','area','city','village','reference','regime','visa','roadArea','facilityArea','sourceRef'].some(k=>old[k]!==row[k]))
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
+    if(kind==='payments'||kind==='expenses')assignCashDesk(row,old,{list,check,actor,userId})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
-    if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor})
+    if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     if (kind==='payments') {
@@ -772,6 +799,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
         .run(kind,token,creationFingerprint(kind,payload),String(row.id))
     }
   }
+  if(kind==='lots')recordLot(row,!data)
   db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data ? old?'update':'create':'delete',kind,row.id,actor)
   return {row}
 }
@@ -958,6 +986,7 @@ function validateWorkflow(kind,r,old,data) {
     return { id: Number(info.lastInsertRowid), createdAt, actor, category, label, source, confidence, extracted, image }
   }
   const deleteScan = (scanId) => {
+    check(!globalThis.logisPacket.inUse(list('caseFiles'),scanId),'Original rattaché à un document.',409)
     const info = db.prepare('DELETE FROM scanner_scans WHERE id=?').run(Number(scanId))
     check(info.changes > 0, 'Document scanné introuvable.', 404)
     return { ok: true, id: Number(scanId) }
@@ -1002,6 +1031,12 @@ function validateWorkflow(kind,r,old,data) {
     return next
   }
 
+  transaction(()=>{
+    if(!db.prepare('SELECT seq FROM stock_events LIMIT 1').get()){
+      db.prepare("INSERT INTO stock_events(stamp,lot) VALUES(?,0)").run(new Date().toISOString())
+      for(const lot of list('lots'))recordLot(lot)
+    }
+  })
   const store = {db, state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     write:(...args)=>transaction(()=>mutate(...args)),
@@ -1026,7 +1061,7 @@ function storeFor(user){
   const id=user.agencyId
   if(!agencies.has(id)){
     const path=DB_PATH===':memory:'||id===1 ? DB_PATH : DB_PATH+'.agency-'+id+'.sqlite'
-    const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud)
+    const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
     agencies.set(id,store)
   }
@@ -1090,6 +1125,10 @@ if(!cloud && production && DB_PATH!==':memory:' && process.env.BLOB_READ_WRITE_T
   }
   backupTimer=setTimeout(tick,10000).unref()
 }
+function linkDigest(token,code){
+  check(typeof token==='string' && typeof code==='string' && /^\d{8}$/.test(code),'Partage indisponible ou code incorrect.',404)
+  return createHash('sha256').update(token+'|'+code).digest('hex')
+}
 async function respond(req,res){
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
@@ -1117,6 +1156,30 @@ async function respond(req,res){
   let redactImages
   const json=data=>res.end(JSON.stringify(data,redactImages))
   const [, ,kind,id,...rest]=pathname.split('/')
+  function tokenStore(token){
+    if(typeof token!=='string'||!/^\d{1,15}\.[a-f0-9]{64}$/.test(token))return
+    const agencyId=Number(token.split('.')[0])
+    if(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active)return storeFor({agencyId})
+  }
+  if(kind==='shared-report' && method==='POST'&&!id){
+    hitLimit(req,'shared-report',20)
+    const {token,code}=await body(req,kind)
+    const owner=tokenStore(token)
+    const digest=linkDigest(token,code)
+    const report=owner?.db.prepare('SELECT summary FROM client_links WHERE digest=? AND expires>?').get(digest,Date.now())
+    check(report,'Partage indisponible ou code incorrect.',404)
+    return json(JSON.parse(report.summary))
+  }
+  if(kind==='verify-receipt'&&method==='GET'&&!rest.length){
+    hitLimit(req,'verify-receipt',60)
+    const row=tokenStore(id)?.db.prepare("SELECT json_extract(data,'$.receipt') AS receipt FROM records WHERE kind='payments' AND json_extract(data,'$.verificationToken')=?").get(id)
+    res.setHeader('Content-Type','text/plain; charset=utf-8')
+    if(!row || !/^RL-\d{4}-\d+$/.test(row.receipt)){
+      res.statusCode=404
+      return res.end('Référence inconnue')
+    }
+    return res.end('Référence '+row.receipt+' confirmée')
+  }
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
   }
@@ -1284,9 +1347,15 @@ async function respond(req,res){
   check(user,'Authentification requise.',401)
   check(!req.headers['x-user-id'] || req.headers['x-user-id']===String(user.id),'Compte de session modifié.',401)
 
-  if (!can('scanner','read',user)) {
-    // Les instantanés historiques peuvent également contenir des images.
-    redactImages=(key,value)=>['idFrontImage','idBackImage','attachments'].includes(key) ? undefined : value
+  const hideDetails=!can('agency','write',user)
+  const noScanner=!can('scanner','read',user)
+  redactImages=(key,value)=>{
+    if(noScanner&&['idFrontImage','idBackImage','attachments'].includes(key))return undefined
+    if(hideDetails&&['bank','bankIban','bankAccountNumber'].includes(key)&&typeof value==='string'&&value)
+      return '••••'+(value.length>4?value.slice(-4):'')
+    if(value?.caseType==='originalLoan' && value.authorId!==user.id && value.details?.locker)
+      return {...value,details:{...value.details,locker:undefined}}
+    return value
   }
   if(kind==='workstations'){
     if(id==='register' && method==='POST' && !rest.length){
@@ -1312,6 +1381,92 @@ async function respond(req,res){
 
   const store=storeFor(user)
 
+  if(kind==='export-check'&&method==='POST'&&!id){
+    const allowed=can('contacts','read',user)&&!user.restrictions?.includes('exports')
+    store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(allowed?'export':'denied','contacts',0,user.login)
+    check(allowed,'Export interdit pour ce compte.',403)
+    return json({allowed})
+  }
+  if(kind==='client-links' && !rest.length){
+    if(!can('caseFiles','write',user) || user.restrictions?.includes('exports')){
+      store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('denied','client_links',0,?)").run(user.login)
+      check(false,'Partage réservé à la direction habilitée.',403)
+    }
+    const db=store.db
+    db.prepare('DELETE FROM client_links WHERE expires<=?').run(Date.now())
+    if(method==='GET'&&!id)return json(db.prepare('SELECT id,label,contact,expires FROM client_links ORDER BY id DESC').all())
+    if(method==='DELETE'&&id){
+      check(db.prepare('DELETE FROM client_links WHERE id=?').run(id).changes===1,'Lien introuvable.',404)
+      db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('delete','client_links',?,?)").run(id,user.login)
+      return json({revoked:true})
+    }
+    check(method==='POST'&&!id,'Méthode non autorisée.',405)
+    const data=await body(req,kind)
+    check(auth.session(req)?.id===user.id,'Session expirée.',401)
+    const {contact,access,source,hours}=data
+    check(Number.isSafeInteger(contact)&&Number.isSafeInteger(source)&&[1,24,72].includes(hours),'Paramètres de partage invalides.')
+    check(!store.get('contacts',contact).anonymizedAt,'Contact anonymisé.',403)
+    let expires=Date.now()+hours*3600000
+    const lines=[]
+    if(access==='Bailleur'||access==='Locataire'){
+      const lease=store.get('leases',source)
+      const payments=store.list('payments').filter(p=>p.leaseId===source &&
+        (access==='Bailleur'?p.snapshot?.owner?.id:p.snapshot?.tenant?.id)===contact)
+      check(payments.length && (access!=='Locataire'||lease.tenantId===contact),'Aucun reçu autorisé pour cette sélection.',403)
+      for(const p of payments)lines.push([p.month,p.receipt,p.amount.toLocaleString('fr-FR')+' FCFA'])
+    }else if(access==='Acquéreur'){
+      const lot=store.get('lots',source)
+      check(lot.clientId===contact&&['Réservé','Vendu'].includes(lot.status),'Lot non attribué à cet acquéreur.',403)
+      let credited=0
+      for(const f of store.list('caseFiles')){
+        if(f.stage!=='approved'||f.caseType!=='saleAllocation'||f.details.buyer!==contact)continue
+        if(f.linkedId===source)credited+=f.details.amount
+        for(const pair of globalThis.prospectSales.list(f.details.split)){
+          const [lotId,amount]=pair.split(':')
+          if(Number(lotId)===source)credited+=Number(amount)
+        }
+      }
+      check(Number.isSafeInteger(credited)&&credited>=0,'Imputations à contrôler.',409)
+      lines.push(['Lot',lot.number],['État commercial',lot.status],['Prix convenu',lot.price.toLocaleString('fr-FR')+' FCFA'],
+        ['Imputations visées',credited.toLocaleString('fr-FR')+' FCFA'],
+        ['Écart indicatif à rapprocher',(lot.price-credited).toLocaleString('fr-FR')+' FCFA'],
+        ['Formalités','À confirmer auprès du notaire'])
+    }else if(access==='Sélection'){
+      const file=store.get('caseFiles',source)
+      check(file.caseType==='salesSelection'&&file.stage==='approved'&&file.linkedId===contact,'Sélection non autorisée.',403)
+      expires=Math.min(expires,Date.parse(file.details.expires+'T00:00:00Z')+86400000)
+      check(expires>Date.now(),'Sélection expirée.',409)
+      const cases={caseFiles:store.list('caseFiles')}
+      for(const id of globalThis.prospectSales.list(file.details.lots)){
+        const lot=store.get('lots',Number(id))
+        check(globalThis.prospectSales.available(lot,cases,day(Date.now())),'Sélection à actualiser.',409)
+        lines.push(['Lot '+lot.number,lot.price.toLocaleString('fr-FR')+' FCFA'])
+      }
+      lines.push(['Disponibilité indicative','À confirmer en agence'])
+    }else if(access==='Candidature'){
+      const file=store.get('caseFiles',source)
+      check(file.details.candidate===contact&&file.caseType==='tenantApplication'&&file.stage==='approved','Candidature non visée.',403)
+      lines.push(['Décision',file.details.decision],['Justificatifs financiers','Confidentiels, exclus de cette synthèse'])
+    }else check(false,'Type de partage non autorisé.')
+    const label=access+' · dossier n° '+source
+    const token=user.agencyId+'.'+randomBytes(32).toString('hex')
+    const code=String(randomInt(10000000,100000000))
+    const summary={label,expires,lines}
+    const result=db.prepare('INSERT INTO client_links(contact,label,digest,expires,summary) VALUES(?,?,?,?,?)')
+      .run(contact,label,linkDigest(token,code),expires,JSON.stringify(summary))
+    db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('create','client_links',?,?)").run(String(result.lastInsertRowid),user.login)
+    res.statusCode=201
+    return json({token,code,id:result.lastInsertRowid,...summary})
+  }
+  if(kind==='stock-at'&&method==='GET'){
+    check(can('lots','read',user),'Consultation des lots interdite.',403)
+    const date=url.searchParams.get('date')
+    check(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date&&date<=day(Date.now()),'Date invalide.')
+    const since=store.db.prepare('SELECT min(stamp) AS stamp FROM stock_events').get().stamp.slice(0,10)
+    check(date>=since,'Historique disponible à compter du '+since+'.')
+    const rows=store.db.prepare('SELECT snapshot FROM stock_events WHERE seq IN (SELECT max(seq) FROM stock_events WHERE stamp<=? GROUP BY lot) AND snapshot IS NOT NULL').all(date+'T23:59:59.999Z')
+    return json({date,since,rows:rows.map(x=>JSON.parse(x.snapshot))})
+  }
   if(kind==='scanner'){
     check(can('scanner','read',user),'Scanner désactivé pour ce compte.',403)
     if(id==='config' && !rest.length){
@@ -1577,6 +1732,9 @@ async function respond(req,res){
 
   if(kind==='backup'){
     check(can('backup','read',user),'Sauvegarde réservée aux responsables.',403)
+    check(!user.restrictions?.includes('readOnly'),'Sauvegarde intégrale réservée à la direction habilitée.',403)
+    // Une sauvegarde complète inclut les casiers et doit conserver sa somme de contrôle.
+    redactImages=undefined
     const backupSvc = createBackupService(store.db, {
       agencyName: store.get('agency', 1)?.name || 'Agence',
       agencyId: user.agencyId,
@@ -1648,7 +1806,10 @@ async function respond(req,res){
     return json(result)
   }
   if(kind==='rgpd'){
-    if(id==='export' || rest.includes('export')) check(!user.restrictions.includes('exports'),'Export interdit pour ce compte.',403)
+    if((id==='export'||rest.includes('export'))&&(!can('rgpd','read',user)||user.restrictions.includes('exports'))){
+      store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('denied','contacts',0,?)").run(user.login)
+      check(false,'Export interdit pour ce compte.',403)
+    }
     if(id==='anonymize' || rest.includes('anonymize')) check(can('contacts','del',user),'Anonymisation interdite pour ce compte.',403)
     check(can('rgpd','read',user),'Espace RGPD réservé aux responsables.',403)
     if(method!=='GET') check(can('rgpd','write',user),'Droits insuffisants.',403)
@@ -1673,6 +1834,8 @@ async function respond(req,res){
     const records=store.state()
     for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
       lot.held=true
+    records.transactionOnly=records.caseFiles.some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
+      c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
     if(!can('caseFiles','read',user))delete records.caseFiles
     // Transmettre les modèles du seul espace connecté, y compris pour l’impression hors ligne.
     const {documentTemplates,branding}=store.getEnterpriseConfig()

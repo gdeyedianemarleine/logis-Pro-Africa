@@ -353,10 +353,89 @@
   // =========================================================================
   // 3. MODULE CAISSE & CLÔTURE JOURNALIÈRE
   // =========================================================================
+  const deskOf=b=>b.desk||'Principal'
+  const atDesk=(b,p)=>p.date===b.date&&(p.cashDesk||'Principal').toLocaleUpperCase('fr')===deskOf(b).toLocaleUpperCase('fr')
+  function currentBox(b){
+    if(!b||b.status==='Clôturée')return b
+    const receipts=state.payments.filter(p=>atDesk(b,p))
+    const sum=rows=>rows.reduce((s,r)=>s+r.amount,0)
+    const expectedCash=sum(receipts.filter(p=>p.method==='Espèces'))
+    const cashExpenses=sum((state.expenses||[]).filter(e=>atDesk(b,e)&&(!e.method||e.method==='Espèces')))
+    const totalBank=sum(receipts.filter(p=>['Virement','Chèque'].includes(p.method)))
+    const totalMobileMoney=sum(receipts.filter(p=>logisOperatorArchive.operators.includes(p.method)))
+    return {...b,expectedCash,cashExpenses,totalBank,totalMobileMoney,theoreticalBalance:b.openingBalance+expectedCash-cashExpenses}
+  }
+
+  function setupArchive(root){
+    const {operators,header,parseArchive,operatorRef}=logisOperatorArchive
+    const select=root.querySelector('[data-operator]')
+    const journal=root.querySelector('[data-operator-journal]')
+    const historical=state.payments.filter(p=>operators.includes(p.method))
+    select.onchange=()=>{
+      const rows=historical.filter(p=>!select.value||select.value===p.method)
+      journal.innerHTML=rows.map(p=>{
+        const file=(state.caseFiles||[]).find(c=>c.caseType==='operatorArchive'&&c.linkedId===p.id&&
+          (c.stage==='review'||c.approvedBy))
+        return `<div class="lp-sim-row" style="flex-wrap:wrap;overflow-wrap:anywhere"><span>${esc(p.method)} · ${fmtDate(p.date)} · ${esc(p.receipt)}</span><b>${money(p.amount)}</b>
+          ${file?`<small>${esc(operatorRef(file.details))} · Frais ${money(file.details.fees)} · Net ${money(file.details.gross-file.details.fees)} · ${file.approvedBy?'Visé':'À contrôler'}</small>`:''}</div>`
+      }).join('')||'<p>Aucun reçu historique.</p>'
+    }
+    select.onchange()
+    const trigger=root.querySelector('[data-import-operator]')
+    if(!trigger)return
+    trigger.onclick=()=>{
+      const dialog=modal('Importer un relevé historique',`<form class="stack">
+        <p>Chaque ligne doit correspondre à un reçu existant. L’import prépare des contrôles pour la direction sans créer de transaction.</p>
+        <small>CSV UTF-8 avec séparateur point-virgule. Utilisez un alias de compte et une référence de preuve vérifiée. Dates AAAA-MM-JJ. Laissez la dernière colonne vide en l’absence d’option.</small>
+        <code style="overflow-wrap:anywhere">${esc(header)}</code>
+        <label>Relevé opérateur<input type="file" accept=".csv,text/csv" required></label>
+        <p role="status"></p><button class="btn primary">Soumettre au visa interne</button>
+      </form>`,570)
+      const form=dialog.querySelector('form')
+      const message=form.querySelector('[role=status]')
+      form.onsubmit=async e=>{
+        e.preventDefault()
+        const button=form.querySelector('button')
+        if(button.disabled)return
+        button.disabled=true
+        let added=0
+        try{
+          const user=sessionUser
+          const csv=form.querySelector('input').files[0]
+          const rows=parseArchive(await csv.text())
+          const files=[...state.caseFiles]
+          const queue=[],duplicates=[]
+          for(const [index,{receipt,details}] of rows.entries()){
+            const record=historical.find(p=>p.receipt===receipt)
+            if(!record)throw Error('Ligne '+(index+2)+' · reçu historique introuvable.')
+            const duplicate=files.find(c=>c.caseType==='operatorArchive'&&(c.stage==='review'||c.approvedBy)&&
+              operatorRef(c.details)===operatorRef(details))
+            if(duplicate&&duplicate.linkedId===record.id&&['gross','fees','date','expires','proof'].every(k=>duplicate.details[k]===details[k])){
+              duplicates.push(receipt)
+              continue
+            }
+            const result=caseTools.review(caseTools.find('operatorArchive'),details,{record,state:{...state,caseFiles:files},today:today(),stage:'review'})
+            if(result.errors.length)throw Error('Ligne '+(index+2)+' · '+result.errors.join(' '))
+            const item={caseType:'operatorArchive',linkedId:record.id,details,stage:'review',evidence:details.proof}
+            queue.push(item)
+            files.push(item)
+          }
+          for(const item of queue){
+            if(user!==sessionUser)throw Error('Session modifiée.')
+            await save('caseFiles',item,null,crypto.randomUUID())
+            added++
+          }
+          message.textContent=added+' contrôle(s) soumis. '+duplicates.length+' doublon(s) ignoré(s). '+duplicates.slice(0,5).join(', ')
+        }catch(error){message.textContent=added+' contrôle(s) soumis. '+error.message}
+        finally{button.disabled=false}
+      }
+    }
+  }
+
   window.renderCashbox = () => {
     const now = today()
-    const boxes = (state.cashboxes || []).slice().sort((a, b) => b.date.localeCompare(a.date))
-    const todayBox = boxes.find(b => b.date === now)
+    const boxes = (state.cashboxes || []).map(currentBox).sort((a, b) => b.date.localeCompare(a.date)||b.id-a.id)
+    const todayBox = boxes.find(b=>b.date===now&&b.status==='Ouverte'&&b.cashierId===sessionUser.id)||boxes.find(b=>b.date===now)
     const todayPayments = (state.payments || []).filter(p => p.date === now)
     const todayExpenses = (state.expenses || []).filter(e => e.date === now)
 
@@ -392,14 +471,14 @@
         </section>
 
         <section class="lp-card">
-          <h3>Session de caisse du ${fmtDate(now)}</h3>
+          <h3>Session du ${fmtDate(now)} · ${todayBox?esc(deskOf(todayBox)):'Principal'}</h3>
           ${todayBox ? `
             <div style="margin:10px 0">${statusPill(todayBox.status)} <small style="display:inline;margin-left:8px">Caissier : ${esc(todayBox.cashier || '—')}</small></div>
             <div class="lp-sim-result">
               <div class="lp-sim-row"><span>Fond de caisse initial</span><strong>${money(todayBox.openingBalance)}</strong></div>
-              <div class="lp-sim-row"><span>+ Espèces encaissées</span><strong>${money(byMethod['Espèces'])}</strong></div>
+              <div class="lp-sim-row"><span>+ Espèces encaissées</span><strong>${money(todayBox.expectedCash)}</strong></div>
               <div class="lp-sim-row"><span>- Dépenses en espèces</span><strong>${money(todayBox.cashExpenses || 0)}</strong></div>
-              <div class="lp-sim-row total"><span>Solde théorique en caisse</span><strong>${money(todayBox.openingBalance + byMethod['Espèces'] - (todayBox.cashExpenses || 0))}</strong></div>
+              <div class="lp-sim-row total"><span>Solde théorique en caisse</span><strong>${money(todayBox.theoreticalBalance)}</strong></div>
               ${todayBox.status === 'Clôturée' ? `
                 <div class="lp-sim-row"><span>Montant compté</span><strong>${money(todayBox.countedBalance)}</strong></div>
                 <div class="lp-sim-row"><span>Écart de caisse</span><strong style="color:${todayBox.variance === 0 ? 'var(--logis-emerald)' : 'var(--logis-danger)'}">${todayBox.variance > 0 ? '+' : ''}${money(todayBox.variance)}</strong></div>
@@ -419,16 +498,16 @@
       <section class="panel" style="padding:20px">
         <div class="lp-toolbar">
           <h2>Historique des sessions de caisse</h2>
-          ${canManageCash && !todayBox ? `<button type="button" class="btn primary" onclick="openCashboxForm()">${icon('plus', 17)} Ouvrir une caisse</button>` : ''}
+          ${canManageCash ? `<button type="button" class="btn primary" onclick="openCashboxForm()">${icon('plus', 17)} Ouvrir une caisse</button>` : ''}
         </div>
         <div class="lp-table-wrap">
           <table class="lp-table">
             <thead>
-              <tr><th>Date</th><th>Caissier</th><th>Fond initial</th><th>Espèces</th><th>Mobile Money</th><th>Théorique</th><th>Compté</th><th>Écart</th><th>Statut</th><th>Actions</th></tr>
+              <tr><th>Date et guichet</th><th>Caissier</th><th>Fond initial</th><th>Espèces</th><th>Mobile Money</th><th>Théorique</th><th>Compté</th><th>Écart</th><th>Statut</th><th>Actions</th></tr>
             </thead>
             <tbody>
               ${boxes.map(b => `<tr>
-                <td><b>${fmtDate(b.date)}</b></td>
+                <td><b>${fmtDate(b.date)}</b><br>${esc(deskOf(b))}</td>
                 <td>${esc(b.cashier || '—')}</td>
                 <td>${money(b.openingBalance)}</td>
                 <td>${money(b.expectedCash || 0)}</td>
@@ -450,12 +529,22 @@
           </table>
         </div>
       </section>
+      <section class="lp-card" style="margin-top:16px">
+        <h3>Historique opérateur</h3>
+        <p>Mobile Money désactivé. Consultation des anciens reçus uniquement.</p>
+        <label>Opérateur<select data-operator><option value="">Tous les opérateurs</option>${logisOperatorArchive.operators.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>
+        ${state.caseFiles&&canWrite('caseFiles')?'<button type="button" class="btn" data-import-operator>Importer un relevé CSV historique</button>':''}
+        <div data-operator-journal style="max-height:320px;overflow:auto"></div>
+      </section>
     `
+    setupArchive(el('content'))
   }
 
   window.openCashboxForm = () => {
     const box = modal('Ouvrir une session de caisse', `
       <form id="openCashForm" class="stack">
+        <label>Guichet<input name="desk" required maxlength="60" value="Principal"></label>
+        <small>Les opérations datées du jour sont affectées au dernier guichet ouvert par votre compte pour cette date. Sans session, elles restent au guichet Principal.</small>
         <label>Date de la caisse
           <input type="date" name="date" required value="${today()}" max="${today()}">
         </label>
@@ -477,6 +566,7 @@
       try {
         await save('cashboxes', {
           date: fd.date,
+          desk: fd.desk,
           openingBalance: Number(fd.openingBalance || 0),
           status: 'Ouverte',
           cashier: sessionUser?.name || '',
@@ -489,13 +579,13 @@
   }
 
   window.closeCashboxModal = id => {
-    const b = (state.cashboxes || []).find(x => x.id === id)
+    const b = currentBox((state.cashboxes || []).find(x => x.id === id))
     if (!b) return
-    const dayCash = (state.payments || []).filter(p => p.date === b.date && p.method === 'Espèces').reduce((s, p) => s + p.amount, 0)
-    const dayExp = (state.expenses || []).filter(e => e.date === b.date && (!e.method || e.method === 'Espèces')).reduce((s, e) => s + e.amount, 0)
+    const dayCash = (state.payments || []).filter(p => atDesk(b,p) && p.method === 'Espèces').reduce((s, p) => s + p.amount, 0)
+    const dayExp = (state.expenses || []).filter(e => atDesk(b,e) && (!e.method || e.method === 'Espèces')).reduce((s, e) => s + e.amount, 0)
     const expected = b.openingBalance + dayCash - dayExp
 
-    const box = modal(`Clôturer la caisse du ${fmtDate(b.date)}`, `
+    const box = modal(`Clôturer · ${esc(deskOf(b))} · ${fmtDate(b.date)}`, `
       <form id="closeCashForm" class="stack">
         <div class="lp-sim-result">
           <div class="lp-sim-row"><span>Fond de caisse initial</span><strong>${money(b.openingBalance)}</strong></div>
@@ -531,6 +621,7 @@
       try {
         await save('cashboxes', {
           date: b.date,
+          desk: deskOf(b),
           openingBalance: b.openingBalance,
           countedBalance: Number(fd.countedBalance),
           status: 'Clôturée',
@@ -544,7 +635,7 @@
   }
 
   window.printCashboxReport = id => {
-    const b = (state.cashboxes || []).find(x => x.id === id)
+    const b = currentBox((state.cashboxes || []).find(x => x.id === id))
     if (!b) return
     const ag = state.agency?.[0] || {}
     const w = window.open('', '_blank', 'width=840,height=720')
@@ -553,7 +644,7 @@
       <style>body{font-family:Inter,Arial,sans-serif;padding:32px;color:#0f172a}h1{color:#064e3b;margin-bottom:4px}table{width:100%;border-collapse:collapse;margin:18px 0}th,td{border:1px solid #cbd5e1;padding:10px;text-align:left}th{background:#f1f5f9}.foot{margin-top:40px;display:flex;justify-content:space-between}</style>
       </head><body>
       <h1>${esc(ag.name || 'LOGIS PRO AFRICA')} — Rapport de Caisse</h1>
-      <p>Date : <b>${fmtDate(b.date)}</b> · Caissier : <b>${esc(b.cashier || '—')}</b> · Statut : <b>${esc(b.status)}</b></p>
+      <p>Date : <b>${fmtDate(b.date)}</b> · Guichet : <b>${esc(deskOf(b))}</b> · Caissier : <b>${esc(b.cashier || '—')}</b> · Statut : <b>${esc(b.status)}</b></p>
       <table>
         <tr><th>Poste</th><th>Montant (FCFA)</th></tr>
         <tr><td>Fond de caisse initial</td><td>${money(b.openingBalance)}</td></tr>
