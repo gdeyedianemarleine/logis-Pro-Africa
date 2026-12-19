@@ -24,7 +24,7 @@
   const isLeaseActive = (l, refDate = new Date().toISOString().slice(0, 10)) => Boolean(l && l.start <= refDate && l.end >= refDate)
 
   function getOwnerPayments(ownerId, ownerPropIds, ownerLeaseIds) {
-    return (state.payments || []).filter(p => {
+    return (state.payments || []).filter(p => !p.rejectedAt).filter(p => {
       if (p.snapshot?.owner?.id != null) return p.snapshot.owner.id === ownerId
       if (p.snapshot?.property?.id && ownerPropIds.has(p.snapshot.property.id)) return true
       if (p.leaseId && ownerLeaseIds.has(p.leaseId)) return true
@@ -301,7 +301,7 @@
     const property = activeLease ? propsMap.get(activeLease.propertyId) : null
 
     const tenantLeaseIds = new Set(tenantLeases.map(l => l.id))
-    const tenantPayments = (state.payments || [])
+    const tenantPayments = (state.payments || []).filter(p => !p.rejectedAt)
       .filter(p => (activeLease ? p.leaseId === activeLease.id : tenantLeaseIds.has(p.leaseId)))
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.id || 0) - (a.id || 0))
 
@@ -330,7 +330,7 @@
     for (let m = 1; m <= 12; m++) {
       const ym = `${selectedYear}-${String(m).padStart(2, '0')}`
       const paidSum = activeLease
-        ? (state.payments || []).reduce((s, p) => s + (p.leaseId === activeLease.id && p.month === ym ? Number(p.amount || 0) : 0), 0)
+        ? (state.payments || []).filter(p => !p.rejectedAt).reduce((s, p) => s + (p.leaseId === activeLease.id && p.month === ym ? Number(p.amount || 0) : 0), 0)
         : 0
       const covered = Boolean(activeLease && activeLease.start.slice(0, 7) <= ym && activeLease.end.slice(0, 7) >= ym)
       const dueAmount = covered ? Number(activeLease.rent || 0) : 0

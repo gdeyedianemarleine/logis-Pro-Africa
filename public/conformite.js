@@ -32,6 +32,124 @@
     const list=alerts()
     return list.length?`<h3>Échéances de conformité · ${list.length}</h3>${list.slice(0,4).map(r=>`<button class="match" onclick="openConformite(${r.id})">${icon('shield')}${esc(r.title)}<small>${fmtDate(r.due)}</small></button>`).join('')}<button class="btn" onclick="go('conformite')">Voir le registre</button>`:''
   }
+  // Ce diagnostic est dérivé uniquement des fiches visibles de l’agence.
+  // Les références de pièces, noms et coordonnées ne passent pas dans le registre.
+  window.agencyCheckpoints=(data,asOf)=>{
+    const tasks=[],files=Array.isArray(data.caseFiles)?data.caseFiles:null
+    const approvals=new Map(),opened=new Map()
+    const key=(title,scope)=>JSON.stringify([title,scope])
+    for(const task of data.conformite||[]){
+      const id=key(task.title,task.scope),prior=opened.get(id)
+      if(!prior||statuses.indexOf(prior.status)>=2&&statuses.indexOf(task.status)<2)opened.set(id,task)
+    }
+    for(const row of files||[])if(row.stage==='approved'){
+      const k=row.caseType+'/'+row.linkedId
+      if(!approvals.has(k))approvals.set(k,[])
+      approvals.get(k).push(row.details||{})
+    }
+    const has=(type,id,test=()=>true)=>approvals.get(type+'/'+id)?.some(test)
+    function add(domain,scope,title,notes,example=8){
+      const [category,defaultTitle,source]=examples[example]
+      title=title||defaultTitle
+      const existing=opened.get(key(title,scope))
+      tasks.push({domain,existingId:existing?.id,status:existing?.status,
+        draft:{category,title,scope,source,notes,status:'À traiter',due:'',reminder:0}})
+    }
+    if(data.agency?.length&&!data.agency[0].license&&!has('branchLicense',data.agency[0].id,d=>d.license&&d.unit==='Siège'&&(!d.closed||d.closed>asOf)))
+      add('Agence','Agence',null,'Référence d’agrément non renseignée sur la fiche agence. Vérifier le dossier professionnel.',0)
+    const properties=new Map((data.properties||[]).map(p=>[p.id,p]))
+    const active=(data.mandates||[]).filter(m=>m.start<=asOf&&asOf<=m.end)
+    const owners=new Set(active.filter(m=>!m.propertyId||m.scope==='owner_all').map(m=>m.ownerId))
+    const covered=new Set(active.filter(m=>m.propertyId&&(!m.ownerId||m.ownerId===properties.get(m.propertyId)?.ownerId)).map(m=>m.propertyId))
+    const deposits=new Set((data.deposits||[]).map(d=>d.leaseId))
+    const returns=new Set((data.returns||[]).map(d=>d.leaseId))
+    if(!data.transactionOnly)for(const l of data.leases||[]){
+      const scope='Bail nº '+l.id+' · Bien nº '+l.propertyId
+      const property=properties.get(l.propertyId)
+      if(l.end<asOf){
+        if(l.deposit>0&&Array.isArray(data.returns)&&!returns.has(l.id))
+          add('Baux',scope,null,'Bail terminé avec dépôt prévu. Vérifier le décompte et la référence de restitution.',3)
+        continue
+      }
+      if(l.start>asOf)continue
+      if(!property||Array.isArray(data.mandates)&&!owners.has(property.ownerId)&&!covered.has(l.propertyId))
+        add('Baux',scope,null,property?'Aucun mandat actif retrouvé pour le bien et son propriétaire.':'Bien du bail non retrouvé dans les fiches visibles.',1)
+      if(files&&!has('leaseRegistration',l.id,d=>d.signed&&d.registered&&d.receipt))
+        add('Baux',scope,null,'Contrôler la signature, la date d’enregistrement et le reçu administratif. Dossier visé complet non retrouvé.',2)
+      if(l.deposit>0&&Array.isArray(data.deposits)&&!deposits.has(l.id))
+        add('Baux',scope,'Vérifier le justificatif du dépôt','Dépôt prévu par le bail, sans écriture de dépôt retrouvée.',3)
+    }
+    const projects=new Map((data.developments||[]).map(p=>[p.id,p]))
+    for(const p of projects.values()){
+      const scope='Lotissement nº '+p.id
+      if(!['Urbain','Rural'].includes(p.regime))
+        add('Lotissements',scope,'Préciser le régime du terrain','Régime non qualifié. Examiner l’identification et la provenance du terrain.')
+      if(!p.planVersion||!p.visa||!p.reviewedBy)
+        add('Lotissements',scope,'Contrôler la version et le visa du plan','Vérifier la référence du plan, le visa interne et le responsable du contrôle.',p.regime==='Urbain'?6:8)
+      if(files&&!has('landSurvey',p.id,d=>d.visa&&d.crs&&d.points))
+        add('Géomètre',scope,'Vérifier le bornage avec le géomètre','Rapprocher le contour, les bornes, le système de coordonnées et le visa professionnel du relevé.')
+      if(files&&p.regime==='Rural'){
+        if(!has('ruralPacket',p.id))
+          add('Rural',scope,'Vérifier le bordereau des pièces rurales','Retrouver la demande et le procès-verbal signé de reconnaissance contradictoire.')
+        if(!has('ruralRights',p.id,d=>d.certificate))
+          add('Rural',scope,'Examiner le certificat rural et les oppositions','Vérifier la limite villageoise, les titulaires déclarés et les éventuelles oppositions.')
+      }
+    }
+    for(const lot of data.lots||[]){
+      const scope='Lot nº '+lot.id+' · Lotissement nº '+lot.developmentId
+      if(lot.freeze)add('Oppositions',scope,'Examiner le gel du lot','Gel enregistré. Contrôler le périmètre, les oppositions et les justificatifs avant toute décision.')
+      if(!files||projects.get(lot.developmentId)?.regime!=='Urbain'||lot.usageType!=='Commercialisable')continue
+      if(!has('urbanCheck',lot.id,d=>d.result==='Correspondance'&&d.approval&&d.adu))
+        add('Urbain',scope,'Examiner l’approbation, le SIGFU et l’ADU','Contrôler le périmètre et les références selon la situation du lot.',6)
+      if(!has('urbanDeed',lot.id,d=>d.acd==='Acte présenté'&&d.reference&&['Aucune','Mainlevée vérifiée'].includes(d.charge)))
+        add('Urbain',scope,'Vérifier l’ACD et les charges','Distinguer la demande, l’acte présenté et la preuve de mainlevée selon le dossier.',6)
+    }
+    for(const row of files||[]){
+      const d=row.details||{},scope='Contrôle nº '+row.id
+      if(row.stage==='archived')continue
+      if(row.caseType==='branchLicense'&&d.expires&&d.expires<asOf&&(!d.closed||d.closed>asOf))
+        add('Agence',scope,null,'La date de fin de validité saisie est dépassée. Examiner les justificatifs actualisés.',0)
+      if(row.caseType==='documentPacket'&&['À contrôler','Rejeté'].includes(d.inspection))
+        add('Pièces',scope,'Revoir les pièces du dossier','Vérifier les pages et la version signée du document. État du contrôle du fichier · '+d.inspection+'.')
+      if(row.caseType==='ruralRights'&&['Ouverte','Accord partiel'].includes(d.objection))
+        add('Oppositions',scope,'Examiner l’opposition rurale','Opposition signalée sur la fiche de certificat rural. Vérifier les accords et les points en litige.')
+      if(row.caseType==='landDispute'&&d.occupation==='Non résolue')
+        add('Oppositions',scope,'Préparer la visite contradictoire','Occupation signalée comme non résolue. Vérifier les limites contestées et la visite proposée.')
+    }
+    return tasks
+  }
+
+  function renderCheckpoints(){
+    const tasks=window.agencyCheckpoints(state,today())
+    const root=el('cfDiagnosis')
+    const domains=[...new Set(tasks.map(t=>t.domain))].sort((a,b)=>a.localeCompare(b,'fr'))
+    root.innerHTML=`<h2>Vérifications des dossiers · Côte d’Ivoire</h2>
+      <p>Ces pistes proviennent des fiches visibles. Elles ne certifient aucun droit. Vérifiez les pièces et les textes applicables avant de définir une échéance.</p>
+      ${Array.isArray(state.caseFiles)?'':'<p>Les dossiers de contrôle ne sont pas accessibles. Le diagnostic est partiel.</p>'}
+      <label>Filtrer les vérifications<select data-domain><option value="">Tous les domaines</option>${options(domains,'')}</select></label>
+      <p data-total aria-live="polite"></p><div data-suggestions></div>
+      <button type="button" class="btn" data-next hidden>Afficher la suite</button>`
+    const find=selector=>root.querySelector(selector)
+    const selector=find('[data-domain]'),next=find('[data-next]'),list=find('[data-suggestions]')
+    let limit=6
+    function draw(){
+      const filtered=tasks.filter(t=>!selector.value||selector.value===t.domain)
+      find('[data-total]').textContent=filtered.length?filtered.length+' point(s) à examiner · '+filtered.filter(t=>t.existingId).length+' déjà au registre':'Aucune piste supplémentaire détectée sur les fiches visibles.'
+      list.innerHTML=filtered.slice(0,limit).map(({domain,draft,existingId,status},index)=>
+        `<button type="button" data-diagnosis="${index}"><span><small>${esc(domain)} · ${esc(draft.scope)}</small><strong>${esc(draft.title)}</strong>
+        <p>${esc(draft.notes)}</p>${existingId?'Ouvrir la fiche · '+esc(status):'Préparer une tâche'}</span></button>`).join('')
+      next.hidden=limit>=filtered.length
+      list.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{
+        const task=filtered[i]
+        if(task.existingId)openConformite(task.existingId)
+        else edit(task.draft)
+      })
+    }
+    selector.onchange=()=>{limit=6;draw()}
+    next.onclick=()=>{limit+=6;draw()}
+    draw()
+  }
+
   const views=new WeakMap()
   window.renderConformite=()=>{
     if(!canDelete())return
@@ -46,9 +164,11 @@
       <div class="cf-search"><input id="cfQuery" type="search" aria-label="Rechercher une obligation" placeholder="Dossier, obligation, responsable, justificatif…" value="${esc(view.q)}">
         <select id="cfDomain" aria-label="Domaine"><option value="">Tous les domaines</option>${options(categories,view.category)}</select></div>
       <div id="cfRows"></div></section>
+      <section class="panel cf-models" id="cfDiagnosis"></section>
       <section class="panel cf-models"><h2>Points de contrôle en Côte d’Ivoire</h2>
       <p>Pistes à adapter à chaque dossier. Confirmez les textes en vigueur et les délais auprès de votre conseil avant de fixer une échéance. La clôture reste déclarative.</p>
       <div>${examples.slice(0,-1).map(([domain,title],i)=>`<button data-template="${i}"><span><small>${domain}</small>${title}</span>${icon('plus',16)}</button>`).join('')}</div></section>`
+    renderCheckpoints()
     const filters=document.querySelectorAll('[data-cf]')
     function draw(){
       for(const b of filters)b.setAttribute('aria-pressed',String(b.dataset.cf===view.group))

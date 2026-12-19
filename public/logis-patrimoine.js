@@ -559,8 +559,8 @@
   // =========================================================================
   function getPropertyFinancials(p, leases) {
     const leaseIds = new Set(leases.map(l => l.id))
-    const payments = (state.payments || []).filter(pay =>
-      leaseIds.has(pay.leaseId) || pay.snapshot?.property?.id === p.id
+    const payments = (state.payments || []).filter(pay => !pay.rejectedAt &&
+      (leaseIds.has(pay.leaseId) || pay.snapshot?.property?.id === p.id)
     ).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
 
     const expenses = (state.expenses || []).filter(e => e.propertyId === p.id)

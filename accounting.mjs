@@ -1,4 +1,4 @@
-import { PAYMENT_METHODS, confirmedOwnerBalances } from './finance.mjs'
+import { PAYMENT_METHODS, confirmedOwnerBalances, rejectedChecks } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
 
 export const expenseSchema = Object.freeze({
@@ -120,6 +120,28 @@ function daysBetween(fromIso, toIso) {
   return Math.round((Date.parse(toIso + 'T00:00:00Z') - Date.parse(fromIso + 'T00:00:00Z')) / 86400000)
 }
 
+// Les numéros d'origine restent au journal. Un plan d'export personnalisé
+// entre en vigueur au visa et doit couvrir tous les comptes de la période.
+function fecAccounts(files,entries) {
+  const plans=files.filter(c=>c.caseType==='ledgerMapping'&&c.stage==='approved')
+  if(!plans.length)return {custom:false,errors:[]}
+  const mapping=new Map(),errors=new Set()
+  for(const plan of plans){
+    const sources=plan.details.accounts.split(',').map(s=>s.normalize('NFKC').replace(/\s+/g,'').toUpperCase())
+    const targets=plan.details.targets.split(',').map(s=>s.normalize('NFKC').replace(/\s+/g,''))
+    sources.forEach((account,i)=>{
+      if(!/^[1-9]\d{1,11}$/.test(targets[i]||''))errors.add('Compte cible invalide pour '+account)
+      else if(mapping.has(account)&&mapping.get(account)!==targets[i])errors.add('Correspondances contradictoires pour '+account)
+      else mapping.set(account,targets[i])
+    })
+  }
+  for(const e of entries){
+    if(!mapping.has(e.account))errors.add('Compte sans correspondance SYSCOHADA · '+e.account)
+    else e.exportAccount=mapping.get(e.account)
+  }
+  return {custom:true,errors:[...errors]}
+}
+
 export function buildAccountingReport(state, options = {}) {
   const today = isIsoDate(options.today) ? options.today : new Date().toISOString().slice(0, 10)
   const from = isIsoDate(options.from) ? options.from : today.slice(0, 7) + '-01'
@@ -204,9 +226,10 @@ export function buildAccountingReport(state, options = {}) {
   let totalCommissions = 0
   let totalPayouts = 0
 
+  const rejected=rejectedChecks(state.caseFiles)
   // 1. Payments (EN)
   for (const p of state.payments || []) {
-    if (!inRange(p.date)) continue
+    if (!inRange(p.date) || rejected.get(p.id)<=to) continue
     const ctx = p.snapshot || leaseContext(p.leaseId)
     const tenantName = ctx.tenant?.name || ''
     const ownerName = ctx.owner?.name || ''
@@ -512,6 +535,7 @@ export function buildAccountingReport(state, options = {}) {
   // Aged Receivables at `today`
   const paidByLeaseMonth = new Map()
   for (const p of state.payments || []) {
+    if (rejected.get(p.id)<=today) continue
     if (typeof p.date === 'string' && p.date <= today && p.month) {
       const k = `${p.leaseId}:${p.month}`
       paidByLeaseMonth.set(k, (paidByLeaseMonth.get(k) || 0) + p.amount)
@@ -581,6 +605,7 @@ export function buildAccountingReport(state, options = {}) {
 
   return {
     period: { from, to, today },
+    fec:fecAccounts(state.caseFiles||[],entries),
     kpis: {
       totalCollected,
       totalCommissions,

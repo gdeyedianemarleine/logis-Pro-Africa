@@ -195,7 +195,11 @@ test('EX413 • rejet visé, créance rouverte à date et reversement bloqué',a
   const {validateFinance}=await import('./finance.mjs')
   const check={...payment,method:'Chèque'}
   const rejection={reference:'CH-1',result:'Rejeté',date,bankProof:'Refus banque'}
-  const r=run('checkDeposit',rejection,{record:check})
+  const blocked=run('checkDeposit',rejection,{record:check})
+  assert.match(blocked.errors.join(),/déjà rapproché/)
+  assert.equal(amount(blocked,'Créance à rouvrir après visa'),0)
+  const r=run('checkDeposit',rejection,{record:check,state:{...state,reconciliations:[]}})
+  assert.deepEqual(r.errors,[])
   assert.equal(amount(r,'Créance à rouvrir après visa'),100000)
   const row=file('checkDeposit',rejection,check.id)
   const ledger={...state,payments:[check],caseFiles:[row]}

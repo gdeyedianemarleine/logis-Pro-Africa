@@ -500,7 +500,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return Boolean(account?.active && agency(account.agencyId)?.active &&
       !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
   }
-  return {handle,session,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,subscriptionReceipt:platform.getSubscriptionReceipt}
+  return {handle,session,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

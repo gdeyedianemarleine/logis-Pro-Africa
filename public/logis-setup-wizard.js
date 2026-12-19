@@ -350,7 +350,7 @@
     const edMap = editions || FALLBACK_EDITIONS
     const names = ['Standard', 'Pro', 'Business', 'Enterprise'].filter(n => edMap[n])
     const rows = [
-      { label: 'Forfait annuel HT', render: () => '<strong>200 000 FCFA / an</strong>' },
+      { label: 'Forfait annuel HT', render: () => '<strong>'+(servicePlans.find(state?.service)?servicePlans.range(state.service):'200 000 FCFA')+' / an</strong>' },
       { label: 'Utilisateurs max', render: (e) => fmtLimit(e.limits?.maxUsers) },
       { label: 'Agences max', render: (e) => fmtLimit(e.limits?.maxAgencies) },
       { label: 'Biens gérés max', render: (e) => fmtLimit(e.limits?.maxProperties) },

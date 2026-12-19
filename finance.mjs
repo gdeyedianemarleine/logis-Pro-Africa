@@ -7,13 +7,40 @@ export const financeSchema = Object.freeze({
   payouts:'paymentId date reference amount method'
 })
 
+// Le rejet est une décision visée, conservée après clôture. Le reçu reste intact.
+export function rejectedChecks(files=[],cutoff='9999-12-31'){
+  return new Map(files.filter(c=>c.caseType==='checkDeposit'&&
+    (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))&&
+    c.details?.result==='Rejeté'&&c.details.date<=cutoff).map(c=>[c.linkedId,c.details.date]))
+}
+
+// Sur une copie de lecture seulement, invalider aussi les quittances dont le
+// solde supposait le règlement d'un chèque antérieur sur la même échéance.
+export function projectCheckReturns(state){
+  const rejected=rejectedChecks(state.caseFiles)
+  if(!rejected.size)return
+  const key=p=>p.leaseId+'/'+p.month
+  const paid=new Map()
+  for(const p of state.payments)if(p.method==='Chèque'&&rejected.has(p.id)){
+    p.rejectedAt=rejected.get(p.id)
+    paid.set(key(p),0)
+  }
+  const receipts=state.payments.filter(p=>paid.has(key(p))).sort((a,b)=>a.id-b.id)
+  for(const p of receipts){
+    if(p.rejectedAt)continue
+    const term=key(p),sum=paid.get(term)+p.amount
+    paid.set(term,sum)
+    const balance=p.snapshot?.lease?.rent-sum
+    if(balance>p.snapshot?.balance)p.correctedBalance=balance
+  }
+}
+
 // Disponible réellement rapproché, toutes périodes et tous biens confondus.
 // Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
 export function confirmedOwnerBalances(state, cutoff) {
   const balances=new Map()
   const change=(id,delta)=>balances.set(id,(balances.get(id)||0)+delta)
-  const rejected=new Set((state.caseFiles||[]).filter(c=>c.caseType==='checkDeposit'&&
-    (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))&&c.details.result==='Rejeté'&&c.details.date<=cutoff).map(c=>c.linkedId))
+  const rejected=rejectedChecks(state.caseFiles,cutoff)
   const proofs=new Map((state.reconciliations||[]).filter(r=>r.date<=cutoff).map(r=>[r.paymentId,r]))
   for(const p of state.payments||[]){
     const proof=proofs.get(p.id)
@@ -32,8 +59,7 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   check(Number.isSafeInteger(row.paymentId) && row.paymentId > 0, 'Sélectionnez un reçu.')
   const p = get('payments', row.paymentId)
   if(p.method==='Chèque'){
-    const rejected=list('caseFiles').some(c=>c.caseType==='checkDeposit'&&c.linkedId===p.id&&
-      (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))&&c.details.result==='Rejeté')
+    const rejected=rejectedChecks(list('caseFiles')).has(p.id)
     check(!rejected,'Chèque rejeté. Rapprochement et reversement bloqués.',409)
   }
   check(row.date >= p.date && row.date <= new Date().toISOString().slice(0,10),

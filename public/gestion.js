@@ -14,6 +14,7 @@
   const area = number('area','Surface (m²)',0.01,undefined,0.01)
   const notes = optional(field('notes','Clauses particulières (imprimées)','textarea'))
   const reference = optional(field('reference','Référence foncière'))
+  const layoutModel=globalThis.propertyLayout
   const schemas = {
     contacts:{
       title:'Contact', columns:['name','role','phone','email'], filter:'role',
@@ -31,15 +32,10 @@
       title:'Bien immobilier',columns:['name','type','rooms','unitCount','ownerId','rent','occupancy'],filter:'occupancy',
       fields:[
         ownerField,field('name','Nom ou désignation'),
-        choice('type','Type','Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'),
+        choice('type','Type',...layoutModel.types),
         geoField(),address,
         number('unitCount','Nombre de biens de ce type',1,500),
-        number('rooms','Nombre de pièces',1),
-        optional(number('salons','Nombre de salons',0,20)),
-        optional(number('bedrooms','Chambres',0,30)),
-        optional(number('kitchens','Cuisines',0,10)),
-        optional(number('bathrooms','Douches / Salles d’eau',0,20)),
-        optional(number('terraces','Terrasses',0,10)),
+        ...Object.entries(layoutModel.labels).map(([key,label])=>key==='rooms'?number(key,label,1):optional(number(key,label))),
         optional(area),{...rent,label:'Loyer par bien (FCFA)'},
         optional(number('latitude','Latitude GPS',-90,90,0.000001)),
         optional(number('longitude','Longitude GPS',-180,180,0.000001))
@@ -76,7 +72,10 @@
   const issues = l => {
     const project=find('developments',l.developmentId)
     const list=logisLand.reasons(project,l,state.mandates,today())
-    if(l.held)list.push('Engagement commercial en cours')
+    if(l.held){
+      const reasons=logisLand.holds(l,state.caseFiles,today())
+      list.push(...(reasons.length?reasons:['Engagement ou contrôle de commercialisation en cours']))
+    }
     if(l.status==='Réservé' && l.reservedPlanRevision!==(project?.planRevision??0))list.push('Plan modifié, réservation à réexaminer')
     return list
   }
@@ -103,7 +102,7 @@
         }
         return find('properties',x.propertyId)?.name || '—'
       case 'unitCount':return (x.unitCount||1)+' unité'+(Number(x.unitCount||1)>1?'s':'')
-      case 'lots':case 'available':return state.lots.filter(l=>l.developmentId===x.id && (k==='lots'||marketable(l))).length
+      case 'lots':case 'available':return state.lots.filter(l=>l.developmentId===x.id && l.status!=='Inactif' && (k==='lots'||marketable(l))).length
       case 'deposit':case 'advance':case 'rent':case 'price':return money(raw)
       case 'commission':return raw+' %'
     }
@@ -114,6 +113,7 @@
   function display(r,x,k,detail=false) {
     const v=value(r,x,k), f=getField(r,k)
     const sub=!detail && k==='name' ? x.city : null
+    if(r==='properties'&&k==='rooms')return esc(layoutModel.summary(x))
     if(r==='lots' && k==='status' && v==='Disponible' && !marketable(x))return '<span class="wait">Libre sous contrôle</span>'
     if(['term','status','occupancy','role'].includes(k)) {
       const cls=['En cours','Loué','Disponible',tenant].includes(v)?'good':['Réservé','À venir',owner].includes(v)?'wait':''
@@ -152,7 +152,8 @@
   function renderGestion(r) {
     if(view.r!==r) view={r,query:'',filter:'',offset:0}
     const {columns,filter,fields}=schemas[r], panel=document.getElementById('content')
-    const options=getField(r,filter)?.options || [...new Set(state[r].map(x=>value(r,x,filter)))]
+    let options=getField(r,filter)?.options || [...new Set(state[r].map(x=>value(r,x,filter)))]
+    if(r==='lots'&&state.lots.some(l=>l.status==='Inactif')&&!options.includes('Inactif'))options=[...options,'Inactif']
     if(!options.includes(view.filter)) view.filter=''
     panel.innerHTML=`<section class="g-panel">
       <div class="g-tools">
@@ -162,6 +163,7 @@
         ${r==='lots'?`<select aria-label="Lotissement" data-project><option value="">Tous les lotissements</option>
           ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
         </select>`:''}
+        ${r==='lots'&&state.caseFiles?'<select data-frontage aria-label="Façade"><option value="">Toutes les façades</option><option value="Simple">Simple façade</option><option value="Double">Double façade</option></select><select data-use aria-label="Usage recherché"><option value="">Tous les usages</option><option>Commercial</option><option>Résidentiel</option></select>':''}
         ${r==='contacts'?action('match','Comparer des fiches','search'):''}
         ${r==='lots'?action('historyLots','Stock à date','calendar'):''}
         ${r==='lots'&&canWrite('lots')?action('importLots','Importer des lots','plus'):''}
@@ -180,13 +182,26 @@
     const upload=panel.querySelector('[data-action=importLots]')
     if(upload)upload.onclick=()=>openLotImport()
     const stock=panel.querySelector('[data-stock]'), block=panel.querySelector('[data-block]')
-    for(const select of [stock,block])if(select)select.onchange=()=>{view.offset=0;draw()}
+    const frontage=panel.querySelector('[data-frontage]'),use=panel.querySelector('[data-use]')
+    const attributes=new Map()
+    if(r==='lots'&&state.caseFiles){
+      const byLot=new Map()
+      for(const c of state.caseFiles){
+        if(!['lotEligibility','lotReferences'].includes(c.caseType))continue
+        if(!byLot.has(c.linkedId))byLot.set(c.linkedId,[])
+        byLot.get(c.linkedId).push(c)
+      }
+      for(const lot of state.lots)attributes.set(lot.id,logisLand.attributes(lot,byLot.get(lot.id),today()))
+    }
+    for(const select of [stock,block,frontage,use])if(select)select.onchange=()=>{view.offset=0;draw()}
     let rows
     function draw() {
       const query=normalize(view.query.trim())
-      rows=state[r].filter(x=>(!block?.value||x.blockCode===block.value) &&
+      rows=state[r].filter(x=>(r!=='lots'||x.status!=='Inactif'||view.filter==='Inactif') &&
+        (!frontage||attributes.get(x.id)?.matches(frontage.value,use.value)) &&
+        (!block?.value||x.blockCode===block.value) &&
         (!stock?.value || (x.status==='Disponible' && marketable(x)===(stock.value==='yes'))) && (!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
-        (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')).includes(query))).reverse()
+        (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')+' '+(attributes.get(x.id)?.former||'')).includes(query))).reverse()
       if(r==='lots'){
         const total=rows.reduce((s,l)=>s+l.area,0)
         const priced=rows.filter(l=>l.price>0)
@@ -252,9 +267,10 @@
     const {fields,columns}=schemas[r]
     const related=[]
     const sold=r==='lots' && row.status==='Vendu'
-    const resource=['lots','developments','properties','mandates','contacts'].includes(r)?r:undefined
-    const editable=canWrite(resource) && !sold && !row.mergedInto
-    const removable=canDelete(resource) && !row.mergedInto && !row.mergedFrom && !row.ownerHistory && (r!=='lots'||row.status==='Disponible')
+    const inactive=r==='lots' && row.status==='Inactif'
+    const resource=['lots','developments','properties','mandates','contacts','leases'].includes(r)?r:undefined
+    const editable=canWrite(resource) && !sold && !inactive && !row.mergedInto
+    const removable=canDelete(resource) && !row.sourceDraftId && !row.parentLotId && !row.mergedInto && !row.mergedFrom && !row.ownerHistory && (r!=='lots'||row.status==='Disponible')
     for(const [other,schema] of Object.entries(schemas)) {
       const joins=schema.fields.filter(f=>f.source===r)
       if(!joins.length) continue
@@ -270,18 +286,22 @@
       for(const v of state.visits.filter(v=>v[r==='contacts'?'clientId':'propertyId']===id))related.push(link('visits',v.id,v.type+' · '+fmtDate(v.date)+' · '+v.status))
       for(const l of state.leases.filter(l=>l[r==='contacts'?'tenantId':'propertyId']===id))related.push(link('deposits',l.id,'Caution et départ · Bail n° '+l.id))
     }
+    const project=r==='leases'&&row.sourceDraftId&&state.caseFiles?.find(c=>c.caseType==='tenantDraft'&&c.id===row.sourceDraftId)
     const receipts=r==='leases'?state.payments.filter(p=>p.leaseId===id).reverse():[]
     const keys=[...fields.map(f=>f.key),...columns.filter(k=>computed[k])]
     const node=modal(schemas[r].title+' n° '+id,`
       ${row.mergedInto?'<p>Fusion du '+esc(row.mergedIntoAt||row.mergedAt)+' · '+link('properties',row.mergedInto,'Voir le nouveau bien')+'</p>':''}
       ${row.mergedFrom?'<p>Locaux d’origine · '+row.mergedFrom.map(id=>link('properties',id,'Bien n° '+id)).join(' et ')+'</p>':''}
+      ${row.childIds?'<p>Division interne du '+esc(row.divisionDate)+' · '+row.childIds.map(id=>link('lots',id,'Lot enfant n° '+id)).join(' · ')+'</p>':''}
+      ${row.parentLotId?'<p>'+link('lots',row.parentLotId,'Voir le lot d’origine n° '+row.parentLotId)+'</p>':''}
       ${row.holderId?'<p>Mutation enregistrée le '+esc(row.holderSince)+' · '+link('contacts',row.holderId,'Titulaire n° '+row.holderId)+'</p>':''}
       ${row.ownerHistory?.map(h=>'<p>'+esc(h.effective)+' · Bailleur n° '+esc(h.from)+' → n° '+esc(h.to)+'</p>').join('')||''}
+      ${project&&!state.transactionOnly?action('project','PROJET-'+project.linkedId+'-'+project.details.application+' · Dossier n° '+project.id,'file'):''}
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
       ${r==='developments'?landSummary(row):''}
-      ${r==='lots'&&!sold?'<p class="g-hint">'+(issues(row).map(esc).join(' · ')||'Contrôles de commercialisation satisfaits')+'</p>':''}
+      ${r==='lots'&&!sold&&!inactive?'<p class="g-hint">'+(issues(row).map(esc).join(' · ')||'Contrôles de commercialisation satisfaits')+'</p>':''}
       ${sold?'<p class="g-hint">Vente définitive enregistrée</p>':''}
       ${related.length?`<div class="g-related"><strong>Fiches associées</strong>${related.join('')}</div>`:''}
       ${receipts.length?`<details class="g-related"><summary>Reçus de paiement (${receipts.length})</summary>
@@ -290,6 +310,7 @@
         ${removable?action('delete','Supprimer','trash','g-danger'):''}
         ${r==='contacts'&&canDelete()?(canExport()?action('rgpd-export','Export RGPD','download'):'')+(canDelete('contacts')?action('rgpd-anon','Anonymiser','shield'):''):''}
         ${contract(r)?action('print','Document','print'):''}
+        ${r==='lots'&&row.status==='Disponible'&&!row.freeze&&!row.held&&row.usageType&&row.usageType!=='Compensation'&&state.caseFiles&&canWrite('caseFiles')?action('divide','Préparer la division','plus'):''}
         ${r==='lots'&&canExport()?action('qr','Fiche avec QR','print'):''}
         ${r==='developments'&&canWrite('developments')?action('survey','Plan et bornage','map'):''}
         ${r==='developments'&&state.caseFiles?action('works','Avancement technique','file'):''}
@@ -309,6 +330,10 @@
         gallery.innerHTML=captureImages(propertyImages(full.attachments||[]))||'Aucune pièce disponible.'
       }catch(err){toast(err.message,'error')}
     }
+    const divide=node.querySelector('[data-action=divide]')
+    if(divide)divide.onclick=()=>newCaseFile('lotReferences',{linkedId:id,details:{former:row.number,change:'Projet de division'}})
+    const source=node.querySelector('[data-action=project]')
+    if(source)source.onclick=()=>openLeaseSource(project.id)
     const newLot=node.querySelector('[data-action=newLot]')
     for(const [name,handler] of Object.entries({qr:()=>printLotQr(row),survey:()=>openSurvey(row),works:()=>openWorksReport(id),maintenanceBook:()=>openMaintenanceBook(id),share:()=>openClientSharing(row)})){
       const button=node.querySelector('[data-action='+name+']')
@@ -497,21 +522,24 @@
     return changes
   }
   function editRecord(r,id=null,defaults={}) {
-    if(!canWrite(['lots','developments','properties','mandates','contacts'].includes(r)?r:undefined))return id?showRecord(r,id):undefined
+    if(!canWrite(['lots','developments','properties','mandates','contacts','leases'].includes(r)?r:undefined))return id?showRecord(r,id):undefined
     const {title}=schemas[r]
     const fields=schemas[r].fields.filter(f=>r!=='mandates'||f.key!=='propertyId')
     const tarifs=state.agency[0].tarifs
     let initial=id?find(r,id):{...tarifsFiche(r,tarifs),...defaults,start:defaults.start||today(),status:defaults.status||'Disponible'}
     if(!initial) return toast('Fiche introuvable','error')
-    if(r==='lots' && initial.status==='Vendu' && id)return showRecord(r,id)
-    if(r==='properties')initial={...initial,unitCount:initial.unitCount||1}
+    if(r==='lots' && ['Vendu','Inactif'].includes(initial.status) && id)return showRecord(r,id)
+    if(r==='properties')initial={...(initial.type?layoutModel.normalize(initial):initial),unitCount:initial.unitCount||1}
     if(r==='mandates' && !initial.ownerId)initial={...initial,ownerId:find('properties',initial.propertyId)?.ownerId}
+    const fromProject=r==='leases'&&initial.sourceDraftId
+    if(fromProject&&!id&&(!canWrite('caseFiles')||state.transactionOnly))return toast('Projet de bail inaccessible.','error')
     const historical=r==='mandates' && id && initial.propertyId && initial.scope!=='owner_all'
-    const node=modal((id?'Modifier':'Ajouter')+' · '+title,`
+    const node=modal((id?'Modifier':fromProject?'Projet':'Ajouter')+' · '+title,`
       <form class="g-form">
+        ${fromProject&&!id?`<p class="g-hint g-wide" data-draft-reference>${esc(initial.projectRef)} · Dossier n° ${initial.sourceDraftId}. Complétez la date de fin et vérifiez les montants. L’enregistrement crée un bail sans signature automatique.</p>`:''}
         ${r==='developments'?'<p class="g-hint">Le visa interne ne vaut pas titre foncier. Toute modification du plan ou de son emprise exige un nouveau visa. Ne compter ici que les voies et équipements situés hors lots.</p>':''}
         ${['contacts','properties'].includes(r)&&allows('scanner')?'<div class="g-wide" data-captures></div>':''}
-        ${fields.map(f=>`<label class="${f.type==='textarea'?'g-wide':''}">${f.label}${f.optional?'':' *'}${control(f,initial[f.key])}</label>`).join('')}
+        ${fields.map(f=>`${r==='properties'&&f.key==='rooms'?'<div class="g-wide" data-layout><strong>Composition par logement</strong><p aria-live="polite" data-room-summary></p><div data-room-presets style="display:flex;gap:6px;flex-wrap:wrap"></div></div>':''}<label class="${f.type==='textarea'?'g-wide':''}">${f.label}${f.optional?'':' *'}${control(f,initial[f.key])}</label>`).join('')}
         ${r==='properties'&&id&&initial.unitCount>1?`<label class="g-wide">Fiche regroupée<select name="division">
           <option value="">Conserver cette fiche</option><option value="split">Séparer les ${initial.unitCount} biens · conserver les dossiers sur le premier</option>
         </select></label>`:''}
@@ -537,14 +565,68 @@
     if(r==='properties'){
       const {unitCount,rooms,type,rent,division}=form.elements
       unitCount.readOnly=!!id
-      if(!id)type.onchange=()=>{
-        const layout={'Chambre salon':[2,1,1],'Chambre':[1,1,0],'Studio':[1,0,0]}[type.value]
-        if(layout){
-          rooms.value=layout[0]
-          form.elements.bedrooms.value=layout[1]
-          form.elements.salons.value=layout[2]
-        }
+      const inputs=form.elements
+      const roomSummary=form.querySelector('[data-room-summary]')
+      const presets=form.querySelector('[data-room-presets]')
+      const read=()=>Object.fromEntries(['type',...Object.keys(layoutModel.labels)].map(k=>[k,inputs[k].value]))
+      const describe=()=>{
+        const {row,errors}=layoutModel.prepare(read())
+        roomSummary.textContent=type.value?(errors[0]||layoutModel.summary(row)):'Choisissez le type de bien pour configurer les pièces.'
+        roomSummary.style.color=type.value&&errors.length?'var(--danger, #b42318)':''
       }
+      function updateCount(){
+        if(!layoutModel.multiple(type.value)||!rooms.value)return
+        const living=Number(inputs.salons.value)||1
+        inputs.salons.value=living>=Number(rooms.value)?1:living
+        inputs.bedrooms.value=Math.max(0,Number(rooms.value)-Number(inputs.salons.value))
+      }
+      function configure(changed=false){
+        const kind=type.value,studio=kind==='Studio',multiple=layoutModel.multiple(kind)
+        const fixed=layoutModel.preset(kind)
+        const previousRooms=Number(rooms.value)
+        rooms.min=layoutModel.minimum(kind)
+        for(const key of Object.keys(layoutModel.labels)){
+          const input=inputs[key]
+          input.readOnly=Object.hasOwn(fixed,key)
+          if(input.readOnly)input.value=fixed[key]
+          const hide=(kind==='Commerce'||studio)&&['bedrooms','salons'].includes(key)
+          input.closest('label').style.display=hide?'none':''
+          if(hide&&!input.readOnly)input.value=''
+        }
+        if(studio)inputs.terraces.max=1
+        else inputs.terraces.removeAttribute('max')
+        if(multiple&&changed){
+          rooms.value=Math.max(2,previousRooms)
+          updateCount()
+        }else if(kind==='Commerce'&&!rooms.value)rooms.value=1
+        presets.replaceChildren()
+        if(multiple)for(const count of [2,3,4,5]){
+          const button=document.createElement('button')
+          button.type='button'
+          button.className='g-btn'
+          button.dataset.rooms=count
+          button.textContent=count+' pièces'
+          button.onclick=()=>{
+            rooms.value=count
+            inputs.salons.value=1
+            updateCount()
+            describe()
+          }
+          presets.append(button)
+        }
+        describe()
+      }
+      type.addEventListener('change',()=>configure(true))
+      form.addEventListener('input',event=>{
+        const name=event.target.name
+        if(layoutModel.multiple(type.value)){
+          if(name==='rooms')updateCount()
+          if(['salons','bedrooms'].includes(name)&&inputs.salons.value&&inputs.bedrooms.value)
+            rooms.value=Number(inputs.salons.value)+Number(inputs.bedrooms.value)
+        }
+        describe()
+      })
+      configure()
       const preview=()=>{
         const count=unitCount.valueAsNumber||1
         const split=count>1 && (!id || division?.value==='split')
@@ -572,6 +654,15 @@
       preview()
     }
     if(r==='leases') {
+      if(fromProject){
+        form.elements.propertyId.disabled=true
+        form.elements.tenantId.disabled=true
+        form.elements.start.readOnly=true
+        if(!id){
+          form.elements.rent.dispatchEvent(new Event('input'))
+          form.querySelector('[type=submit]').textContent='Créer le bail sans signature'
+        }
+      }
       form.elements.propertyId.onchange=e=>{
         const prop=find('properties',+e.target.value)
         form.elements.rent.value=prop?.rent??''
@@ -717,6 +808,11 @@
         if(f.optional&&!raw){data[f.key]=null;continue}
         data[f.key]=f.type==='number'||f.source?Number(raw):raw
       }
+      if(r==='properties'){
+        const {row,errors}=layoutModel.prepare(data)
+        if(errors.length){form.querySelector('.g-error').textContent=errors.join(' · ');return}
+        Object.assign(data,row)
+      }
       if(r==='properties' && data.unitCount>1 && (!id || form.elements.division?.value==='split'))data.splitUnits=true
       if(r==='developments' && id)data.expectedRevision=initial.revision??0
       if(r==='lots'){
@@ -725,7 +821,9 @@
       }
       submit.disabled=true
       try {
-        const row=await saveOrQueue(r,data,id,[schemas[r].title,data.name||data.number||data.start].filter(Boolean).join(' · '))
+        if(fromProject&&!id)data.sourceDraftId=initial.sourceDraftId
+        const row=fromProject&&!id?await save('leases',data,null,'lease-draft-'+initial.sourceDraftId):
+          await saveOrQueue(r,data,id,[schemas[r].title,data.name||data.number||data.start].filter(Boolean).join(' · '))
         if(!row)return closeModal()
         if(submit.isConnected) {
           if(contract(r)) showRecord(r,row.id)

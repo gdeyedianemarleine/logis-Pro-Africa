@@ -52,10 +52,22 @@
         label:'Appliquer le changement de bailleur',
         description:'Attribuer le bien du bail n° '+row.linkedId+' au propriétaire n° '+d.owner+' à compter du '+d.effective+'. Les reçus passés sont conservés. Les mandats ne sont pas transférés automatiquement.'
       }
+      case 'lotReferences':
+        if(d.change==='Projet de division')return {
+          label:'Exécuter la division',
+          description:'Le lot n° '+row.linkedId+' deviendra inactif. Lots créés en gel technique, sans prix ni titre attribué : '+d.children+'. Cette opération interne est définitive.'
+        }
+        return
       case 'landTransfer':return {
         label:'Enregistrer la mutation interne',
         description:'Inscrire l’acquéreur du lot vendu n° '+row.linkedId+' comme titulaire dans le registre interne. Le serveur vérifiera les signataires, l’acte et la clôture. Cette inscription ne remplace aucune formalité légale.'
       }
+      case 'portfolioTransfer':
+        if(d.taskIds)return {
+          label:'Réaffecter les dossiers ouverts',
+          description:'Transférer les dossiers n° '+d.taskIds+' de '+d.from+' à '+d.to+'. Les autres références restent informatives. Le commercial d’origine et les commissions acquises sont conservés.'
+        }
+        break
       case 'retentionReview':
         if(d.action==='Purger un scan'&&d.targetScan&&d.hold==='Non'&&d.visa&&allows('scanner'))return {
           label:'Supprimer définitivement le scan n° '+d.targetScan,
@@ -67,10 +79,10 @@
   function executionLines(execution){
     const date=new Date(execution.at)
     const when=Number.isFinite(date.getTime())?date.toLocaleString('fr-FR',{timeZone:'UTC'})+' UTC':execution.at
-    const labels={id:'Identifiant',category:'Catégorie',digest:'Empreinte',deletedAt:'Suppression',actor:'Responsable',
+    const labels={taskIds:'Dossiers réaffectés',previousAssignee:'Responsable précédent',assignee:'Nouveau responsable',originAgent:'Commercial d’origine',earned:'Commissions conservées (FCFA)',id:'Identifiant',category:'Catégorie',digest:'Empreinte',deletedAt:'Suppression',actor:'Responsable',
       propertyId:'Bien',mergedFrom:'Locaux fusionnés',effective:'Date d’effet',leaseId:'Bail',oldOwnerId:'Bailleur précédent',
       previousOwnerId:'Bailleur précédent',newOwnerId:'Nouveau bailleur',ownerId:'Propriétaire',lotId:'Lot',holderId:'Titulaire',
-      holderSince:'Titulaire depuis',transferFileId:'Dossier de mutation',scanId:'Scan',retainedMandates:'Mandats conservés',
+      holderSince:'Titulaire depuis',childIds:'Lots issus de la division',divisionDate:'Date de division',transferFileId:'Dossier de mutation',scanId:'Scan',retainedMandates:'Mandats conservés',
       previousHolderId:'Titulaire précédent',signatories:'Dossier des signataires',deed:'Contrôle ACD',sale:'Clôture de vente',
       act:'Acte',signedOn:'Signature',proof:'Justificatif de mutation',approvedBy:'Visa',recordedOn:'Inscription',userId:'N° utilisateur'}
     const result=execution.result
@@ -155,7 +167,54 @@
       }finally{writing--}
     }
   }
-  function editor(def,row){
+  // Seule la soumission explicite crée le bail.
+  const draftById=id=>state.caseFiles?.find(c=>c.caseType==='tenantDraft'&&c.id===id)
+  const draftRef=row=>'PROJET-'+row.linkedId+'-'+row.details.application
+  window.openLeaseSource=id=>{
+    const draft=draftById(id)
+    if(draft&&!state.transactionOnly)editor(caseTools.find('tenantDraft'),draft)
+    else toast('Dossier source indisponible.','error')
+  }
+  function bindLeaseDraft(form,row){
+    if(!row||state.transactionOnly||!['approved','archived'].includes(row.stage))return
+    const panel=document.createElement('section')
+    panel.className='stack'
+    panel.dataset.leaseProject=draftRef(row)
+    const heading=document.createElement('strong')
+    heading.textContent=draftRef(row)+' · Dossier n° '+row.id
+    panel.append(heading)
+    form.prepend(panel)
+    const button=(label,fn)=>{
+      const b=document.createElement('button')
+      b.className='btn primary'
+      b.type='button'
+      b.textContent=label
+      b.onclick=fn
+      panel.append(b)
+    }
+    const current=draftById(row.id)
+    const linked=state.leases.find(l=>l.sourceDraftId&&(l.sourceDraftId===row.id||
+      draftById(l.sourceDraftId)?.details.application===row.details.application))
+    if(linked)return button('Ouvrir le bail n° '+linked.id,()=>showRecord('leases',linked.id))
+    if(current?.stage!=='approved'||!canWrite('leases')||!canWrite('caseFiles'))return
+    const property=state.properties.find(p=>p.id===current.linkedId)
+    const source=state.caseFiles.find(c=>c.id===current.details.application&&c.caseType==='tenantApplication')
+    const client=state.contacts.find(c=>c.id===source?.details.candidate)
+    if(!property||!source||!client)return panel.append('Fiche liée indisponible.')
+    const review=caseTools.review(caseTools.find('tenantDraft'),current.details,
+      {record:property,state,today:today(),id:current.id,stage:'approved'})
+    if(review.errors.length)return panel.append(review.errors.join(' · '))
+    if(client.role!=='Locataire'){
+      panel.append('Le profil de '+client.name+' doit être Locataire pour créer un bail. Vérifiez ses engagements avant tout changement de profil.')
+      return button('Vérifier la fiche client',()=>showRecord('contacts',client.id))
+    }
+    panel.append(property.name+' · '+client.name+' · '+fmtDate(source.details.wanted))
+    button('Préparer le bail',()=>editRecord('leases',null,{
+      sourceDraftId:current.id,propertyId:property.id,tenantId:client.id,start:source.details.wanted,
+      rent:property.rent,projectRef:draftRef(current)
+    }))
+  }
+  function editor(def,row,initial){
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
     const history=(row?.history||[]).slice().reverse()
@@ -164,8 +223,8 @@
       <p>${esc(modules[def.module])} · Contrôle interne sans acte officiel ni mouvement de fonds.</p>
       <fieldset ${read?'disabled':''}>
       <label class="full">${esc(links[def.link]||'Dossier')} *<select name="linkedId" ${row?'disabled':''}>
-        <option value="">Choisir la fiche existante…</option>${state[def.link].map(r=>option(r.id,title(r,def.link),row?.linkedId)).join('')}</select></label>
-      ${def.fields.map(f=>field(f,row?.details[f[0]])).join('')}
+        <option value="">Choisir la fiche existante…</option>${state[def.link].map(r=>option(r.id,title(r,def.link),row?.linkedId??initial?.linkedId)).join('')}</select></label>
+      ${def.fields.map(f=>field(f,row?.details[f[0]]??initial?.details?.[f[0]])).join('')}
       </fieldset>
       <fieldset ${read?'disabled':''}>
       ${[['evidence','Référence justificative','text'],['assignee','Responsable','text',true],['reviewSector','Secteur de validation','text',true],['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
@@ -196,6 +255,7 @@
     }
     update()
     form.oninput=update
+    if(def.id==='tenantDraft')bindLeaseDraft(form,row)
     if(def.id==='retentionReview')window.mountPurgeTarget?.(form,row,read)
     if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
     if(['originalVault','originalLoan','originalReturn'].includes(def.id))window.mountOriginalRegister(form,row,read)
@@ -249,9 +309,9 @@
       finally{delete form.dataset.busy}
     }
   }
-  window.newCaseFile=id=>{
+  window.newCaseFile=(id,initial)=>{
     const def=caseTools.find(id)
-    if(def&&state.caseFiles&&canWrite('caseFiles'))editor(def)
+    if(def&&state.caseFiles&&canWrite('caseFiles'))editor(def,null,initial)
   }
   window.renderCaseFiles=()=>{
     const root=el('content'), rows=state.caseFiles

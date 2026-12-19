@@ -105,3 +105,17 @@ test('EX138 · fusion successive sans écrasement de la première filiation',()=
   assert.equal(previous.mergedIntoCaseId,8)
   assert.equal(previous.mergedIntoAt,'2026-02-01')
 })
+test('Fusion de studios · appartement de deux pièces, équipements conservés',()=>{
+  const {ctx,file,data,first,second}=fixture()
+  for(const source of [first,second])Object.assign(source,{type:'Studio',rooms:1,salons:0,bedrooms:0,kitchens:1,bathrooms:1,terraces:1})
+  applyMerge(file,ctx)
+  const target=data.properties[2]
+  assert.equal(target.type,'Appartement')
+  assert.equal(target.rooms,2)
+  assert.equal(target.bedrooms,1)
+  assert.equal(target.salons,1)
+  assert.equal(target.kitchens,2)
+  assert.equal(target.bathrooms,2)
+  assert.equal(target.terraces,2)
+  assert.deepEqual(globalThis.propertyLayout.validate(target),[])
+})

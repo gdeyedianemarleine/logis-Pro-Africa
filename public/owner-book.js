@@ -39,6 +39,7 @@
     }
     for (const c of data.contacts) if (c.role==='Propriétaire') group(c)
     for (const p of data.payments) {
+      if (p.rejectedAt && p.rejectedAt<=cutoff) continue
       const lease = leases.get(p.leaseId) || p.snapshot?.lease
       const property = p.snapshot?.property || properties.get(lease?.propertyId)
       const owner = p.snapshot?.owner || contacts.get(property?.ownerId)

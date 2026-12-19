@@ -51,7 +51,7 @@
     return { lease, property, agency, tenant, owner }
   }
 
-  const paid = (l, m) => (state.payments || []).reduce((a, p) => a + (p.month === m && p.leaseId === l.id ? Number(p.amount || 0) : 0), 0)
+  const paid = (l, m) => (state.payments || []).reduce((a, p) => a + (!p.rejectedAt && p.month === m && p.leaseId === l.id ? Number(p.amount || 0) : 0), 0)
   const field = (name, value) => '<div><span>' + esc(name) + '</span><strong>' + esc(value) + '</strong></div>'
   const option = value => '<option>' + esc(value) + '</option>'
   const empty = t => '<div class="lr-empty">' + icon('receipt', 32) + '<strong>' + esc(t) + '</strong></div>'
@@ -255,6 +255,31 @@
   let filters = {}
   let last
 
+  // EX369. Les échéances générées restent séparées des encaissements et des reçus.
+  function rentRegister(period) {
+    if(!Array.isArray(state.rentCalls))return ''
+    const entries=state.rentCalls.filter(row=>row.month===period)
+    const properties=new Map((state.properties||[]).map(p=>[p.id,p.name]))
+    const collected=new Map()
+    for(const p of state.payments||[]){
+      if(p.month===period&&!p.rejectedAt)collected.set(p.leaseId,(collected.get(p.leaseId)||0)+p.amount)
+    }
+    const rows=entries.map(row=>{
+      const remaining=Math.max(0,row.amount-(collected.get(row.leaseId)||0))
+      const status=row.stale?'À réexaminer':remaining?'Solde indicatif · '+money(remaining):'Aucun solde sur cet appel'
+      return `<li style="padding:10px 0;overflow-wrap:anywhere">
+        <strong>${esc(properties.get(row.propertyId)||'Bien n° '+row.propertyId)}</strong> · ${esc(row.reference)}
+        <br>Échéance du ${fullDate(row.dueDate)} · ${money(row.amount)} · ${esc(status)}
+        <br><small>Généré le ${fullDate(row.generatedOn)} · ${row.caseId?'Terme visé':'Mandat de gestion'}</small>
+      </li>`
+    }).join('')
+    return `<details class="panel" data-rent-register style="padding:14px;margin-bottom:14px">
+      <summary style="cursor:pointer;overflow-wrap:anywhere">Appels de loyer · ${esc(monthName(period))} (${entries.length})</summary>
+      <p>Registre interne hors charges. Les appels sont générés à l’échéance sous mandat ou sur terme validé. Aucun paiement ni message n’est déclenché.</p>
+      ${rows?'<ul style="padding-left:20px">'+rows+'</ul>':'<p>Aucun appel généré pour ce mois.</p>'}
+    </details>`
+  }
+
   window.renderLoyers = function (resource) {
     injectStyles()
     const dues = resource === 'dues'
@@ -266,6 +291,7 @@
 
     root.innerHTML = `<div class="lp-loyers-wrap">
       <section class="lp-kpis" aria-label="Indicateurs ${dues ? 'des loyers' : 'des paiements'}"></section>
+      ${dues ? rentRegister(month) : ''}
       <section class="lr panel">
         <div class="lr-toolbar">
           <label>${icon('search')}<input name="q" type="search" aria-label="Rechercher" placeholder="Locataire, bien${dues ? '' : ', reçu, référence'}…"></label>
@@ -284,13 +310,13 @@
     const payments = [...(state.payments || [])].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
     const duesRows = dues ? (state.leases || []).filter(l => active(l, month)).map(l => {
       const due = month + '-' + String(l.dueDay || 1).padStart(2, '0')
-      const d = due < l.start ? l.start : due
+      const d = due < l.start ? l.start : due > l.end ? l.end : due
       const sum = paid(l, month)
       const balance = Math.max(0, l.rent - sum)
       const status = !balance ? 3 : d < localToday() ? 0 : sum ? 1 : 2
       // La dernière émission peut correspondre à un versement antidaté.
       const latestPayment = payments.reduce((last, p) =>
-        p.leaseId === l.id && p.month === month && (!last || p.id > last.id) ? p : last, null)
+        !p.rejectedAt && p.leaseId === l.id && p.month === month && (!last || p.id > last.id) ? p : last, null)
       return { ...related(l), d, sum, balance, status, latestPayment }
     }).sort((a, b) => a.status - b.status || a.d.localeCompare(b.d)) : []
 
@@ -330,6 +356,7 @@
             <small>${lateRows.length ? money(lateAmount) + ' d’arriérés sur le mois' : 'Aucun retard sur le mois'}</small>
           </div>`
       } else {
+        filteredRows = filteredRows.filter(r => !r.rejectedAt)
         const totalAmt = filteredRows.reduce((s, r) => s + Number(r.amount || 0), 0)
         const cashAmt = filteredRows.filter(r => r.method === 'Espèces').reduce((s, r) => s + Number(r.amount || 0), 0)
         const digitalAmt = totalAmt - cashAmt
@@ -407,9 +434,9 @@
             contact,
             esc(monthName(row.month)),
             fullDate(row.date),
-            '<span class="lr-v3-method">' + esc(row.method) + '</span>',
+            '<span class="lr-v3-method">' + esc(row.rejectedAt ? 'Chèque rejeté' : row.method) + '</span>',
             '<b>' + money(row.amount) + '</b>',
-            '<div class="lr-v3-actions-cell"><button title="Voir le reçu / Quittance" aria-label="Voir le reçu / Quittance" class="btn" data-receipt="' + row.id + '">' + icon('eye', 14) + (row.snapshot?.balance === 0 ? ' Quittance' : ' Reçu') + '</button></div>'
+            '<div class="lr-v3-actions-cell"><button title="Voir le reçu / Quittance" aria-label="Voir le reçu / Quittance" class="btn" data-receipt="' + row.id + '">' + icon('eye', 14) + (row.rejectedAt ? ' Rejet' : (row.correctedBalance ?? row.snapshot?.balance) === 0 ? ' Quittance' : ' Reçu') + '</button></div>'
           ]
         }
         return '<tr>' + cells.map((cell, i) => '<td data-name="' + esc(headers[i]) + '">' + cell + '</td>').join('') + '</tr>'
@@ -419,7 +446,7 @@
         ? '<table class="lp-table"><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table>'
         : empty('Aucun ' + (dues ? 'loyer' : 'paiement') + ' pour cette sélection')
 
-      footer.innerHTML = `<b>${dues ? 'Reste dû (sélection)' : 'Total encaissé (sélection)'} · ${money(rows.reduce((s, r) => s + (dues ? r.balance : r.amount), 0))}</b>
+      footer.innerHTML = `<b>${dues ? 'Reste dû (sélection)' : 'Total encaissé (sélection)'} · ${money(rows.reduce((s, r) => s + (dues ? r.balance : r.rejectedAt ? 0 : r.amount), 0))}</b>
         <div><button class="icon-btn" aria-label="Précédent" ${!index ? 'disabled' : ''} data-step="-1">‹</button>
         ${rows.length ? index + 1 : 0}–${Math.min(index + size, rows.length)} sur ${rows.length}
         <button class="icon-btn" aria-label="Suivant" ${index + size >= rows.length ? 'disabled' : ''} data-step="1">›</button></div>`
@@ -576,7 +603,8 @@
 
   window.showReceipt = function (id, confirmed, group) {
     injectStyles()
-    const p = confirmed?.id === Number(id) ? confirmed : (state.payments || []).find(row => row.id === Number(id))
+    const saved = (state.payments || []).find(row => row.id === Number(id))
+    const p = saved?.rejectedAt || saved?.correctedBalance || confirmed?.id !== Number(id) ? saved : confirmed
     if (!p) return toast('Reçu introuvable', 'error')
 
     const liveLease = (state.leases || []).find(row => row.id === p.leaseId)
@@ -590,20 +618,22 @@
     const tenant = { ...liveBundle.tenant, ...(snap.tenant || {}) }
     const owner = { ...liveBundle.owner, ...(snap.owner || {}) }
 
-    const balance = typeof snap.balance === 'number'
+    const balance = p.correctedBalance ?? (typeof snap.balance === 'number'
       ? Math.max(0, snap.balance)
-      : Math.max(0, Number(lease.rent || 0) - paid(lease, p.month))
+      : Math.max(0, Number(lease.rent || 0) - paid(lease, p.month)))
     const rent = Number(lease.rent || 0)
     const amount = Number(p.amount || 0)
     const prior = Math.max(0, rent - amount - balance)
     const totalPaidMonth = prior + amount
-    const isFull = balance === 0
+    const isFull = !p.rejectedAt && balance === 0
 
     const model = isFull ? 'receipt' : 'partial'
     const doc = window.agencyDocument(model)
     const duplicate = confirmed?.id !== Number(id)
-    const docTitle = doc.title + (duplicate ? ' · Duplicata' : '')
-    const statusBadge = isFull
+    const docTitle = p.rejectedAt ? 'Chèque rejeté · Archive' : p.correctedBalance ? 'Reçu rectifié après rejet' : doc.title + (duplicate ? ' · Duplicata' : '')
+    const statusBadge = p.rejectedAt
+      ? '<strong>REJETÉ LE ' + esc(fullDate(p.rejectedAt)) + ' · NE VAUT PAS QUITTANCE</strong>'
+      : isFull
       ? '<span class="lp-paper-status full">PAYÉ INTÉGRALEMENT</span>'
       : '<span class="lp-paper-status partial">PAIEMENT PARTIEL — SOLDE DÛ</span>'
 
@@ -672,7 +702,7 @@
 
           <div class="lp-paper-amount">
             <div>
-              <div class="lp-paper-amount-label">Montant reçu</div>
+              <div class="lp-paper-amount-label">${p.rejectedAt ? 'Montant rejeté' : 'Montant reçu'}</div>
               <div class="lp-paper-amount-words">Arrêté à la somme de : ${esc(amountInWords(amount))}</div>
             </div>
             <div class="lp-paper-amount-num">${money(amount)}</div>
@@ -686,17 +716,17 @@
               <tr><td>Loyer mensuel contractuel</td><td>${money(rent)}</td></tr>
               <tr><td>Caution prévue au bail (hors règlement)</td><td>${money(lease.deposit || 0)}</td></tr>
               <tr><td>Avance prévue au bail (hors total)</td><td>${money(lease.advance || 0)}</td></tr>
-              <tr><td>Versements antérieurs (même période)</td><td>${money(prior)}</td></tr>
+              ${p.rejectedAt ? '<tr><td colspan="2">Versement exclu des encaissements</td></tr>' : `<tr><td>Versements antérieurs (même période)</td><td>${money(prior)}</td></tr>
               <tr><td>Total versé pour le mois</td><td>${money(totalPaidMonth)}</td></tr>
               <tr class="${isFull ? 'hl-ok' : 'hl-due'}">
                 <td>Solde restant dû</td>
                 <td>${money(balance)}</td>
-              </tr>
+              </tr>`}
             </tbody>
           </table>
 
           <div class="lp-paper-legal"${isFull ? '' : ' style="display:block"'}>
-            ${isFull
+            ${p.rejectedAt ? 'Ce chèque a été rejeté par la banque. Cette copie est conservée uniquement comme justificatif historique.' : isFull
               ? `Je soussigné(e), représentant l’agence <strong>${esc(agency.name || 'gestionnaire')}</strong>, certifie avoir reçu intégralement de <strong>${esc(tenant.name || 'le locataire')}</strong> la somme susmentionnée pour le règlement du loyer de <strong>${esc(monthName(p.month))}</strong> et lui en donne bonne et valable quittance, sous réserve de tous droits et actions.`
               : `Ce document atteste d’un versement partiel effectué par <strong>${esc(tenant.name || 'le locataire')}</strong> au titre du loyer de <strong>${esc(monthName(p.month))}</strong>. Il ne vaut pas quittance libératoire tant que le solde restant dû de <strong>${money(balance)}</strong> n’a pas été intégralement réglé.`}
           </div>

@@ -23,7 +23,7 @@ window.renderFinance=()=>{
    if(!payouts.has(r.paymentId))payouts.set(r.paymentId,[])
    payouts.get(r.paymentId).push(r)
  }
- const all=state.payments.filter(p=>p.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ const all=state.payments.filter(p=>!p.rejectedAt&&p.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
   .map(p=>summarize(p,matches.get(p.id),payouts.get(p.id)||[]))
  el('content').innerHTML=`<section class="panel fin">
   <div class="fin-controls"><input type="search" aria-label="Recherche financière" placeholder="Propriétaire, bien, locataire, référence…" value="${esc(query)}">
@@ -56,6 +56,7 @@ function history(label,r){
 }
 window.openFinance=id=>{
  const p=state.payments.find(p=>p.id===id)
+ if(p?.rejectedAt)return toast('Chèque rejeté. Rapprochement et reversement bloqués.','error')
  if(!p)return toast('Reçu introuvable','error')
  const r=summarize(p,state.reconciliations.find(x=>x.paymentId===id),state.payouts.filter(x=>x.paymentId===id))
  const recon=!r.match

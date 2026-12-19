@@ -34,7 +34,7 @@ const canFinance=()=>['superadmin','manager','comptable'].includes(sessionUser?.
 const canAccounting=()=>['superadmin','manager','comptable'].includes(sessionUser?.role)
 const isAdmin=()=>sessionUser?.role==='superadmin'
 const roleTitle=()=>({superadmin:'Super Admin',agent:'Agent immobilier',manager:'Responsable',viewer:'Lecteur',comptable:'Comptable',caisse:'Caisse',juriste:'Juriste',foncier:'Foncier',inspecteur:'Inspecteur'})[sessionUser?.role]
-const allows=k=>k==='scanner'?!deniedForAccount('scanner'):platformRoutes.includes(k)||['enterprise-setup','updates','sync-cloud','backup','audit','conformite'].includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():k==='settings'?canDelete():true
+const allows=k=>k==='conformite'?canDelete('conformite'):k==='scanner'?!deniedForAccount('scanner'):platformRoutes.includes(k)||['enterprise-setup','updates','sync-cloud','backup','audit'].includes(k)?isAdmin():k==='finance'?canFinance():k==='accounting'?canAccounting():k==='settings'?canDelete():true
 function endSession(){
  sessionStream?.close()
  if(signingOut||!sessionUser)return

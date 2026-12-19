@@ -72,6 +72,8 @@
   function exportFecCsv(report) {
     if (!canExport()) return
     if (!report) return toast('Aucune donnée comptable à exporter.', 'error')
+    if(report.fec?.errors?.length)return toast('Export bloqué · '+report.fec.errors.join(' · '),'error')
+    if(report.fec?.custom&&report.entries.some(e=>!e.exportAccount))return toast('Export bloqué · correspondance manquante.','error')
     const header = [
       'JournalCode', 'JournalLib', 'EcritureNum', 'EcritureDate',
       'CompteNum', 'CompteLib', 'CompAuxLib', 'PieceRef',
@@ -84,7 +86,7 @@
         e.journalLabel,
         e.id,
         e.date,
-        e.account,
+        e.exportAccount||e.account,
         e.accountLabel,
         e.thirdParty,
         e.piece,
@@ -593,6 +595,9 @@
 
     const load = async () => {
       const seq = ++fetchSeq
+      // Une requête en cours ou refusée ne doit jamais laisser exporter
+      // les écritures de la période ou de l’agence précédemment ouverte.
+      lastReport = null
       const bodyEl = el('acc-body')
       if (bodyEl) bodyEl.innerHTML = '<p class="acc-loading">Chargement des écritures SYSCOHADA…</p>'
       try {

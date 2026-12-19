@@ -137,7 +137,7 @@
   ],(d,c,fail)=>{
     const unit={'Débroussaillage':'m²','Terrassement':'m³','Voirie':'m'}[d.work]
     const lots=d.lots.split(',').map(clean)
-    const existing=(c.state.lots||[]).filter(l=>same(l.developmentId,c.record.id))
+    const existing=(c.state.lots||[]).filter(l=>l.status!=='Inactif'&&same(l.developmentId,c.record.id))
     const ids=new Set()
     for(const code of lots){
       const matches=existing.filter(l=>clean(l.number)===code||l.blockCode&&clean(l.blockCode)+'/'+clean(l.number)===code)
@@ -203,7 +203,7 @@
     txt('directCosts','Coûts directs hors part commune (n° interne du lot : F CFA, séparés par ;)',true)
   ],(d,c,fail)=>{
     if(committed(c,'siteAllocation').some(x=>clean(x.details.invoice)===clean(d.invoice))) fail('Cette facture a déjà été ventilée.')
-    const lots=(c.state.lots||[]).filter(l=>same(l.developmentId,c.record.id)).sort((a,b)=>a.id-b.id)
+    const lots=(c.state.lots||[]).filter(l=>l.status!=='Inactif'&&same(l.developmentId,c.record.id)).sort((a,b)=>a.id-b.id)
     const area=sum(lots,l=>l.area)
     if(!lots.length||lots.some(l=>!(l.area>0))){fail('Renseignez les surfaces de chaque lot.');return {}}
     const metrics={'Surface totale':qty(area)+' m²'}
@@ -235,7 +235,7 @@
     txt('version','Référence et version du règlement'),num('advance','Avance demandée (F CFA)'),num('deposit','Dépôt demandé (F CFA)')
   ],(d,c,fail)=>{
     const property=(c.state.properties||[]).find(x=>same(x.id,c.record.propertyId))
-    const housing=['Appartement','Villa','Studio','Chambre salon','Chambre','Maison'].includes(property?.type)
+    const housing=(globalThis.propertyLayout?.residential||['Appartement','Villa','Studio','Chambre salon','Chambre','Maison','Villa duplex','Villa triplex','Duplex','Triplex']).includes(property?.type)
     const cap=2*c.record.rent,limited=d.profile==='Habitation plafonnée'
     if(property && limited!==housing) fail('Le profil ne correspond pas à la destination du bien lié.')
     if(limited&&d.advance>cap) fail('L’avance dépasse le plafond de deux mois.')
@@ -285,7 +285,7 @@
     }
     const already=sum(committed(c,'leaseTermCheck'),x=>x.details.prepaid)
     if(d.prepaid>rent||d.prepaid+already>(c.record.advance||0)) fail('Avance supérieure au loyer ou au solde disponible.')
-    const paid=sum((c.state.payments||[]).filter(p=>same(p.leaseId,c.record.id)&&p.month===month),p=>p.amount)
+    const paid=sum((c.state.payments||[]).filter(p=>!p.rejectedAt&&same(p.leaseId,c.record.id)&&p.month===month),p=>p.amount)
     const balance=rent-d.prepaid+d.charges-paid
     return {'Terme':'BAIL-'+c.record.id+'-'+month,'Échéance':due,'Loyer proratisé':money(rent),'Charges dues':money(d.charges),'Encaissements connus':money(paid),
       'Solde à appeler':money(Math.max(balance,0)),'Excédent':money(Math.max(-balance,0))}
@@ -512,7 +512,7 @@
   // EX138. Le visa prépare la fusion. L’exécution recontrôle les deux portes sans déplacer les baux.
   building('unitMerge','Fusion de deux locaux',[
     num('second','N° du second local'),txt('target','Nom de la nouvelle porte'),date('effective','Date de fusion'),txt('visa','Autorisation de fusion'),
-    ['type','Type du nouveau bien si différent',['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'],true],
+    ['type','Type du nouveau bien si différent',globalThis.propertyLayout?.types||['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble','Villa duplex','Villa triplex','Duplex','Triplex'],true],
     num('rent','Nouveau loyer en F CFA (par défaut, somme des loyers)',true)
   ],(d,c,fail)=>{
     const properties=c.state.properties||[]
@@ -544,12 +544,14 @@
     const withdrawn=new Set(cases(c,'tenantWithdrawal',true).filter(r=>r.stage==='approved').map(r=>r.details.file))
     if(cases(c,'tenantApplication',true).some(r=>onSource(r.linkedId)&&r.stage==='approved'&&!withdrawn.has(r.id)&&r.details.decision==='Admise'&&
       (r.details.holdUntil||r.details.wanted)>=c.today&&r.details.wanted>=d.effective))fail('Une candidature admise réserve encore une ancienne porte.')
+    const combinedType=globalThis.propertyLayout?.mergeType(first,other,d.type)||d.type||first.type
+    if(['Studio','Chambre'].includes(combinedType)||combinedType==='Chambre salon'&&first.rooms+other.rooms!==2)fail('Le type choisi est incompatible avec la somme des pièces.')
     const area=Number(first.area)+Number(other.area)
     const rent=d.rent??(first.rent+other.rent)
     if(d.rent!=null||first.rent!=null&&other.rent!=null){
       if(!Number.isSafeInteger(rent)||rent<=0)fail('Précisez un nouveau loyer positif valide.')
     }
-    return {'Nouvelle porte proposée':d.target,'Type retenu':d.type||first.type||'À vérifier',
+    return {'Nouvelle porte proposée':d.target,'Type retenu':combinedType||'À vérifier',
       'Loyer retenu':Number.isSafeInteger(rent)?money(rent):'À vérifier',
       'Surface cumulée':Number.isFinite(area)&&area>0?qty(area)+' m²':'À vérifier','Locaux sources':ids.join(' + '),
       'Baux conservés':leases.map(l=>'Bail '+l.id+' sur local '+l.propertyId).join(', ')||'Aucun'}
@@ -593,7 +595,7 @@
     if(d.effective<c.record.start||d.effective>c.record.end||prior&&prior.effective>=d.effective)fail('Vérifiez la date d’effet dans la chronologie du bail.')
     const history=new Map(),transition=new Map()
     for(const p of c.state.payments||[]){
-      if(!same(p.leaseId,c.record.id)||!p.month||p.month>d.effective.slice(0,7))continue
+      if(p.rejectedAt||!same(p.leaseId,c.record.id)||!p.month||p.month>d.effective.slice(0,7))continue
       const key=p.snapshot?.owner?.id??p.snapshot?.property?.ownerId??'à vérifier'
       const bucket=p.month===d.effective.slice(0,7)?transition:history
       bucket.set(key,(bucket.get(key)||0)+p.amount)

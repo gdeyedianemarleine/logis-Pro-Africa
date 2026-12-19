@@ -1,4 +1,5 @@
 // EX138. L’appelant détient la transaction de l’agence et enregistre le résultat sur le dossier visé.
+import './public/property-layout.js'
 import './public/cases-core.js'
 import './public/cases-property.js'
 
@@ -24,16 +25,20 @@ export function applyMerge(file,ctx){
       'Les caractéristiques des locaux ont changé depuis le visa. Faites réexaminer la fusion.',409)
   }
   const target={
-    name:d.target,ownerId:first.ownerId,type:d.type||first.type,city:first.city,address:first.address,
+    name:d.target,ownerId:first.ownerId,type:globalThis.propertyLayout.mergeType(first,second,d.type),city:first.city,address:first.address,
     rent:d.rent??(first.rent+second.rent),unitCount:1
   }
   // Un décompte inconnu sur une porte ne vaut pas zéro. Les anciennes pièces restent à leur source.
-  for(const key of ['rooms','salons','bedrooms','kitchens','bathrooms','terraces']){
+  for(const key of Object.keys(globalThis.propertyLayout.labels)){
     if(parents.every(p=>p[key]!=null)){
       const value=first[key]+second[key]
       check(Number.isSafeInteger(value)&&value>=0,'Décompte invalide pour le nouveau bien.',409)
       target[key]=value
     }
+  }
+  if(parents.some(p=>['Studio','Chambre'].includes(p.type))&&target.type!=='Commerce'){
+    target.salons=Math.max(1,Math.min(target.rooms-1,target.salons||1))
+    target.bedrooms=target.rooms-target.salons
   }
   if(parents.every(p=>p.area>0)){
     const area=first.area+second.area

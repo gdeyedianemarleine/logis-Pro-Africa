@@ -274,7 +274,30 @@
       return {key,previous:m.previous,current,meters:data.crs?distance(m.previous,current):Math.hypot(...project(current,m.previous))}
     })
   }
-  Object.assign(globalThis.surveyTools,{assignGeometry,changes,parseMetric,addMetric,sides})
+  function confirmZone(point,ask=globalThis.confirm){
+    return inZone(point)||Boolean(ask?.('Point hors de la zone attendue en Côte d’Ivoire. Vérifiez l’ordre longitude, latitude. Continuer avec les axes fournis ?'))
+  }
+  function gpsFix(coords,date,ask){
+    const point=checkPoint([coords.longitude,coords.latitude])
+    if(!Number.isFinite(coords.accuracy)||coords.accuracy<0)throw Error('Rayon de précision GPS indisponible.')
+    return confirmZone(point,ask)?{date,point,accuracy:coords.accuracy}:null
+  }
+  function markerAt(data,key){
+    const [i,j]=key.split('-').map(Number)
+    if(!data.rings[i]?.[j+1]||markerKey(i,j)!==key)throw Error('Sélectionnez une borne existante.')
+    return data.markers[key]??={}
+  }
+  function attachPhoto(data,key,url){
+    if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(url))throw Error('La compression du cliché a échoué.')
+    markerAt(data,key).photo=url
+  }
+  function toggleMissing(data,key,date){
+    const marker=markerAt(data,key)
+    marker.missing=!marker.missing
+    if(marker.missing)marker.taskDate=date
+    else delete marker.taskDate
+  }
+  Object.assign(globalThis.surveyTools,{assignGeometry,changes,parseMetric,addMetric,sides,confirmZone,gpsFix,attachPhoto,toggleMissing})
   if(typeof window==='undefined')return
   window.openSurvey=async projectRecord=>{
     if(!sessionUser||!canWrite('developments'))return toast('Accès réservé aux gestionnaires du lotissement.','error')
@@ -429,9 +452,6 @@
       }catch(err){issue(err.message||'Échec de l’enregistrement local.')}
       finally{busy=fieldset.disabled=false}
     }
-    function confirmZone(p){
-      return inZone(p)||confirm('Point hors de la zone attendue en Côte d’Ivoire. Vérifiez l’ordre longitude, latitude. Continuer avec les axes fournis ?')
-    }
     q('[data-file]').onchange=event=>{
       const file=event.target.files[0],target=q('[data-target]').value
       event.target.value=''
@@ -459,8 +479,10 @@
       update(async next=>{
         if(!allows('scanner')||!/^image\/(png|jpeg|webp)$/i.test(file.type))throw Error('Choisissez un cliché JPEG, PNG ou WebP.')
         if(file.size>20*1024*1024)throw Error('La photographie dépasse 20 Mo.')
+        const vertex=selected
         const {dataUrl}=await window.compressPhoto80(file,1280)
-        next.markers[selected]={...next.markers[selected],photo:dataUrl}
+        if(!allows('scanner'))throw Error('Accès aux clichés indisponible.')
+        attachPhoto(next,vertex,dataUrl)
       })
     }
     q('[data-selected]').onchange=e=>{selected=e.target.value;draw()}
@@ -506,22 +528,17 @@
           if(confirm('Effacer les contours, clichés, tâches et coordonnées de ce lotissement sur cet appareil ?'))
             update(next=>{Object.assign(next,blank());return ()=>{selected='0-0';zoom=1;q('[data-target]').value='parent';q('[data-coordinates]').value=''}})
           return
-        case 'missing':return update(next=>{
-          const marker=next.markers[selected]??={}
-          marker.missing=!marker.missing
-          if(marker.missing)marker.taskDate=today()
-          else delete marker.taskDate
-        })
+        case 'missing':return update(next=>toggleMissing(next,selected,today()))
         case 'removePhoto':return update(next=>{delete next.markers[selected].photo})
         case 'gps':return update(async next=>{
           if(!navigator.geolocation)throw Error('Géolocalisation indisponible sur cet appareil.')
           const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,
             e=>reject(Error(e.code===1?'Autorisez la localisation dans les réglages du navigateur.':'Position indisponible. Réessayez à ciel ouvert.')),
             {enableHighAccuracy:true,maximumAge:0,timeout:15000}))
-          const point=checkPoint([pos.coords.longitude,pos.coords.latitude])
-          if(!active()||!confirmZone(point))return false
-          if(!Number.isFinite(pos.coords.accuracy)||pos.coords.accuracy<0)throw Error('Rayon de précision GPS indisponible.')
-          next.gps={date:today(),point,accuracy:pos.coords.accuracy}
+          if(!active())return false
+          const fix=gpsFix(pos.coords,today())
+          if(!fix)return false
+          next.gps=fix
         })
         case 'export':{
           if(!canExport()||!view?.analysis)return

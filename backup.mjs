@@ -1,8 +1,45 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
+import { createRentCalls } from './rent-calls.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
+
+const rentColumns=['leaseId','month','dueDate','generatedOn','propertyId','tenantId','rent','amount','mandateId','caseId']
+function attachRentCalls(db,data){
+  if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rent_calls'").get())
+    data.rentCalls=db.prepare('SELECT '+rentColumns.join(',')+' FROM rent_calls ORDER BY leaseId,month').all()
+}
+function validateRentCalls(data){
+  if(data.rentCalls===undefined)return
+  check(Array.isArray(data.rentCalls),'Registre des appels de loyer invalide.')
+  const leases=new Set((data.records.leases||[]).map(l=>String(l.id)))
+  const seen=new Set()
+  const validDate=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
+  const positive=n=>Number.isSafeInteger(n)&&n>0
+  for(const row of data.rentCalls){
+    check(isPlainObject(row)&&Object.keys(row).length===rentColumns.length&&rentColumns.every(k=>Object.hasOwn(row,k)),
+      'Structure d’appel de loyer invalide.')
+    check(positive(row.leaseId)&&leases.has(String(row.leaseId))&&positive(row.propertyId)&&positive(row.tenantId),
+      'Référence de bail, bien ou locataire invalide dans les appels.')
+    check(validDate(row.dueDate)&&validDate(row.generatedOn)&&row.month===row.dueDate.slice(0,7)&&row.generatedOn>=row.dueDate,
+      'Dates incohérentes dans les appels de loyer.')
+    check(positive(row.rent)&&Number.isSafeInteger(row.amount)&&row.amount>=0,'Montant d’appel de loyer invalide.')
+    // Une référence peut être historique. Ne pas réattribuer le terme au contrat actuel.
+    check((row.mandateId===null||positive(row.mandateId))&&(row.caseId===null||positive(row.caseId))&&(row.mandateId||row.caseId),
+      'Mandat ou dossier manquant sur un appel de loyer.')
+    const key=row.leaseId+'/'+row.month
+    check(!seen.has(key),'Appel de loyer en double pour le même bail et le même mois.')
+    seen.add(key)
+  }
+}
+function restoreRentCalls(db,rows){
+  if(rows!==undefined)createRentCalls(db)
+  db.exec('DELETE FROM rent_calls')
+  if(!rows?.length)return
+  const insert=db.prepare('INSERT INTO rent_calls('+rentColumns.join(',')+') VALUES('+rentColumns.map(()=>'?').join(',')+')')
+  for(const row of rows)insert.run(...rentColumns.map(key=>row[key]))
+}
 
 export const DEFAULT_KINDS = [
   'contacts', 'properties', 'leases', 'mandates',
@@ -105,6 +142,7 @@ function computeDataCounts(data, allowedKinds) {
   }
   counts.conformite = conformiteIds.size
   counts.receipts = Array.isArray(data.receipts) ? data.receipts.length : 0
+  counts.rentCalls = data.rentCalls?.length ?? 0
   return counts
 }
 
@@ -148,6 +186,8 @@ export function verifySnapshot(input, passphrase, allowedKinds = DEFAULT_KINDS) 
       }
     }
   }
+
+  validateRentCalls(envelope.data)
 
   if (counters !== undefined) {
     check(isPlainObject(counters), 'Compteurs invalides dans la sauvegarde.')
@@ -365,6 +405,7 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
   const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
   if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_events'").get())
     data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+  attachRentCalls(db??store.db,data)
   if(db)attachFaces(db,data)
   const counts = computeDataCounts(data, allowedKinds)
   const checksum = sha256Hex(JSON.stringify(data))
@@ -509,6 +550,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     counts.receipts = hasTable('receipts')
       ? db.prepare('SELECT COUNT(*) AS n FROM receipts').get().n
       : 0
+    counts.rentCalls=hasTable('rent_calls')?db.prepare('SELECT COUNT(*) AS n FROM rent_calls').get().n:0
     return counts
   }
 
@@ -545,6 +587,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
     const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
     if(hasTable('stock_events'))data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+    attachRentCalls(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
@@ -647,6 +690,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
           insertConformite.run(c.id, c.revision, payload, c.actor, c.at || new Date().toISOString())
         }
       }
+
+      if(hasTable('rent_calls')||envelope.data.rentCalls!==undefined)restoreRentCalls(db,envelope.data.rentCalls)
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')

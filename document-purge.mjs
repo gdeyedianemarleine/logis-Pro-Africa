@@ -31,6 +31,13 @@ function matches(policy,id,category){
   return k===categoryOf(category)||['tous','tout','toutes','scanner','scans','touteslescategories'].includes(k)
 }
 function checkLinks(id,files,check){
+  // Un archivage conserve les effets d’un visa. Seule la mainlevée
+  // de la même opposition sur la même pièce du même bail y met fin.
+  const holds=files.filter(f=>f.caseType==='evidenceHold'&&f.details.targetScan===id&&
+    (f.stage==='approved'||(f.stage==='archived'&&f.approvedBy)))
+  const key=f=>JSON.stringify([f.linkedId,...[f.details.proof,f.details.reference].map(v=>v.normalize('NFKC').toUpperCase().replace(/\s+/g,''))])
+  const lifted=new Set(holds.filter(f=>f.details.action==='Mainlevée'&&f.approvedBy&&f.approvedBy!==f.preparedBy&&f.approvedBy!==f.author).map(key))
+  check(!holds.some(f=>f.details.action==='Opposition'&&!lifted.has(key(f))),'Une opposition sur cette preuve interdit sa suppression.',409)
   const attached=files.some(f=>f.caseType==='documentPacket'&&
     String(f.details.pages||'').split(/\s+/).some(p=>p===id+'R'||p===id+'V')&&
     (f.stage!=='archived'||f.approvedBy||f.details.source==='Réception en ligne'||['Rejeté','À contrôler'].includes(f.details.inspection)))

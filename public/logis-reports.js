@@ -31,7 +31,7 @@
   const leaseActiveNow = l => l && l.start && l.end && l.start <= today() && today() <= l.end
 
   const paidForLeaseMonth = (leaseId, ym) =>
-    list('payments').reduce((s, p) => s + (p.leaseId === leaseId && p.month === ym ? Number(p.amount || 0) : 0), 0)
+    list('payments').filter(p => !p.rejectedAt).reduce((s, p) => s + (p.leaseId === leaseId && p.month === ym ? Number(p.amount || 0) : 0), 0)
 
   function monthsBetween(startYm, endYm) {
     const out = []
@@ -534,7 +534,7 @@
 
   function computeProfitabilityReportData(yearFilter) {
     const props = list('properties')
-    const payments = list('payments').filter(p => !yearFilter || (p.date && p.date.startsWith(yearFilter)))
+    const payments = list('payments').filter(p => !p.rejectedAt).filter(p => !yearFilter || (p.date && p.date.startsWith(yearFilter)))
     const expenses = list('expenses').filter(e => !yearFilter || (e.date && e.date.startsWith(yearFilter)))
     const tickets = list('tickets').filter(t => !yearFilter || (t.date && t.date.startsWith(yearFilter)))
 
@@ -765,7 +765,7 @@
     const propIds = new Set(ownerProps.map(p => p.id))
     const leaseById = new Map(list('leases').map(l => [l.id, l]))
 
-    const monthPayments = list('payments').filter(p => {
+    const monthPayments = list('payments').filter(p => !p.rejectedAt).filter(p => {
       if (!p.date || !p.date.startsWith(ym)) return false
       const pid = p.snapshot?.property?.id || leaseById.get(p.leaseId)?.propertyId
       return p.snapshot?.owner?.id != null ? p.snapshot.owner.id === owner.id : propIds.has(pid)
@@ -875,7 +875,7 @@
   function printPayoutVoucher(selectionValue, ym) {
     if (!canFinance()) return toast('Le bordereau est réservé à la comptabilité et aux responsables.', 'error')
     const payouts = list('payouts')
-    const payments = list('payments')
+    const payments = list('payments').filter(p => !p.rejectedAt)
     const leaseById = new Map(list('leases').map(l => [l.id, l]))
 
     if (String(selectionValue).startsWith('payout:')) {
@@ -1109,7 +1109,7 @@
       const ym = `${y}-${String(m).padStart(2, '0')}`
       const active = leaseActiveInMonth(l, ym)
       const called = active ? Number(l.rent || 0) : 0
-      const pays = list('payments').filter(p => p.leaseId === l.id && p.month === ym)
+      const pays = list('payments').filter(p => !p.rejectedAt).filter(p => p.leaseId === l.id && p.month === ym)
       const paid = pays.reduce((s, p) => s + Number(p.amount || 0), 0)
       const diff = called - paid
       cumBalance += diff
@@ -1606,7 +1606,7 @@
 
     const payoutOptions = [
       ...payouts.map(po => {
-        const p = list('payments').find(x => x.id === po.paymentId)
+        const p = list('payments').filter(p => !p.rejectedAt).find(x => x.id === po.paymentId)
         const ownerName = p?.snapshot?.owner?.name || 'Propriétaire'
         return `<option value="payout:${po.id}">Reversement #${po.id} · ${esc(ownerName)} · ${money(po.amount)} (${fmtDate(po.date)})</option>`
       }),
