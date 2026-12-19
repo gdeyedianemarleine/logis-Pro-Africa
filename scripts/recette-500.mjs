@@ -14,7 +14,7 @@ const log=(file,line)=>appendFileSync(join(out,file),line+'\n')
 const passed=new Map()
 const files=readdirSync('.').filter(f=>f.endsWith('.test.mjs')).sort()
 const failed=[]
-let total=0
+let total=0,suites=0
 for await(const event of run({files,concurrency:4})){
   const {type,data}=event
   if(!['test:pass','test:fail'].includes(type))continue
@@ -26,16 +26,22 @@ for await(const event of run({files,concurrency:4})){
     continue
   }
   total++
+  if(data.details.type==='suite')suites++
   passed.set(key,data.name)
   log('tests.log','✔ '+data.name+' ('+data.details.duration_ms+'ms)')
 }
-console.log(total,'tests Node réussis')
+console.log(total-suites,'tests Node réussis et',suites,'suites')
 assert.deepEqual(failed,[])
-const browsers=readdirSync('scripts').filter(f=>/^test-.*\.cjs$/.test(f)).sort()
+const targeted=new Set(criteria.flatMap(c=>c.refs.filter(r=>r.browser).map(r=>r.file)))
+for(const part of ['activities','geo560','client-history','lease-project','sharing','offline-conflict','offline-field','offline-devices']){
+  targeted.add('scripts/test-'+part+'-browser.cjs')
+}
+const browsers=readdirSync('scripts').filter(f=>/^test-.*\.cjs$/.test(f))
+  .filter(f=>!process.argv.includes('--historical')||targeted.has('scripts/'+f)).sort()
 for(const name of browsers){
   const file='scripts/'+name
   console.log(file)
-  const result=spawnSync(process.execPath,[file],{encoding:'utf8',timeout:180000})
+  const result=spawnSync(process.execPath,[file],{encoding:'utf8',timeout:600000})
   log('browser.log',file+'\n'+result.stdout+result.stderr)
   if(result.error)throw result.error
   assert.equal(result.status,0,result.stdout+result.stderr)

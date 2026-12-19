@@ -221,12 +221,14 @@
     return contact&&clientDocumentStatus(contact,state,today(),row).valid?'Visé':'À revoir · visa historique'
   }
   function editor(def,row,initial){
+    const originEx=row?.originEx||initial?.originEx
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
+    const pendingFollowup=row?.application&&!row.application.closed
     const history=(row?.history||[]).slice().reverse()
     if(row?.execution)history.unshift({stage:'executed',stamp:row.execution.at,actor:row.execution.actor})
     const node=modal(def.title,`<form class="case-form">
-      <p>${esc(modules[def.module])} · Contrôle interne sans acte officiel ni mouvement de fonds.</p>
+      <p>${originEx?esc(originEx)+' · ':''}${esc(modules[def.module])} · Contrôle interne sans acte officiel ni mouvement de fonds.</p>
       <fieldset ${read?'disabled':''}>
       <label class="full">${esc(links[def.link]||'Dossier')} *<select name="linkedId" ${row?'disabled':''}>
         <option value="">Choisir la fiche existante…</option>${state[def.link].map(r=>option(r.id,title(r,def.link),row?.linkedId??initial?.linkedId)).join('')}</select></label>
@@ -238,11 +240,11 @@
       <small>* Obligatoire pour soumettre. Le visa exige un autre responsable.</small>
       <div data-preview aria-live="polite"></div>
       ${history.length?`<details><summary>Historique · ${history.length}</summary>${history.map(h=>`<p>${fmtDate(h.stamp.slice(0,10))} · ${esc(h.actor)} · ${h.stage==='executed'?'Exécution enregistrée':stages[h.stage]}</p>`).join('')}</details>`:''}
-      ${stage==='approved'&&!row.execution?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
+      ${stage==='approved'&&!row.execution&&!pendingFollowup?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
       ${row?.closure?'<p>Clôture · '+esc(row.closure)+'</p>':''}
       ${row&&canExport()?'<button type="button" class="btn" data-print>Imprimer la fiche de contrôle</button>':''}
       <p role="alert"></p>
-      <div class="case-actions">${canWrite('caseFiles')&&!row?.execution?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
+      <div class="case-actions">${canWrite('caseFiles')&&!row?.execution&&!pendingFollowup?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
       </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
     const verification=def.id==='clientVerification'
@@ -298,6 +300,7 @@
       })
     }
     bindExecution(node,form,def,row)
+    window.logisApplications?.bind(node,row)
     const get=(key,i)=>form.querySelectorAll('fieldset')[i].querySelector('[name="'+key+'"]').value
     const details=()=>Object.fromEntries(def.fields.map(([k])=>[k,get(k,0)]))
     function update(){
@@ -350,6 +353,16 @@
         line('h3','Exécution enregistrée')
         for(const text of executionLines(row.execution))line('div',text)
       }
+      if(row.application){
+        const {result,changes,at,actor,closed}=row.application
+        line('h3',result.title)
+        line('p',result.summary)
+        for(const [k,v] of Object.entries(result.values))line('div',k+' · '+v)
+        if(result.due)line('p','Échéance · '+result.due)
+        line('p','Traitement interne par '+actor+' · '+fmtDate(at.slice(0,10)))
+        for(const change of changes)line('div',change.kind+' n° '+change.id+' · '+Object.keys(change.values).join(', '))
+        if(closed)line('p','Clôture par '+closed.actor+' · '+closed.note)
+      }
       page.print()
     }
     const key=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -362,7 +375,7 @@
       if(target==='archived'&&!confirm('Archiver définitivement ce contrôle ?'))return
       form.dataset.busy='1'
       try{
-        const payload=read?(stage==='approved'?{closure:form.elements.closure.value}:{}):{linkedId:+get('linkedId',0),caseType:def.id,details:details(),
+        const payload=read?(stage==='approved'?{closure:form.elements.closure.value}:{}):{originEx,linkedId:+get('linkedId',0),caseType:def.id,details:details(),
           evidence:get('evidence',1),assignee:get('assignee',1),reviewSector:get('reviewSector',1),nextDate:get('nextDate',1),note:get('note',1)}
         await save('caseFiles',{...payload,stage:target,expectedRevision:row?.revision},row?.id,row?null:key)
         closeModal()
@@ -373,6 +386,10 @@
   }
   window.openClientControl=(clientId,id)=>{
     const row=state.caseFiles?.find(c=>c.id===id&&c.linkedId===clientId&&['documentPacket','clientVerification'].includes(c.caseType))
+    if(row)editor(caseTools.find(row.caseType),row)
+  }
+  window.openExistingCase=id=>{
+    const row=state.caseFiles?.find(c=>c.id===id)
     if(row)editor(caseTools.find(row.caseType),row)
   }
   window.newCaseFile=(id,initial)=>{
@@ -422,9 +439,9 @@
         const d=caseTools.find(r.caseType)
         if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search)&&
+        if(![name,d.title,r.originEx,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search)&&
           !(r.caseType==='cadAlias'&&globalThis.logisCadastre?.aliasMatches(search,r.details)))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}${r.caseType==='cadAlias'?'<small>'+esc([r.details.former,r.details.plan,r.details.start,r.details.end].filter(Boolean).join(' · '))+'</small>':''}</span><span>${pending.has(r.id)?'À réexaminer · contrôle échu':stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}${r.originEx?' '+esc(r.originEx):''}</small><strong>${esc(d.title)}</strong>${esc(name)}${r.caseType==='cadAlias'?'<small>'+esc([r.details.former,r.details.plan,r.details.start,r.details.end].filter(Boolean).join(' · '))+'</small>':''}</span><span>${pending.has(r.id)?'À réexaminer · contrôle échu':stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }

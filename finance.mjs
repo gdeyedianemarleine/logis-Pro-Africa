@@ -43,6 +43,10 @@ function proofMatches(p,proof){
     (proof.method==null||proof.method===p.method)
 }
 
+// Les écritures courantes sont définitives dès leur création. Une facture
+// explicitement en préparation dans une reprise de données reste hors journal.
+export const postedExpense=e=>e.stage!=='draft'&&e.stage!=='review'&&e.status!=='Brouillon'
+
 // Disponible réellement rapproché, toutes périodes et tous biens confondus.
 // Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
 function ownerMovements(state, cutoff, change) {
@@ -60,7 +64,7 @@ function ownerMovements(state, cutoff, change) {
     change(ownerId,proof.date,net)
     if(rejection)change(ownerId,rejection,-net)
   }
-  for(const ex of state.expenses||[])if(ex.imputer==='Propriétaire'&&ex.date<=cutoff)change(ex.ownerId,ex.date,-ex.amount)
+  for(const ex of state.expenses||[])if(postedExpense(ex)&&ex.imputer==='Propriétaire'&&ex.date<=cutoff)change(ex.ownerId,ex.date,-ex.amount)
   for(const po of state.payouts||[])if(po.date<=cutoff)change(po.ownerId,po.date,-po.amount)
 }
 

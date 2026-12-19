@@ -1,6 +1,6 @@
 // Atelier local. Aucune photo n’est transmise ni ajoutée à la fiche du client.
 ;(()=>{
-  const {available,candidates,list,planStatus,buyerStatement,expiry,campaignReport,outcome}=globalThis.prospectSales
+  const {available,withdrawn,suspended,candidates,list,planStatus,buyerStatement,expiry,campaignReport,outcome}=globalThis.prospectSales
   const amount=n=>Number(n).toLocaleString('fr-FR')+' FCFA'
   function listing(lot,state,date){
     if(!available(lot,state,date)||!(lot.price>0&&lot.area>0))return ''
@@ -10,13 +10,15 @@
   function selection(id,state,date){
     const row=state.caseFiles?.find(r=>r.caseType==='salesSelection'&&r.stage==='approved'&&r.id===id)
     if(!row||!(row.details.expires>=date))return []
-    return list(row.details.lots).map(n=>listing(state.lots.find(l=>String(l.id)===n),state,date)).filter(Boolean)
+    const selected=list(row.details.lots).map(n=>state.lots.find(l=>String(l.id)===n))
+    if(selected.some(l=>!l||suspended(l,state)))return []
+    return selected.map(l=>listing(l,state,date)).filter(Boolean)
   }
   function visitLines(row,state){
     if(row?.caseType!=='salesTour'||row.stage!=='approved'||row.details.status==='Absence')return []
     const ids=[String(row.linkedId),...list(row.details.others)]
     const lots=ids.map(id=>state.lots.find(l=>String(l.id)===id))
-    if(lots.some(l=>!l))return []
+    if(lots.some(l=>!l||suspended(l,state)))return []
     return lots
       .sort((a,b)=>[a.developmentId,a.phaseCode,a.blockCode].join('/').localeCompare([b.developmentId,b.phaseCode,b.blockCode].join('/'),'fr',{numeric:true}))
       .map(l=>'Programme '+l.developmentId+' · Îlot '+(l.blockCode||'—')+' · Lot '+l.number+' · '+l.area+' m²')
@@ -73,6 +75,8 @@
   }
   function paymentRequest(row,state,date){
     if(row?.caseType!=='salesOption'||row.stage!=='approved')return ''
+    const ids=[String(row.linkedId),...list(row.details.others)]
+    if(state.lots?.some(l=>ids.includes(String(l.id))&&suspended(l,state)))return ''
     const end=expiry(row,state.caseFiles)
     const total=row.metrics?.['À demander, sans valeur de reçu']
     if(end<date||!/[1-9]/.test(total||''))return ''
@@ -83,6 +87,10 @@
   }
   function crmReview(state,date){
     const files=state.caseFiles||[],barriers=new Map(),ads=[]
+    const tasks=new Map()
+    const taskLabel=row=>row.status==='confirmed'?'Retrait confirmé · n° '+row.confirmedId:
+      row.status==='pending'?'Confirmation attendue · demande n° '+row.requestId:'Retrait manuel à demander'
+    for(const row of state.withdrawals||[])if(row.listingId)tasks.set(row.listingId,row)
     for(const c of files){
       if(c.stage!=='approved')continue
       const d=c.details
@@ -90,11 +98,16 @@
         barriers.set(d.barrier,(barriers.get(d.barrier)||0)+1)
       if(c.caseType!=='salesListing')continue
       const lot=state.lots.find(l=>l.id===c.linkedId)
-      const action=c.withdrawalRequired||!available(lot,state,date)||!lot.price?
+      const task=tasks.get(c.id)
+      if(task)tasks.delete(c.id)
+      const action=task?taskLabel(task):c.withdrawalRequired||!available(lot,state,date)||!lot.price?
         (d.connector==='Oui'?'Demander le retrait':'Retrait manuel à effectuer'):
         lot.price!==d.published?'Corriger à '+amount(lot.price):'Prix conforme'
       ads.push({id:c.id,lot:c.linkedId,channel:d.channel,published:d.published,action})
     }
+    // L’archivage d’une annonce ne vaut pas confirmation du diffuseur.
+    for(const task of state.withdrawals||[])if((!task.listingId||tasks.has(task.listingId))&&task.status!=='confirmed')
+      ads.push({id:task.listingId,lot:task.lotId,channel:task.channel,published:null,action:taskLabel(task)})
     return {campaigns:campaignReport(files),barriers:[...barriers].sort((a,b)=>b[1]-a[1]),ads:ads.sort((a,b)=>a.lot-b.lot)}
   }
   function dashboard(root){
@@ -111,7 +124,15 @@
     }
     section('Conversions · une fois par affaire',campaigns.map(g=>g.channel+' · '+g.campaign+' · '+g.won+' / '+g.count+' ('+g.percent.toLocaleString('fr-FR')+' %)'))
     section('Freins signalés après rendez-vous',barriers.map(([reason,count])=>reason+' · '+count))
-    section('Suivi des annonces · actions à effectuer',ads.map(a=>'Lot #'+a.lot+' · '+a.channel+' · '+amount(a.published)+' · '+a.action))
+    section('Suivi des annonces · actions à effectuer',ads.map(a=>'Lot #'+a.lot+(a.id?' · annonce n° '+a.id:'')+' · '+a.channel+
+      (a.published==null?'':' · '+amount(a.published))+' · '+a.action))
+    if(state.withdrawals?.some(r=>r.status!=='confirmed')&&globalThis.openGeo560){
+      const b=document.createElement('button')
+      b.className='btn'
+      b.textContent='Suivre les retraits dans le registre cadastral'
+      b.onclick=()=>globalThis.openGeo560().catch(err=>toast(err.message,'error'))
+      root.append(b)
+    }
     if(canWrite('caseFiles'))for(const id of ['salesOutcome','salesListing','salesTour']){
       const b=document.createElement('button')
       b.className='btn'
@@ -192,12 +213,13 @@
     line('p','Visa du visiteur __________________  Visa de l’agent __________________')
     w.print()
   }
-  globalThis.openProspectTools=()=>{
+  globalThis.openProspectTools=(section)=>{
     const box=modal('Atelier de prospection',`<div class="stack" style="overflow-wrap:anywhere">
       <label>Outil<select id="prospectMode"><option>Annonces de lots</option><option>Photos et filigrane</option>
       ${state.caseFiles?'<option>Sélections privées</option><option>Bons de visite</option><option>Baisses de prix</option><option>Affaires et demandes</option><option>Achats sous 30 jours</option><option>Options et réservations</option><option>Offres par lot</option><option>Échéanciers en vigueur</option><option>Relevés acquéreurs</option><option>Conversions, freins et annonces</option>':''}</select></label>
       <section class="stack" id="prospectPanel"></section></div>`,720)
     const mode=box.querySelector('#prospectMode')
+    if(section==='photos')mode.selectedIndex=1
     let watch
     function render(){
       clearInterval(watch)
@@ -239,7 +261,15 @@
         const row=rows[pick.selectedIndex]
         if(!row)return
         const d=row.details
-        if(kind===0)line(listing(row,state,today()))
+        if(kind===0){
+          const current=listing(row,state,today())
+          if(!current)return render()
+          line(current)
+          watch=setInterval(()=>{
+            if(!out.isConnected||!el('dialog').open){clearInterval(watch);return}
+            if(listing(state.lots.find(l=>l.id===row.id),state,today())!==current)render()
+          },1000)
+        }
         if(kind===2){
           const current=selection(row.id,state,today())
           if(!current.length)return line('Sélection indisponible.')
@@ -273,6 +303,7 @@
         if(kind===4){
           const lot=state.lots.find(l=>l.id===row.linkedId)
           const old=files.find(c=>c.id===d.listing&&c.caseType==='salesListing'&&c.linkedId===row.linkedId)
+          if(withdrawn(state,row.linkedId,d.listing)||!available(lot,state,today()))return line('Annonce retirée ou lot indisponible. Relance suspendue.')
           if(!(lot?.price>0&&old?.details.published>lot.price))return line('Baisse non confirmée.')
           line(amount(old.details.published)+' → '+amount(lot.price)+' · '+d.channel+' · Aucun envoi')
           const ids=candidates(lot,state,today(),d.channel)

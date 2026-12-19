@@ -339,3 +339,13 @@ test('Validation client · justificatif actif du bon titulaire et identité comp
   for(const change of [{linkedId:9},{stage:'review'},{stage:'archived'},{approvedBy:''}])invalid(verify({},change))
   invalid(verify({},{},{consistent:'Non'}))
 })
+
+test('Attestation bancaire en instruction · signaler une échéance passée sans masquer les réserves',()=>{
+ const d={bank:'B-90',status:'En instruction',expertise:'Manquante',expiry:'2026-03-31'}
+ const result=run('buyerLoan',d)
+ valid(result)
+ assert.match(result.metrics.Attestation,/Échue/)
+ assert.match(result.metrics.Réserves,/Expertise à fournir/)
+ assert.match(run('buyerLoan',{...d,expiry:'2026-04-01'}).metrics.Attestation,/Valide/)
+ invalid(run('buyerLoan',{...d,status:'Accord de principe'}))
+})

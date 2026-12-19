@@ -49,13 +49,17 @@ jobs:
         run: npm ci
 
       - name: Run test suite
-        run: npm test
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          test -x "$CHROMIUM_PATH"
+          export GEO_BROWSER=1
+          npm test
 
       - name: Build Android package
         # La version candidate ne crée ni tag ni publication.
         env:
           LOGIS_API_BASE: ${{ vars.LOGIS_API_BASE || 'https://gestlocatif.vercel.app' }}
-          VERSION: ${{ github.ref == 'refs/heads/candidate/android-3.0.19' && '3.0.19' || '' }}
+          VERSION: ${{ github.ref == 'refs/heads/candidate/android-3.0.20' && '3.0.20' || '' }}
         run: |
           if [ ! -f scripts/build_android.sh ]; then
             echo "Missing scripts/build_android.sh" >&2
@@ -111,9 +115,9 @@ jobs:
           if-no-files-found: error
 
   signed-candidate:
-    name: Signer uniquement la candidate Android 3.0.19
+    name: Signer uniquement la candidate Android 3.0.20
     needs: build-android
-    if: github.event_name == 'push' && github.repository == 'gdeyedianemarleine/logis-Pro-Africa' && github.ref == 'refs/heads/candidate/android-3.0.19'
+    if: github.event_name == 'push' && github.repository == 'gdeyedianemarleine/logis-Pro-Africa' && github.ref == 'refs/heads/candidate/android-3.0.20'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -132,13 +136,13 @@ jobs:
       - name: Contrôler les sources, l’identité et les variantes
         run: |
           set -euo pipefail
-          test "$(git ls-files -s -- mobile public scripts | sha256sum | cut -d' ' -f1)" = 13baeb3dd016e1de19f5531bffa3fd93467bf42c1dc4a8e8e8c38e26dcee6fc9
+          test "$(git ls-files -s -- mobile public scripts | sha256sum | cut -d' ' -f1)" = 9578f6087cf0b833cd4906dfb21d38e2671953a0c27022bdb98e99f246debdb8
           test "$(cat scripts/build_android_signer.sha256)" = 146d325562d71ee1e27565395d41ef08bc01764a22b0b1ecc42c4c1c85b75a37
           apk=dist/android/logis-pro-africa-release-unsigned.apk
           aab=dist/android/logis-pro-africa-release.aab
           bash scripts/build_verify_android.sh distribution "$apk" "$aab"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.logisproafrica.app' versionCode='3030019' versionName='3.0.19'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.logisproafrica.app' versionCode='3030020' versionName='3.0.20'" "$RUNNER_TEMP/badging"
           grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/badging"
           for path in assets/public/mobile-api.js base/assets/public/mobile-api.js; do
             file="$apk"
@@ -160,17 +164,17 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           bash scripts/build_verify_android.sh key
           mkdir signed
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS --out signed/LogisProAfrica-3.0.19.apk dist/android/logis-pro-africa-release-unsigned.apk
-          jarsigner -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASS -keypass:env ANDROID_KEY_PASS -sigfile LOGIS -signedjar signed/LogisProAfrica-3.0.19.aab dist/android/logis-pro-africa-release.aab "$ANDROID_KEY_ALIAS"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$ANDROID_KEYSTORE_PATH" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASS --key-pass env:ANDROID_KEY_PASS --out signed/LogisProAfrica-3.0.20.apk dist/android/logis-pro-africa-release-unsigned.apk
+          jarsigner -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASS -keypass:env ANDROID_KEY_PASS -sigfile LOGIS -signedjar signed/LogisProAfrica-3.0.20.aab dist/android/logis-pro-africa-release.aab "$ANDROID_KEY_ALIAS"
       - name: Vérifier le certificat historique des deux fichiers
         run: |
-          bash scripts/build_verify_android.sh apk signed/LogisProAfrica-3.0.19.apk
-          bash scripts/build_verify_android.sh bundle signed/LogisProAfrica-3.0.19.aab
+          bash scripts/build_verify_android.sh apk signed/LogisProAfrica-3.0.20.apk
+          bash scripts/build_verify_android.sh bundle signed/LogisProAfrica-3.0.20.aab
           cd signed
           sha256sum *.apk *.aab > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-android-3.0.19
+          name: signed-android-3.0.20
           path: |
             signed/*.apk
             signed/*.aab

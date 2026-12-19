@@ -163,6 +163,7 @@ function transactionDashboard(){
  el('content').innerHTML=`<section class="stack">
   <div class="lp-kpis">${metrics.map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div>
   ${landDesk()}
+  <section aria-label="Activités de l’agence" data-activities></section>
   ${window.logisNavigation?.dashboard()||''}
   <section class="panel stack" style="padding:18px"><h2>Transactions immobilières</h2>
    <div class="actions" style="display:flex;flex-wrap:wrap;gap:10px">
@@ -273,6 +274,7 @@ function dashboard(){
   <button type="button" class="lp-quick-btn dash-more" aria-expanded="false">Autres actions ${icon('chevron',15)}</button>
  </nav>
 
+ <section aria-label="Activités de l’agence" data-activities></section>
  ${window.logisNavigation?.dashboard()||''}
  <section class="kpis dash-kpis" aria-label="Indicateurs clés">
   <button type="button" class="panel kpi dash-kpi dash-kpi-hero" data-flow="rent">

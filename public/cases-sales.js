@@ -162,7 +162,9 @@
     return {'Délai ouvré':Math.floor(sum/60)+' h '+String(sum%60).padStart(2,'0')+' min'}
   })
 
-  const available=(lot,state,today)=>lot && lot.status==='Disponible'&&!lot.held&&!lot.freeze&&
+  const withdrawn=(state,lotId,listingId)=>state.withdrawals?.find(a=>same(a.lotId,lotId)&&same(a.listingId,listingId))
+  const suspended=(lot,state)=>lot.geoHold||state.withdrawals?.some(a=>a.listingId&&same(a.lotId,lot.id)&&a.status!=='confirmed')
+  const available=(lot,state,today)=>lot && lot.status==='Disponible'&&!lot.held&&!lot.freeze&&!suspended(lot,state)&&
     !(state.caseFiles||[]).some(c=>c.caseType==='salesListing'&&c.stage==='approved'&&same(c.linkedId,lot.id)&&c.withdrawalRequired)&&
     (!lot.usageType||lot.usageType==='Commercialisable')&&!logisOptionLock({...lot,clientId:null},state.caseFiles,today).length
   define(15,'salesSelection','Sélection privée à échéance','contacts',[
@@ -203,6 +205,7 @@
   define(15,'salesPriceDrop','Relances après baisse de prix','lots',[
     ['listing','N° du dossier de prix par canal visé','number'],['channel','Canal de relance',['Téléphone','Courriel']]
   ],(d,ctx,error)=>{
+    if(withdrawn(ctx.state,ctx.record.id,d.listing))return error('Annonce retirée ou en cours de retrait. Relance interdite.')
     const prior=approvedFor(ctx,'salesListing').find(c=>same(c.id,d.listing))?.details.published
     if(!(ctx.record.price>0&&ctx.record.price<prior))return error('Prix précédent supérieur requis sur le même lot.')
     if(!available(ctx.record,ctx.state,ctx.today))return error('Lot indisponible.')
@@ -211,7 +214,7 @@
     const ids=candidates(ctx.record,ctx.state,ctx.today,d.channel)
     return {'Baisse':money(prior-ctx.record.price),'Candidats à vérifier dans l’atelier CRM':ids.length,'Envoi':'Aucun'}
   })
-  globalThis.prospectSales={available,candidates,list,campaignReport,outcome}
+  globalThis.prospectSales={available,withdrawn,suspended,candidates,list,campaignReport,outcome}
 
   define(15,'salesListing','Prix par canal et retrait des annonces','lots',[
     ['channel','Canal','text'],['published','Prix annoncé (FCFA)','number'],['connector','Retrait intégré',yesNo]
@@ -244,7 +247,7 @@
     const sector=l=>[l.developmentId,l.phaseCode,l.blockCode].filter(Boolean).join(' / ')
     return {'Rendez-vous':d.meeting,'Circuit':selected.sort((a,b)=>sector(a).localeCompare(sector(b),'fr',{numeric:true})).map(l=>sector(l)+' · lot '+l.number).join(' → '),
       'Visites réalisées':d.status==='Effectuée'?selected.length:0,
-      'Même frein, tournée incluse':d.barrier==='Aucun'?'—':1+tours.filter(t=>t.details.barrier===d.barrier).length}
+      'Même frein, tournée incluse':d.barrier==='Aucun'||d.status==='Prévue'?'—':1+tours.filter(t=>t.details.status!=='Prévue'&&t.details.barrier===d.barrier).length}
   })
 
   define(16,'optionPolicy','Conditions des options par programme','developments',[
@@ -278,7 +281,7 @@
     if(taken.size+selected.length>policy?.limit && !d.visa?.trim()) error('Plafond de lots dépassé. Visa requis.')
     for(const lot of selected) {
       if(!same(lot.developmentId,ctx.record.developmentId)) error('Sélectionnez des lots du même programme.')
-      if(lot.status!=='Disponible'||lot.freeze||lot.usageType!=='Commercialisable'||!lot.price)
+      if(lot.status!=='Disponible'||lot.freeze||suspended(lot,ctx.state)||lot.usageType!=='Commercialisable'||!lot.price)
         error('Lot '+lot.number+' gelé ou indisponible.')
       if(globalThis.logisLand) globalThis.logisLand.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(others.some(c=>includesLot(c,lot.id))) error('Lot '+lot.number+' déjà retenu.')
@@ -327,7 +330,7 @@
       error('Offre précédente introuvable pour cet acquéreur et ce lot.')
     if(d.decision==='Acceptée') {
       if(!d.signature?.trim()) error('Le consentement signé du vendeur est obligatoire.')
-      if(lot.status==='Vendu'||lot.freeze||lot.usageType!=='Commercialisable'||(lot.clientId&&!same(lot.clientId,d.buyer)))
+      if(!['Disponible','Réservé'].includes(lot.status)||lot.freeze||suspended(lot,ctx.state)||lot.usageType!=='Commercialisable'||(lot.clientId&&!same(lot.clientId,d.buyer)))
         error('Lot indisponible pour cet acquéreur.')
       const project=ctx.state.developments?.find(p=>same(p.id,lot.developmentId))
       globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
@@ -386,10 +389,11 @@
     if(d.signature<d.date||d.date>ctx.today||d.act&&d.signature>ctx.today) error('Chronologie de signature invalide.')
     if(d.authority && d.authority<d.signature) error('Procuration expirée à la signature.')
     if(d.buyer!==d.promisedBuyer||ctx.record.clientId&&!same(ctx.record.clientId,d.buyer)) error('Acquéreur différent de la promesse ou du lot.')
-    if(ctx.record.freeze)error('Lot gelé. Vérifiez la situation du lot avant la promesse.')
+    if(ctx.record.freeze||suspended(ctx.record,ctx.state))error('Lot gelé. Vérifiez la situation du lot avant la promesse.')
     globalThis.logisOptionLock({...ctx.record,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>!same(c.id,ctx.id)),ctx.today).forEach(error)
+    const prior=approvedFor(ctx,'deedClosing').filter(c=>c.details.act)
+    if(prior.length&&!d.act)error('Acte déjà signé. Impossible de revenir à une signature prévue.')
     if(d.act){
-      const prior=approvedFor(ctx,'deedClosing').filter(c=>c.details.act)
       if(prior.some(({details:x})=>key(x.act)!==key(d.act)||x.buyer!==d.buyer||x.signature!==d.signature||
         key(x.promise)!==key(d.promise)||x.date!==d.date||x.transfer&&key(x.transfer)!==key(d.transfer)))
         error('Acte, mutation ou promesse incompatibles avec la signature déjà visée.')
@@ -558,7 +562,7 @@
       if(!lot){error('Lot de l’option introuvable · '+id);continue}
       const issue=reason=>error('Lot '+lot.number+' · '+reason)
       const reserved=lot.status==='Réservé'&&same(lot.clientId,opt.details.buyer)
-      if(!same(lot.developmentId,ctx.record.developmentId)||lot.freeze||
+      if(!same(lot.developmentId,ctx.record.developmentId)||lot.freeze||suspended(lot,ctx.state)||
         (lot.status!=='Disponible'&&(extension||!reserved)))
         issue('Lot gelé ou indisponible.')
       globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(issue)
@@ -592,9 +596,13 @@
     if(d.operation==='Substitution') {
       const lock=approved(ctx,'salesOption').find(c=>includesLot(c,d.target)&&live(c,ctx.today,ctx.state.caseFiles)&&c.details.buyer===original.buyer)
       const target=ctx.state.lots?.find(l=>same(l.id,d.target))
-      if(!target||target.freeze||target.status==='Vendu'||target.usageType!=='Commercialisable'||target.clientId&&!same(target.clientId,original.buyer))
+      if(!target||target.freeze||suspended(target,ctx.state)||!['Disponible','Réservé'].includes(target.status)||target.usageType!=='Commercialisable'||target.clientId&&!same(target.clientId,original.buyer))
         error('Lot cible indisponible.')
-      if(target)globalThis.logisOptionLock({...target,clientId:original.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
+      if(target){
+        const project=ctx.state.developments?.find(p=>same(p.id,target.developmentId))
+        globalThis.logisLand?.reasons(project,target,ctx.state.mandates||[],ctx.today).forEach(error)
+        globalThis.logisOptionLock({...target,clientId:original.buyer},ctx.state.caseFiles,ctx.today).forEach(error)
+      }
       if(!lock||includesLot(opt,d.target)) error('Un autre lot doit déjà être verrouillé au nom du client.')
     } else if(d.operation==='Bénéficiaire') {
       if(d.newBuyer===original.buyer||!ctx.state.contacts.some(c=>same(c.id,d.newBuyer))) error('Nouveau bénéficiaire invalide.')

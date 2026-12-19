@@ -75,7 +75,7 @@ $NodeModulesSrc = Join-Path $RepoRoot 'node_modules'
 if (Test-Path $NodeModulesSrc) {
     Write-Host '[INFO] Copie de node_modules...'
     Copy-Item -Path $NodeModulesSrc -Destination (Join-Path $BundleDir 'node_modules') -Recurse -Force
-    foreach ($devPkg in @('node_modules\jsqr', 'node_modules\postject', 'node_modules\.cache')) {
+    foreach ($devPkg in @('node_modules\jsqr', 'node_modules\postject', 'node_modules\playwright', 'node_modules\playwright-core', 'node_modules\.cache')) {
         $devPath = Join-Path $BundleDir $devPkg
         if (Test-Path $devPath) { Remove-Item -Path $devPath -Recurse -Force -ErrorAction SilentlyContinue }
     }

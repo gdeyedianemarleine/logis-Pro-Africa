@@ -6,23 +6,27 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
   const profile=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'logis-field-'))
   let browser
   try{
-    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(15000)})
+    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(45000)})
     const url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
     const errors=[]
     async function start(){
       browser=await chromium.launchPersistentContext(profile,{executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',viewport:{width:390,height:844}})
       const page=browser.pages()[0] || await browser.newPage()
-      page.setDefaultTimeout(8000)
+      page.setDefaultTimeout(30000)
       page.on('pageerror',e=>errors.push(e.message))
       await page.goto(url)
       await page.waitForSelector('#demoAgency,.dash-qa-primary')
       if(await page.locator('#demoAgency').isVisible())await page.click('#demoAgency')
       await page.waitForSelector('.dash-qa-primary')
+      await page.waitForFunction(()=>navigator.serviceWorker?.controller?.state==='activated',null,{timeout:45000})
       return page
     }
     let p=await start()
     const lease=await p.evaluate(()=>state.leases.find(l=>!state.inspections.some(r=>r.leaseId===l.id))?.id)
     assert.ok(lease)
+    const baseline=await p.evaluate(()=>({
+      lots:state.lots,visits:state.visits.length,inspections:state.inspections.length
+    }))
     await p.context().setOffline(true)
     await p.evaluate(id=>editInspection(id),lease)
     await p.fill('.ins-fields textarea','Fuite lavabo')
@@ -39,6 +43,7 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
     assert.equal(await p.inputValue('.ins-fields textarea'),'Fuite lavabo')
     assert.equal(await p.locator('.ins-item').count(),1)
     assert.equal(await p.locator('.ins-item img').count(),1)
+    console.log('EX488 OK')
     await p.click('[data-cmd=draft]')
     await p.waitForSelector('.ins-fields',{state:'hidden'})
     await p.evaluate(async()=>{await saveOrQueue('lots',{status:'Vendu',number:'009'},32,'lot');editVisit()})
@@ -59,7 +64,7 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
     await other.close()
     await p.evaluate(()=>logisOffline.rememberSession(sessionUser,Date.now()+60000))
     await browser.setOffline(false)
-    const deadline=Date.now()+10000
+    const deadline=Date.now()+30000
     while(Date.now()<deadline && (await journal()).some(([,status])=>status==='pending'))await p.waitForTimeout(200)
     assert.deepEqual(await journal(),[['visits','synced'],['lots','intent'],['inspections','synced']])
     const counts=await p.evaluate(async()=>{
@@ -69,6 +74,18 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
       return [before,(await api('visits')).length]
     })
     assert.equal(counts[0],counts[1])
+    assert.equal(counts[0],baseline.visits+1)
+    console.log('EX489 OK')
+    const saved=await p.evaluate(async()=>{
+      const intent=(await logisOffline.listOutbox()).find(i=>i.kind==='lots')
+      const retry=await logisOffline.retryItem(intent.id)
+      const remote=await api('state?photos=0')
+      return {retry,lots:remote.lots,inspections:remote.inspections.length}
+    })
+    assert.equal(saved.inspections,baseline.inspections+1)
+    assert.equal(saved.retry,false)
+    assert.deepEqual(saved.lots,baseline.lots)
+    console.log('EX491 OK')
     assert.deepEqual(errors,[])
     console.log('Constat restauré, visite unique après rejeu, intention non transmise.')
   }finally{if(browser)await browser.close();server.kill();fs.rmSync(profile,{recursive:true,force:true})}

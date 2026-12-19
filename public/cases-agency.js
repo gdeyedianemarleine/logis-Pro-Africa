@@ -128,7 +128,7 @@
         const previous=portfolioHistory(ctx,d.portfolio)
         const last=latest(previous.map(r=>r.details))
         const member=approved(ctx,'sectorTeam').some(({details:r})=>key(r.member)===key(d.to)&&key(r.team)===key(d.team)&&key(r.sector)===key(d.sector)&&r.date<=d.date&&(!r.end||r.end>=d.date))
-        const open=parts(d.open),closed=parts(d.closed)
+        const open=[...new Set([...parts(d.taskIds),...parts(d.open)])],closed=parts(d.closed)
         const transfer=d.taskIds?tasksFor(d,ctx):null
         return result({'Révisions des dossiers':transfer?.revisions||'Aucune réaffectation automatique','Ouvertes à transférer':open.length?d.to+' · '+open.join(', '):'Aucune',
           'Closes sans changement':closed.join(', ')||'Aucune','Commissions conservées':d.original+' · '+money(d.earned)},

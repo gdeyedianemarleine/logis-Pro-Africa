@@ -1,0 +1,424 @@
+﻿Activité;API locale;Chromium local;Titre du résultat;Échéance du jeu de test;Fiches créées ou modifiées;Assertions
+EX001;Réussi;Réussi;Périmètre de navigation;2027-12-19;0;scripts/assert-agency.mjs
+EX002;Réussi;Réussi;Registre des agréments;2027-12-19;0;scripts/assert-agency.mjs
+EX003;Réussi;Réussi;Revue professionnelle;2027-11-19;0;scripts/assert-agency.mjs
+EX004;Réussi;Réussi;Révision des affectations;2026-12-19;0;scripts/assert-agency.mjs
+EX005;Réussi;Réussi;Arrêté mensuel de l’établissement;2027-01-01;0;scripts/assert-agency.mjs
+EX006;Réussi;Réussi;Annuaire opérationnel du secteur;2026-12-19;0;scripts/assert-agency.mjs
+EX007;Réussi;Réussi;Fin de suppléance;2026-12-20;0;scripts/assert-agency.mjs
+EX008;Réussi;Réussi;Bon de remise;;0;scripts/assert-agency.mjs
+EX009;Réussi;Réussi;Bordereau de dérogation;;0;scripts/assert-agency.mjs
+EX012;Réussi;Réussi;Tour de permanence;2026-12-19;0;scripts/assert-agency.mjs
+EX015;Réussi;Réussi;Consigne de consultation interagences;2026-12-20;0;scripts/assert-agency.mjs
+EX016;Réussi;Réussi;Numérotation de dossier;;0;scripts/assert-agency.mjs
+EX017;Réussi;Réussi;Calendrier hors fermeture;2026-12-20;0;scripts/assert-agency.mjs
+EX018;Réussi;Réussi;File des visas du secteur;;0;scripts/assert-agency.mjs
+EX020;Réussi;Réussi;Diagnostic des droits délégués;2026-12-20;0;scripts/assert-agency.mjs
+EX023;Réussi;Réussi;Normalisation du mobile;2026-12-19;0;scripts/assert-agency.mjs
+EX024;Réussi;Réussi;Registre des mobiles partagés;;0;scripts/assert-agency.mjs
+EX025;Réussi;Réussi;Contrôle de l’indicatif international;2026-12-19;0;scripts/assert-agency.mjs
+EX026;Réussi;Réussi;Adresse de correspondance;;1;scripts/assert-agency.mjs
+EX027;Réussi;Réussi;Itinéraire de visite;;1;scripts/assert-agency.mjs
+EX028;Réussi;Réussi;Annuaire des pouvoirs de la société;;0;scripts/assert-agency.mjs
+EX029;Réussi;Réussi;Répertoire des succursales;;0;scripts/assert-agency.mjs
+EX030;Réussi;Réussi;Échéancier de validité de la pièce;2026-12-19;0;scripts/assert-agency.mjs
+EX034;Réussi;Réussi;Inventaire des dossiers regroupés;;0;scripts/assert-agency.mjs
+EX035;Réussi;Réussi;Bordereau de dissociation;;0;scripts/assert-agency.mjs
+EX036;Réussi;Réussi;Routage des correspondances;;0;scripts/assert-agency.mjs
+EX037;Réussi;Réussi;Consigne de diffusion;;0;scripts/assert-agency.mjs
+EX039;Réussi;Réussi;Liste de contrôle avant rendez-vous;2026-12-19;0;scripts/assert-agency.mjs
+EX040;Réussi;Réussi;Suivi de la rectification;2026-12-19;0;scripts/assert-agency.mjs
+EX041;Réussi;Réussi;Fiche de revendication;2026-12-19;0;scripts/assert-agency.mjs
+EX042;Réussi;Réussi;Calendrier de jouissance;2026-11-19;0;scripts/assert-agency.mjs
+EX043;Réussi;Réussi;Ventilation théorique du loyer;2026-11-20;0;scripts/assert-agency.mjs
+EX044;Réussi;Réussi;Contrôle du solde à répartir;2026-11-21;0;scripts/assert-agency.mjs
+EX045;Réussi;Réussi;Instruction sur les fruits du bien;2026-11-22;0;scripts/assert-agency.mjs
+EX046;Réussi;Réussi;Inventaire des indivisaires;2026-11-23;0;scripts/assert-agency.mjs
+EX047;Réussi;Réussi;Quorum des signatures;2026-11-24;0;scripts/assert-agency.mjs
+EX048;Réussi;Réussi;Consigne au porte-parole;;0;scripts/assert-agency.mjs
+EX049;Réussi;Réussi;Revue successorale;2026-12-19;0;scripts/assert-agency.mjs
+EX050;Réussi;Réussi;Registre des héritiers déclarés;2026-12-19;0;scripts/assert-agency.mjs
+EX051;Réussi;Réussi;Périmètre de représentation;;0;scripts/assert-agency.mjs
+EX052;Réussi;Réussi;Chaîne des délégations;;0;scripts/assert-agency.mjs
+EX053;Réussi;Réussi;Reconstitution du relevé antérieur;2026-12-19;0;scripts/assert-agency.mjs
+EX054;Réussi;Réussi;Bordereau de prorata;2026-12-31;0;scripts/assert-agency.mjs
+EX055;Réussi;Réussi;Calendrier de remise des relevés;2026-12-20;0;scripts/assert-agency.mjs
+EX056;Réussi;Réussi;Bordereau de contre-appel;2026-12-19;0;scripts/assert-agency.mjs
+EX057;Réussi;Réussi;Gel du lot contesté;2026-12-19;1;scripts/assert-agency.mjs
+EX058;Réussi;Réussi;Décompte des frais privatifs;2026-12-31;0;scripts/assert-agency.mjs
+EX059;Réussi;Réussi;Estimation du portefeuille;;0;scripts/assert-agency.mjs
+EX060;Réussi;Réussi;Reçu de restitution;;0;scripts/assert-agency.mjs
+EX061;Réussi;Réussi;Fiche des actes autorisés;2028-04-01;0;scripts/assert-agency.mjs
+EX062;Réussi;Réussi;Périmètre des lots;2028-04-01;0;scripts/assert-agency.mjs
+EX063;Réussi;Réussi;Fin de l’exclusivité;2028-06-01;0;scripts/assert-agency.mjs
+EX064;Réussi;Réussi;Écart au net vendeur;;0;scripts/assert-agency.mjs
+EX065;Réussi;Réussi;Devis de vente;;0;scripts/assert-agency.mjs
+EX066;Réussi;Réussi;Répartition des honoraires;;0;scripts/assert-agency.mjs
+EX067;Réussi;Réussi;Justification de l’assiette;;0;scripts/assert-agency.mjs
+EX068;Réussi;Réussi;Décompte progressif;;0;scripts/assert-agency.mjs
+EX069;Réussi;Réussi;Complément de minimum;;0;scripts/assert-agency.mjs
+EX070;Réussi;Réussi;Suivi des jalons de facturation;;0;scripts/assert-agency.mjs
+EX071;Réussi;Réussi;Bon de rattachement commercial;2028-05-31;0;scripts/assert-agency.mjs
+EX072;Réussi;Réussi;Répartition interagences;2028-05-31;0;scripts/assert-agency.mjs
+EX073;Réussi;Réussi;Enveloppe résiduelle des travaux;2028-05-31;0;scripts/assert-agency.mjs
+EX074;Réussi;Réussi;Décision de reconduction;2028-04-01;0;scripts/assert-agency.mjs
+EX075;Réussi;Réussi;Calendrier de dénonciation;2028-04-01;0;scripts/assert-agency.mjs
+EX076;Réussi;Réussi;Consigne de retrait public;2025-12-20;0;scripts/assert-agency.mjs
+EX077;Réussi;Réussi;Retrait des pouvoirs;2026-12-19;0;scripts/assert-agency.mjs
+EX078;Réussi;Réussi;Comparatif des avenants;2026-06-21;0;scripts/assert-agency.mjs
+EX079;Réussi;Réussi;Contrôle du trousseau;2028-05-31;0;scripts/assert-agency.mjs
+EX080;Réussi;Réussi;Arrêté de fin de gestion;2028-05-31;0;scripts/assert-agency.mjs
+EX081;Réussi;Réussi;Cahier de recherche;;0;scripts/assert-people.mjs
+EX082;Réussi;Réussi;Sélection multicommunale;;0;scripts/assert-people.mjs
+EX083;Réussi;Réussi;Contrôle de surface utile;2026-12-19;0;scripts/assert-people.mjs
+EX084;Réussi;Réussi;Justificatif de viabilisation;2026-12-19;0;scripts/assert-people.mjs
+EX085;Réussi;Réussi;Contrôle foncier avant proposition;2026-12-19;0;scripts/assert-people.mjs
+EX086;Réussi;Réussi;Enveloppe après frais;;0;scripts/assert-people.mjs
+EX087;Réussi;Réussi;Rapprochement des apports;2026-12-19;0;scripts/assert-people.mjs
+EX088;Réussi;Réussi;Demande de financement à préparer;;0;scripts/assert-people.mjs
+EX089;Réussi;Réussi;Suivi du déblocage;2027-03-19;0;scripts/assert-people.mjs
+EX090;Réussi;Réussi;Calendrier de validité bancaire;2026-12-19;0;scripts/assert-people.mjs
+EX091;Réussi;Réussi;Levée des réserves bancaires;2026-12-19;0;scripts/assert-people.mjs
+EX092;Réussi;Réussi;Feuille de signatures;2026-12-19;0;scripts/assert-people.mjs
+EX093;Réussi;Réussi;Affectation du règlement;2026-12-19;0;scripts/assert-people.mjs
+EX094;Réussi;Réussi;Contrôle du pouvoir à distance;2026-12-19;0;scripts/assert-people.mjs
+EX095;Réussi;Réussi;Classement des offres hors frais;;0;scripts/assert-people.mjs
+EX096;Réussi;Réussi;Mandat de négociation interne;2026-12-19;0;scripts/assert-people.mjs
+EX097;Réussi;Réussi;Suivi de veille;;0;scripts/assert-people.mjs
+EX098;Réussi;Réussi;Historique de proposition;;0;scripts/assert-people.mjs
+EX099;Réussi;Réussi;Journal du plan de financement;;0;scripts/assert-people.mjs
+EX100;Réussi;Réussi;Ajustement de mensualité;2026-12-19;0;scripts/assert-people.mjs
+EX101;Réussi;Réussi;Parcours du ménage;;0;scripts/assert-people.mjs
+EX102;Réussi;Réussi;Liste des occupants;2027-01-19;0;scripts/assert-people.mjs
+EX103;Réussi;Réussi;Fiche de logement de fonction;2027-01-19;0;scripts/assert-people.mjs
+EX104;Réussi;Réussi;Calendrier des revenus;2026-12-19;0;scripts/assert-people.mjs
+EX105;Réussi;Réussi;Instruction des justificatifs;;0;scripts/assert-people.mjs
+EX106;Réussi;Réussi;Simulation de reste à vivre;;0;scripts/assert-people.mjs
+EX107;Réussi;Réussi;Synthèse destinée au bailleur;;0;scripts/assert-people.mjs
+EX108;Réussi;Réussi;Engagement personnel;2026-12-31;0;scripts/assert-people.mjs
+EX109;Réussi;Réussi;Calendrier de couverture;2026-12-31;0;scripts/assert-people.mjs
+EX110;Réussi;Réussi;Projet d’appel de garantie;2026-12-19;0;scripts/assert-people.mjs
+EX111;Réussi;Réussi;Répartition de la dette entre garants;;0;scripts/assert-people.mjs
+EX112;Réussi;Réussi;Relance documentaire;2026-12-19;0;scripts/assert-people.mjs
+EX113;Réussi;Réussi;Proposition d’entrée;2027-01-01;0;scripts/assert-people.mjs
+EX114;Réussi;Réussi;Comparatif anonyme;;0;scripts/assert-people.mjs
+EX115;Réussi;Réussi;Décision interne de candidature;2026-12-19;0;scripts/assert-people.mjs
+EX116;Réussi;Réussi;Proposition de reprise;2026-12-19;0;scripts/assert-people.mjs
+EX117;Réussi;Réussi;Fin de réservation;2027-01-19;0;scripts/assert-people.mjs
+EX118;Réussi;Réussi;Projet de bail à relire;2027-01-19;0;scripts/assert-people.mjs
+EX119;Réussi;Réussi;Annexe chronologique de colocation;2026-06-02;0;scripts/assert-people.mjs
+EX120;Réussi;Réussi;Réexamen de conservation;2027-03-19;0;scripts/assert-people.mjs
+EX121;Réussi;Réussi;Étiquette de porte;;0;scripts/assert-people.mjs
+EX122;Réussi;Réussi;Liste de desserte de la cour;;0;scripts/assert-people.mjs
+EX123;Réussi;Réussi;Parcours de visite;;0;scripts/assert-people.mjs
+EX124;Réussi;Réussi;Descriptif par destination;;0;scripts/assert-people.mjs
+EX125;Réussi;Réussi;Annexe au descriptif de location;;0;scripts/assert-people.mjs
+EX126;Réussi;Réussi;Échéancier de la dépendance;;0;scripts/assert-people.mjs
+EX127;Réussi;Réussi;Rapprochement des pièces;;1;scripts/assert-people.mjs
+EX128;Réussi;Réussi;Rapport de rendement surfacique;;0;scripts/assert-people.mjs
+EX129;Réussi;Réussi;Étiquette d’inventaire;;0;scripts/assert-people.mjs
+EX130;Réussi;Réussi;Groupe de relève;;0;scripts/assert-people.mjs
+EX131;Réussi;Réussi;Bordereau de changement de compteur;2026-12-19;0;scripts/assert-people.mjs
+EX132;Réussi;Réussi;Consignes de mise en service;2026-12-19;0;scripts/assert-people.mjs
+EX133;Réussi;Réussi;Intervention d’assainissement;2027-01-27;0;scripts/assert-people.mjs
+EX134;Réussi;Réussi;Itinéraire de visite;;0;scripts/assert-people.mjs
+EX135;Réussi;Réussi;Prévention du risque lié aux eaux;2026-12-19;0;scripts/assert-people.mjs
+EX136;Réussi;Réussi;Calendrier de réouverture;2026-12-23;0;scripts/assert-people.mjs
+EX137;Réussi;Réussi;Planning de sortie;2026-12-31;0;scripts/assert-people.mjs
+EX139;Réussi;Réussi;Projet de ventilation des surfaces;;0;scripts/assert-people.mjs
+EX140;Réussi;Réussi;Bilan de vacance commerciale;;0;scripts/assert-people.mjs
+EX142;Réussi;Réussi;Fiche de localisation;;0;scripts/assert-people.mjs
+EX143;Réussi;Réussi;Index des lieux;;0;scripts/assert-people.mjs
+EX145;Réussi;Réussi;Contrôle de l’identifiant foncier;;0;scripts/assert-people.mjs
+EX146;Réussi;Réussi;Périmètre du titre;;0;scripts/assert-people.mjs
+EX147;Réussi;Réussi;Bordereau de provenance;;0;scripts/assert-people.mjs
+EX148;Réussi;Réussi;Chaîne de détention;;0;scripts/assert-people.mjs
+EX149;Réussi;Réussi;Feuille de bornage contradictoire;2026-12-19;0;scripts/assert-people.mjs
+EX150;Réussi;Réussi;Visite de reconnaissance;2026-12-19;0;scripts/assert-people.mjs
+EX151;Réussi;Réussi;Réserve pour emprise publique;;0;scripts/assert-people.mjs
+EX152;Réussi;Réussi;Annexe de passage;;0;scripts/assert-people.mjs
+EX153;Réussi;Réussi;Table de conversion foncière;;0;scripts/assert-people.mjs
+EX154;Réussi;Réussi;Rapprochement des trois surfaces;;0;scripts/assert-people.mjs
+EX155;Réussi;Réussi;Écart de mesurage;;0;scripts/assert-people.mjs
+EX156;Réussi;Réussi;Fourchette de contrôle;;0;scripts/assert-people.mjs
+EX157;Réussi;Réussi;Contrôle des cédants concurrents;;0;scripts/assert-people.mjs
+EX158;Réussi;Réussi;Ventilation de l’estimation;;0;scripts/assert-people.mjs
+EX159;Réussi;Réussi;Comparaison au prix affiché;;0;scripts/assert-people.mjs
+EX160;Réussi;Réussi;Reconnaissance interne du terrain;2026-12-19;0;scripts/assert-people.mjs
+EX161;Réussi;Réussi;Orientation du dossier urbain;;0;scripts/assert-land.mjs
+EX162;Réussi;Réussi;Index des décisions;;0;scripts/assert-land.mjs
+EX163;Réussi;Réussi;Table de concordance des îlots;;0;scripts/assert-land.mjs
+EX164;Réussi;Réussi;Journal des recherches SIGFU;;0;scripts/assert-land.mjs
+EX165;Réussi;Réussi;Contrôle contradictoire SIGFU;2026-12-19;0;scripts/assert-land.mjs
+EX166;Réussi;Réussi;Bordereau des pièces anciennes;;0;scripts/assert-land.mjs
+EX167;Réussi;Réussi;Rapprochement nominatif ADU;;0;scripts/assert-land.mjs
+EX168;Réussi;Réussi;Table de correspondance ADU;;0;scripts/assert-land.mjs
+EX169;Réussi;Réussi;Inventaire des pièces ACD;;0;scripts/assert-land.mjs
+EX170;Réussi;Réussi;Répertoire des dépôts;;0;scripts/assert-land.mjs
+EX171;Réussi;Réussi;Circuit des compléments;;0;scripts/assert-land.mjs
+EX172;Réussi;Réussi;Vérification du titulaire déclaré;2026-12-19;0;scripts/assert-land.mjs
+EX173;Réussi;Réussi;Feuille des écarts de surface;;0;scripts/assert-land.mjs
+EX174;Réussi;Réussi;Suivi de l’état foncier;2026-12-19;0;scripts/assert-land.mjs
+EX175;Réussi;Réussi;Fiche des sûretés;;0;scripts/assert-land.mjs
+EX176;Réussi;Réussi;Bordereau de mainlevée;;0;scripts/assert-land.mjs
+EX177;Réussi;Réussi;Feuille de signatures;2026-12-19;0;scripts/assert-land.mjs
+EX178;Réussi;Réussi;Échéancier de publicité;2026-12-19;0;scripts/assert-land.mjs
+EX180;Réussi;Réussi;Rapport de contrôle urbain;;0;scripts/assert-land.mjs
+EX181;Réussi;Réussi;Registre des bénéficiaires ruraux;;0;scripts/assert-land.mjs
+EX182;Réussi;Réussi;Liste de représentation;;0;scripts/assert-land.mjs
+EX183;Réussi;Réussi;Registre contradictoire des prétentions;2026-12-19;0;scripts/assert-land.mjs
+EX184;Réussi;Réussi;Répertoire des limites villageoises;;0;scripts/assert-land.mjs
+EX185;Réussi;Réussi;Répertoire des exploitants;;0;scripts/assert-land.mjs
+EX186;Réussi;Réussi;Assolement au début de la saison;2027-03-29;0;scripts/assert-land.mjs
+EX187;Réussi;Réussi;Fin du droit saisonnier;2027-03-29;0;scripts/assert-land.mjs
+EX188;Réussi;Réussi;Décompte du contrat agraire;2027-03-29;0;scripts/assert-land.mjs
+EX189;Réussi;Réussi;Chronologie de l’enquête;;0;scripts/assert-land.mjs
+EX190;Réussi;Réussi;Feuille de mission;;0;scripts/assert-land.mjs
+EX191;Réussi;Réussi;Suivi des riverains;2026-12-19;0;scripts/assert-land.mjs
+EX192;Réussi;Réussi;Index des procès-verbaux;;0;scripts/assert-land.mjs
+EX193;Réussi;Réussi;Calendrier de publicité rurale;;0;scripts/assert-land.mjs
+EX194;Réussi;Réussi;Registre des oppositions;;0;scripts/assert-land.mjs
+EX195;Réussi;Réussi;Compte rendu de conciliation;;0;scripts/assert-land.mjs
+EX196;Réussi;Réussi;Index des certificats fonciers ruraux;;0;scripts/assert-land.mjs
+EX197;Réussi;Réussi;État de rapprochement nominatif;;0;scripts/assert-land.mjs
+EX198;Réussi;Réussi;Suivi distinct de l’immatriculation;2026-12-19;0;scripts/assert-land.mjs
+EX199;Réussi;Réussi;Préparation de la revue de cession;2026-12-19;0;scripts/assert-land.mjs
+EX200;Réussi;Réussi;Bordereau de transmission rurale;2026-12-19;0;scripts/assert-land.mjs
+EX208;Réussi;Réussi;Carnet de chaînage;;0;scripts/assert-land.mjs
+EX217;Réussi;Réussi;Registre des relevés examinés;;0;scripts/assert-land.mjs
+EX221;Réussi;Réussi;Répartition des engagements;2026-12-19;0;scripts/assert-land.mjs
+EX222;Réussi;Réussi;Répartition des emprises;;0;scripts/assert-land.mjs
+EX225;Réussi;Réussi;Plan de financement des études;;0;scripts/assert-land.mjs
+EX229;Réussi;Réussi;Réconciliation des emprises;;0;scripts/assert-land.mjs
+EX230;Réussi;Réussi;Tableau du rendement foncier;;0;scripts/assert-land.mjs
+EX231;Réussi;Réussi;Tableau des contributions;;0;scripts/assert-land.mjs
+EX233;Réussi;Réussi;Registre des versions déposées;2026-12-19;0;scripts/assert-land.mjs
+EX234;Réussi;Réussi;Suivi des avis techniques;;0;scripts/assert-land.mjs
+EX235;Réussi;Réussi;Correction après rejet;2026-12-19;0;scripts/assert-land.mjs
+EX236;Réussi;Réussi;Diffusion du rectificatif;2026-12-19;0;scripts/assert-land.mjs
+EX237;Réussi;Réussi;Rapprochement de la décision;;0;scripts/assert-land.mjs
+EX238;Réussi;Réussi;Calendrier de diffusion interne;;0;scripts/assert-land.mjs
+EX239;Réussi;Réussi;Périmètre des suspensions;;0;scripts/assert-land.mjs
+EX240;Réussi;Réussi;Annexe des réserves de tranche;2027-01-03;0;scripts/assert-land.mjs
+EX241;Réussi;Réussi;Bon de numérotation prévisionnel;2026-12-19;0;scripts/assert-land.mjs
+EX247;Réussi;Réussi;Marge de façade utile;;0;scripts/assert-land.mjs
+EX249;Réussi;Réussi;Fiche d’affectation · Compensation;;0;scripts/assert-land.mjs
+EX250;Réussi;Réussi;Fiche d’affectation · Partenaire;;0;scripts/assert-land.mjs
+EX253;Réussi;Réussi;Bordereau de rapprochement des lots;2026-12-19;0;scripts/assert-land.mjs
+EX254;Réussi;Réussi;Suivi du verrou de division;;0;scripts/assert-land.mjs
+EX256;Réussi;Réussi;Proposition de prix par façade;2027-02-17;0;scripts/assert-land.mjs
+EX257;Réussi;Réussi;Historique de grille;2027-02-17;0;scripts/assert-land.mjs
+EX259;Réussi;Réussi;Inventaire de l’îlot 04;;0;scripts/assert-land.mjs
+EX261;Réussi;Réussi;Table de desserte;;0;scripts/assert-land.mjs
+EX262;Réussi;Réussi;Avancement · Débroussaillage;;0;scripts/assert-land.mjs
+EX263;Réussi;Réussi;Avancement · Terrassement;;0;scripts/assert-land.mjs
+EX264;Réussi;Réussi;Avancement · Voirie;;0;scripts/assert-land.mjs
+EX265;Réussi;Réussi;Intervention de drainage;2026-12-19;0;scripts/assert-land.mjs
+EX266;Réussi;Réussi;Raccordement à l’eau;2026-12-19;0;scripts/assert-land.mjs
+EX267;Réussi;Réussi;Mise en service électrique;2026-12-19;0;scripts/assert-land.mjs
+EX268;Réussi;Réussi;Consignes d’accès au chantier;;0;scripts/assert-land.mjs
+EX269;Réussi;Réussi;Ordre de lancement;2026-12-19;0;scripts/assert-land.mjs
+EX270;Réussi;Réussi;Révision du planning;2026-12-19;0;scripts/assert-land.mjs
+EX271;Réussi;Réussi;Comparatif normalisé;2026-12-19;0;scripts/assert-land.mjs
+EX272;Réussi;Réussi;Suivi des travaux supplémentaires;;0;scripts/assert-land.mjs
+EX273;Réussi;Réussi;État du payable;2026-12-19;0;scripts/assert-land.mjs
+EX274;Réussi;Réussi;Décompte de retenue;2026-12-19;0;scripts/assert-land.mjs
+EX275;Réussi;Réussi;Bordereau de répartition;;0;scripts/assert-land.mjs
+EX276;Réussi;Réussi;Annexe de réception provisoire;2026-12-19;0;scripts/assert-land.mjs
+EX277;Réussi;Réussi;Bordereau de levée de réserve;;0;scripts/assert-land.mjs
+EX278;Réussi;Réussi;Bon unique de libération à contrôler;2026-12-19;0;scripts/assert-land.mjs
+EX279;Réussi;Réussi;Fiche de revient par lot;;0;scripts/assert-land.mjs
+EX281;Réussi;Réussi;Source de la demande;2026-12-19;0;scripts/assert-sales.mjs
+EX282;Réussi;Réussi;Journal des échanges;2026-12-19;0;scripts/assert-sales.mjs
+EX283;Réussi;Réussi;Priorité de rappel;2026-12-19;0;scripts/assert-sales.mjs
+EX284;Réussi;Réussi;Contrôle de la première réponse;;0;scripts/assert-sales.mjs
+EX285;Réussi;Réussi;Fin d’accès à la sélection;2026-12-24;0;scripts/assert-sales.mjs
+EX289;Réussi;Réussi;Contrôle du prix publié;2026-12-19;0;scripts/assert-sales.mjs
+EX290;Réussi;Réussi;Retrait de diffusion;2026-12-19;0;scripts/assert-sales.mjs
+EX291;Réussi;Réussi;Circuit par secteur;;0;scripts/assert-sales.mjs
+EX292;Réussi;Réussi;Repère du rendez-vous;2026-12-21;0;scripts/assert-sales.mjs
+EX293;Réussi;Réussi;Feuille de route du véhicule;2026-12-21;0;scripts/assert-sales.mjs
+EX294;Réussi;Réussi;Bon de visite groupé;;0;scripts/assert-sales.mjs
+EX295;Réussi;Réussi;Rendez-vous à reprogrammer;2026-12-19;0;scripts/assert-sales.mjs
+EX296;Réussi;Réussi;Constat interne de terrain;2026-12-19;0;scripts/assert-sales.mjs
+EX297;Réussi;Réussi;Fiche de contre-visite;;0;scripts/assert-sales.mjs
+EX298;Réussi;Réussi;Traitement des freins;2026-12-19;0;scripts/assert-sales.mjs
+EX299;Réussi;Réussi;Relances à contrôler;2026-12-19;0;scripts/assert-sales.mjs
+EX300;Réussi;Réussi;Bilan de campagne;;0;scripts/assert-sales.mjs
+EX301;Réussi;Réussi;Admissibilité contrôlée au jour de l’application;2026-12-26;0;scripts/assert-sales.mjs
+EX302;Réussi;Réussi;Contrôle des engagements concurrents;2026-12-26;0;scripts/assert-sales.mjs
+EX303;Réussi;Réussi;Horodatage du verrou;2026-12-26;0;scripts/assert-sales.mjs
+EX304;Réussi;Réussi;Échéance du programme;2026-12-26;0;scripts/assert-sales.mjs
+EX305;Réussi;Réussi;Contrôle du plafond client;2026-12-26;0;scripts/assert-sales.mjs
+EX306;Réussi;Réussi;Ordre des rappels;2026-12-19;0;scripts/assert-sales.mjs
+EX307;Réussi;Réussi;Rappel unique de l’option;2026-12-25;0;scripts/assert-sales.mjs
+EX308;Réussi;Réussi;Fin de validité de l’option;2026-12-19;0;scripts/assert-sales.mjs
+EX309;Réussi;Réussi;Revue financière de l’option;2026-12-19;0;scripts/assert-sales.mjs
+EX310;Réussi;Réussi;Avis de prorogation;2026-12-31;0;scripts/assert-sales.mjs
+EX311;Réussi;Réussi;Conditions de vente conservées;2026-12-26;0;scripts/assert-sales.mjs
+EX312;Réussi;Réussi;Réservation inscrite au stock;2026-12-26;2;scripts/assert-sales.mjs
+EX313;Réussi;Réussi;Demande de règlement à préparer;2026-12-26;0;scripts/assert-sales.mjs
+EX314;Réussi;Réussi;Réservation inscrite au stock;2026-12-26;1;scripts/assert-sales.mjs
+EX315;Réussi;Réussi;Continuité de l’engagement · Substitution;2026-12-19;0;scripts/assert-sales.mjs
+EX316;Réussi;Réussi;Continuité de l’engagement · Bénéficiaire;2026-12-19;0;scripts/assert-sales.mjs
+EX317;Réussi;Réussi;Instruction de l’annulation;2026-12-19;0;scripts/assert-sales.mjs
+EX318;Réussi;Réussi;Instruction de l’annulation;2026-12-19;0;scripts/assert-sales.mjs
+EX319;Réussi;Réussi;Continuité de l’engagement · Passage en vente;2026-12-19;0;scripts/assert-sales.mjs
+EX320;Réussi;Réussi;Rapprochement du stock;2026-12-19;0;scripts/assert-sales.mjs
+EX321;Réussi;Réussi;Échéance de l’offre;2026-12-26;0;scripts/assert-sales.mjs
+EX322;Réussi;Réussi;Comparatif de contre-offre;2026-12-26;0;scripts/assert-sales.mjs
+EX323;Réussi;Réussi;Présentation au mandant;2026-12-26;0;scripts/assert-sales.mjs
+EX324;Réussi;Réussi;Suivi du consentement;2026-12-26;0;scripts/assert-sales.mjs
+EX325;Réussi;Réussi;Exclusivité de l’acceptation;2026-12-26;0;scripts/assert-sales.mjs
+EX326;Réussi;Réussi;Bordereau de transmission · BORD-EX326;;0;scripts/assert-sales.mjs
+EX327;Réussi;Réussi;Bordereau de transmission · BORD-EX327;;0;scripts/assert-sales.mjs
+EX328;Réussi;Réussi;Bordereau de transmission · BORD-EX328;2026-12-19;0;scripts/assert-sales.mjs
+EX329;Réussi;Réussi;Revue de la promesse · PROMESSE-EX329;2027-01-03;0;scripts/assert-sales.mjs
+EX330;Réussi;Réussi;Revue de la promesse · PROMESSE-EX330;;0;scripts/assert-sales.mjs
+EX331;Réussi;Réussi;Revue de la promesse · PROMESSE-EX331;2026-12-19;0;scripts/assert-sales.mjs
+EX332;Réussi;Réussi;Rapprochement du décompte;2026-12-19;0;scripts/assert-sales.mjs
+EX333;Réussi;Réussi;Rapprochement du décompte;2026-12-19;0;scripts/assert-sales.mjs
+EX334;Réussi;Réussi;Rapprochement du décompte;2026-12-19;0;scripts/assert-sales.mjs
+EX335;Réussi;Réussi;Contrôle de signature et mutation;2026-12-21;0;scripts/assert-sales.mjs
+EX336;Réussi;Réussi;Contrôle de signature et mutation;2026-12-19;0;scripts/assert-sales.mjs
+EX337;Réussi;Réussi;Contrôle de signature et mutation;2026-12-19;0;scripts/assert-sales.mjs
+EX338;Réussi;Réussi;Procès-verbal de remise · PV-EX338;;0;scripts/assert-sales.mjs
+EX339;Réussi;Réussi;Rapprochement du décompte;2026-12-19;0;scripts/assert-sales.mjs
+EX340;Réussi;Réussi;Contrôle de signature et mutation;;0;scripts/assert-sales.mjs
+EX341;Réussi;Réussi;Capital après acompte;2027-01-03;0;scripts/assert-sales.mjs
+EX342;Réussi;Réussi;Tableau de mensualités;2027-01-03;0;scripts/assert-sales.mjs
+EX343;Réussi;Réussi;Calendrier trimestriel;2027-01-03;0;scripts/assert-sales.mjs
+EX344;Réussi;Réussi;Appels par récolte;2027-01-03;0;scripts/assert-sales.mjs
+EX345;Réussi;Réussi;Échéance finale majorée;2027-01-03;0;scripts/assert-sales.mjs
+EX346;Réussi;Réussi;Appels en fin de mois;2027-01-31;0;scripts/assert-sales.mjs
+EX347;Réussi;Réussi;Ventilation du coût acquéreur;2027-01-03;0;scripts/assert-sales.mjs
+EX348;Réussi;Réussi;Imputation partielle;2027-01-03;0;scripts/assert-sales.mjs
+EX349;Réussi;Réussi;Relevé d’imputation · REÇU-EX349;;0;scripts/assert-sales.mjs
+EX350;Réussi;Réussi;Relevé d’imputation · REÇU-EX350;2026-12-19;0;scripts/assert-sales.mjs
+EX351;Réussi;Réussi;Prochain terme après anticipation;2027-03-03;0;scripts/assert-sales.mjs
+EX352;Réussi;Réussi;Simulation de solde anticipé;2027-01-03;0;scripts/assert-sales.mjs
+EX353;Réussi;Réussi;Suspension des appels;2027-01-04;0;scripts/assert-sales.mjs
+EX354;Réussi;Réussi;Rééchelonnement des termes à venir;2027-04-03;0;scripts/assert-sales.mjs
+EX355;Réussi;Réussi;Comparatif avant avenant;2026-12-19;0;scripts/assert-sales.mjs
+EX356;Réussi;Réussi;Calendrier de remplacement;2027-04-03;0;scripts/assert-sales.mjs
+EX357;Réussi;Réussi;Retards à relancer;2026-10-20;0;scripts/assert-sales.mjs
+EX358;Réussi;Réussi;Registre des remises;2027-01-03;0;scripts/assert-sales.mjs
+EX359;Réussi;Réussi;Relevé d’imputation · REÇU-EX359;;0;scripts/assert-sales.mjs
+EX360;Réussi;Réussi;État du solde acquéreur;;0;scripts/assert-sales.mjs
+EX361;Réussi;Réussi;Fiche d’entrée · bail 27;2001-01-01;0;scripts/assert-finance.mjs
+EX362;Réussi;Réussi;Fiche d’entrée · bail 27;2001-01-01;0;scripts/assert-finance.mjs
+EX363;Réussi;Réussi;Fiche d’entrée · bail 27;2001-01-01;0;scripts/assert-finance.mjs
+EX364;Réussi;Réussi;Fiche d’entrée · bail 27;2001-01-01;0;scripts/assert-finance.mjs
+EX365;Réussi;Réussi;Bordereau de frais · bail 1;;0;scripts/assert-finance.mjs
+EX366;Réussi;Réussi;Décompte du terme 2001-01;;0;scripts/assert-finance.mjs
+EX367;Réussi;Réussi;Décompte du terme 2001-01;2001-01-08;0;scripts/assert-finance.mjs
+EX368;Réussi;Réussi;Décompte du terme 2001-01;2001-01-17;0;scripts/assert-finance.mjs
+EX369;Réussi;Réussi;Décompte du terme 2001-01;2001-01-08;0;scripts/assert-finance.mjs
+EX370;Réussi;Réussi;Dossier administratif du bail 1;;0;scripts/assert-finance.mjs
+EX371;Réussi;Réussi;Avenant DEMO-EX371;2026-11-01;0;scripts/assert-finance.mjs
+EX372;Réussi;Réussi;Avenant DEMO-EX372;2026-12-01;0;scripts/assert-finance.mjs
+EX374;Réussi;Réussi;Dossier de sous-location · bail 1;2026-12-31;0;scripts/assert-finance.mjs
+EX375;Réussi;Réussi;Procès-verbal contradictoire · bail 1;;0;scripts/assert-finance.mjs
+EX376;Réussi;Réussi;Procès-verbal contradictoire · bail 1;2026-12-19;0;scripts/assert-finance.mjs
+EX377;Réussi;Réussi;Planning de sortie · bail 1;2026-12-20;0;scripts/assert-finance.mjs
+EX378;Réussi;Réussi;Échéancier de restitution · bail 1;;0;scripts/assert-finance.mjs
+EX379;Réussi;Réussi;Échéancier de restitution · bail 1;;0;scripts/assert-finance.mjs
+EX380;Réussi;Réussi;Échéancier de restitution · bail 1;;0;scripts/assert-finance.mjs
+EX381;Réussi;Réussi;Suivi du compteur CIE-A;2026-12-20;0;scripts/assert-finance.mjs
+EX382;Réussi;Réussi;Suivi du compteur CIE-A;2026-12-20;0;scripts/assert-finance.mjs
+EX383;Réussi;Réussi;Suivi du compteur CIE-A;2026-12-19;1;scripts/assert-finance.mjs
+EX384;Réussi;Réussi;Régularisation · bien 1;2026-12-20;0;scripts/assert-finance.mjs
+EX385;Réussi;Réussi;Régularisation · bien 1;2026-12-20;0;scripts/assert-finance.mjs
+EX386;Réussi;Réussi;Régularisation · bien 1;2026-12-20;0;scripts/assert-finance.mjs
+EX387;Réussi;Réussi;Répartition de la facture DEMO-EX387;;0;scripts/assert-finance.mjs
+EX388;Réussi;Réussi;Intervention DEMO-EX388;2026-12-26;1;scripts/assert-finance.mjs
+EX389;Réussi;Réussi;Intervention DEMO-EX389;2026-12-19;1;scripts/assert-finance.mjs
+EX390;Réussi;Réussi;Intervention DEMO-EX390;2026-12-26;1;scripts/assert-finance.mjs
+EX391;Réussi;Réussi;Décompte fournisseur · bien 1;;0;scripts/assert-finance.mjs
+EX392;Réussi;Réussi;Décompte fournisseur · bien 1;;0;scripts/assert-finance.mjs
+EX393;Réussi;Réussi;Décompte fournisseur · bien 1;;0;scripts/assert-finance.mjs
+EX394;Réussi;Réussi;Décompte fournisseur · bien 1;;0;scripts/assert-finance.mjs
+EX395;Réussi;Réussi;Intervention DEMO-EX395;2026-12-26;1;scripts/assert-finance.mjs
+EX396;Réussi;Réussi;Regroupement du sinistre DEMO-EX396;;0;scripts/assert-finance.mjs
+EX397;Réussi;Réussi;Regroupement du sinistre DEMO-EX397;2026-12-19;0;scripts/assert-finance.mjs
+EX398;Réussi;Réussi;Regroupement du sinistre DEMO-EX398;;0;scripts/assert-finance.mjs
+EX399;Réussi;Réussi;Indisponibilité du bien 1;2026-12-20;0;scripts/assert-finance.mjs
+EX402;Réussi;Réussi;Feuille de caisse · Caisse secondaire;2026-12-19;0;scripts/assert-finance.mjs
+EX403;Réussi;Réussi;Journal historique · Wave;;0;scripts/assert-finance.mjs
+EX404;Réussi;Réussi;Journal historique · Orange Money;;0;scripts/assert-finance.mjs
+EX405;Réussi;Réussi;Journal historique · MTN Money;;0;scripts/assert-finance.mjs
+EX406;Réussi;Réussi;Bordereau de contrôle · DEMO-2026-0006;2026-12-19;0;scripts/assert-finance.mjs
+EX407;Réussi;Réussi;Journal historique · Moov Money;;0;scripts/assert-finance.mjs
+EX408;Réussi;Réussi;Journal historique · Wave;;0;scripts/assert-finance.mjs
+EX409;Réussi;Réussi;Journal historique · Orange Money;;0;scripts/assert-finance.mjs
+EX410;Réussi;Réussi;Bordereau de contrôle · DEMO-2026-0006;2026-12-19;0;scripts/assert-finance.mjs
+EX411;Réussi;Réussi;Journal historique · MTN Money;;0;scripts/assert-finance.mjs
+EX412;Réussi;Réussi;Suivi bancaire · DEMO-2026-0001;2026-12-19;0;scripts/assert-finance.mjs
+EX413;Réussi;Réussi;Suivi bancaire · DEMO-2026-0001;2026-12-19;0;scripts/assert-finance.mjs
+EX414;Réussi;Réussi;Fiche de rapprochement bancaire;2026-12-19;0;scripts/assert-finance.mjs
+EX417;Réussi;Réussi;Bordereau de remise DEMO-EX417;2026-12-19;0;scripts/assert-finance.mjs
+EX419;Réussi;Réussi;Projet de contrepassation DEMO-EX419;2026-12-19;0;scripts/assert-finance.mjs
+EX420;Réussi;Réussi;Autorisation documentaire de remboursement;;0;scripts/assert-finance.mjs
+EX423;Réussi;Réussi;Pièce préparatoire DEMO-EX423;2026-12-19;0;scripts/assert-finance.mjs
+EX424;Réussi;Réussi;Plan de correspondance DEMO-EX424;;0;scripts/assert-finance.mjs
+EX425;Réussi;Réussi;Décompte des honoraires DEMO-EX425;2026-12-19;0;scripts/assert-finance.mjs
+EX426;Réussi;Réussi;Décompte des honoraires DEMO-EX426;;0;scripts/assert-finance.mjs
+EX427;Réussi;Réussi;Décompte des honoraires DEMO-EX427;;0;scripts/assert-finance.mjs
+EX428;Réussi;Réussi;Relevé consolidé · mandant 27;2026-12-19;0;scripts/assert-finance.mjs
+EX429;Réussi;Réussi;Relevé consolidé · mandant 27;2026-12-19;0;scripts/assert-finance.mjs
+EX430;Réussi;Réussi;Relevé consolidé · mandant 27;2026-12-19;0;scripts/assert-finance.mjs
+EX431;Réussi;Réussi;Bordereau indivis DEMO-EX431;;0;scripts/assert-finance.mjs
+EX433;Réussi;Réussi;Relevé consolidé · mandant 27;2026-12-19;0;scripts/assert-finance.mjs
+EX434;Réussi;Réussi;Feuille de lot LOT-10;;0;scripts/assert-finance.mjs
+EX435;Réussi;Réussi;Feuille de lot LOT-10;;0;scripts/assert-finance.mjs
+EX436;Réussi;Réussi;Feuille de lot LOT-10;;0;scripts/assert-finance.mjs
+EX437;Réussi;Réussi;Feuille de lot LOT-10;;0;scripts/assert-finance.mjs
+EX438;Réussi;Réussi;Relevé consolidé · mandant 27;2026-12-19;0;scripts/assert-finance.mjs
+EX439;Réussi;Réussi;Inventaire de clôture 2026-11;;0;scripts/assert-finance.mjs
+EX440;Réussi;Réussi;Analyse du programme Domaine des Manguiers;;0;scripts/assert-finance.mjs
+EX441;Réussi;Réussi;Double vente signalée · lot gelé;2026-12-19;1;scripts/assert-offline.mjs
+EX442;Réussi;Réussi;Contrôle du périmètre gelé;2026-12-19;0;scripts/assert-offline.mjs
+EX443;Réussi;Réussi;Relevé de la limite contestée;2026-12-19;0;scripts/assert-offline.mjs
+EX444;Réussi;Réussi;Visite contradictoire à organiser;2026-12-26;0;scripts/assert-offline.mjs
+EX445;Réussi;Réussi;Relance amiable · Programmée;2026-12-20;0;scripts/assert-offline.mjs
+EX446;Réussi;Réussi;Ventilation du contentieux;2026-12-19;0;scripts/assert-offline.mjs
+EX447;Réussi;Réussi;Relance amiable · Annulée;;0;scripts/assert-offline.mjs
+EX448;Réussi;Réussi;Suivi du paiement promis;2026-12-26;0;scripts/assert-offline.mjs
+EX449;Réussi;Réussi;Suivi du paiement promis;2026-12-18;0;scripts/assert-offline.mjs
+EX450;Réussi;Réussi;Courrier autorisé à préparer;2026-12-19;0;scripts/assert-offline.mjs
+EX451;Réussi;Réussi;Remise à renouveler;2026-12-19;0;scripts/assert-offline.mjs
+EX452;Réussi;Réussi;Préparer le dossier du conseil;2026-12-19;0;scripts/assert-offline.mjs
+EX453;Réussi;Réussi;Calendrier de comparution;2026-12-24;0;scripts/assert-offline.mjs
+EX454;Réussi;Réussi;Décision à examiner avec le conseil;2026-12-19;0;scripts/assert-offline.mjs
+EX455;Réussi;Réussi;Recours ouvert · conserver le dossier;2026-12-19;0;scripts/assert-offline.mjs
+EX456;Réussi;Réussi;Revue des engagements du protocole;2026-12-14;0;scripts/assert-offline.mjs
+EX457;Réussi;Réussi;Conservation de preuve maintenue;2026-12-19;0;scripts/assert-offline.mjs
+EX458;Réussi;Réussi;Suivi des frais de justice;2026-12-19;0;scripts/assert-offline.mjs
+EX459;Réussi;Réussi;Conservation de preuve maintenue;2026-12-19;0;scripts/assert-offline.mjs
+EX460;Réussi;Réussi;Nouvelle instruction du litige;2026-12-19;0;scripts/assert-offline.mjs
+EX461;Réussi;Réussi;Classement des pièces · Vente;;0;scripts/assert-offline.mjs
+EX462;Réussi;Réussi;Inventaire de la version courante;;0;scripts/assert-offline.mjs
+EX463;Réussi;Réussi;Inventaire de la version courante;;0;scripts/assert-offline.mjs
+EX464;Réussi;Réussi;Classement des pièces · Bail;;0;scripts/assert-offline.mjs
+EX465;Réussi;Réussi;Inventaire des originaux en dépôt;2026-12-19;0;scripts/assert-offline.mjs
+EX466;Réussi;Réussi;Suivi de restitution de l’original;2026-12-24;0;scripts/assert-offline.mjs
+EX467;Réussi;Réussi;Inventaire de la version courante;;0;scripts/assert-offline.mjs
+EX473;Réussi;Réussi;Inventaire de la version courante;;0;scripts/assert-offline.mjs
+EX477;Réussi;Réussi;Traçabilité du droit d’accès;;0;scripts/assert-offline.mjs
+EX478;Réussi;Réussi;Calendrier de conservation;2026-12-19;0;scripts/assert-offline.mjs
+EX479;Réussi;Réussi;Calendrier de conservation;2026-12-19;0;scripts/assert-offline.mjs
+EX480;Réussi;Réussi;Chronologie des mesures de protection;2026-12-19;0;scripts/assert-offline.mjs
+EX481;Réussi;Réussi;Bordereau de reprise des registres;2026-12-19;0;scripts/assert-offline.mjs
+EX482;Réussi;Réussi;Index des anciennes références;;0;scripts/assert-offline.mjs
+EX484;Réussi;Réussi;Index des anciennes références;;0;scripts/assert-offline.mjs
+EX485;Réussi;Réussi;Plan de reprise par position;2026-12-19;0;scripts/assert-offline.mjs
+EX486;Réussi;Réussi;Contrôle des écritures de reprise;2026-12-19;0;scripts/assert-offline.mjs
+EX487;Réussi;Réussi;Contrôle de relecture des pièces restaurées;;0;scripts/assert-offline.mjs
+EX490;Réussi;Réussi;Instruction de résolution du conflit;2026-12-19;0;scripts/assert-offline.mjs
+EX492;Réussi;Réussi;File de reprise priorisée;2026-12-19;0;scripts/assert-offline.mjs
+EX493;Réussi;Réussi;Contrôle du stock avant publication;;0;scripts/assert-offline.mjs
+EX494;Réussi;Réussi;Cadence des actes et demandes d’annulation;2026-12-19;0;scripts/assert-offline.mjs
+EX495;Réussi;Réussi;Suivi des mutations non confirmées;2026-12-19;0;scripts/assert-offline.mjs
+EX496;Réussi;Réussi;Revue des impayés du mois;;0;scripts/assert-offline.mjs
+EX497;Réussi;Réussi;Plan de trésorerie sur trois périodes de 30 jours;2026-12-20;0;scripts/assert-offline.mjs
+EX498;Réussi;Réussi;Écart journalier entre antennes;;0;scripts/assert-offline.mjs

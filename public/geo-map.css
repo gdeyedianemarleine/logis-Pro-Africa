@@ -1,0 +1,25 @@
+.geo560 .gm-plan{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.geo560 .gm-plan .geo-card{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.geo560 .gm-plan :is(p,h3,h4){margin:0;line-height:1.5}
+.geo560 .gm-plan .gm-canvas{display:block;width:100%;aspect-ratio:8/5;background:#f1f7fa;cursor:crosshair;border:1px solid #bad3dd;border-radius:12px}
+.geo560 .gm-plan details summary{cursor:pointer;font-weight:600;padding:8px 0}
+.geo560 .gm-plan .gm-results{max-height:50vh;overflow-y:auto}
+.geo560 .gm-plan .gm-results .geo-row{padding:8px 0;border-bottom:1px solid var(--logis-border,#b9cbd8)}
+.geo560 .gm-plan .gm-results button{flex:1 1 200px;text-align:left;justify-content:start}
+.geo560 .gm-plan :is(button,select,label,input,textarea){max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.geo560 .gm-plan textarea{font-family:monospace;white-space:pre-wrap}
+.geo560 .gm-plan input[type=checkbox]{width:21px;height:21px;flex-shrink:0}
+.geo560 .gm-plan [data-map=error]:empty{display:none}
+@media(max-width:600px){
+ .geo560 .gm-plan .geo-row>label{flex:1 1 100%}
+ .geo560 .gm-plan .geo-row button{flex:1 1 105px;min-height:44px}
+}
+.geo560 .gm-plan .gc-comparison:not([open]){display:block}
+.geo560 .gm-plan .gc-comparison svg{width:100%;max-height:420px;background:#f0f5f8;border-radius:10px}
+.geo560 .gc-comparison polygon{fill-opacity:.14;stroke-width:4;stroke-linejoin:round}
+.geo560 .gc-comparison .gc-current{stroke:#036853;fill:#036853}
+.geo560 .gc-comparison .gc-proposed{stroke:#b34707;fill:#c85002;stroke-dasharray:12 7}
+.geo560 .gc-comparison ol{max-height:220px;overflow:auto;padding-left:26px}
+.geo560 .gm-plan .gc-local{background:#f1f9f8;font-size:13px}
+.geo560 .gc-local .geo-row{padding:8px 0}
+.geo560 .gc-local [data-local-list]:empty{display:none}

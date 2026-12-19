@@ -286,7 +286,7 @@ function render(){
  else if(page==='enterprise-setup')renderEnterpriseConfig()
  else if(page==='updates')renderUpdatesCenter()
  else if(page==='sync-cloud')renderSyncCenter()
- else if(page==='dashboard')dashboard()
+ else if(page==='dashboard'){dashboard();window.logisActivities?.mount()}
  else if(page==='settings')settings()
  else if(page==='statements')renderStatement()
  else if(page==='proprietaires')renderProprietaires()
@@ -442,30 +442,44 @@ async function start(){
  }
  const stream=sessionStream=new EventSource('/api/events')
  stream.addEventListener('expired',endSession)
- let reconnect=false
+ const owner=sessionUser
+ let reconnect=false,request=0,retry
+ const current=()=>sessionStream===stream&&sessionUser===owner
  stream.onerror=async()=>{
- reconnect=true
- try{
- const {user}=await api('auth/me')
- if(!user||user.id!==sessionUser.id)endSession()
- }catch{}
+   reconnect=true
+   try{
+     const {user}=await api('auth/me')
+     if(current()&&user?.id!==owner.id)endSession()
+   }catch{}
  }
- stream.onopen=async()=>{
- if(!reconnect||onPlatform())return
- reconnect=false
- state=await api('state?photos=0')
- cacheCurrentState()
- refreshView()
- toast('Connexion rétablie')
+ const update=async message=>{
+   if(!current()||onPlatform()||writing)return
+   const number=++request,epoch=mutationEpoch
+   clearTimeout(retry)
+   try{
+     const next=await api('state?photos=0')
+     if(!current()||onPlatform()||writing||number!==request||epoch!==mutationEpoch)return
+     state=next
+     cacheCurrentState()
+     refreshView()
+     toast(message)
+   }catch(err){
+     if(current()&&number===request&&(err.network||err.status>=500)){
+       retry=setTimeout(()=>update(message),5000)
+     }
+   }
  }
- stream.onmessage=async e=>{
- if(onPlatform()){state=null;return}
- if(writing)return
- const event=JSON.parse(e.data)
- state=await api('state?photos=0')
- cacheCurrentState()
- refreshView()
- toast('Mise à jour · '+(nav[event.kind]?.[0]||'Agence'))
+ stream.onopen=()=>{
+   if(!reconnect)return
+   reconnect=false
+   return update('Connexion rétablie')
+ }
+ stream.onmessage=e=>{
+   if(!current())return
+   if(onPlatform()){state=null;return}
+   let event
+   try{event=JSON.parse(e.data)}catch{return}
+   return update('Mise à jour · '+(nav[event?.kind]?.[0]||'Agence'))
  }
 }
 boot()

@@ -28,10 +28,23 @@ test('Choix du service par agence, fourchettes opposables et proforma annuelle',
   }
   const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
   const manager=await login('agence','EssaiAgence!2026','AGENCE-DEMO-2026')
+  // Le domaine doit aussi être vérifié sur l'API même après un changement de formule.
+  const e=globalThis.logisExCatalog.find(e=>e.id==='EX161')
+  const input=await (await import('./scripts/fixtures-land.mjs')).prepare({
+    state:await admin('GET','state'),today:new Date().toISOString().slice(0,10),
+    post:(path,data)=>admin('POST',path,data,201)
+  },e)
+  const row=await admin('POST','caseFiles',{...input,stage:'review',caseType:e.caseType,originEx:e.id},201)
+  await manager('PATCH','caseFiles/'+row.id,{stage:'approved',expectedRevision:1})
+  const route='case-applications/'+row.id
+  const preview={action:'preview',expectedRevision:2}
+  const initial=await manager('POST',route,preview)
   await manager('POST','agency-service',{service:'other'},422)
   await manager('POST','agency-service',{service:'rental',agencyId:2})
   await manager('POST','agency-service',{service:'both'},409)
   assert.equal((await manager('GET','state')).service,'rental')
+  await manager('POST',route,preview,403)
+  await manager('POST',route,{...preview,action:'apply',confirmation:String(row.id),token:initial.preview.token},403)
   const agencies=(await admin('GET','admin/dashboard')).agencies
   assert.equal(agencies.find(a=>a.id===2).service,null)
   let revision=agencies.find(a=>a.id===1).subscription.revision
@@ -48,6 +61,7 @@ test('Choix du service par agence, fourchettes opposables et proforma annuelle',
       assert.equal(r.revision,++revision)
       const s=await manager('GET','state')
       assert.equal(s.service,service)
+      await manager('POST',route,preview,service==='rental'?403:200)
       assert.equal(s.transactionOnly,service==='land')
     }
   }

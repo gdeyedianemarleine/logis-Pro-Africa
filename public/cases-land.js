@@ -10,6 +10,7 @@
   const names=s=>String(s||'').split(';').map(fold).filter(Boolean)
   const fmt=n=>n.toLocaleString('fr-FR',{maximumFractionDigits:3})
   const area=n=>fmt(n)+' m²', money=n=>fmt(Math.round(n))+' FCFA'
+  const validArea=v=>Number.isSafeInteger(Math.round(v*100))&&Math.round(v*100)/100===v
   const related=(ctx,type)=> (ctx.state.caseFiles||[]).filter(c=>c.caseType===type && c.stage!=='archived' && c.id!==ctx.id && c.details)
   const lots=ctx=>(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id&&l.status!=='Inactif')
   // Une promesse en cours de visa bloque aussi les lots secondaires d’un regroupement.
@@ -328,6 +329,9 @@
       const sale=market+d.planned, total=ctx.record.area
       const remainder=Math.round((total-allocated-d.planned-d.roads-d.equipment-d.green)*100)/100
       if([d.roads,d.equipment,d.green,d.planned,d.rate].some(n=>n<0)||!(total>0))return {errors:['Contrôlez les surfaces et le tarif.'],metrics:{}}
+      if(![d.roads,d.equipment,d.green,d.planned].every(validArea))
+        errors.push('Surfaces du bilan limitées au centième de m², comme les lots.')
+      if(!Number.isSafeInteger(Math.round(d.planned*d.rate)))errors.push('Valeur des nouveaux lots supérieure au plafond de calcul.')
       if(remainder<0)errors.push('Dépassement de '+area(-remainder)+'. Les lots existants sont déjà comptés.')
       if(remainder>0)errors.push('Surface non affectée de '+area(remainder)+'.')
       return {errors,metrics:{'Découpage existant':area(allocated),'Hors commercialisation':area(d.roads+d.equipment+d.green+allocated-market),
@@ -361,9 +365,22 @@
       text('skip','Codes complets réservés séparés par ;',true),decimal('size','Surface par lot (m²)'),num('price','Prix par lot (FCFA)')
     ],(d,ctx)=>{
       const errors=[], stock=lots(ctx),used=stock.reduce((sum,l)=>sum+l.area,0)
-      const blocked=new Set([...names(d.skip),...stock.map(l=>fold(l.number))])
-      for(const lot of stock)if(lot.blockCode)blocked.add(fold(lot.blockCode)+'-'+fold(lot.number))
-      if(!Number.isSafeInteger(d.first)||d.first<0||d.first>999999||!Number.isInteger(d.count)||d.count<1||d.count>100||!(d.size>0)||d.price<0)
+      // Le stock actif détermine les surfaces. Les numéros retirés ou déjà
+      // attribués aux enfants d’une division visée restent indisponibles.
+      const all=(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id)
+      const blocked=new Set(names(d.skip))
+      const reserve=(lot,number)=>{
+        blocked.add(fold(number))
+        if(lot.blockCode)blocked.add(fold(lot.blockCode)+'-'+fold(number))
+      }
+      const byId=new Map(all.map(l=>[l.id,l]))
+      for(const lot of all)reserve(lot,lot.number)
+      for(const row of related(ctx,'lotReferences')){
+        const parent=byId.get(row.linkedId)
+        if(!parent||row.stage!=='approved'||row.execution||row.details.change!=='Projet de division')continue
+        for(const pair of names(row.details.children))reserve(parent,pair.split(':')[0])
+      }
+      if(!Number.isSafeInteger(d.first)||d.first<0||d.first>999999||!Number.isInteger(d.count)||d.count<1||d.count>100||!(d.size>0)||!validArea(d.size)||d.price<0)
         return {errors:['Vérifiez le numéro initial, la quantité, la surface et le prix.'],metrics:{}}
       const codes=[]
       for(let n=d.first;codes.length<d.count;n++){
@@ -595,8 +612,8 @@
         if(!lot.usageType||lot.usageType==='Compensation')errors.push('Vérifiez l’affectation du parent. Une compensation ne peut être divisée ici.')
         const files=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id)
         if(files.some(c=>c.caseType==='saleAllocation'&&['review','approved'].includes(c.stage)&&
-          (c.linkedId===lot.id||String(c.details.split||'').split(/[,;\n]/).some(x=>Number(x.split(':')[0])===lot.id))))
-          errors.push('Imputation sur le parent. Réexaminez et clôturez la ventilation avant toute division.')
+          (Number(c.linkedId)===lot.id||String(c.details?.split||'').split(/[,;\n]/).some(x=>Number(x.split(':')[0])===lot.id))))
+          errors.push('Des règlements sont affectés au parent. Réexaminez et clôturez la ventilation avant toute division. Aucun transfert automatique.')
         if(reworkBlocked(lot,files,ctx.today))
           errors.push('Une option, une promesse ou un blocage actif interdit la division.')
         const reserved=new Set()

@@ -1,0 +1,13 @@
+.geo560 .geo-files {overflow-wrap:anywhere;min-width:0}
+.geo560 .geo-files details {margin-block:.75rem}
+.geo560 .geo-files summary {cursor:pointer;font-weight:600;padding:.55rem 0}
+.geo560 .geo-files [data-preview] {overflow:auto;max-height:24rem}
+.geo560 .geo-files canvas {max-width:100%;height:auto;display:block;margin-top:.5rem}
+.geo560 .geo-files [data-entry] code {white-space:normal;overflow-wrap:anywhere}
+.geo560 .geo-files select[multiple] {height:7rem}
+.geo560 .geo-files [data-dxf-result] svg{width:100%;max-height:220px;background:#f1f6f9}
+.geo560 .geo-files [data-dxf-result] pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto}
+.geo560 .geo-files [data-preview] :is(select,label,input,button){min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.geo560 .geo-files [data-raster] canvas{cursor:crosshair;outline:1px solid #8ba3b0;touch-action:manipulation}
+.geo560 .geo-files [data-raster] p{line-height:1.45}
+.geo560 .geo-files [data-raster] input[type=checkbox],.geo560 .geo-files [data-dxf-check]{width:22px;height:22px;flex:none}

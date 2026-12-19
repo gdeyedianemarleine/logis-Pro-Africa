@@ -5,7 +5,22 @@
   const fold = s => s.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,'')
   const approved = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id && c.caseType===type && c.stage==='approved')
   const confirmations = (state,date) => new Map((state.reconciliations||[]).filter(r=>r.date<=date).map(r=>[r.paymentId,r]))
-  const matched = (p,proof) => proof?.amount===p.amount && p.date<=proof.date
+  const matched = (p,proof) => proof?.amount===p.amount && p.date<=proof.date &&
+    (proof.ownerId==null||proof.ownerId===p.snapshot?.owner?.id) && (proof.method==null||proof.method===p.method)
+  function distribute(d){
+    if(!Number.isSafeInteger(d.amount)||d.amount<=0)return {errors:['Montant entier positif à répartir requis.'],metrics:{}}
+    const parts=d.shares.split(',').map(s=>s.trim())
+    if(parts.length<2||parts.length>20||parts.some(s=>!/^\d{1,8}$/.test(s)||!Number(s)))return {errors:['Indiquez 2 à 20 parts entières positives séparées par des virgules.'],metrics:{}}
+    const total=parts.reduce((s,p)=>s+BigInt(p),0n)
+    const lines=parts.map((p,i)=>{
+      const n=BigInt(d.amount)*BigInt(p)
+      return {i,amount:Number(n/total),rest:Number(n%total)}
+    })
+    const missing=d.amount-sum(lines)
+    const order=[...lines].sort((a,b)=>b.rest-a.rest||a.i-b.i)
+    for(let i=0;i<missing;i++)order[i].amount++
+    return {errors:[],metrics:{...Object.fromEntries(lines.map(l=>['Titulaire '+(l.i+1),fcfa(l.amount)])),'Total réparti':fcfa(sum(lines))}}
+  }
   const cash = [10000,5000,2000,1000,500,250,200,100,50,25,10,5,1]
   const reference = ['reference','Référence de la pièce','text']
   const date = ['date','Date du contrôle','date']
@@ -21,16 +36,26 @@
     if(month<lease.start.slice(0,7)||month>lease.end.slice(0,7))errors.push('Le mois choisi ne fait pas partie du bail.')
     if(d.date>ctx.today)errors.push('La date de contrôle ne peut pas être future.')
     const due=month+'-'+String(lease.dueDay).padStart(2,'0')
-    const start=due<lease.start?lease.start:due
+    const start=due<lease.start?lease.start:due>lease.end?lease.end:due
     const days=Math.floor((Date.parse(d.date)-Date.parse(start))/86400000)
     const proofs=confirmations(ctx.state,d.date)
     const receipts=(ctx.state.payments||[]).filter(p=>p.leaseId===lease.id&&p.month===month&&p.date<=d.date)
     const rejected=rejectedChecks(ctx,d.date)
     const refused=receipts.filter(p=>p.method==='Chèque'&&rejected.has(p.id))
     const paid=receipts.filter(p=>!rejected.has(p.id)&&matched(p,proofs.get(p.id)))
-    const balance=Math.max(0,lease.rent-sum(paid))
+    // Le visa peut réduire le loyer principal : les charges ne deviennent
+    // pas du loyer et les versements du mois ne sont déduits qu'une fois.
+    const termFile=validated(ctx,'leaseTermCheck').find(c=>c.linkedId===lease.id&&c.details.period===month+'-01')
+    let principal=lease.rent
+    if(termFile){
+      const frozen=String(termFile.metrics?.['Loyer proratisé']??'').replace(/\s/g,'')
+      if(termFile.details.waived==='Oui')principal=0
+      else if(/^\d+FCFA$/.test(frozen))principal=Math.max(0,Number(frozen.slice(0,-4))-(termFile.details.prepaid||0))
+      else errors.push('Montant du terme visé introuvable. Vérifiez le dossier avant relance.')
+    }
+    const balance=Math.max(0,principal-sum(paid))
     const age=!balance?'Soldé':days<=0?'Sans retard':days<=30?'1 à 30 jours':days<=60?'31 à 60 jours':days<=90?'61 à 90 jours':'Plus de 90 jours'
-    const metrics={'Échéance':start,'Ancienneté':age,'Reste dû':fcfa(balance),'Chèques rejetés':fcfa(sum(refused)),'Dont en attente de rapprochement':fcfa(sum(receipts)-sum(paid)-sum(refused))}
+    const metrics={'Loyer exigible hors charges':fcfa(principal),'Échéance':start,'Ancienneté':age,'Reste dû':fcfa(balance),'Chèques rejetés':fcfa(sum(refused)),'Dont en attente de rapprochement':fcfa(sum(receipts)-sum(paid)-sum(refused))}
     return {errors,metrics,balance,paid,proofs}
   }
   const validated = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.caseType===type&&
@@ -100,9 +125,13 @@
         if(!cash.some(n=>d['units'+n]!==undefined))errors.push('Saisissez au moins une quantité, même nulle.')
         const total=cash.reduce((s,n)=>s+n*(d['units'+n]??0),0)
         if(!Number.isSafeInteger(total))errors.push('Total de comptage hors limites.')
-        const gap=total-d.expected
+        const deskKey=v=>(v||'Principal').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('fr')
+        const session=(ctx.state.cashboxes||[]).find(b=>b.date===d.date&&deskKey(b.desk)===deskKey(d.desk)&&b.status==='Clôturée')
+        if(session&&session.theoreticalBalance!==d.expected)errors.push('Le solde théorique diffère de celui de la caisse clôturée.')
+        if(session&&session.countedBalance!==total)errors.push('Le billetage diffère du comptage de la caisse clôturée.')
+        const gap=total-(session?.theoreticalBalance??d.expected)
         if(gap&&!d.reason&&ctx.stage==='approved')errors.push('Expliquez l’écart de fermeture avant validation.')
-        return {errors,metrics:{'Espèces comptées':fcfa(total),'Écart de fermeture':fcfa(gap)}}
+        return {errors,metrics:{'Source du solde':session?'Session clôturée nº '+session.id:'Solde déclaré','Espèces comptées':fcfa(total),'Écart de fermeture':fcfa(gap)}}
       }
     },
     {
@@ -110,7 +139,7 @@
       fields:[reference,['proof','Nature du justificatif',['Capture client','Bordereau','Relevé bancaire']],['amount','Montant sur pièce (FCFA)','number']],
       evaluate(d,ctx){
         const p=ctx.record, gap=d.amount-p.amount, errors=[]
-        const reconciled=matched(p,confirmations(ctx.state,ctx.today).get(p.id))
+        const reconciled=!rejectedChecks(ctx,ctx.today).has(p.id)&&matched(p,confirmations(ctx.state,ctx.today).get(p.id))
         if(gap&&ctx.stage==='approved')errors.push('Écart à rapprocher manuellement avant validation.')
         return {errors,metrics:{'Attendu':fcfa(p.amount),'Écart':fcfa(gap),'Contrôle':gap?'Rapprochement manuel':reconciled?'Déjà rapproché en caisse':'En attente de rapprochement'}}
       }
@@ -172,9 +201,10 @@
     {
       id:'principalFunds',module:22,title:'Compte mandant et plafond de reversement',link:'contacts',
       fields:[['start','Début de période','date'],date,['opening','Solde libre initial (FCFA)','number'],
-        optional('excluded','Part litigieuse ou détenue ailleurs (FCFA)'),optional('expense','Dépense (FCFA)'),['authorized','Dépense validée',yesNo],
+        optional('excluded','Part litigieuse ou détenue ailleurs (FCFA)'),optional('expense','Total des dépenses à vérifier (FCFA)'),['authorized','Dépense hors journal validée',yesNo],
         optional('held','Réserve initiale (FCFA)'),optional('release','Reprise de réserve initiale (FCFA)'),optional('reserve','Nouvelle réserve (FCFA)'),
-        ['requested','Reversement envisagé (FCFA)','number'],['verified','Bénéficiaire vérifié',yesNo]],
+        ['requested','Reversement envisagé (FCFA)','number'],['verified','Bénéficiaire vérifié',yesNo],
+        ['shares','Parts du reversement par titulaire dans l’ordre du mandat (ex. 60,40)','text',true]],
       evaluate(d,ctx){
         const errors=[],owner=ctx.record
         if(owner.role!=='Propriétaire')errors.push('Sélectionnez un propriétaire.')
@@ -182,6 +212,16 @@
         const proofs=confirmations(ctx.state,d.date)
         const rejected=rejectedChecks(ctx,d.date)
         const receipts=(ctx.state.payments||[]).filter(p=>p.snapshot?.owner?.id===owner.id&&!rejected.has(p.id)&&matched(p,proofs.get(p.id))&&proofs.get(p.id).date>=d.start)
+        // Le solde d'ouverture inclut les anciens reçus rapprochés. Un rejet
+        // de la période doit donc en retirer le net, honoraires extournés.
+        const returns=new Set(validated(ctx,'checkDeposit').filter(c=>c.details.result==='Rejeté'&&c.details.date>=d.start&&c.details.date<=d.date).map(c=>c.linkedId))
+        let recovered=0
+        for(const p of ctx.state.payments||[]){
+          if(p.method!=='Chèque'||!returns.has(p.id)||p.snapshot?.owner?.id!==owner.id)continue
+          const proof=proofs.get(p.id),rate=p.snapshot.mandate?.commission
+          if(matched(p,proof)&&proof.date<d.start&&Number.isFinite(rate)&&rate>=0&&rate<=100)
+            recovered+=p.amount-Math.round(p.amount*rate/100)
+        }
         const payouts=(ctx.state.payouts||[]).filter(p=>p.ownerId===owner.id&&p.date>=d.start&&p.date<=d.date)
         const amounts=sum(receipts),paid=sum(payouts)
         let fees=0
@@ -193,11 +233,17 @@
         const {release=0,held=0,reserve=0,excluded=0}=d
         if(release>held)errors.push('Reprise supérieure à la réserve initiale.')
         if(excluded>amounts)errors.push('Les exclusions dépassent les encaissements rapprochés.')
-        const expense=d.authorized==='Oui'?d.expense||0:0
-        const available=d.opening+amounts-excluded-expense-fees-reserve+release-paid
+        // Le total saisi sert au pointage, jamais à doubler ou effacer une dépense du journal.
+        const posted=(ctx.state.expenses||[]).filter(e=>e.imputer==='Propriétaire'&&e.ownerId===owner.id&&
+          e.date>=d.start&&e.date<=d.date&&e.stage!=='draft'&&e.stage!=='review'&&e.status!=='Brouillon')
+        const expense=posted.length?sum(posted):(d.authorized==='Oui'?d.expense||0:0)
+        if(posted.length&&d.expense!=null&&d.expense!==expense)errors.push('Dépenses différentes du journal mandant ('+fcfa(expense)+').')
+        const available=d.opening+amounts-excluded-expense-fees-reserve+release-paid-recovered
         if(available<0)errors.push('Solde négatif à revoir.')
         if(d.requested>available)errors.push('Le reversement excède le disponible.')
         if(d.requested&&d.verified!=='Oui')errors.push('Bénéficiaire à vérifier avant reversement.')
+        const allocation=d.shares&&!errors.length?distribute({amount:d.requested,shares:d.shares}):{metrics:{},errors:[]}
+        errors.push(...allocation.errors)
         const buildings=new Map()
         for(const p of receipts){
           const prop=p.snapshot.property
@@ -205,27 +251,17 @@
           buildings.set(k,(buildings.get(k)||0)+p.amount)
         }
         return {errors,metrics:{'Auxiliaire mandant':'Mandant nº '+owner.id,'Période':d.start+' – '+d.date,
-          'Solde libre initial':fcfa(d.opening),'Exclusions':fcfa(excluded),'Réserves constituées':fcfa(reserve),'Reprises':fcfa(release),
+          'Solde libre initial':fcfa(d.opening),'Net antérieur annulé sur rejet':fcfa(recovered),'Exclusions':fcfa(excluded),'Réserves constituées':fcfa(reserve),'Reprises':fcfa(release),
           ...Object.fromEntries([...buildings].map(([k,v])=>[k,fcfa(v)])),'Encaissements rapprochés':fcfa(amounts),'Fonds admissibles':fcfa(amounts-excluded),'Honoraires agence':fcfa(fees),
-          'Dépenses retenues':fcfa(expense),'Réserve au crédit du mandant':fcfa(held+reserve-release),'Déjà reversé':fcfa(paid),
-          'Variation du solde libre':fcfa(available-d.opening),'Disponible':fcfa(available),'Après projet de reversement':fcfa(available-d.requested)}}
+          'Source des dépenses':posted.length?'Journal · '+posted.length+' pièce(s)':expense?'Justificatif hors journal':'Aucune dépense retenue','Dépenses retenues':fcfa(expense),'Réserve au crédit du mandant':fcfa(held+reserve-release),'Déjà reversé':fcfa(paid),
+          'Variation du solde libre':fcfa(available-d.opening),'Disponible':fcfa(available),'Après projet de reversement':fcfa(available-d.requested),...allocation.metrics}}
       }
     },
     {
       id:'jointShares',module:22,title:'Répartition en indivision',link:'properties',
       fields:[['amount','Total à répartir (FCFA)','number'],['shares','Parts entières dans l’ordre des titulaires (ex. 2,1,1)','text'],reference],
       evaluate(d){
-        const parts=d.shares.split(',').map(s=>s.trim())
-        if(parts.length<2||parts.length>20||parts.some(s=>!/^\d{1,8}$/.test(s)||!Number(s)))return {errors:['Indiquez 2 à 20 parts entières positives séparées par des virgules.'],metrics:{}}
-        const total=parts.reduce((s,p)=>s+BigInt(p),0n)
-        const lines=parts.map((p,i)=>{
-          const n=BigInt(d.amount)*BigInt(p)
-          return {i,amount:Number(n/total),rest:Number(n%total)}
-        })
-        const missing=d.amount-sum(lines)
-        const order=[...lines].sort((a,b)=>b.rest-a.rest||a.i-b.i)
-        for(let i=0;i<missing;i++)order[i].amount++
-        return {errors:[],metrics:{...Object.fromEntries(lines.map(l=>['Titulaire '+(l.i+1),fcfa(l.amount)])),'Total réparti':fcfa(sum(lines))}}
+        return distribute(d)
       }
     },
     {

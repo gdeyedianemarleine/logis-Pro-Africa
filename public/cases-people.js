@@ -380,7 +380,8 @@
       need(d.funding,'Renseigner la référence du déblocage effectif.')
       need(d.expertise!=='Manquante','Lever la réserve d’expertise avant confirmation du déblocage.')
     }else need(!d.funding,'Une référence de déblocage exige une confirmation effective.')
-    return {'Réserves':d.expertise==='Manquante'?'Expertise à fournir':'Aucune expertise manquante',
+    return {'Attestation':!d.expiry?'Non renseignée':d.expiry<today?'Échue · actualisation requise':'Valide jusqu’au '+date(d.expiry),
+      'Réserves':d.expertise==='Manquante'?'Expertise à fournir':'Aucune expertise manquante',
       'Fonds':d.status==='Déblocage confirmé'&&d.funding?'Déblocage documenté':'En attente du déblocage'}
   })
 
