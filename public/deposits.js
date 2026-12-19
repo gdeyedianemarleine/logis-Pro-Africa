@@ -71,7 +71,7 @@ window.leaseAdvanceDetails = lease => {
  const first=monthIndex(lease.start)
  const used=new Map()
  const rows=[]
- for(const payment of (state.payments||[]).filter(p=>p.leaseId===lease.id&&p.receipt)
+ for(const payment of (state.payments||[]).filter(p=>!p.rejectedAt&&p.leaseId===lease.id&&p.receipt)
    .sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id)){
    const offset=monthIndex(payment.month)-first
    if(offset<0||offset*rent>=planned)continue

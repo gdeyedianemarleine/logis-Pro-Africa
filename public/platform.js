@@ -132,8 +132,12 @@ function overview({agencies:rows,events,failures,sessions,demo,workstations=[],p
 function edit(a){
  const sub=a.subscription
  const box=modal('Abonnement · '+a.name,`<form id="saForm" class="stack">
+ <label>Volet installé<select name="service">
+ ${a.service?'':'<option value="">Forfait historique · 200 000 FCFA par an</option>'}
+ ${Object.entries(servicePlans.plans).map(([key,p])=>`<option value="${key}" ${key===a.service?'selected':''}>${p.title}</option>`).join('')}
+ </select></label><small id="saScope"></small>
  <label>Offre<select name="offer">
-   <option value="annual">Annuel · 200 000 FCFA</option>
+   <option value="annual">Annuel · installation et SAV</option>
    <option value="other" ${sub&&sub.plan!=='Annuel'?'selected':''}>Autre formule</option>
  </select></label>
  <label>Formule<input name="plan" required maxlength="80" value="${esc(sub?.plan)}" placeholder="Nom de l’offre"></label>
@@ -150,10 +154,16 @@ function edit(a){
  function refresh(){
    const annual=fields.offer.value==='annual'
    const validate=annual&&fields.status.value==='Actif'
-   fields.plan.readOnly=fields.amount.readOnly=annual
+   const scope=servicePlans.find(fields.service.value)
+   fields.plan.readOnly=annual
+   fields.amount.readOnly=annual&&!scope
+   fields.amount.min=annual&&scope?scope.min:0
+   fields.amount.max=annual&&scope?scope.max:10000000000
+   box.querySelector('#saScope').textContent=scope?'Installation annuelle · '+servicePlans.range(fields.service.value):''
    if(annual){
      fields.plan.value='Annuel'
-     fields.amount.value=200000
+     if(!scope)fields.amount.value=200000
+     else if(!fields.amount.value||fields.amount.value<scope.min||fields.amount.value>scope.max)fields.amount.value=scope.min
    }else if(fields.plan.value==='Annuel'){
      fields.plan.value=sub?.plan==='Annuel'?'':sub?.plan||''
      fields.amount.value=sub?.plan==='Annuel'?'':sub?.amount??''
@@ -168,6 +178,7 @@ function edit(a){
      'Installation complète, activation et SAV inclus. Début le '+fmtDate(renew?sub.renewal:today())+'. La proforma sera disponible dans le tableau de bord du client. Aucun prélèvement automatique.':
      'L’accès au logiciel se gère dans Agences. Aucun paiement ne sera déclenché.'
  }
+ fields.service.onchange=refresh
  fields.offer.onchange=()=>{
    if(fields.offer.value==='annual')fields.status.value='Actif'
    refresh()
@@ -194,6 +205,7 @@ function edit(a){
    return
  }
  delete data.offer
+ if(!data.service)delete data.service
  data.amount=Number(data.amount);data.revision=sub?.revision||0
  form.querySelector('button').disabled=true
  try{
@@ -250,9 +262,9 @@ window.renderPlatform=async()=>{
 }
 async function renderSaasPlans(){
  const {plans}=await api('admin/saas-plans')
- const rows=Object.entries(plans).filter(([,plan])=>plan.period!=='monthly').map(([name,{amount,currency,period,features}])=>`
+ const rows=Object.entries(servicePlans.plans).map(([k,p])=>`<article class="saPlanCard"><h3>${p.title}</h3><p>${servicePlans.range(k)} par an</p><p>${p.features}</p></article>`).join('')+Object.entries(plans).filter(([,plan])=>plan.period!=='monthly').map(([name,{amount,currency,period,features}])=>`
   <article class="saPlanCard">
-   <h3>${esc(name)}</h3>
+   <h3>${esc(name)}${name==='Annuel'?' historique':''}</h3>
    <p class="saPlanPrice">${amount?amount.toLocaleString('fr-FR')+' '+currency+'/'+(period==='yearly'?'an':'mois'):'Sur devis'}</p>
    <ul>${features.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
   </article>`).join('')

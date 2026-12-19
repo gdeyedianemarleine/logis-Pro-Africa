@@ -54,7 +54,10 @@
       return {receipt,details:{operator,wallet,event,date,gross:Number(gross),fees:Number(fees),proof,expires:expires||undefined,signature}}
     })
   }
-  globalThis.logisOperatorArchive={operators,header,parseArchive,operatorRef}
+  function journal(receipts,operator=''){
+    return receipts.filter(p=>operators.includes(p.method)&&(!operator||p.method===operator))
+  }
+  globalThis.logisOperatorArchive={operators,header,parseArchive,operatorRef,journal}
   const controls=[
     {
       id:'operatorArchive',module:21,title:'Retour opérateur historique · contrôle sans encaissement',link:'payments',
@@ -122,8 +125,10 @@
         if(d.result!=='En attente'&&!d.bankProof)errors.push('Référence du retour bancaire requise.')
         if(rejectedChecks(ctx,ctx.today).has(p.id))errors.push('Chèque déjà rejeté. Enregistrez séparément une nouvelle remise.')
         const confirmed=matched(p,confirmations(ctx.state,d.date).get(p.id))
-        const status=d.result==='Rejeté'?(confirmed?'Revoir la contrepassation':'Créance à vérifier'):d.result==='Crédité'&&confirmed?'Rapproché':'En attente de rapprochement'
-        return {errors,metrics:{'Situation du chèque':status,'Montant en jeu':fcfa(p.amount),'Créance à rouvrir après visa':fcfa(confirmed&&d.result==='Rejeté'?p.amount:0)}}
+        const blocked=d.result==='Rejeté'&&['reconciliations','payouts'].some(k=>ctx.state[k]?.some(r=>r.paymentId===p.id))
+        if(blocked)errors.push('Chèque déjà rapproché ou reversé. Rejet bloqué.')
+        const status=d.result==='Rejeté'?(blocked?'Rejet bloqué':'Créance à rouvrir'):d.result==='Crédité'&&confirmed?'Rapproché':'En attente de rapprochement'
+        return {errors,metrics:{'Situation du chèque':status,'Montant en jeu':fcfa(p.amount),'Créance à rouvrir après visa':fcfa(!blocked&&d.result==='Rejeté'?p.amount:0)}}
       }
     },
     {
@@ -160,7 +165,7 @@
         if(d.received>fee)errors.push('Les honoraires perçus dépassent les honoraires acquis.')
         const applicable=d.tax!==undefined&&d.start<=d.date&&d.date<=d.end&&d.source
         if(!applicable&&ctx.stage==='approved')errors.push('Barème fiscal applicable à documenter avant validation.')
-        return {errors,metrics:{'Dépôt exclu':fcfa(d.deposit||0),'Honoraires acquis':fcfa(fee),'À encaisser':fcfa(fee-d.received),'Fiscalité sur honoraires':applicable?fcfa(Math.round(fee*d.tax/100)):'En revue'}}
+        return {errors,metrics:{'Dépôt exclu':fcfa(d.deposit||0),'Honoraires acquis':fcfa(fee),'Honoraires encaissés':fcfa(d.received),'À encaisser':fcfa(fee-d.received),'Fiscalité sur honoraires':applicable?fcfa(Math.round(fee*d.tax/100)):'En revue'}}
       }
     },
     {
@@ -228,7 +233,7 @@
       evaluate(d,ctx){
         const {errors,metrics,balance}=debt(ctx,d)
         if(d.disputed>balance)errors.push('La contestation dépasse le reste dû.')
-        return {errors,metrics:{...metrics,'Principal non contesté':fcfa(Math.max(0,balance-d.disputed)),'Frais de procédure hors principal':fcfa((d.legal||0)+(d.other||0))}}
+        return {errors,metrics:{...metrics,'Principal non contesté':fcfa(Math.max(0,balance-d.disputed)),'Honoraires de conseil':fcfa(d.legal||0),'Autres frais':fcfa(d.other||0),'Frais de procédure hors principal':fcfa((d.legal||0)+(d.other||0))}}
       }
     },
     {
@@ -275,7 +280,7 @@
         if(approved(ctx,'saleConflict').some(c=>c.linkedId===ctx.record.id&&
           [fold(c.details.first),fold(c.details.second)].sort().every((v,i)=>v===refs[i])))errors.push('Incident déjà référencé sur ce lot.')
         if(d.date>ctx.today)errors.push('Le signalement ne peut être futur.')
-        return {errors,metrics:{'Lot concerné':String(ctx.record.number),'Action recommandée':'Vérifier les deux dossiers et instruire le gel du lot'}}
+        return {errors,metrics:{'Lot concerné':String(ctx.record.number),'Dossiers concurrents':d.first+' / '+d.second,'Action recommandée':'Vérifier les deux dossiers et instruire le gel du lot'}}
       }
     }
   ]
@@ -396,10 +401,11 @@
     },
     {
       id:'evidenceHold',module:23,title:'Gel de preuve et contrôle avant purge',link:'leases',
-      fields:[['proof','Référence de la pièce','text'],reference,['action','Demande',['Opposition','Mainlevée','Purge']]],
+      fields:[['proof','Référence de la pièce','text'],optional('targetScan','N° du scan à protéger contre la suppression'),reference,['action','Demande',['Opposition','Mainlevée','Purge']]],
       evaluate(d,ctx){
         const errors=[]
-        const past=validated(ctx,'evidenceHold').filter(c=>c.linkedId===ctx.record.id&&fold(c.details.proof)===fold(d.proof)).map(c=>c.details)
+        if(d.targetScan!=null&&(!d.targetScan||(ctx.scanDigest&&!ctx.scanDigest(d.targetScan,'image'))))errors.push('Scan à protéger introuvable.')
+        const past=validated(ctx,'evidenceHold').filter(c=>c.linkedId===ctx.record.id&&fold(c.details.proof)===fold(d.proof)&&c.details.targetScan===d.targetScan).map(c=>c.details)
         const holds=new Set(past.filter(x=>x.action==='Opposition').map(x=>fold(x.reference)))
         for(const e of past)if(e.action==='Mainlevée')holds.delete(fold(e.reference))
         const key=fold(d.reference)

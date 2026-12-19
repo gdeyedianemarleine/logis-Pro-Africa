@@ -20,6 +20,7 @@
   function paymentsOf(ownerId){
     const ids = new Set(state.properties.filter(pr=>pr.ownerId===ownerId).map(pr=>pr.id))
     return state.payments.filter(p=>{
+      if(p.rejectedAt)return false
       if(p.snapshot?.owner?.id)return p.snapshot.owner.id===ownerId
       const pid = p.snapshot?.property?.id ?? state.leases.find(l=>l.id===p.leaseId)?.propertyId
       return ids.has(pid)

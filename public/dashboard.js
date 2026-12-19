@@ -6,7 +6,7 @@ function shiftMonth(m,n){
 }
 function ledger(m){
  const paid=new Map()
- for(const p of state.payments)if(p.month===m)paid.set(p.leaseId,(paid.get(p.leaseId)||0)+p.amount)
+ for(const p of state.payments)if(!p.rejectedAt&&p.month===m)paid.set(p.leaseId,(paid.get(p.leaseId)||0)+p.amount)
  const now=today()
  return state.leases.filter(l=>l.start.slice(0,7)<=m&&l.end.slice(0,7)>=m).map(l=>{
    const scheduled=m+'-'+String(l.dueDay).padStart(2,'0')
@@ -29,7 +29,7 @@ function transactionVisits(){
  ${visits.slice(0,5).map(v=>`<button class="match" onclick="openVisit(${v.id})">${icon('visit')}${esc(names.get(v.propertyId)||'Visite #'+v.id)}<small>${fmtDate(v.date)} · ${esc(v.time)}</small></button>`).join('')||'Aucun rendez-vous planifié.'}
  <button type="button" class="btn" onclick="go('visits')">Toutes les visites</button></div>`
 }
-function transactionDashboard(){
+function landMetrics(){
  const sales=state.lots.filter(l=>l.status==='Vendu')
  const projects=new Map(state.developments.map(d=>[d.id,d]))
  const date=today()
@@ -39,10 +39,14 @@ function transactionDashboard(){
  const active=(state.prospects||[]).filter(p=>!['Converti','Perdu'].includes(p.stage))
  const metrics=[
   ['lots','Lots disponibles',free.length,'Vendables après contrôles'],
-  ['lots','Lots vendus',sales.length,'Sur '+state.lots.length+' lots enregistrés'],
+  ['lots','Lots vendus',sales.length,'Sur '+state.lots.filter(l=>l.status!=='Inactif').length+' lots actifs'],
   ['developments','Lotissements',state.developments.length,'Opérations foncières'],
   ['crm','Prospects actifs',active.length,'Hors dossiers convertis ou perdus']
  ]
+ return metrics
+}
+function transactionDashboard(){
+ const metrics=landMetrics()
  el('content').innerHTML=`<section class="stack">
   <div class="lp-kpis">${metrics.map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div>
   <section class="panel stack" style="padding:18px"><h2>Transactions immobilières</h2>
@@ -74,7 +78,7 @@ function dashboard(){
  const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
  const sum=n=>Number(n||0).toLocaleString('fr-FR')+' <em>FCFA</em>'
  // Les versements du mois de caisse incluent les arriérés et avances.
- const cash=state.payments.filter(p=>p.date.slice(0,7)===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ const cash=state.payments.filter(p=>!p.rejectedAt&&p.date.slice(0,7)===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
  const pastDue=rows.filter(l=>l.late).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))
  const upcomingDue=rows.filter(l=>l.balance&&!l.late).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))
  const totalCash=cash.reduce((n,p)=>n+p.amount,0)
@@ -99,7 +103,7 @@ function dashboard(){
  }).join('')
 
  // Recent payments for selected month
- const monthPayments=state.payments.filter(p=>p.month===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
+ const monthPayments=state.payments.filter(p=>!p.rejectedAt&&p.month===month).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)
  const recentPayments=monthPayments.slice(0,6)
 
  const methodMeta=m=>{
@@ -110,6 +114,7 @@ function dashboard(){
  }
 
  el('content').innerHTML=`
+ ${state.service==='both'?`<section aria-label="Activité foncière" style="margin-bottom:16px"><div class="lp-kpis">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>`:''}
  <section class="dash-hero" aria-label="Trésorerie et échéances">
   <div class="dash-summary-top">
    <h2 class="dash-hero-title">Point mensuel</h2>

@@ -102,9 +102,18 @@
       <h2><span class="num">2</span> Choisir votre formule</h2>
       <div id="planSelection">
         <div class="form-group">
+          <label for="service">Volet à installer *</label>
+          <select id="service" name="service" required>
+            <option value="">Choisir votre activité</option>
+            <option value="rental">Gestion locative · 150 000 à 250 000 FCFA/an</option>
+            <option value="land">Gestion foncière · 150 000 à 350 000 FCFA/an</option>
+            <option value="both">Locatif et foncier · 250 000 à 500 000 FCFA/an</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label for="plan">Formule souhaitée *</label>
           <select id="plan" name="plan">
-            <option value="annuel">Annuel - 200 000 FCFA/an</option>
+            <option value="annuel">Annuel · prix confirmé sur devis</option>
             <option value="entreprise">Entreprise - Sur devis</option>
           </select>
         </div>
@@ -176,6 +185,7 @@
   </footer>
 
   <script>
+    document.getElementById('service').value = new URLSearchParams(location.search).get('service') || ''
     const planSelect = document.getElementById('plan');
     const planDetails = document.getElementById('planDetails');
     const submitBtn = document.getElementById('submitBtn');
@@ -210,7 +220,7 @@
     }
 
     submitBtn.addEventListener('click', async function() {
-      if (!infoForm.reportValidity()) return;
+      if (!infoForm.reportValidity() || !document.getElementById('service').reportValidity()) return;
       const cgu = document.getElementById('cgu');
       const conf = document.getElementById('confidentialite');
       if (!cgu.checked || !conf.checked) {
@@ -222,6 +232,7 @@
         email: document.getElementById('email').value.trim(),
         telephone: document.getElementById('telephone').value.trim(),
         ville: document.getElementById('ville').value.trim(),
+        service: document.getElementById('service').value,
         plan: planSelect.value,
         paymentMethod: document.getElementById('paymentMethod').value,
         cgu: true,

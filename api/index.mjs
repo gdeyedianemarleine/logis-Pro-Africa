@@ -39,11 +39,13 @@ export async function dispatch(req,res,storage={get,put,head}){
  }
  if(!url.pathname.startsWith('/api/')||url.pathname==='/api/events')return fail(404,'Route inconnue.')
  if(req.method==='GET'&&url.pathname==='/api/health')return res.end(JSON.stringify({ok:true,status:'healthy',mode:'production'}))
+ // Le cron authentifié matérialise aussi les appels de loyer du jour.
+ const persist=req.method!=='GET'||url.pathname==='/api/cron/backup'
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  let dir,app
  try{
   let prior
-  if(req.method!=='GET'&&storage.head){
+  if(persist&&storage.head){
    try{prior=await storage.head(path)}
    catch(e){if(!(e instanceof BlobNotFoundError))throw e}
   }
@@ -73,7 +75,7 @@ export async function dispatch(req,res,storage={get,put,head}){
    payload=JSON.stringify({error:e.message})
   }
   app.close();app=null
-  if(req.method!=='GET' && (response.statusCode<400||url.pathname.startsWith('/api/auth/'))){
+  if(persist && (response.statusCode<400||url.pathname.startsWith('/api/auth/'))){
    const files={}
    for(const name of await readdir(dir)){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')

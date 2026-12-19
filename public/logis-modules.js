@@ -125,7 +125,7 @@
         const scheduled = `${ym}-${String(l.dueDay || 5).padStart(2, '0')}`
         const dueDate = scheduled < l.start ? l.start : scheduled
         if (dueDate > now) continue
-        const paid = (state.payments || []).reduce((s, p) => s + (p.leaseId === l.id && p.month === ym ? p.amount : 0), 0)
+        const paid = (state.payments || []).reduce((s, p) => s + (!p.rejectedAt && p.leaseId === l.id && p.month === ym ? p.amount : 0), 0)
         const balance = Math.max(0, l.rent - paid)
         if (balance > 0) {
           const daysLate = Math.max(0, Math.floor((Date.parse(now + 'T12:00:00Z') - Date.parse(dueDate + 'T12:00:00Z')) / 86400000))
@@ -357,7 +357,7 @@
   const atDesk=(b,p)=>p.date===b.date&&(p.cashDesk||'Principal').toLocaleUpperCase('fr')===deskOf(b).toLocaleUpperCase('fr')
   function currentBox(b){
     if(!b||b.status==='Clôturée')return b
-    const receipts=state.payments.filter(p=>atDesk(b,p))
+    const receipts=state.payments.filter(p=>!p.rejectedAt&&atDesk(b,p))
     const sum=rows=>rows.reduce((s,r)=>s+r.amount,0)
     const expectedCash=sum(receipts.filter(p=>p.method==='Espèces'))
     const cashExpenses=sum((state.expenses||[]).filter(e=>atDesk(b,e)&&(!e.method||e.method==='Espèces')))
@@ -371,11 +371,11 @@
     const {operators,header,parseArchive,operatorRef}=logisOperatorArchive
     const select=root.querySelector('[data-operator]')
     const journal=root.querySelector('[data-operator-journal]')
-    const historical=state.payments.filter(p=>operators.includes(p.method))
+    const historical=logisOperatorArchive.journal(state.payments)
     const archives=new Map((state.caseFiles||[]).filter(c=>c.caseType==='operatorArchive'&&
       (c.stage==='review'||c.approvedBy)).map(c=>[c.linkedId,c]))
     select.onchange=()=>{
-      const rows=historical.filter(p=>!select.value||select.value===p.method)
+      const rows=logisOperatorArchive.journal(historical,select.value)
       const checked=rows.map(p=>archives.get(p.id)).filter(f=>f?.approvedBy)
       const gross=checked.reduce((s,f)=>s+f.details.gross,0)
       const fees=checked.reduce((s,f)=>s+f.details.fees,0)
@@ -444,7 +444,7 @@
     const now = today()
     const boxes = (state.cashboxes || []).map(currentBox).sort((a, b) => b.date.localeCompare(a.date)||b.id-a.id)
     const todayBox = boxes.find(b=>b.date===now&&b.status==='Ouverte'&&b.cashierId===sessionUser.id)||boxes.find(b=>b.date===now)
-    const todayPayments = (state.payments || []).filter(p => p.date === now)
+    const todayPayments = (state.payments || []).filter(p => !p.rejectedAt && p.date === now)
     const todayExpenses = (state.expenses || []).filter(e => e.date === now)
 
     const byMethod = {}
@@ -977,7 +977,7 @@
     const occRate = props.length ? Math.round((activeLeases.length / props.length) * 1000) / 10 : 0
     const arrears = computeAllArrears()
     const totalArrears = arrears.reduce((s, a) => s + a.totalDue, 0)
-    const monthPaid = (state.payments || []).filter(p => p.month === month).reduce((s, p) => s + p.amount, 0)
+    const monthPaid = (state.payments || []).filter(p => !p.rejectedAt && p.month === month).reduce((s, p) => s + p.amount, 0)
     const tickets = state.tickets || []
     const urgentTickets = tickets.filter(t => t.priority === 'Urgente' && t.status !== 'Terminé')
 
@@ -1016,7 +1016,7 @@
   window.renderLogisAI = () => {
     const props = state.properties || []
     const leases = state.leases || []
-    const payments = state.payments || []
+    const payments = (state.payments || []).filter(p => !p.rejectedAt)
     const expenses = state.expenses || []
     const now = today()
     const activeLeases = leases.filter(l => l.start <= now && l.end >= now)

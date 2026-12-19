@@ -45,7 +45,7 @@
   }
 
   const paidForMonth = (leaseId, ym) =>
-    (state.payments || []).reduce((sum, p) => sum + (p.leaseId === leaseId && p.month === ym ? p.amount : 0), 0)
+    (state.payments || []).filter(p => !p.rejectedAt).reduce((sum, p) => sum + (p.leaseId === leaseId && p.month === ym ? p.amount : 0), 0)
 
   function getLeaseBundle(leaseId) {
     const lease = (state.leases || []).find(l => l.id === Number(leaseId))
@@ -365,6 +365,7 @@
     const months = listMonths(lease.start.slice(0, 7), lease.end.slice(0, 7))
     const paymentsByMonth = new Map()
     for (const p of state.payments || []) {
+      if (p.rejectedAt) continue
       if (p.leaseId === lease.id) {
         const arr = paymentsByMonth.get(p.month) || []
         arr.push(p)
@@ -494,7 +495,7 @@
   // 4. Impression groupée des quittances
   window.printBatchReceipts = (period = month) => {
     const targetPeriod = /^\d{4}-\d{2}$/.test(String(period || '')) ? period : month
-    const list = (state.payments || [])
+    const list = (state.payments || []).filter(p => !p.rejectedAt)
       .filter(p => p.month === targetPeriod)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
 
@@ -510,7 +511,7 @@
       const bundle = p.snapshot || { ...getLeaseBundle(p.leaseId), balance: lease ? Math.max(0, lease.rent - paidForMonth(lease.id, p.month)) : 0 }
       const { agency, tenant, owner, property } = bundle
       const lObj = bundle.lease || lease || { rent: p.amount }
-      const bal = typeof bundle.balance === 'number' ? bundle.balance : Math.max(0, lObj.rent - paidForMonth(p.leaseId, p.month))
+      const bal = p.correctedBalance ?? (typeof bundle.balance === 'number' ? bundle.balance : Math.max(0, lObj.rent - paidForMonth(p.leaseId, p.month)))
       const prior = Math.max(0, lObj.rent - p.amount - bal)
       const doc = window.agencyDocument(bal > 0 ? 'partial' : 'receipt')
       const fld = (label, val) => `<div><span>${esc(label)}</span><strong>${esc(val)}</strong></div>`
@@ -520,7 +521,7 @@
           <div><strong>${esc(agency?.name || '')}</strong><small>${esc(agency?.address || '')}<br>${esc([agency?.phone, agency?.email].filter(Boolean).join(' · '))}${agency?.license ? '<br>Agrément ' + esc(agency.license) : ''}</small></div>
           <div>N° ${esc(p.receipt)}<small>${fmtDate(p.date)}</small></div>
         </header>
-        ${doc.header}<h2 style="color:${doc.color}">${esc(doc.title)} · Duplicata</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
+        ${doc.header}<h2 style="color:${doc.color}">${esc(p.correctedBalance ? 'Reçu rectifié après rejet' : doc.title)} · Duplicata</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
         <section>${fld('Locataire', tenant?.name || '—')}${fld('Propriétaire', owner?.name || '—')}
         ${fld('Bien loué', property?.name || '—')}${fld('Adresse', [property?.address, property?.city].filter(Boolean).join(', ') || '—')}</section>
         <div class="lr-total">${fld('Montant reçu', money(p.amount))}
@@ -564,7 +565,7 @@
       const occupied = !!activeLease
       const monthlyRent = activeLease ? activeLease.rent : prop.rent
 
-      const collectedYTD = (state.payments || [])
+      const collectedYTD = (state.payments || []).filter(p => !p.rejectedAt)
         .filter(p => propLeaseIds.has(p.leaseId) && p.date.startsWith(year))
         .reduce((s, p) => s + p.amount, 0)
 
@@ -581,7 +582,7 @@
         if (!ytdMonths.length) continue
         expectedYTD += ytdMonths.length * l.rent
         const ymSet = new Set(ytdMonths)
-        collectedForExpected += (state.payments || [])
+        collectedForExpected += (state.payments || []).filter(p => !p.rejectedAt)
           .filter(p => p.leaseId === l.id && ymSet.has(p.month))
           .reduce((s, p) => s + p.amount, 0)
       }

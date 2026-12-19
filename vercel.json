@@ -1,5 +1,6 @@
 {
   "framework": null,
+  "buildCommand":"node shell-version.mjs",
   "crons": [
     { "path": "/api/cron/backup", "schedule": "0 2 * * *" }
   ],

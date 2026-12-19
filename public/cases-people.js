@@ -48,15 +48,18 @@
     if(d.purpose!=='Visite d’achat')need(!expired&&d.identity==='Contrôlée','Contrôler la pièce avant de valider cette démarche.')
     return {'Téléphone':number||'À corriger','Autres fiches avec ce numéro':String(shared),
       'Identité':expired?'Pièce expirée à revoir':d.identity,'Domicile':d.home||record.address||'Non renseigné',
-      'Boîte postale':d.postal||'Non renseignée','Repère':d.landmark||'Non renseigné'}
+      'Boîte postale':d.postal||record.postalAddress||'Non renseignée','Repère':d.landmark||record.landmark||'Non renseigné'}
   })
 
   define(2,'clientCompany','Société et établissements','contacts',[
     ['representative','N° client du représentant','number'],['authority','Référence du pouvoir','text'],
     ['branch','Établissement','text'],['localContact','N° client de l’interlocuteur local','number']
-  ],(d,{record},need,contact)=>{
+  ],(d,ctx,need,contact)=>{
+    const {record}=ctx
+    need(!approved(ctx,'clientCompany').some(r=>r.linkedId===record.id&&key(r.details.branch)===key(d.branch)),
+      'Archiver la désignation active de cet établissement avant de remplacer son interlocuteur.')
     for(const id of [d.representative,d.localContact])need(id!==record.id&&contact(id),'Indiquer une fiche de personne distincte de la société.')
-    return {'Représentant':contact(d.representative)?.name||'À vérifier','Interlocuteur':contact(d.localContact)?.name||'À vérifier'}
+    return {'Établissement':d.branch,'Représentant':contact(d.representative)?.name||'À vérifier','Interlocuteur':contact(d.localContact)?.name||'À vérifier'}
   })
 
   define(2,'clientMainContact','Interlocuteur principal par usage','contacts',[
@@ -153,11 +156,13 @@
   ],(d,ctx,need)=>{
     need(/^[a-zA-Z0-9]{4}$/.test(d.ending),'Limiter la saisie aux quatre derniers caractères du compte.')
     need(key(d.requestedBy)!==key(d.checkedBy),'Un contrôleur distinct doit vérifier le changement.')
-    return {'Compte':'•••• '+d.ending.slice(-4)}
+    return {'Compte':'•••• '+d.ending.slice(-4),'Contrôle':ctx.stage==='approved'?'Avis indépendant enregistré':'Inactif avant visa indépendant'}
   })
 
   const approved=(ctx,type)=>(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.stage==='approved'&&c.caseType===type)
-  const mandateRows=(ctx,type)=>approved(ctx,type).filter(c=>c.linkedId===ctx.record.id).map(c=>c.details)
+  // Archiver un contrôle visé ne rétablit ni le budget consommé ni un pouvoir révoqué.
+  const mandateRows=(ctx,type)=>(ctx.state.caseFiles||[]).filter(c=>c.caseType===type&&c.id!==ctx.id&&
+    c.linkedId===ctx.record.id&&(c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))).map(c=>c.details)
   function revokedAt(ctx){
     return [...mandateRows(ctx,'mandateRevocation').map(d=>d.effective),...mandateRows(ctx,'mandatePower').map(d=>d.revoked)].filter(Boolean).sort()[0]
   }
@@ -234,7 +239,7 @@
     const total=d.used+d.extra
     need(total<=d.cap||d.visa,'Le cumul des travaux dépasse le plafond. Indiquer le visa.')
     need(!d.keys||d.reason,'Justifier les clés non restituées avant clôture.')
-    return {'Travaux cumulés':money(total),'Dépassement':money(Math.max(0,total-d.cap)),'Fonds en transit':money(d.transit)}
+    return {'Suivi':d.transit?'Sommes en transit à rapprocher':'Aucun fonds en transit','Travaux cumulés':money(total),'Dépassement':money(Math.max(0,total-d.cap)),'Fonds en transit':money(d.transit)}
   })
 
   define(4,'mandateExclusivity','Exclusivité par droit et par bien','mandates',[
@@ -254,14 +259,18 @@
   define(5,'buyerSearch','Recherche par projet et communes','contacts',[
     ['purpose','Projet',['Résidence','Investissement']],['cities','Communes séparées par des virgules','text'],
     ['minimum','Surface minimale du lot (m²)','decimal'],['budget','Prix maximum hors frais (FCFA)','number'],
-    ['paused','Recherche en veille',yesNo]
+    ['paused','Recherche en veille',yesNo],
+    ['residentialNeed','Résidence · besoin de proximité','text',true],
+    ['targetYield','Investissement · rendement cible (%)','decimal',true]
   ],(d,ctx,need)=>{
+    if(d.purpose==='Résidence')need(d.targetYield==null,'Réserver le rendement cible au projet d’investissement.')
+    else need(!d.residentialNeed,'Réserver les besoins de proximité au projet résidentiel.')
     const towns=new Set(d.cities.split(',').map(key).filter(Boolean))
     need(towns.size,'Saisir au moins une commune.')
     const projects=new Set((ctx.state.developments||[]).filter(p=>towns.has(key(p.city))).map(p=>p.id))
     const frozen=new Set((ctx.state.caseFiles||[]).filter(c=>c.caseType==='ownerDispute'&&['review','approved'].includes(c.stage)).map(c=>c.linkedId))
-    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&!frozen.has(l.id)&&l.area>=d.minimum&&l.price<=d.budget)
-    return {'Projet':d.purpose,'Lots à examiner':String(matches.length),
+    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&!l.held&&(!l.usageType||l.usageType==='Commercialisable')&&!frozen.has(l.id)&&l.area>=d.minimum&&l.price<=d.budget)
+    return {'Projet':d.purpose,'Critère spécifique':d.purpose==='Résidence'?(d.residentialNeed||'Proximité à préciser'):(d.targetYield==null?'Rendement à préciser':d.targetYield+' %'),'Lots à examiner':String(matches.length),
       'Présélection interne':d.paused==='Oui'?'En veille':matches.slice(0,10).map(l=>'#'+l.id).join(', ')||'Aucun lot'}
   })
 
@@ -276,6 +285,7 @@
     const prior=approved(ctx,'buyerBudget').find(c=>c.id===d.prior&&c.linkedId===ctx.record.id&&c.details.project===d.project)
     if(d.prior!=null)need(prior,'Choisir un scénario visé du même client et du même projet.')
     const cost=d.price+d.fees
+    need(Number.isSafeInteger(cost),'Coût complet hors limite.')
     need((d.limit==null)===(d.peak==null),'Renseigner ensemble le plafond et la plus forte mensualité.')
     return {'Scénario précédent':prior?'#'+prior.id+' · '+money(prior.details.price+prior.details.fees):'Scénario initial',
       'Coût complet':money(cost),'Dépassement du budget':money(Math.max(0,cost-d.budget)),
@@ -314,7 +324,7 @@
     if(d.proofRequired==='Oui'&&d.proof!=='Contrôlée')issues.push('Pièce non contrôlée')
     if(d.decision==='Retenue')for(const issue of issues)need(false,issue+'.')
     need(d.decision!=='Refusée'||d.reason,'Indiquer le motif du refus.')
-    return {'Surface utile':usable.toLocaleString('fr-FR')+' m²','Prix au m² utile':usable>0?money(Math.round(record.price/usable)):'Indéterminé',
+    return {'Dossier de sélection':'Acheteur n° '+d.buyer+' · Lot n° '+record.id,'Surface utile':usable.toLocaleString('fr-FR')+' m²','Prix au m² utile':usable>0?money(Math.round(record.price/usable)):'Indéterminé',
       'Écarts':issues.join(' · ')||'Aucun écart déclaré'}
   })
 
@@ -349,6 +359,7 @@
     for(const id of [d.buyer,d.joint,d.payer,d.agent])if(id!=null)need(contact(id),'Client n° '+id+' introuvable.')
     need(d.buyer!==d.joint,'Identifier deux acquéreurs distincts.')
     need((d.joint!=null)===!!d.jointSigned,'Préciser ensemble le coacquéreur et son statut de signature.')
+    if(d.power)need(d.agent!=null,'Identifier le représentant mandaté.')
     if(d.agent!=null)need(d.power&&d.agent!==d.buyer,'Vérifier le représentant et la référence de son pouvoir.')
     return {'Signatures attendues':String(Number(d.signed==='Non')+Number(d.jointSigned==='Non')),
       'Payeur':[d.buyer,d.joint].includes(d.payer)?'Acquéreur':'Tiers payeur uniquement'}
@@ -367,6 +378,7 @@
       'Occupation':d.occupant!=null?'Occupant distinct du preneur':'Preneur seul déclaré'}
   }
   function availability(ctx,wanted){
+    if(ctx.record.mergedInto)return 'Local déjà fusionné'
     const lease=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=wanted&&wanted<=l.end)
     if(lease)return 'Bail en cours jusqu’au '+date(lease.end)
     const closure=approved(ctx,'chargeClosure').find(x=>x.linkedId===ctx.record.id&&x.details.start<=wanted&&wanted<=x.details.end)
@@ -503,7 +515,12 @@
     ['returned','Références rendues séparées par des virgules','text'],['listed','Références portées au bordereau séparées par des virgules','text'],
     ['receipt','Référence du bordereau signé','text']
   ],(d,ctx,need)=>{
-    const refs=s=>new Set(s.split(',').map(key).filter(Boolean))
+    const refs=s=>{
+      const items=s.split(',').map(key).filter(Boolean)
+      const distinct=new Set(items)
+      need(distinct.size===items.length,'Une même pièce figure plusieurs fois.')
+      return distinct
+    }
     const actual=refs(d.returned),listed=refs(d.listed)
     need(actual.size&&actual.size===listed.size&&[...actual].every(v=>listed.has(v)),'Faire correspondre les pièces rendues et le bordereau signé.')
     return {'Pièces restituées':String(actual.size),'Bordereau':d.receipt}
@@ -538,7 +555,8 @@
     need(!d.closed||d.effective>d.closed,'Le nouveau taux ne peut pas modifier une période clôturée.')
     const expired=record.end<today||record.start>today||revoked&&revoked<=today
     need(!expired||d.listing!=='Publique','Mandat hors période ou révoqué. Retirer la diffusion publique et conserver la fiche interne.')
-    return {'Écart en points':(d.updated-d.previous).toLocaleString('fr-FR'),'Diffusion':expired?'Retrait requis ou effectué':d.listing}
+    return {'Écart en points':(d.updated-d.previous).toLocaleString('fr-FR'),'Diffusion':expired?'Retrait requis ou effectué':d.listing,
+      'Fiche interne':'Mandat #'+record.id+' conservé','Taux antérieur':d.previous+' %',['Taux à compter du '+date(d.effective)]:d.updated+' %'}
   })
 
   const applicants=ctx=>approved(ctx,'tenantApplication').filter(c=>c.linkedId===ctx.record.id)

@@ -26,7 +26,7 @@
   // Appelé également dans la transaction d’écriture du lot. Une option simple
   // expire à minuit après le dernier jour de validité fourni par le serveur.
   globalThis.logisOptionLock = (lot,caseFiles,today) => {
-    const errors=[]
+    const errors=globalThis.logisLand?.holds?.(lot,caseFiles,today)||[]
     for (const c of caseFiles||[]) {
       if(c.caseType==='ownerDispute' && same(c.linkedId,lot.id) && ['review','approved'].includes(c.stage))
         errors.push('Désaccord entre titulaires à résoudre.')
@@ -276,7 +276,7 @@
         error('Lot '+lot.number+' gelé ou indisponible.')
       if(globalThis.logisLand) globalThis.logisLand.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(others.some(c=>includesLot(c,lot.id))) error('Lot '+lot.number+' déjà retenu.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOffer','saleConflict','ownerDispute','optionReconciliation'].includes(c.caseType)),ctx.today).forEach(error)
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOffer','saleConflict','ownerDispute','optionReconciliation','landOrigin','landPlan','urbanCheck','lotEligibility','lotReferences'].includes(c.caseType)),ctx.today).forEach(error)
     }
     const total=selected.reduce((sum,l)=>sum+l.price,0)
     if(!Number.isSafeInteger(total*100)) error('Montant cumulé trop élevé.')
@@ -325,7 +325,7 @@
       const project=ctx.state.developments?.find(p=>same(p.id,lot.developmentId))
       globalThis.logisLand?.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(offers.some(c=>c.details.decision==='Acceptée')) error('Une offre a déjà été acceptée sur ce lot.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','optionExtension','saleConflict','ownerDispute','optionReconciliation'].includes(c.caseType)),ctx.today).forEach(error)
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','optionExtension','saleConflict','ownerDispute','optionReconciliation','landOrigin','landPlan','urbanCheck','lotEligibility','lotReferences'].includes(c.caseType)),ctx.today).forEach(error)
     }
     return {'Net vendeur':money(d.price-d.fees),'Délai de règlement':d.delay+' jours',
       'Consentement':d.decision==='Acceptée'&&d.signature?'Signé':'Non signé'}

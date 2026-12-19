@@ -406,6 +406,10 @@
       user = await renderPasswordStep(user, branding)
     }
 
+    if(user.role==='manager' && state?.serviceRequired && !user.restrictions?.some(k=>['agency','readOnly'].includes(k))){
+      await window.chooseAgencyService()
+    }
+
     // 3. Mandatory exhaustive enterprise configuration for managers
     if (user.role === 'manager' && user.login !== 'agence') {
       try {
@@ -415,6 +419,8 @@
         }
       } catch {}
     }
+
+    if(state?.webInstallRequired&&ws?.status!=='activated')await window.requireWebInstall?.()
 
     // 4. Workstation OS install & Super-Admin unique activation code
     if (ws && ws.status !== 'activated' && user.login !== 'agence') {

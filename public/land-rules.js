@@ -15,6 +15,7 @@
     return issues
   }
   function balance(project, lots) {
+    lots=lots.filter(l=>l.status!=='Inactif')
     const cents = v => Math.round((v || 0) * 100)
     const allocated = lots.reduce((sum,l) => sum + cents(l.area),0)
     const roads = cents(project.roadArea)
@@ -23,5 +24,47 @@
     return {residual:(cents(project.area)-roads-other-allocated)/100,
       yieldPercent:cents(project.area) ? 100*market/cents(project.area) : 0}
   }
-  globalThis.logisLand = Object.freeze({reasons,balance})
+  const fold=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase()
+  function holds(lot,files=[],date){
+    const issues=[],origins=[]
+    for(const c of files||[]){
+      if(c.stage==='archived'||!c.details)continue
+      const d=c.details
+      if(c.caseType==='landOrigin'&&d.cadastre&&d.commune&&d.seller)origins.push(c)
+      if(c.linkedId===lot.developmentId&&c.caseType==='landPlan'&&d.dispute==='Oui'&&
+        d.phase&&fold(d.phase)===fold(lot.phaseCode))issues.push('Litige sur la tranche '+lot.phaseCode+'.')
+      if(c.linkedId!==lot.id)continue
+      if(c.caseType==='urbanCheck'&&d.blocks&&d.block&&!d.blocks.split(';').map(fold).includes(fold(d.block)))
+        issues.push('Îlot absent du périmètre approuvé.')
+      if(c.caseType==='lotEligibility'&&c.stage==='approved'&&d.allocation!=='Offre publique'&&d.start<=date&&(!d.end||d.end>=date))
+        issues.push('Affectation réservée · '+d.allocation+'.')
+      if(c.caseType==='lotReferences'&&c.stage==='approved'&&d.change==='Projet de division'&&!c.execution)
+        issues.push('Division visée en attente d’exécution.')
+    }
+    for(const a of origins){
+      if(a.linkedId!==lot.developmentId)continue
+      const ref=a.details
+      if(origins.some(b=>a!==b&&fold(b.details.cadastre)===fold(ref.cadastre)&&
+        fold(b.details.commune)===fold(ref.commune)&&fold(b.details.seller)!==fold(ref.seller))){
+        issues.push('Cédants concurrents sur la référence cadastrale. Vente suspendue.')
+        break
+      }
+    }
+    return [...new Set(issues)]
+  }
+  // Les références anciennes et les affectations proviennent uniquement de dossiers visés.
+  function attributes(lot,files,date){
+    const former=new Set(),frontages=new Set(),uses=new Set()
+    for(const c of files||[]){
+      if(c.linkedId!==lot.id||c.stage!=='approved'||!['lotEligibility','lotReferences'].includes(c.caseType))continue
+      const d=c.details
+      if(d.former)former.add(d.former)
+      if(d.start>date||d.end&&d.end<date)continue
+      if(d.frontage)frontages.add(d.frontage.startsWith('Double')?'Double':'Simple')
+      if(d.use)uses.add(d.use)
+    }
+    return {former:[...former].join(' '),matches:(frontage,use)=>
+      (!frontage||frontages.has(frontage))&&(!use||uses.has(use)||uses.has('Mixte'))}
+  }
+  globalThis.logisLand = Object.freeze({reasons,balance,holds,attributes})
 })()

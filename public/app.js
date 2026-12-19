@@ -178,7 +178,8 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','proprietaires','patrimoine-pro'])
-const hiddenRental=k=>state?.transactionOnly&&rentalRoutes.has(k)
+const hiddenRental=k=>state?.transactionOnly?rentalRoutes.has(k):
+ state?.service==='rental'&&['lots','developments'].includes(k)
 function go(key){
  if(hiddenRental(key))key='dashboard'
  document.body.classList.remove('openNav')
@@ -220,10 +221,10 @@ function render(){
  const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
- <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>Agence immobilière</small></span>${icon('chevron',15)}</button>
+ <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>${globalThis.servicePlans?.find(state.service)?.title||'Agence immobilière'}</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${state.transactionOnly?'Transactions':'Gestion locative'}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
- ${!state.transactionOnly||canFinance()?'<h4>Finances & Rapports</h4>':''}${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
+ ${!state.transactionOnly||canFinance()?'<h4>Finances & Rapports</h4>':''}${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>${state.service==='rental'?'Outils':'Foncier & Outils'}</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  el('side').querySelector('nav').scrollTop=navTop
  const isDark=document.documentElement.getAttribute('data-theme')==='dark'
@@ -409,7 +410,7 @@ boot()
 let ownerId
 function renderStatement(){
  const owners=new Map(state.contacts.filter(c=>c.role==='Propriétaire').map(c=>[c.id,c.name]))
- const payments=state.payments.filter(p=>p.date.startsWith(month))
+ const payments=state.payments.filter(p=>!p.rejectedAt&&p.date.startsWith(month))
  for(const {snapshot:{owner}} of payments)if(!owners.has(owner.id))owners.set(owner.id,owner.name)
  if(!owners.has(ownerId))ownerId=payments[0]?.snapshot.owner.id||owners.keys().next().value
  const rows=payments.filter(p=>p.snapshot.owner.id===ownerId)

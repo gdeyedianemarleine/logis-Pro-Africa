@@ -11,7 +11,7 @@
   const fmt=n=>n.toLocaleString('fr-FR',{maximumFractionDigits:3})
   const area=n=>fmt(n)+' m²', money=n=>fmt(Math.round(n))+' FCFA'
   const related=(ctx,type)=> (ctx.state.caseFiles||[]).filter(c=>c.caseType===type && c.stage!=='archived' && c.id!==ctx.id && c.details)
-  const lots=ctx=>(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id)
+  const lots=ctx=>(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id&&l.status!=='Inactif')
   const definition=(module,id,title,link,fields,check)=>({module,id,title,link,fields,evaluate(d,ctx){
     for(const [key,label,type] of fields)if(['number','decimal'].includes(type)&&d[key]!=null&&
       (!(d[key]>=0)||d[key]>Number.MAX_SAFE_INTEGER||type==='number'&&!Number.isInteger(d[key])))
@@ -77,13 +77,13 @@
       if(d.idufci&&others.some(c=>c.linkedId!==ctx.record.id&&fold(c.details.idufci)===fold(d.idufci)))
         errors.push('IDUFCI déjà déclaré sur un autre terrain de cette agence. Enquête requise.')
       if(others.some(({details:x})=>fold(x.cadastre)===fold(d.cadastre)&&fold(x.commune)===fold(d.commune)&&fold(x.seller)!==fold(d.seller)))
-        errors.push('Cédants concurrents pour cette parcelle. Visa suspendu.')
+        errors.push('Cédants concurrents. L’enregistrement du brouillon suspend la vente des lots concernés.')
       const unverified=[]
       if(d.regime==='Inconnu')unverified.push('Régime foncier')
       if(d.title==='Non vérifié')unverified.push('Titre')
       if(d.occupation==='À vérifier'||!d.visit||d.visit>ctx.today)unverified.push('Occupation')
       return {errors,metrics:{
-        'Commune':d.commune,'Village':d.village||'Non renseigné','Ancien toponyme':d.formerName||'Non renseigné',
+        'Pièce source':d.source,'Cédant déclaré':d.seller,'Commune':d.commune,'Village':d.village||'Non renseigné','Ancien toponyme':d.formerName||'Non renseigné',
         'Reconnaissance':ctx.stage==='approved'&&!errors.length?'Visa interne':'Sans visa interne',
         'Données non vérifiées':unverified.join(' · ')||'Aucune signalée par le déclarant',
         'Cadastre':d.cadastre,'Portée du titre':d.title==='Titre mère'?'Ne justifie aucun titre individuel':d.title}}
@@ -98,7 +98,7 @@
       const gap=(Date.parse(d.started)-Date.parse(d.ended))/86400000
       if(gap>1||gap<0)errors.push('Rupture ou chevauchement de la chaîne de détention.')
       const sides=['Nord','Est','Sud','Ouest'].filter((side,i)=>fold(d['limit'+i])==='INDÉTERMINÉ')
-      return {errors,metrics:{'Voisins indéterminés':sides.join(', ')||'Aucun déclaré','Écart entre les dates':gap+' j','Passage':d.route||'Non déclaré'}}
+      return {errors,metrics:{'Voisins indéterminés':sides.join(', ')||'Aucun déclaré','Écart entre les dates':gap+' j','Passage':d.route||'Non déclaré','Bénéficiaire déclaré':d.holder||'Non déclaré'}}
     }),
     definition(8,'landMeasure','Superficie, emprises et estimation',plot,[
       num('ha','Hectares à l’acte'),num('ares','Ares'),num('ca','Centiares'),
@@ -111,7 +111,7 @@
       const diff=(d.measured-act)*100/act, available=d.measured-d.publicArea
       if(!Number.isSafeInteger(act)||!Number.isSafeInteger(Math.round(available*d.rate)))errors.push('Estimation trop élevée pour un calcul fiable.')
       if(Math.abs(diff)>d.threshold+1e-9)errors.push('Écart au-delà du seuil. Revue de la mesure requise.')
-      return {errors,metrics:{'Acte':area(act),'Fiche du lot':area(ctx.record.area),'Écart terrain / acte':fmt(diff)+' %',
+      return {errors,metrics:{'Mesure terrain':area(d.measured),'Acte':area(act),'Fiche du lot':area(ctx.record.area),'Écart terrain / acte':fmt(diff)+' %',
         'Surface estimée hors emprise':area(available),'Valeur du terrain hors emprise':money(available*d.rate),'Améliorations':money(d.works||0)}}
     }),
     definition(9,'urbanCheck','Approbation, SIGFU et ADU',plot,[
@@ -124,11 +124,12 @@
       const errors=[]
       if(!d.created||d.created>d.queryDate||d.queryDate>ctx.today)errors.push('Dates du lotissement et de consultation à revoir manuellement.')
       if(ctx.record.blockCode&&fold(d.block)!==fold(ctx.record.blockCode))errors.push('Îlot différent de la fiche du lot.')
-      if(!names(d.blocks).includes(fold(d.block)))errors.push('Îlot absent du périmètre approuvé.')
+      if(!names(d.blocks).includes(fold(d.block)))errors.push('Îlot absent du périmètre approuvé. L’enregistrement du brouillon bloque la diffusion du lot.')
       if(d.result!=='Correspondance')errors.push('La recherche SIGFU ne confirme pas la concordance.')
       if(fold(d.beneficiary)!==fold(d.applicant))errors.push('Le bénéficiaire ADU diffère du déclarant.')
       if(fold(d.lot)!==fold(ctx.record.number))errors.push('Numéro de lot divergent sur l’ADU.')
       return {errors,metrics:{
+        'Périmètre approuvé':d.perimeter,'Requête SIGFU':d.query,'Consultation du':d.queryDate,
         'Copies référencées':'Approbation '+d.approval+' · ADU '+d.adu,
         'Constats':'Îlot '+d.block+' · lot ADU '+d.lot+' · SIGFU du '+d.queryDate+' · '+d.result,
         'Réserves':errors.join(' ')||'Aucune anomalie détectée sur les champs contrôlés',
@@ -148,7 +149,7 @@
       if(d.charge!=='Aucune'&&(d.charge!=='Mainlevée vérifiée'||!d.proof))errors.push('Charge à lever avec preuve examinée.')
       if(d.publication==='Accomplie'&&(!d.newHolder||!d.confirmed||d.confirmed<d.issued||d.confirmed>ctx.today||!d.evidence))
         errors.push('Confirmation de mutation incomplète ou date incohérente.')
-      return {errors,metrics:{'ACD':d.acd,'Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
+      return {errors,metrics:{'ACD':d.acd,'Titulaire déclaré':d.holder||'À vérifier','Date de délivrance':d.issued||'À vérifier','Charge':d.charge,'Publicité':d.publication,'Écart à la fiche':area(d.area-ctx.record.area)}}
     }),
     // EX183, EX189–193, EX200. Les déclarations ne valent pas décision foncière.
     definition(10,'ruralClaim','Droits revendiqués sur une parcelle',project,[
@@ -231,7 +232,7 @@
       if(!d.opinion)errors.push('Cession suspendue en attente d’un avis compétent.')
       return {errors,metrics:{'Territoire':d.village+' · '+d.boundary,
         ['Demandeurs au '+d.membersDate]:(d.group?d.group+' · ':'')+d.members,
-        'Titulaires déclarés':d.holders,'Certificat rural':d.kind,'Membres absents du certificat':missing.join(', ')||'Aucun','Exploitant':d.operator,'Immatriculation distincte':d.registration+(d.registration==='Achevée'&&d.registrationRef?' · '+d.registrationRef:''),
+        'Titulaires déclarés':d.holders,'Certificat rural':d.kind,'Référence du certificat':d.certificate,'Membres absents du certificat':missing.join(', ')||'Aucun','Exploitant':d.operator,'Immatriculation distincte':d.registration+(d.registration==='Achevée'&&d.registrationRef?' · '+d.registrationRef:''),
         'Opposition':d.objection==='Accord partiel'?'Accord partiel · solde en litige':d.objection,
         'Cession':errors.length?'Suspendue':'Avis référencé · sans autorisation automatique'}}
     }),
@@ -288,7 +289,7 @@
       const errors=[]
       if(fold(d.contributor)===fold(d.builder))errors.push('Distinguez les deux parties à la convention.')
       if([d.inKind,d.advance,d.surveyor,d.other].some(n=>n<0))errors.push('Montants négatifs interdits.')
-      return {errors,metrics:{'Apport en nature':money(d.inKind),'Avance':money(d.advance),'Géomètre':money(d.surveyor),
+      return {errors,metrics:{'Apporteur':d.contributor+' · '+d.obligations,'Aménageur':d.builder+' · '+d.tasks,'Apport en nature':money(d.inKind),'Avance':money(d.advance),'Géomètre':money(d.surveyor),
         'Budget des études':money(d.surveyor+d.other),'Études non couvertes par l’avance':money(Math.max(0,d.surveyor+d.other-d.advance))}}
     }),
     definition(12,'landBalance','Bilan des superficies du lotissement',project,[
@@ -315,9 +316,14 @@
       date('start','Début de validité interne'),date('end','Fin de validité interne',true)
     ],(d,ctx)=>{
       const errors=[]
-      if(d.dispute==='Oui')errors.push('Tranche litigieuse. Visa suspendu sur cette tranche.')
+      if(d.dispute==='Oui')errors.push('Tranche litigieuse. L’enregistrement du brouillon suspend la vente sur cette tranche.')
       if(d.result!=='Favorable'||d.reserves)errors.push('Avis défavorable ou réserves non levées.')
       if(d.previous&&(!d.impacted||fold(d.previous)===fold(d.version)))errors.push('Indiquez une nouvelle version et les lots impactés.')
+      const filings=(ctx.state.caseFiles||[]).filter(c=>c.caseType==='landFiling'&&c.linkedId===ctx.record.id&&
+        (c.stage==='approved'||c.approvedBy)&&fold(c.details.phase)===fold(d.phase))
+      if(filings.some(c=>fold(c.details.version)===fold(d.version))&&
+        !filings.some(({details:x})=>x.result==='Accepté'&&fold(x.version)===fold(d.version)&&fold(x.decision)===fold(d.approval)&&x.decisionDate<=d.start))
+        errors.push('Aucune décision favorable concordante pour cette version déposée.')
       if(fold(d.version)!==fold(d.approvedVersion))errors.push('L’approbation ne vise pas cette version.')
       if(d.end&&d.end<d.start)errors.push('Fin antérieure au début de validité.')
       if(related(ctx,'landPlan').some(c=>c.stage==='approved'&&c.linkedId===ctx.record.id&&fold(c.details.phase)===fold(d.phase)
@@ -390,7 +396,7 @@
         if(!row||source.some(l=>l.id===row.id))errors.push('Lot absent du lotissement ou répété · '+number)
         else source.push(row)
       }
-      if(d.promise==='Oui'||source.some(l=>l.status!=='Disponible'||l.freeze))errors.push('Opération interdite sur un lot engagé.')
+      if(d.promise==='Oui'||source.some(l=>l.status!=='Disponible'||l.freeze||globalThis.logisOptionLock?.(l,ctx.state.caseFiles,ctx.today).length))errors.push('Opération interdite sur un lot engagé.')
       const values=names(d.output).map(s=>/^\d+(?:[.,]\d{1,2})?$/.test(s)?Number(s.replace(',','.')):NaN)
       if(values.some(n=>!(n>0)))return {errors:[...errors,'Surface de sortie invalide.'],metrics:{}}
       if(d.action==='Division'?(numbers.length||values.length<2):(!numbers.length||values.length!==1))errors.push('Nombre de lots incompatible avec cette opération.')
@@ -554,11 +560,15 @@
         stock.some(l=>l.id===c.linkedId&&l.id!==lot.id)))errors.push('Ancienne référence déjà associée dans cet îlot.')
       if(lot.freeze||lot.status!=='Disponible'||d.commitment==='Oui')errors.push('Lot engagé ou gelé. Remaniement suspendu.')
       if(d.change==='Projet de division'){
+        if(!lot.usageType||lot.usageType==='Compensation')errors.push('Vérifiez l’affectation du parent. Une compensation ne peut être divisée ici.')
+        const files=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id)
+        if(globalThis.logisOptionLock?.(lot,files,ctx.today).length||files.some(c=>c.caseType==='deedClosing'&&c.linkedId===lot.id&&['review','approved'].includes(c.stage)))
+          errors.push('Une option, une promesse ou un blocage actif interdit la division.')
         let sum=0
         for(const entry of (d.children||'').split(';')){
           const match=entry.trim().match(/^([^:]+):\s*(\d+(?:[.,]\d{1,2})?)$/)
           const code=fold(match?.[1]),size=match&&Number(match[2].replace(',','.'))
-          if(!code||!(size>0)||children.has(code)||stock.some(l=>fold(l.number)===code)){
+          if(!code||!(size>0)||!Number.isSafeInteger(Math.round(size*100))||children.has(code)||stock.some(l=>fold(l.number)===code)){
             errors.push('Numéro indisponible ou surface incorrecte · '+entry)
             continue
           }

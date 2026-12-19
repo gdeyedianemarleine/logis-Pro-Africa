@@ -15,6 +15,48 @@
   function suspended(ctx,person,date) {
     return latest(history(ctx,'brokerStatus').filter(r=>key(r.member)===key(person) && r.date<=date))?.status==='Suspendu'
   }
+  // Le visa fige la liste des révisions. Chaque changement ultérieur impose une nouvelle revue.
+  function tasksFor(d,ctx){
+    const tokens=parts(d.taskIds)
+    const ids=tokens.map(Number)
+    const rows=ctx.state.caseFiles||[]
+    const byId=new Map(rows.map(row=>[row.id,row]))
+    const tasks=ids.map(id=>byId.get(id))
+    const errors=[]
+    if(!tokens.length||tokens.some(v=>!(/^[1-9]\d*$/.test(v)))||new Set(ids).size!==ids.length)
+      errors.push('Indiquez des numéros de dossier distincts.')
+    if(tasks.some(r=>!r||r.id===ctx.id||r.caseType==='portfolioTransfer'||!['review','draft'].includes(r.stage)||
+      key(r.assignee)!==key(d.from)||key(r.reviewSector||r.details.sector)!==key(d.sector)))
+      errors.push('Chaque dossier doit être ouvert, dans ce secteur et affecté au titulaire sortant.')
+    if(tokens.some(v=>parts(d.closed).includes(v)))errors.push('Un dossier clôturé ne peut pas être réaffecté.')
+    const revisions=tasks.filter(Boolean).map(r=>r.id+' v'+r.revision).join(', ')
+    return {tasks,revisions,errors}
+  }
+  const portfolioHistory=(ctx,portfolio)=>others(ctx,'portfolioTransfer').filter(r=>key(r.details.portfolio)===key(portfolio)&&
+    (r.stage==='approved'||(r.stage==='archived'&&r.approvedBy&&(!r.details.taskIds||r.execution))))
+  globalThis.applyPortfolioTransfer=(file,ctx)=>{
+    const {check,actor,today}=ctx
+    const d=file.details
+    check(file.stage==='approved'&&file.caseType==='portfolioTransfer'&&file.approvedBy&&file.approvedBy!==file.preparedBy&&
+      file.approvedBy!==file.author&&!file.execution&&d.taskIds,'Transfert de dossiers à faire viser.',409)
+    check(['manager','superadmin'].includes(ctx.role),'Responsable habilité requis.',403)
+    check(d.date<=today,'La date du transfert n’est pas atteinte.',409)
+    const context={state:{caseFiles:ctx.list('caseFiles')},id:file.id}
+    const {tasks,revisions,errors}=tasksFor(d,context)
+    check(!errors.length&&revisions===file.metrics?.['Révisions des dossiers'],'Un dossier a été réaffecté, clôturé ou modifié depuis le visa.',409)
+    const team=approved(context,'sectorTeam').some(({details:r})=>key(r.member)===key(d.to)&&key(r.team)===key(d.team)&&
+      key(r.sector)===key(d.sector)&&r.date<=today&&(!r.end||r.end>=today))
+    check(team&&!suspended(context,d.to,today),'Le nouveau titulaire est indisponible pour ce secteur.',409)
+    check(!portfolioHistory(context,d.portfolio).some(x=>x.details.date>=d.date),
+      'Un autre transfert a été visé depuis cette décision.',409)
+    const stamp=new Date().toISOString()
+    for(const task of tasks){
+      const revision=task.revision+1
+      const event={stage:task.stage,actor,stamp,revision,transferId:file.id,from:task.assignee,to:d.to}
+      ctx.update('caseFiles',{...task,assignee:d.to,revision,history:[...(task.history||[]),event]})
+    }
+    return {taskIds:tasks.map(r=>r.id),previousAssignee:d.from,assignee:d.to,originAgent:d.original,earned:d.earned}
+  }
   const yesNo = ['Non','Oui']
   const sealed=f=>f.stage==='approved'||(f.stage==='archived'&&f.approvedBy)
   function loanRegister(files,today){
@@ -32,7 +74,7 @@
   function rentWindow(state,start,end,asOf) {
     const paid = new Map()
     for (const p of state.payments || []) {
-      if (p.date > asOf) continue
+      if (p.date > asOf || p.rejectedAt<=asOf) continue
       const k = p.leaseId+'/'+p.month
       paid.set(k,(paid.get(k)||0)+p.amount)
     }
@@ -80,13 +122,18 @@
       fields:[['portfolio','Référence du portefeuille','text'],['date','Date de transfert','date'],
         ['sector','Secteur','text'],['team','Équipe destinataire','text'],['from','Matricule sortant','text'],['to','Matricule entrant','text'],
         ['original','Matricule du commercial d’origine','text'],['earned','Commissions déjà acquises (FCFA)','number'],
-        ['open','Tâches ouvertes, références séparées par virgules','text',true],['closed','Tâches closes, références séparées par virgules','text',true]],
+        ['taskIds','N° des dossiers ouverts à réaffecter après visa, séparés par des virgules','text',true],
+        ['open','Autres tâches ouvertes, références informatives','text',true],['closed','Tâches closes, références séparées par virgules','text',true]],
       evaluate(d,ctx){
-        const last=latest(history(ctx,'portfolioTransfer').filter(r=>key(r.portfolio)===key(d.portfolio)))
+        const previous=portfolioHistory(ctx,d.portfolio)
+        const last=latest(previous.map(r=>r.details))
         const member=approved(ctx,'sectorTeam').some(({details:r})=>key(r.member)===key(d.to)&&key(r.team)===key(d.team)&&key(r.sector)===key(d.sector)&&r.date<=d.date&&(!r.end||r.end>=d.date))
         const open=parts(d.open),closed=parts(d.closed)
-        return result({'Ouvertes à transférer':open.length?d.to+' · '+open.join(', '):'Aucune',
+        const transfer=d.taskIds?tasksFor(d,ctx):null
+        return result({'Révisions des dossiers':transfer?.revisions||'Aucune réaffectation automatique','Ouvertes à transférer':open.length?d.to+' · '+open.join(', '):'Aucune',
           'Closes sans changement':closed.join(', ')||'Aucune','Commissions conservées':d.original+' · '+money(d.earned)},
+          ...(transfer?.errors||[]),
+          previous.some(r=>r.details.taskIds&&!r.execution)&&'Exécutez ou archivez le transfert en attente avant de poursuivre.',
           key(d.from)===key(d.to) && 'Choisissez un autre titulaire.',
           !member && 'Le destinataire doit être affecté au secteur dans cette équipe.',
           suspended(ctx,d.to,d.date) && 'Le destinataire est suspendu.',
@@ -121,7 +168,7 @@
         d.checked>ctx.today && 'La date du contrôle ne peut pas être future.',
         !/^[A-Z0-9][A-Z0-9-]{0,15}$/.test(key(d.prefix)) && 'Préfixe attendu sur 1 à 16 caractères, lettres, chiffres et tirets.',
         distinct.some(f=>key(f.prefix)===key(d.prefix)) && 'Cette série est déjà attribuée à un autre établissement.',
-        distinct.some(f=>key(f.license)===key(d.license) && [f.unit,d.unit].includes('Filiale')) && 'La filiale doit présenter son propre agrément.',
+        records.some(f=>key(f.license)===key(d.license) && [f.unit,d.unit].includes('Filiale')) && 'La filiale doit présenter son propre agrément.',
         d.unit==='Filiale' && key(d.license)===key(ctx.record?.license) && 'L’agrément du siège ne peut pas être attribué à la filiale.',
         ctx.stage==='approved' && !inactive && expired && 'Renouvelez l’agrément avant validation.')
       }
@@ -176,12 +223,12 @@
         ['from','Rechercher à partir du','date'],['weekdays','Jours (1 = lundi, 7 = dimanche), séparés par des virgules','text'],
         ['closure','Fermeture exceptionnelle','date',true]
       ],
-      evaluate(d) {
+      evaluate(d,ctx) {
         const staff=parts(d.roster), excluded=new Set(parts(d.absent)), weekdays=parts(d.weekdays)
         const last=staff.indexOf(key(d.last))
-        const agent=[...staff.slice(last+1),...staff.slice(0,last+1)].find(a=>!excluded.has(a))
         const next=Array.from({length:14},(_,i)=>shift(d.from,i)).find(date=>
           date!==d.closure && weekdays.includes(String(new Date(date).getUTCDay() || 7)))
+        const agent=[...staff.slice(last+1),...staff.slice(0,last+1)].find(a=>!excluded.has(a)&&!suspended(ctx,a,next))
         return result({'Secteur':d.sector+' · '+d.team,'Prochain créneau':next||'Aucun','Agent proposé':agent||'Aucun'},
           staff.length!==new Set(staff).size && 'Un agent est présent deux fois dans la rotation.',
           d.last && last===-1 && 'Le dernier agent ne figure pas dans la rotation.',
@@ -413,9 +460,10 @@
         ['matchProof','Preuve de rapprochement',['Référence vérifiée','À examiner']]
       ],
       evaluate(d,ctx) {
-        const prior=approved(ctx,'legacyOwner').find(({details:f})=>key(f.registry)===key(d.registry) && key(f.legacy)===key(d.legacy))
+        const prior=others(ctx,'legacyOwner').find(({details:f,stage,approvedBy})=>
+          (stage==='approved'||stage==='archived'&&approvedBy)&&key(f.registry)===key(d.registry)&&key(f.legacy)===key(d.legacy))
         const ambiguous=d.matches!==1 || d.matchProof!=='Référence vérifiée' || ctx.record.role!=='Propriétaire'
-        return result({'Référence source':d.legacy,'Contact cible':String(ctx.record.id),'Statut':prior?'Déjà rapproché':ambiguous?'Quarantaine':'Correspondance unique'},
+        return result({'Référence source':d.legacy,'Contact cible':prior?String(prior.linkedId):ambiguous?'Non attribué':String(ctx.record.id),'Statut':prior?'Déjà rapproché':ambiguous?'Quarantaine':'Correspondance unique'},
           d.matches<0 && 'Nombre de correspondances invalide.',
           prior && 'Cet identifiant a déjà été repris dans ce registre.',
           ctx.stage==='approved' && ambiguous && 'Le rapprochement exige un propriétaire unique et vérifié.')
@@ -457,7 +505,7 @@
       fields:[['scope','Périmètre',['Tout le lotissement','Phase']],['phase','Code de la phase','text',true]],
       evaluate(d,ctx) {
         const {lots=[],mandates=[],caseFiles=[]}=ctx.state
-        const rows=lots.filter(l=>l.developmentId===ctx.record.id && (d.scope!=='Phase' || key(l.phaseCode)===key(d.phase)))
+        const rows=lots.filter(l=>l.status!=='Inactif'&&l.developmentId===ctx.record.id && (d.scope!=='Phase' || key(l.phaseCode)===key(d.phase)))
         let sold=0,reserved=0,frozen=0,other=0,available=0,value=0n
         // Chaque lot contribue à une seule catégorie, même si plusieurs verrous s’appliquent.
         for (const lot of rows) {

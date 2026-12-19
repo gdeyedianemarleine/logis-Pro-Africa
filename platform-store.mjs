@@ -1,3 +1,4 @@
+import './public/service-plan.js'
 import brand from './public/saas-branding.json' with { type: 'json' }
 import {randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
 import {signLicensePayload,EDITION_NAMES} from './licensing.mjs'
@@ -16,6 +17,7 @@ export const DEFAULT_SAAS_PLANS = {
 
 export function platformStore(db,{write,log,agency,production,day}){
  db.exec(`
+ CREATE TABLE IF NOT EXISTS agency_services(agencyId INTEGER PRIMARY KEY REFERENCES agencies(id),service TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS agency_keys(agencyId INTEGER PRIMARY KEY REFERENCES agencies(id),uuid TEXT UNIQUE NOT NULL,initialized INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS subscriptions(
   agencyId INTEGER PRIMARY KEY REFERENCES agencies(id),plan TEXT NOT NULL,amount INTEGER NOT NULL,
@@ -64,6 +66,16 @@ export function platformStore(db,{write,log,agency,production,day}){
   UNIQUE(agencyId, fingerprint)
  );
  `)
+ const service=id=>db.prepare('SELECT service FROM agency_services WHERE agencyId=?').get(id)?.service??null
+ const setService=(id,key)=>db.prepare('INSERT OR REPLACE INTO agency_services VALUES(?,?)').run(id,key)
+ const chooseService=(user,key)=>write(()=>{
+   requireValue(['manager','superadmin'].includes(user.role),'Responsable requis.',403)
+   requireValue(globalThis.servicePlans.find(key),'Choisissez le volet de votre agence.')
+   requireValue(!service(user.agencyId),'Service déjà choisi. Contactez la plateforme pour le modifier.',409)
+   setService(user.agencyId,key)
+   log(user.login,'Installation · '+globalThis.servicePlans.find(key).title,agency(user.agencyId).name)
+   return {service:key}
+ })
  const key=id=>db.prepare('SELECT * FROM agency_keys WHERE agencyId=?').get(id)
  const register=(id,legacy=false)=>db.prepare('INSERT INTO agency_keys VALUES(?,?,?)').run(id,randomUUID(),legacy?-1:0)
  write(()=>{
@@ -75,18 +87,27 @@ export function platformStore(db,{write,log,agency,production,day}){
    const row=db.prepare('SELECT document FROM subscription_proformas WHERE agencyId=? ORDER BY revision DESC LIMIT 1').get(id)
    return row ? JSON.parse(row.document) : null
  }
- const record=(actor,id,{plan,amount,status,renewal,revision,suspendedAt,signatory},client)=>{
+ const record=(actor,id,{plan,amount,status,renewal,revision,suspendedAt,signatory,service:requested},client)=>{
    requireValue(agency(id),'Agence introuvable.',404)
    requireValue(revision===(current(id)?.revision??0),'Abonnement modifié entre-temps. Actualisez la liste.',409)
    requireValue(typeof plan==='string'&&plan.trim()&&plan.length<=80,'Indiquez une formule de 80 caractères maximum.')
    requireValue(['Actif','Essai','Résilié'].includes(status),'Statut incorrect.')
    requireValue(Number.isSafeInteger(amount)&&amount>=0&&amount<=1e10,'Tarif invalide.')
    plan=plan.trim()
+   const selected=requested??service(id)
+   if(production&&plan==='Annuel'&&!selected)requireValue(current(id)?.plan==='Annuel','Sélectionnez le volet à installer.')
+   const scope=globalThis.servicePlans.find(selected)
+   requireValue(!selected||scope,'Volet de service inconnu.')
+   if(requested!==undefined){
+     requireValue(scope,'Sélectionnez un volet.')
+     setService(id,requested)
+   }
    const annual=plan==='Annuel'
    let proforma=null
    if(annual){
      const offer=DEFAULT_SAAS_PLANS.Annuel
-     requireValue(amount===offer.amount,'Le forfait annuel est fixé à 200 000 FCFA.')
+     if(scope)requireValue(amount>=scope.min&&amount<=scope.max,'Tarif attendu de '+globalThis.servicePlans.range(selected)+'.')
+     else requireValue(amount===offer.amount,'Le forfait annuel est fixé à 200 000 FCFA.')
      if(status==='Actif'){
        const signature=process.env.PROFORMA_SIGNATURE_DATA_URL||''
        requireValue(!signature||(signature.length<=100000 && /^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(signature)),'Signature PNG ou JPEG mal configurée.')
@@ -102,7 +123,7 @@ export function platformStore(db,{write,log,agency,production,day}){
        renewal=day(end)
        proforma={
          reference:`PF-${issuedAt.slice(0,4)}-${String(id).padStart(4,'0')}-${String(revision+1).padStart(4,'0')}`,
-         issuedAt, start, renewal, amount, demo:!production, currency:offer.currency, services:offer.features,
+         issuedAt, start, renewal, amount, demo:!production, currency:offer.currency, services:scope?[scope.title,...offer.features]:offer.features,
          client, issuer:{name:brand.name,address:brand.address,phone:brand.phone,email:brand.email,
            rccm:process.env.PROFORMA_RCCM||'',ncc:process.env.PROFORMA_NCC||'',signatory:signer.trim(),signature},
          clauses:[
@@ -116,7 +137,7 @@ export function platformStore(db,{write,log,agency,production,day}){
    }
    requireValue(typeof renewal==='string'&&/^\d{4}-\d\d-\d\d$/.test(renewal)&&Number.isFinite(Date.parse(renewal))&&day(renewal)===renewal,'Date incorrecte.')
    db.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?,?,?,?,?,?)').run(id,plan.trim(),amount,status,renewal,revision+1,suspendedAt||null)
-   const result=current(id)
+   const result={...current(id),...(scope?{service:selected}:{})}
    db.prepare('INSERT INTO subscription_history(agencyId,revision,actor,details) VALUES(?,?,?,?)').run(id,revision+1,actor,JSON.stringify(result))
    if(proforma){
      db.prepare('INSERT INTO subscription_proformas VALUES(?,?,?)').run(id,result.revision,JSON.stringify(proforma))
@@ -376,7 +397,7 @@ export function platformStore(db,{write,log,agency,production,day}){
    return {demo:!production,asOf:day(Date.now()),failures,sessions,
      workstations,
      pendingWorkstations:workstations.filter(w=>w.status==='pending').length,
-     agencies:rows.map(a=>({...a,active:!!a.active,subscription:subscriptions.get(a.id)||null})),
+     agencies:rows.map(a=>({...a,active:!!a.active,service:service(a.id),subscription:subscriptions.get(a.id)||null})),
      events:db.prepare('SELECT date,actor,action,target FROM events ORDER BY seq DESC LIMIT 6').all()}
  }
  function route(path,method,actor,data,clientFor){
@@ -456,7 +477,7 @@ export function platformStore(db,{write,log,agency,production,day}){
   }
  }
  return {
-   route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,
+   service,chooseService,route,key,mark,register,record,current,syncOverdue,unsuspendAgency,recordWebhookPayment,
    listActivations,createActivation,revokeActivation,
    registerWorkstation,getWorkstationStatus,listWorkstations,generateWorkstationCode,activateWorkstation,revokeWorkstation,
    getSubscriptionReceipt

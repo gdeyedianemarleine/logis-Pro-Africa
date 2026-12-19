@@ -20,6 +20,7 @@
   window.openClientSharing=async contact=>{
     const items=new Map()
     for(const p of state.payments){
+      if(p.rejectedAt)continue
       for(const [access,key] of [['Bailleur','owner'],['Locataire','tenant']]){
         if(p.snapshot?.[key]?.id===contact.id)items.set(access+':'+p.leaseId,access+' · reçus du bail #'+p.leaseId)
       }
@@ -44,7 +45,9 @@
       <h3>Liens actifs</h3><div data-links></div></form>`,650)
     const form=box.querySelector('form'),out=form.querySelector('[role=status]'),list=form.querySelector('[data-links]')
     const locale=form.elements.locale
-    const preference='logis-reminder:'+JSON.stringify([sessionUser.agencyId,sessionUser.id,contact.id])
+    let base=window.LOGIS_API_BASE||''
+    try{base ||= localStorage.getItem('logis_api_base')||''}catch{}
+    const preference='logis-reminder:'+JSON.stringify([base.replace(/\/+$/,''),sessionUser.agencyId,sessionUser.id,contact.id])
     const messages={file:{fr:'Bonjour, nous vous invitons à contacter votre agence pour faire le point sur votre dossier. Merci.',en:'Hello, please contact your agency to review your file. Thank you.'},
       visit:{fr:'Bonjour, merci de contacter votre agence pour confirmer votre rendez-vous.',en:'Hello, please contact your agency to confirm your appointment.'},
       report:{fr:'Bonjour, votre relevé est disponible. Contactez votre agence pour le consulter en toute confidentialité.',en:'Hello, your statement is ready. Please contact your agency for secure access.'}}
@@ -55,15 +58,23 @@
       try{await navigator.clipboard.writeText(area.value);status.textContent='Message copié.'}
       catch{area.select();status.textContent='Sélection prête à copier.'}
     }
-    locale.value=localStorage.getItem(preference)||'fr'
+    let stored=true
+    try{
+      const choice=localStorage.getItem(preference)
+      locale.value=['fr','en','dyu'].includes(choice)?choice:'fr'
+    }catch{locale.value='fr';stored=false}
     const preview=()=>{
       const current=messages[topic.value]
       form.querySelector('[data-copied]').textContent=''
       form.querySelector('textarea').value=current[locale.value]||current.fr
-      form.querySelector('[data-fallback]').textContent=current[locale.value]?'Préférence enregistrée sur ce poste.':'Modèle indisponible. Le texte français est utilisé.'
+      form.querySelector('[data-fallback]').textContent=!current[locale.value]?'Modèle indisponible. Le texte français est utilisé.':
+        stored?'Préférence enregistrée sur ce poste.':'Stockage local indisponible. Choix valable pour cet aperçu.'
     }
     topic.onchange=preview
-    locale.onchange=()=>{localStorage.setItem(preference,locale.value);preview()}
+    locale.onchange=()=>{
+      try{localStorage.setItem(preference,locale.value);stored=true}catch{stored=false}
+      preview()
+    }
     preview()
     const refresh=async()=>{
       try{
