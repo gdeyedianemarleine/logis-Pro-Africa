@@ -68,6 +68,10 @@ jobs:
           }
           .\scripts\build_installer.ps1
 
+      - name: Installer, lancer deux fois et désinstaller sur Windows
+        timeout-minutes: 10
+        run: .\scripts\test_setup_windows.ps1 -SetupPath '.\dist\windows\LogisProAfrica_Setup.exe'
+
       - name: Generate SHA-256 checksums
         run: node scripts/generate_checksums.mjs dist/windows
 

@@ -52,7 +52,11 @@ export async function dispatch(req,res,storage={get,put,head}){
  if(!url.pathname.startsWith('/api/')||url.pathname==='/api/events')return fail(404,'Route inconnue.')
  if(req.method==='GET'&&url.pathname==='/api/health')return res.end(JSON.stringify({ok:true,status:'healthy',mode:'production'}))
  // Le cron authentifié matérialise aussi les appels de loyer du jour.
- const persist=req.method!=='GET'||url.pathname==='/api/cron/backup'
+ // Une lecture individuelle de pièce ou de tâche déléguée écrit une trace
+ // d’audit. Persister avant de répondre, avec le même contrôle ETag que les
+ // mutations. Les listes et les refus ne modifient pas l’archive.
+ const auditedRead=req.method==='GET'&&/^\/api\/(?:delegated-task\/[^/]+\/[^/]+|scanner\/scans\/[^/]+)\/*$/.test(url.pathname)
+ const persist=req.method!=='GET'||url.pathname==='/api/cron/backup'||auditedRead
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  let dir,app
  try{

@@ -76,6 +76,21 @@ jobs:
           fi
           node scripts/generate_checksums.mjs dist/android --strict
 
+      - name: Tester le démarrage et les dossiers sur Android 10
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/recette-foncier-560'
+        timeout-minutes: 20
+        env:
+          ANDROID_TEST_API: '29'
+        run: bash scripts/check_android_clients.sh
+
+      - name: Conserver le rapport de l’émulateur de test
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/feature/recette-foncier-560'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-10-tests
+          path: dist/reports/api-29/
+          retention-days: 14
+
       - name: Contrôler les deux faces et les visas dans Android 15
         if: github.event_name == 'pull_request'
         timeout-minutes: 12
