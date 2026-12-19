@@ -410,17 +410,19 @@ function mutate(kind,id,data,key,actor) {
     }
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
-    const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
-    row = fields(kind,nextId,{...old,...data})
     const token = key || null
-    const payload = JSON.stringify({...row,id:undefined})
     if (!old && kind !== 'payments' && token) {
+      const candidate = fields(kind, 0, {...old,...data})
+      const payload = JSON.stringify({...candidate,id:undefined})
       const existing = db.prepare('SELECT payload,recordId FROM idempotency_keys WHERE kind=? AND token=?').get(kind,token)
       if (existing) {
         check(existing.payload===payload,'Clé déjà utilisée pour un autre enregistrement.',409)
         return {row:get(kind,existing.recordId),replay:true}
       }
     }
+    const nextId = old?.id ?? db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
+    row = fields(kind,nextId,{...old,...data})
+    const payload = JSON.stringify({...row,id:undefined})
     validate(kind,row,old)
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})

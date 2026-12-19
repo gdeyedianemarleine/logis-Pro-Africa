@@ -105,7 +105,7 @@ export function applySaasBranding(updates, { brandingPath = BRANDING_PATH, manif
 
   if (updates.logo && String(updates.logo).trim() !== '') {
     const rawLogo = String(updates.logo).trim()
-    if (rawLogo.startsWith('/')) {
+    if (rawLogo.startsWith('/') && !existsSync(rawLogo)) {
       next.logo = rawLogo
     } else {
       const srcPath = resolve(process.cwd(), rawLogo)

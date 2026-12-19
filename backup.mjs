@@ -372,10 +372,10 @@ async function uploadToBlob(agencyId, backupData) {
   const key = formatBackupKey(new Date(), backupData.format === ENCRYPTED_BACKUP_FORMAT ? 'encrypted' : 'full')
   const uploaded = await put(`${bucket}/${key}`, JSON.stringify(backupData), {
     access: 'private',
-    addRandomSuffix: false,
-    allowOverwrite: true,
+    addRandomSuffix: true,
     contentType: 'application/json'
   })
+  const uploadedKey = stripBucketPrefix(bucket, uploaded.pathname)
   const { list, del } = await import('@vercel/blob')
   const result = await list({ prefix: `${bucket}/` })
   const backups = [...(result?.blobs || [])].sort((a, b) =>
@@ -388,7 +388,7 @@ async function uploadToBlob(agencyId, backupData) {
       await del(backup.pathname)
     }
   }
-  return { bucket, key, pathname: uploaded.pathname, url: uploaded.url }
+  return { bucket, key: uploadedKey, pathname: uploaded.pathname, url: uploaded.url }
 }
 
 async function downloadFromBlob(agencyId, key) {

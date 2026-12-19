@@ -651,6 +651,14 @@ test('Les clés idempotentes protègent aussi les opérations hors ligne après 
     })
     assert.equal(replayAfterRestore.status, 200)
     assert.equal(replayAfterRestore.json.id, first.json.id)
+
+    const nextContact = await callApp(app, 'POST', '/api/contacts', {
+      cookie,
+      body: { name: 'Contact suivant', role: 'Prospect', phone: '+225 07 00 00 00 02' },
+      headers: { 'idempotency-key': `${key}-next` }
+    })
+    assert.equal(nextContact.status, 201)
+    assert.equal(nextContact.json.id, Number(first.json.id) + 1)
   } finally {
     app.close()
   }
