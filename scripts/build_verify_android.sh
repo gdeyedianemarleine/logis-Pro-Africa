@@ -2,13 +2,15 @@
 # Verify the same public signing identity as v3.0.0, which Android requires
 # for upgrading the direct APK without deleting app data.
 set -euo pipefail
-expected=146d325562d71ee1e27565395d41ef08bc01764a22b0b1ecc42c4c1c85b75a37
+scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+expected=$(<"$scripts/build_android_signer.sha256")
+[[ "$expected" =~ ^[0-9a-f]{64}$ ]] || exit 1
 case "${1:-}" in
   distribution)
     : "${2:?APK attendu}" "${3:?AAB attendu}"
     aapt="${ANDROID_HOME:?}/build-tools/35.0.0/aapt2"
     permissions=$("$aapt" dump permissions "$2")
-    grep -Fq 'package: com.logisproafrica.app' <<< "$permissions"
+    grep -Fxq 'package: com.logisproafrica.app' <<< "$permissions"
     if ! grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$permissions"; then
       echo 'Permission de mise à jour absente de l’APK direct.' >&2
       exit 1
@@ -27,9 +29,7 @@ case "${1:-}" in
     exit 0
     ;;
   key)
-    : "${ANDROID_KEYSTORE_PATH:?}" "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEYSTORE_PASS:?}"
-    actual=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" \
-      -storepass:env ANDROID_KEYSTORE_PASS | sha256sum | cut -d' ' -f1)
+    exec java "$scripts/build_verify_android_key.java" "$scripts/.."
     ;;
   apk)
     : "${2:?APK attendu}"

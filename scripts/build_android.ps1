@@ -162,6 +162,13 @@ if ($missing.Count -gt 0) {
     exit 2
 }
 
+if ($Mode -ne 'debug' -and ((Test-Path (Join-Path $AndroidDir 'keystore.properties')) -or
+    $env:ANDROID_KEYSTORE_PATH -or $env:ANDROID_KEY_ALIAS -or $env:ANDROID_KEYSTORE_PASS -or
+    $env:ANDROID_KEY_PASS -or $env:ANDROID_KEYSTORE_BASE64)) {
+    & $javaInfo.Path (Join-Path $PSScriptRoot 'build_verify_android_key.java') $RepoRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Signature Android invalide.' }
+}
+
 if ($CheckOnly) {
     Write-Ok "Tous les prerequis Android sont presents (mode -CheckOnly)."
     exit 0

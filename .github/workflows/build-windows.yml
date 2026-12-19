@@ -54,11 +54,12 @@ jobs:
 
       - name: Install Inno Setup
         run: |
-          choco install innosetup -y --no-progress
           $isccDir = 'C:\Program Files (x86)\Inno Setup 6'
-          if (Test-Path $isccDir) {
-            Add-Content -Path $env:GITHUB_PATH -Value $isccDir
+          if (-not (Test-Path (Join-Path $isccDir 'ISCC.exe'))) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation de Inno Setup impossible.' }
           }
+          Add-Content -Path $env:GITHUB_PATH -Value $isccDir
 
       - name: Build Windows installer
         run: |

@@ -159,7 +159,8 @@ const child = spawn(nodeBin, [path.join(appDir, 'desktop', 'launcher.mjs'), ...p
   stdio: 'inherit',
   env: { ...process.env }
 });
-child.on('exit', (code) => process.exit(code ?? 0));
+child.on('error', (err) => { console.error(err.message); process.exit(1); });
+child.on('exit', (code) => process.exit(code ?? 1));
 '@
             Set-Content -Path $SeaEntry -Value $EntryScript -Encoding UTF8
             @{
@@ -174,7 +175,8 @@ child.on('exit', (code) => process.exit(code ?? 0));
             Copy-Item -Path $NodeCmd.Source -Destination $SeaExe -Force
             # Remove the original Node signature before injecting the SEA resource.
             $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-            if ($signtool -and (Get-AuthenticodeSignature $SeaExe).SignerCertificate) {
+            if ((Get-AuthenticodeSignature -LiteralPath $SeaExe).SignerCertificate) {
+                if (-not $signtool) { throw 'SignTool du SDK Windows 10 ou 11 est requis pour préparer le lanceur Node SEA.' }
                 & $signtool.FullName remove /s $SeaExe
                 if ($LASTEXITCODE -ne 0) { throw 'Suppression de la signature Node impossible.' }
             }
@@ -187,7 +189,7 @@ child.on('exit', (code) => process.exit(code ?? 0));
             Remove-Item -Path $SeaWork -Recurse -Force -ErrorAction SilentlyContinue
         }
     } else {
-        Write-Host '[WARN] Option -TrySEA demandée mais postject est introuvable. Aucun faux .exe créé — LogisProAfrica.cmd reste le lanceur officiel.' -ForegroundColor Yellow
+        throw 'Le lanceur demandé exige postject. Installez les dépendances avec npm ci.'
     }
 }
 

@@ -165,6 +165,10 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
   exit 2
 fi
 
+if [[ "$MODE" != debug && ( -f "$ANDROID_DIR/keystore.properties" || -n "${ANDROID_KEYSTORE_PATH:-}${ANDROID_KEY_ALIAS:-}${ANDROID_KEYSTORE_PASS:-}${ANDROID_KEY_PASS:-}${ANDROID_KEYSTORE_BASE64:-}" ) ]]; then
+  "$JAVA_BIN" "$SCRIPT_DIR/build_verify_android_key.java" "$REPO_ROOT"
+fi
+
 if [[ "${CHECK_ONLY}" -eq 1 ]]; then
   log_ok "Tous les prerequis Android sont presents (mode --check-only)."
   exit 0

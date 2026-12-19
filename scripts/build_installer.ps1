@@ -55,10 +55,24 @@ Write-Host "[OK] ISCC.exe détecté : $IsccPath" -ForegroundColor Green
 if (-not (Test-Path $BundleDir)) {
     if ($BuildBundleIfMissing) {
         Write-Host '[INFO] Bundle portable absent — lancement de build_windows.ps1...'
-        & (Join-Path $PSScriptRoot 'build_windows.ps1')
+        & (Join-Path $PSScriptRoot 'build_windows.ps1') -TrySEA
     } else {
         throw "Le dossier bundle $BundleDir est introuvable. Exécutez d'abord scripts\build_windows.ps1 (ou passez -BuildBundleIfMissing)."
     }
+}
+
+# Le programme de mise à jour installé vérifie cette même empreinte.
+$PinFile = Join-Path $BundleDir 'windows-signer.txt'
+$ExpectedThumbprint = $null
+if (Test-Path -LiteralPath $PinFile) {
+    $ExpectedThumbprint = (Get-Content -LiteralPath $PinFile -Raw).Trim()
+    $Launcher = Get-AuthenticodeSignature -LiteralPath (Join-Path $BundleDir 'LogisProAfrica.exe')
+    if ($ExpectedThumbprint -notmatch '^[A-F0-9]{40}$' -or $Launcher.Status -ne 'Valid' -or
+        -not $Launcher.TimeStamperCertificate -or $Launcher.SignerCertificate.Thumbprint -ne $ExpectedThumbprint) {
+        throw 'Signature du lanceur Windows absente ou incohérente.'
+    }
+} elseif ($env:WINDOWS_PFX_BASE64 -or $env:WINDOWS_PFX_PASSWORD) {
+    throw "Le lanceur doit être signé avant la compilation de l’installateur. Relancez build_windows.ps1 -TrySEA."
 }
 
 # 3. Compile setup.iss
@@ -74,7 +88,7 @@ if (-not (Test-Path $OutExe)) {
     throw "Installateur attendu introuvable après compilation : $OutExe"
 }
 
-& (Join-Path $PSScriptRoot 'sign_windows.ps1') -Path $OutExe
+& (Join-Path $PSScriptRoot 'sign_windows.ps1') -Path $OutExe -ExpectedThumbprint $ExpectedThumbprint
 $Hash = (Get-FileHash -Path $OutExe -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path "$OutExe.sha256" -Value "$Hash  $(Split-Path -Leaf $OutExe)" -Encoding ASCII
 

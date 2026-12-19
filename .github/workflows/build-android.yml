@@ -70,6 +70,10 @@ jobs:
           test -s dist/android/logis-pro-africa-release.aab
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/android/logis-pro-africa-debug.apk
           bash scripts/build_verify_android.sh distribution dist/android/logis-pro-africa-release-unsigned.apk dist/android/logis-pro-africa-release.aab
+          if bash scripts/build_verify_android.sh apk dist/android/logis-pro-africa-debug.apk; then
+            echo "Une compilation de test ne doit jamais utiliser la signature publique." >&2
+            exit 1
+          fi
           node scripts/generate_checksums.mjs dist/android --strict
 
       - name: Upload Android APK/AAB artifacts

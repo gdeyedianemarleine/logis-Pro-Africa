@@ -21,3 +21,20 @@ foreach ($file in @('LogisProAfrica_Setup.exe', 'LogisProAfrica_Portable.zip')) 
         throw "Empreinte SHA-256 invalide pour $file."
     }
 }
+
+# L’archive publiée doit elle aussi contenir le lanceur signé et la bonne identité.
+$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $dist 'LogisProAfrica_Portable.zip'))
+try {
+    foreach ($name in @('LogisProAfrica.exe','windows-signer.txt','package.json','runtime/node.exe','desktop/launcher.mjs')) {
+        $matchesInZip = @($archive.Entries | Where-Object { $_.FullName.Replace('\','/') -eq "LogisProAfrica/$name" })
+        if ($matchesInZip.Count -ne 1) { throw "Fichier absent ou dupliqué dans le ZIP Windows : $name" }
+        $stream = $matchesInZip[0].Open()
+        try { $archivedHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+        finally { $stream.Dispose() }
+        if ($archivedHash -ne (Get-FileHash -LiteralPath (Join-Path $bundle $name) -Algorithm SHA256).Hash) {
+            throw "Le ZIP Windows ne correspond pas au bundle vérifié : $name"
+        }
+    }
+} finally {
+    $archive.Dispose()
+}

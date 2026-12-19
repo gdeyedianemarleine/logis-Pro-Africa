@@ -2,7 +2,7 @@
 # For ephemeral macOS runners only. Never change a developer's keychain list.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-: "${IOS_P12_BASE64:?}" "${IOS_P12_PASSWORD:?}" "${IOS_PROFILE_BASE64:?}" "${LOGIS_API_BASE:?}"
+: "${IOS_P12_BASE64:?}" "${IOS_P12_PASSWORD:?}" "${IOS_PROFILE_BASE64:?}" "${LOGIS_API_BASE:?}" "${VERSION:?}" "${BUILD_NUMBER:?}"
 umask 077
 repo=$(pwd)
 project="$repo/mobile/ios/App/App.xcodeproj/project.pbxproj"
@@ -32,16 +32,18 @@ test ! -e "$profiles/$uuid.mobileprovision"
 installed_profile="$profiles/$uuid.mobileprovision"
 cp "$work/profile.mobileprovision" "$installed_profile"
 security create-keychain -p "$password" "$keychain"
+security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
 security import "$work/sign.p12" -k "$keychain" -P "$IOS_P12_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain"
 unset IOS_P12_BASE64 IOS_P12_PASSWORD IOS_PROFILE_BASE64
-security find-identity -v -p codesigning "$keychain" | grep -F 'Apple Distribution:' >/dev/null
+security find-identity -v -p codesigning "$keychain" > "$work/identities.txt"
+python3 scripts/build_verify_ios.py "$work/profile.plist" --identities "$work/identities.txt"
 cp "$project" "$work/project"
 cd mobile/ios/App
 # Apply signing only to App, never to the Pods targets.
-sed -i '' "s/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = $team; CODE_SIGN_IDENTITY = \"Apple Distribution\"; PROVISIONING_PROFILE_SPECIFIER = $uuid;/" App.xcodeproj/project.pbxproj
+sed -i '' "s/ProvisioningStyle = Automatic;/ProvisioningStyle = Manual;/; s/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = $team; CODE_SIGN_IDENTITY = \"Apple Distribution\"; PROVISIONING_PROFILE_SPECIFIER = \"$uuid\";/" App.xcodeproj/project.pbxproj
 xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$work/App.xcarchive" \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
