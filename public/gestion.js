@@ -19,6 +19,8 @@
       title:'Contact', columns:['name','role','phone','email'], filter:'role',
       fields:[field('name','Nom complet ou raison sociale'),choice('role','Profil',tenant,owner,'Prospect'),
         field('phone','Téléphone','tel'),optional(field('email','E-mail','email')),optional(address),
+        optional(field('postalAddress','Adresse postale')),optional(field('landmark','Repère d’accès')),
+        optional(field('birthName','Nom de naissance')),optional(field('usageName','Nom d’usage')),
         optional(field('lastName','Nom de famille')),optional(field('firstName','Prénom(s)')),
         optional(field('birthDate','Date de naissance','date')),optional(field('birthPlace','Lieu de naissance')),
         optional(field('nationality','Nationalité')),optional(field('idType','Type de pièce')),
@@ -50,20 +52,35 @@
     },
     mandates:{
       title:'Mandat de gestion',columns:['landlord','propertyId','end','commission','term'],filter:'term',
-      fields:[ownerField,optional(property),number('commission','Commission globale (%)',0,100,0.01),...dates,notes]
+      fields:[ownerField,optional(property),number('commission','Commission globale (%)',0,100,0.01),...dates,optional(choice('landRight','Pouvoir foncier','Gestion seule','Réservation et vente')),notes]
     },
     developments:{
       title:'Lotissement',columns:['name','ownerId','area','lots','available'],filter:'city',
-      fields:[field('name','Nom du lotissement'),geoField(),area,ownerField,reference]
+      fields:[field('name','Nom du lotissement'),geoField(),area,ownerField,reference,
+        optional(field('village','Village ou quartier')),optional(field('formerName','Ancien toponyme')),
+        optional(choice('regime','Régime présumé','À qualifier','Urbain','Rural')),optional(field('sourceRef','Référence de la pièce source')),
+        optional(number('roadArea','Voirie hors lots (m²)',0,undefined,0.01)),
+        optional(number('facilityArea','Équipements hors lots (m²)',0,undefined,0.01)),
+        optional(field('planVersion','Version du plan')),optional(field('visa','Visa interne de cette version (direction)'))]
     },
     lots:{
-      title:'Lot',columns:['number','developmentId','area','price','status','clientId'],filter:'status',
-      fields:[relation('developmentId','Lotissement','developments'),field('number','N° de lot'),
+      title:'Lot',columns:['blockCode','number','developmentId','area','price','status','clientId'],filter:'status',
+      fields:[relation('developmentId','Lotissement','developments'),optional(field('phaseCode','Tranche')),optional(field('blockCode','Îlot')),field('number','N° de lot'),
+        optional(field('idufci','IDUFCI communiqué')),optional(field('cadastralRef','Référence cadastrale')),
+        optional(choice('usageType','Affectation','Commercialisable','Espace vert','Équipement collectif','Compensation','Hors marché')),
+        optional(choice('freeze','Gel indépendant du statut','Technique','Opposition','Litige')),
         area,number('price','Prix de vente (FCFA)'),choice('status','Statut','Disponible','Réservé','Vendu'),
         optional(relation('clientId','Client','contacts')),reference]
     }
   }
-  const computed = {term:'Statut',occupancy:'Occupation',landlord:owner,lots:'Lots',available:'Disponibles'}
+  const issues = l => {
+    const project=find('developments',l.developmentId)
+    const list=logisLand.reasons(project,l,state.mandates,today())
+    if(l.status==='Réservé' && l.reservedPlanRevision!==(project?.planRevision??0))list.push('Plan modifié, réservation à réexaminer')
+    return list
+  }
+  const marketable = l => l.status==='Disponible' && !issues(l).length
+  const computed = {term:'Statut',occupancy:'Occupation',landlord:owner,lots:'Lots',available:'Vendables'}
   const find = (r,id) => state[r].find(x=>x.id===id)
   const title = (r,row) => row.name || (r==='lots' ? 'Lot '+row.number : schemas[r].title+' n° '+row.id)
   const active = x => x.start<=today() && today()<=x.end
@@ -85,7 +102,7 @@
         }
         return find('properties',x.propertyId)?.name || '—'
       case 'unitCount':return (x.unitCount||1)+' unité'+(Number(x.unitCount||1)>1?'s':'')
-      case 'lots':case 'available':return state.lots.filter(l=>l.developmentId===x.id && (k==='lots'||l.status==='Disponible')).length
+      case 'lots':case 'available':return state.lots.filter(l=>l.developmentId===x.id && (k==='lots'||marketable(l))).length
       case 'deposit':case 'advance':case 'rent':case 'price':return money(raw)
       case 'commission':return raw+' %'
     }
@@ -96,6 +113,7 @@
   function display(r,x,k,detail=false) {
     const v=value(r,x,k), f=getField(r,k)
     const sub=!detail && k==='name' ? x.city : null
+    if(r==='lots' && k==='status' && v==='Disponible' && !marketable(x))return '<span class="wait">Libre sous contrôle</span>'
     if(['term','status','occupancy','role'].includes(k)) {
       const cls=['En cours','Loué','Disponible',tenant].includes(v)?'good':['Réservé','À venir',owner].includes(v)?'wait':''
       return `<span class="g-status ${cls}">${esc(v)}</span>`
@@ -109,20 +127,21 @@
   const normalize = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
   const surface = n => n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' m²'
   function remainingArea(project,exceptId) {
-    const used=state.lots.reduce((sum,l)=>l.developmentId===project.id && l.id!==exceptId?sum+l.area:sum,0)
-    return Math.max(0,Math.round((project.area-used)*100)/100)
+    return Math.max(0,logisLand.balance(project,state.lots.filter(l=>l.developmentId===project.id && l.id!==exceptId)).residual)
   }
   function landSummary(project) {
     const lots=state.lots.filter(l=>l.developmentId===project.id)
     const sold=lots.filter(l=>l.status==='Vendu')
     const reserved=lots.filter(l=>l.status==='Réservé')
-    const available=lots.filter(l=>l.status==='Disponible')
+    const available=lots.filter(marketable)
     const total=rows=>money(rows.reduce((sum,l)=>sum+l.price,0))
     const soldArea=sold.reduce((sum,l)=>sum+l.area,0)
     const soldValue=sold.reduce((sum,l)=>sum+l.price,0)
     return `<div class="g-hint">
-      Surface non découpée · ${surface(remainingArea(project))}<br>
-      Disponibles · ${available.length} (${total(available)})<br>
+      <strong>${project.visa && project.reviewedBy?'Visa interne · '+esc(project.visa)+' · '+esc(project.reviewedBy)+' · '+fmtDate(project.reviewedOn):'Plan en instruction'}</strong><br>
+      Rendement parcellaire · ${logisLand.balance(project,lots).yieldPercent.toLocaleString('fr-FR',{maximumFractionDigits:2})} %<br>
+      Surface résiduelle hors voies et équipements · ${surface(remainingArea(project))}<br>
+      Vendables · ${available.length} (${total(available)})<br>
       Réservés · ${reserved.length} (${total(reserved)})<br>
       Ventes · ${sold.length} (${total(sold)} de prix de vente)
       ${soldArea?`<br>Surface vendue · ${surface(soldArea)} (${Math.round(100*soldArea/project.area)} % du lotissement) · Prix moyen au m² vendu · ${money(Math.round(soldValue/soldArea))}`:''}
@@ -142,6 +161,8 @@
         ${r==='lots'?`<select aria-label="Lotissement" data-project><option value="">Tous les lotissements</option>
           ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
         </select>`:''}
+        ${r==='contacts'?action('match','Comparer des fiches','search'):''}
+        ${r==='lots'?'<select data-stock aria-label="Disponibilité commerciale"><option value="">Tout le stock</option><option value="yes">Vendables</option><option value="no">Libres sous contrôle</option></select><select data-block aria-label="Îlot"><option value="">Tous les îlots</option>'+[...new Set(state.lots.map(l=>l.blockCode).filter(Boolean))].sort().map(code=>`<option>${esc(code)}</option>`).join('')+'</select>':''}
         ${r==='leases'&&canDelete()?action('customize','Personnaliser contrat','settings'):''}
         ${canExport()?action('csv','Exporter', 'download','g-push'):''}
       </div>${r==='lots'?'<div class="lot-overview" aria-live="polite"></div>':''}<div class="g-results"></div></section>`
@@ -151,10 +172,14 @@
       view.project=Number(projectFilter.value)
       projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
     }
+    if(r==='contacts')panel.querySelector('[data-action=match]').onclick=()=>openClientMatch(view.query)
+    const stock=panel.querySelector('[data-stock]'), block=panel.querySelector('[data-block]')
+    for(const select of [stock,block])if(select)select.onchange=()=>{view.offset=0;draw()}
     let rows
     function draw() {
       const query=normalize(view.query.trim())
-      rows=state[r].filter(x=>(!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
+      rows=state[r].filter(x=>(!block?.value||x.blockCode===block.value) &&
+        (!stock?.value || (x.status==='Disponible' && marketable(x)===(stock.value==='yes'))) && (!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
         (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')).includes(query))).reverse()
       if(r==='lots'){
         const total=rows.reduce((s,l)=>s+l.area,0)
@@ -163,6 +188,7 @@
         const area=priced.reduce((s,l)=>s+l.area,0)
         const pending=rows.filter(l=>l.status!=='Vendu'&&(!l.reference||!l.price)).length
         panel.querySelector('.lot-overview').innerHTML=`
+          <div><small>Vendables maintenant</small><strong>${rows.filter(marketable).length}</strong></div>
           <div><small>Lots sélectionnés</small><strong>${rows.length} · ${surface(total)}</strong></div>
           <div><small>Prix cumulés hors encaissements</small><strong>${money(value)}</strong></div>
           <div><small>Prix moyen pondéré au m²</small><strong>${area?money(Math.round(value/area)):'—'}</strong></div>
@@ -192,6 +218,10 @@
     if(canExport())panel.querySelector('[data-action=csv]').onclick=()=>{
       const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
       const table=[fields.map(f=>f.label),...rows.map(x=>fields.map(f=>f.type==='number'?x[f.key]??'':value(r,x,f.key)))]
+      if(r==='lots'){
+        table[0].push('Vendable','Contrôles en attente')
+        rows.forEach((lot,i)=>table[i+1].push(marketable(lot)?'Oui':'Non',lot.status==='Vendu'?'':issues(lot).join(' · ')))
+      }
       const a=document.createElement('a')
       a.href=URL.createObjectURL(new Blob(['\ufeff'+table.map(row=>row.map(quote).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
       a.download=r+'-'+today()+'.csv'
@@ -237,6 +267,7 @@
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
       ${r==='developments'?landSummary(row):''}
+      ${r==='lots'&&!sold?'<p class="g-hint">'+(issues(row).map(esc).join(' · ')||'Contrôles de commercialisation satisfaits')+'</p>':''}
       ${sold?'<p class="g-hint">Vente définitive enregistrée</p>':''}
       ${related.length?`<div class="g-related"><strong>Fiches associées</strong>${related.join('')}</div>`:''}
       ${receipts.length?`<details class="g-related"><summary>Reçus de paiement (${receipts.length})</summary>
@@ -245,6 +276,7 @@
         ${removable?action('delete','Supprimer','trash','g-danger'):''}
         ${r==='contacts'&&canDelete()?(canExport()?action('rgpd-export','Export RGPD','download'):'')+(canDelete('contacts')?action('rgpd-anon','Anonymiser','shield'):''):''}
         ${contract(r)?action('print','Document','print'):''}
+        ${r==='developments'?action('simulate','Simuler un découpage','lots'):''}
         ${r==='developments'&&canWrite('lots')&&remainingArea(row)>0?action('newLot','Ajouter un lot','plus'):''}
         ${editable?action('edit','Modifier','edit','g-push'):''}
         ${r==='leases'?(canWrite()?action('visit','Visite','visit')+action('remind','Relancer','alert')+action('renew','Renouveler','refresh'):'')+action('notice','Avis échéance','file')+action('timeline','Dossier 360°','dashboard')+action('exit','Caution et départ','shield'):''}
@@ -259,6 +291,7 @@
       }catch(err){toast(err.message,'error')}
     }
     const newLot=node.querySelector('[data-action=newLot]')
+    if(r==='developments')node.querySelector('[data-action=simulate]').onclick=()=>openLandSimulation(row,remainingArea(row))
     if(newLot)newLot.onclick=()=>editRecord('lots',null,{developmentId:id})
     if(editable)node.querySelector('[data-action=edit]').onclick=()=>editRecord(r,id)
     if(r==='contacts'&&canDelete()){
@@ -339,6 +372,7 @@
       submit.textContent=selling?'Confirmer la vente définitive':'Enregistrer'
       const details=[]
       if(project){
+        details.push(...logisLand.reasons(project,{price:price.valueAsNumber||0,freeze:form.elements.freeze.value,usageType:form.elements.usageType.value},state.mandates,today()))
         const remaining=remainingArea(project,id)
         area.max=remaining
         details.push('Surface attribuable · '+surface(remaining))
@@ -452,6 +486,7 @@
     const historical=r==='mandates' && id && initial.propertyId && initial.scope!=='owner_all'
     const node=modal((id?'Modifier':'Ajouter')+' · '+title,`
       <form class="g-form">
+        ${r==='developments'?'<p class="g-hint">Le visa interne ne vaut pas titre foncier. Toute modification du plan ou de son emprise exige un nouveau visa. Ne compter ici que les voies et équipements situés hors lots.</p>':''}
         ${['contacts','properties'].includes(r)&&allows('scanner')?'<div class="g-wide" data-captures></div>':''}
         ${fields.map(f=>`<label class="${f.type==='textarea'?'g-wide':''}">${f.label}${f.optional?'':' *'}${control(f,initial[f.key])}</label>`).join('')}
         ${r==='properties'&&id&&initial.unitCount>1?`<label class="g-wide">Fiche regroupée<select name="division">
@@ -471,6 +506,10 @@
       form.elements.birthDate.max=today()
     }
     if(!id)bindTarifs(form,r,tarifs)
+    if(!['manager','superadmin'].includes(sessionUser.role)){
+      for(const key of ['visa','landRight'])if(form.elements[key])form.elements[key].disabled=true
+      if(initial.freeze && form.elements.freeze)form.elements.freeze.disabled=true
+    }
     if(r==='lots')bindLot(form,initial,id)
     if(r==='properties'){
       const {unitCount,rooms,type,rent,division}=form.elements
@@ -656,6 +695,7 @@
         data[f.key]=f.type==='number'||f.source?Number(raw):raw
       }
       if(r==='properties' && data.unitCount>1 && (!id || form.elements.division?.value==='split'))data.splitUnits=true
+      if(r==='developments' && id)data.expectedRevision=initial.revision??0
       if(r==='lots'){
         if(data.status==='Disponible')data.clientId=null
         if(id)data.expectedRevision=initial.revision??0

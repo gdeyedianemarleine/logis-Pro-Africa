@@ -290,3 +290,9 @@
     grid-column: 1 / -1;
   }
 }
+
+.pr-recovery{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0;padding:12px;margin:8px 0 14px;background:#eef8f4;color:#12473d;border-left:3px solid #047857;font-size:14px;break-inside:avoid}
+.pr-cutoff{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pr-cutoff>div{min-width:0;flex:1 1 260px}
+.pr-cutoff label,.pr-cutoff input{min-width:0;max-width:100%}
+@media print{.pr-cutoff label{display:none}}

@@ -1,3 +1,4 @@
+import './public/land-rules.js'
 import './public/scan-engine.js'
 import {PAYMENT_METHODS,financeSchema,validateFinance} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
@@ -94,12 +95,12 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
-  contacts:'name role phone email? address? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
+  contacts:'name role phone email? address? postalAddress? landmark? birthName? usageName? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
   properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId attachments?',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes?',
-  mandates:'propertyId? ownerId? scope? start end commission notes?',
-  developments:'name city reference? area ownerId',
-  lots:'developmentId number area price status clientId? reference?',
+  mandates:'propertyId? ownerId? scope? start end commission notes? landRight?',
+  developments:'name city reference? area ownerId village? formerName? regime? planVersion? visa? roadArea? facilityArea? sourceRef?',
+  lots:'developmentId number area price status clientId? reference? blockCode? phaseCode? usageType? freeze? idufci? cadastralRef?',
   payments:'leaseId month amount date method reference? agent',
   agency:'name phone address email agent license? tarifs?',
   ...financeSchema,
@@ -284,6 +285,10 @@ const state = () => Object.fromEntries(kinds.map(k => [k, list(k)]))
 const choices = {
   role:['Locataire','Propriétaire','Prospect'],
   'properties.type':['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'],
+  'mandates.landRight':['Gestion seule','Réservation et vente'],
+  'developments.regime':['À qualifier','Urbain','Rural'],
+  'lots.usageType':['Commercialisable','Espace vert','Équipement collectif','Compensation','Hors marché'],
+  'lots.freeze':['Technique','Opposition','Litige'],
   'lots.status':['Disponible','Réservé','Vendu'],
   // Les anciens modes permettent de vérifier les clés des opérations déjà validées.
   'payments.method':['Espèces','Wave','Orange Money','MTN Money','Moov Money','Paystack','Virement','Chèque'],
@@ -298,7 +303,7 @@ const choices = {
   ...prospectChoices
 }
 const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
+const numeric = ['roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   const row = {id}
   for (const spec of schema[kind].split(' ')) {
@@ -329,7 +334,7 @@ function fields(kind,id,source) {
         check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
       } else {
         check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-          (['area','commission'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+          (['area','commission','roadArea','facilityArea'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
       }
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
@@ -358,7 +363,7 @@ const today = () => new Date().toISOString().slice(0,10)
 function active(lease) {
   return lease.start <= today() && today() <= lease.end
 }
-function validate(kind,r,old) {
+function validate(kind,r,old,actor,role) {
   if (r.ownerId) check(get('contacts',r.ownerId).role === 'Propriétaire','Propriétaire requis.')
   if (r.tenantId) check(get('contacts',r.tenantId).role === 'Locataire','Locataire requis.')
   if(kind==='contacts' && r.birthDate)check(r.birthDate<=today(),'La naissance ne peut pas être future.')
@@ -428,11 +433,57 @@ function validate(kind,r,old) {
       check(r.clientId===old.clientId,'Ce lot est réservé à un autre client. Libérez la réservation avant de changer de client.',409)
     if(r.status==='Vendu')check(r.price>0&&r.clientId&&r.reference,'Une vente exige un acheteur, un prix positif et une référence foncière.')
 
-    const others = list(kind).filter(x=>x.developmentId===r.developmentId && x.id!==r.id)
-    check(!others.some(x=>x.number.toUpperCase()===r.number.toUpperCase()),'Ce numéro de lot existe déjà.')
-    check(others.reduce((total,x)=>total+x.area,r.area) <= get('developments',r.developmentId).area + 1e-6,'La superficie totale dépasse celle du lotissement.')
+    const project=get('developments',r.developmentId)
+    const key=v=>(v||'').normalize('NFKC').toUpperCase().replace(/\s+/g,' ')
+    const all=list(kind).filter(x=>x.id!==r.id)
+    const others=all.filter(x=>x.developmentId===r.developmentId)
+    check(!others.some(x=>key(x.blockCode)===key(r.blockCode)&&key(x.number)===key(r.number)),'Ce numéro existe déjà dans cet îlot.')
+    check(!r.idufci || !all.some(x=>key(x.idufci)===key(r.idufci)),'IDUFCI déjà déclaré. Vérifiez les deux dossiers avant de continuer.',409)
+    check(logisLand.balance(project,[...others,r]).residual>=0,'La surface cumulée des lots, voies et équipements dépasse la surface mère.')
+    if(['Espace vert','Équipement collectif'].includes(r.usageType))check(!r.price,'Aucune tarification pour un espace vert ou collectif.')
+    const manager=['superadmin','manager'].includes(role)
+    if(old?.freeze)check(['developmentId','blockCode','number','area','phaseCode','idufci','cadastralRef'].every(k=>old[k]===r[k]),'Lot gelé. Identité et emprise verrouillées.',409)
+    if(old?.freeze && old.freeze!==r.freeze) check(manager,'Seule la direction peut lever ou modifier un gel.',403)
+    if(old?.status==='Réservé' && old.usageType && r.status==='Vendu'){
+      check(old.reservedPlanRevision===(project.planRevision??0),'Plan modifié. Libérez puis réexaminez la réservation avant la vente.',409)
+    }
+    if(r.status==='Réservé')r.reservedPlanRevision=old?.status==='Réservé'?old.reservedPlanRevision:(project.planRevision??0)
+    if(old?.status==='Réservé'){
+      check(['price','area','number','blockCode','developmentId','usageType','phaseCode','idufci','cadastralRef'].every(k=>old[k]===r[k]),
+        'Libérez la réservation avant de modifier le lot ou le prix convenu.',409)
+    }
+    if(r.status!=='Disponible' && old?.status!==r.status) {
+      if(old)check(['developmentId','blockCode','number','area','usageType','freeze','idufci','phaseCode','cadastralRef'].every(k=>old[k]===r[k]),
+        'Enregistrez les modifications du lot avant la transaction.',409)
+      const issues=logisLand.reasons(project,r,list('mandates'),today())
+      check(!issues.length,issues.join(' · '),409)
+    }
   }
-  if (kind==='developments') check(list('lots').filter(l=>l.developmentId===r.id).reduce((s,l)=>s+l.area,0)<=r.area+1e-6,'Superficie inférieure à celle des lots.')
+  if(['developments','lots'].includes(kind)){
+    for(const k of ['roadArea','facilityArea','area'])if(r[k]!=null)
+      check(Number.isSafeInteger(Math.round(r[k]*100)) && Math.round(r[k]*100)/100===r[k],'Surfaces limitées au centième de m².')
+  }
+  if(kind==='mandates' && r.landRight==='Réservation et vente' &&
+      (old?.landRight!==r.landRight || old.start!==r.start || old.end!==r.end))
+    check(['superadmin','manager'].includes(role),'La direction doit autoriser le mandat de vente.',403)
+  if(kind==='developments') {
+    const parcels=list('lots').filter(l=>l.developmentId===r.id)
+    check(logisLand.balance(r,parcels).residual>=0,'Surface insuffisante pour les lots, voies et équipements.')
+    if(old && old.ownerId!==r.ownerId)check(!parcels.some(l=>l.status!=='Disponible'),'Propriétaire verrouillé par un engagement.',409)
+    const changed=old && ['ownerId','area','regime','city','village','reference','planVersion','roadArea','facilityArea','sourceRef'].some(k=>old[k]!==r[k])
+    if(r.visa && old?.visa===r.visa && changed)delete r.visa
+    if(r.visa){
+      check(r.planVersion && r.regime && r.regime!=='À qualifier' && r.sourceRef,'Précisez régime, version du plan et pièce source avant le visa.')
+      if(r.visa!==old?.visa){
+        check(['superadmin','manager'].includes(role),'Visa réservé à la direction.',403)
+        r.reviewedBy=actor
+        r.reviewedOn=today()
+      }else{
+        r.reviewedBy=old.reviewedBy
+        r.reviewedOn=old.reviewedOn
+      }
+    }
+  }
 }
 function paymentReplay(token, data) {
   if (!token) return null
@@ -553,7 +604,7 @@ function splitProperties(data,old,key,actor) {
     .run(key,creationFingerprint('properties',payload),String(first.id))
   return {row:first}
 }
-function mutate(kind,id,data,key,actor,sameTransfer=false) {
+function mutate(kind,id,data,key,actor,sameTransfer=false,role) {
   const old = id ? get(kind,id) : null
   if(kind==='properties' && data?.splitUnits===true)return splitProperties(data,old,key,actor)
   if(Object.hasOwn(financeSchema,kind))check(!old&&data,'Écriture financière définitive.',405)
@@ -561,6 +612,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false) {
   check(kind!=='agency'|| (old && data),'Agence unique.',405)
   if (kind==='lots' && old) {
     check(old.status!=='Vendu','Ce lot est déjà vendu. La vente est définitive.',409)
+    check(data || !old.freeze,'Un gel doit être levé avant suppression.',409)
     check(data || old.status!=='Réservé','Libérez la réservation avant de supprimer le lot.',409)
     if(data?.expectedRevision!==undefined)
       check(data.expectedRevision===(old.revision??0),'Ce lot a été modifié. Actualisez la fiche avant de continuer.',409)
@@ -596,14 +648,18 @@ function mutate(kind,id,data,key,actor,sameTransfer=false) {
       const zeroDeposit=kind==='deposits' && row.method==='Aucun versement' && row.amount===0
       check(zeroDeposit || PAYMENT_METHODS.includes(row.method),'Choisissez espèces, virement ou chèque.')
     }
-    validate(kind,row,old)
+    validate(kind,row,old,actor,role)
     if(kind==='properties'){
       if(old && Object.hasOwn(data,'attachments'))
         check(data.attachmentRevision===(old.attachmentRevision??0),'Les pièces ont changé. Rechargez la fiche avant de continuer.',409)
       if(row.attachments || old?.attachmentRevision)
         row.attachmentRevision=(old?.attachmentRevision||0)+(Object.hasOwn(data,'attachments')?1:0)
     }
-    if(kind==='lots')row.revision=(old?.revision??0)+1
+    if(kind==='developments' && old && data.expectedRevision!==undefined)
+      check(data.expectedRevision===(old.revision??0),'Le plan a changé. Rechargez le dossier avant de poursuivre.',409)
+    if(kind==='lots'||kind==='developments')row.revision=(old?.revision??0)+1
+    if(kind==='developments')row.planRevision=(old?.planRevision??0)+Number(!old ||
+      ['planVersion','ownerId','area','city','village','reference','regime','visa','roadArea','facilityArea','sourceRef'].some(k=>old[k]!==row[k]))
     if(Object.hasOwn(financeSchema,kind))validateFinance(kind,row,{get,list,check,actor})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor})
@@ -1558,7 +1614,7 @@ async function respond(req,res){
     check(!Object.hasOwn(data,'idFrontImage') && !Object.hasOwn(data,'idBackImage'),'Modification des pièces interdite.',403)
   }
   if(data&&['payments','deposits','settlements','returns','expenses'].includes(kind))data.agent=user.name
-  const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login)
+  const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
     if(method==='POST')res.statusCode=201

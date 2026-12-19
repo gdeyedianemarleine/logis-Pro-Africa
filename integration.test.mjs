@@ -713,9 +713,12 @@ test('Foncier · surfaces, réservation nominative, concurrence et vente défini
       assert.equal(response.status, expected, method+' '+path+' '+(response.json?.error||''))
       return response.json
     }
+    const client=await request('PATCH','contacts/35',{birthName:'Koffi',usageName:'Aya',postalAddress:'BP 10',landmark:'Après le marché'})
+    assert.equal(client.landmark,'Après le marché')
+    assert.equal(client.birthName,'Koffi')
     const project = await request('POST','developments',
       {name:'Baie',city:'Dabou',area:500.5,ownerId:27},201)
-    const parcel = {developmentId:project.id,number:'A-1',area:250.25,status:'Disponible',price:9_000_000}
+    const parcel = {developmentId:project.id,number:'A-1',usageType:'Commercialisable',area:250.25,status:'Disponible',price:9_000_000}
     const lot = await request('POST','lots',parcel,201)
     const path = 'lots/'+lot.id
     await request('POST','lots',{...parcel,number:' a-1 '},422)
@@ -724,21 +727,47 @@ test('Foncier · surfaces, réservation nominative, concurrence et vente défini
     await request('PATCH','developments/'+project.id,{area:500},422)
     await request('PATCH',path,{clientId:35},422)
     await request('PATCH',path,{status:'Réservé'},422)
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('POST','mandates',{ownerId:27,start:'2020-01-01',end:'2099-12-31',commission:5,landRight:'Réservation et vente'},201)
+    const projectPath='developments/'+project.id
+    await request('PATCH',projectPath,{roadArea:0.01},422)
+    await request('PATCH',projectPath,{planVersion:'V1',regime:'Urbain',sourceRef:'TF-007',visa:'VISA-1'})
+    const revised=await request('PATCH',projectPath,{planVersion:'V2'})
+    assert.equal(revised.visa,undefined)
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('PATCH',projectPath,{visa:'VISA-2'})
     const reserved = await request('PATCH',path,{status:'Réservé',clientId:35,expectedRevision:lot.revision})
     await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:lot.revision},409)
     await request('PATCH',path,{clientId:36},409)
+    await request('PATCH',path,{price:1},409)
     await request('DELETE',path,undefined,409)
     await request('PATCH',path,{status:'Disponible',clientId:null,expectedRevision:reserved.revision})
     await request('PATCH',path,{status:'Réservé',clientId:36})
     await request('PATCH',path,{status:'Vendu'},422)
     await request('PATCH',path,{status:'Vendu',reference:'TF-1',price:0},422)
     await request('PATCH',path,{status:'Vendu',reference:'TF-1',clientId:35},409)
+    await request('PATCH',projectPath,{planVersion:'V3',visa:'VISA-3'})
+    await request('PATCH',path,{status:'Vendu',reference:'TF-1'},409)
+    await request('PATCH',path,{status:'Disponible',clientId:null})
+    await request('PATCH',path,{freeze:'Litige'})
+    await request('PATCH',path,{status:'Réservé',clientId:35},409)
+    await request('PATCH',path,{freeze:null,status:'Vendu',clientId:35,reference:'TF-1'},409)
+    await request('PATCH',path,{freeze:null})
+    await request('PATCH',path,{status:'Réservé',clientId:36})
     const sold = await request('PATCH',path,{status:'Vendu',reference:'TF-1'})
     assert.equal(sold.clientId,36)
     await request('PUT',path,{...parcel,clientId:35,status:'Vendu',reference:'TF-2'},409)
     await request('PATCH',path,{status:'Disponible',clientId:null},409)
     await request('DELETE',path,undefined,409)
     assert.deepEqual(await request('GET',path),sold)
+    const extra=await request('POST','developments',{name:'Rive',city:'Dabou',area:1000,ownerId:27},201)
+    const zone={...parcel,developmentId:extra.id,blockCode:'A',number:'12 bis',idufci:'CI-001',cadastralRef:'00012'}
+    const first=await request('POST','lots',zone,201)
+    assert.equal(first.cadastralRef,'00012')
+    await request('POST','lots',{...zone,blockCode:'B',idufci:'ci-001'},409)
+    await request('POST','lots',{...zone,blockCode:'B',idufci:'CI-002'},201)
+    await request('POST','lots',{...zone,number:'12 ter',idufci:null,usageType:'Espace vert'},422)
+    await request('POST','lots',{...zone,number:'12 ter',idufci:null,usageType:'Espace vert',price:0},201)
   } finally { app.close() }
 })
 

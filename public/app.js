@@ -291,6 +291,12 @@ function searchAll(){
  if(onPlatform())return saSearch()
  modal('Recherche globale','<input type="search" id="q" placeholder="Nom, téléphone, bien, reçu…" autocomplete="off"><div id="matches"></div>')
  const input=el('q')
+ if(state.contacts?.length){
+   const compare=document.createElement('button')
+   compare.textContent='Comparer des fiches clients'
+   compare.onclick=()=>openClientMatch(input.value)
+   input.after(compare)
+ }
  input.focus()
  const clean=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
  input.oninput=()=>{
@@ -393,4 +399,5 @@ function renderStatement(){
  <p>Total perçu · ${money(sum)}<br>Commissions calculées · ${money(fees)}</p>
  <h2>${missing?'Mandat à vérifier avant reversement':'Net estimé à reverser · '+money(sum-fees)}</h2>
  <small>Les commissions sont arrondies par reçu au franc CFA, selon le mandat enregistré à la date du paiement. Hors taxes, frais et reversements déjà effectués. Ce relevé indicatif ne prouve aucun transfert.</small></section>`
+ window.mountOwnerRecovery?.(el('content').querySelector('.statement'), ownerId, month)
 }

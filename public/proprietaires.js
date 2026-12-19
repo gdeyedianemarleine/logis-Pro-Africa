@@ -146,6 +146,32 @@
     }
   }
 
+  window.recoverySummary = function(rows,months,cutoff){
+    const {payable,confirmed,label}=ownerBook.recovery(rows)
+    const range=monthName(months[0])+(months.length>1?' – '+monthName(months.at(-1)):'')
+    return `<section class="pr-recovery">
+      <strong>Taux de recouvrement · ${label}</strong>
+      <span>${range} · Arrêté au ${fmtDate(cutoff)}</span>
+      <span>${confirmed===null?'Rapprochements non accessibles':money(confirmed)+' confirmés et imputés'} · ${money(payable)} nets exigibles</span>
+      <small>Le taux tient compte des loyers échus de la période et des paiements rapprochés à la date d’arrêté.</small>
+    </section>`
+  }
+
+  window.mountOwnerRecovery = function(root,id,period){
+    if(!root || !id)return
+    const panel=document.createElement('div')
+    panel.className='pr-cutoff'
+    panel.innerHTML=`<div aria-live="polite"></div><label>Arrêté du taux<input type="date" required max="${todayStr()}" value="${todayStr()}"></label>`
+    root.append(panel)
+    const input=panel.querySelector('input')
+    input.onchange=()=>{
+      if(!input.validity.valid)input.value=todayStr()
+      const rows=ownerBook.calculate(state,[period],todayStr(),input.value).filter(r=>r.id===id)
+      panel.firstElementChild.innerHTML=window.recoverySummary(rows,[period],input.value)
+    }
+    input.onchange()
+  }
+
   window.openOwner = function(id){
     const ownerRecord = state.contacts.find(c=>c.id===id && c.role===owner)
     if(!ownerRecord){
@@ -214,6 +240,7 @@
           <div style="padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0"><small style="color:#475569">Commissions sur reçus</small><div style="font-size:17px;font-weight:800;color:#0f172a">${money(stats.commissions)}</div></div>
           <div style="padding:12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe"><small style="color:#1e40af">Net à reverser</small><div style="font-size:17px;font-weight:800;color:#1d4ed8">${money(stats.toReverse)}</div></div>
         </div>
+        <div data-owner-recovery></div>
         <div style="display:flex;gap:20px;flex-wrap:wrap">
           <div style="flex:1;min-width:220px">
             <h3>Informations</h3>
@@ -269,6 +296,7 @@
         <button class="btn" onclick="closeModal()">Fermer</button>
         ${canWrite('contacts')?`<button class="btn primary" onclick="editProprietaire(${ownerRecord.id})">${icon('edit')} Modifier</button>`:''}
       </div>`, 820)
+    window.mountOwnerRecovery(node.querySelector('[data-owner-recovery]'), id,month)
     node.querySelector('[data-add-property]')?.addEventListener('click',()=>addPropertyForOwner(id))
     node.querySelector('[data-add-mandate]')?.addEventListener('click',()=>editRecord('mandates',null,{ownerId:id}))
     node.querySelectorAll('[data-property]').forEach(b=>b.onclick=()=>showRecord('properties',Number(b.dataset.property)))

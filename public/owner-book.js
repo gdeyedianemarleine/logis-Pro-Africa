@@ -8,7 +8,21 @@
     return Array.from({length}, (_,i)=>ym(start+i))
   }
 
-  function calculate(data, months, today) {
+  // Le mois du terme détermine la période. Un rapprochement confirme
+  // le versement à sa date de contrôle, pas à la date de saisie du reçu.
+  function recovery(rows) {
+    const payable = rows.reduce((sum,r)=>sum+r.payable,0)
+    const confirmed = rows.some(r=>r.confirmed===null) ? null : rows.reduce((sum,r)=>sum+r.confirmed,0)
+    const rate = payable && confirmed!==null ? confirmed/payable : null
+    const label = !payable ? 'Non applicable' : confirmed===null ? 'Accès restreint' :
+      rate.toLocaleString('fr-FR',{style:'percent',maximumFractionDigits:2})
+    return {payable,confirmed,rate,label}
+  }
+
+  function calculate(data, months, today, cutoff=today) {
+    const matches = Array.isArray(data.reconciliations)
+      ? new Map(data.reconciliations.filter(r=>r.date && r.date<=cutoff).map(r=>[r.paymentId,r]))
+      : null
     const owners = new Map()
     const contacts = new Map(data.contacts.map(c=>[c.id,c]))
     const properties = new Map(data.properties.map(p=>[p.id,p]))
@@ -18,7 +32,8 @@
       const id = owner?.id || 0
       if (!owners.has(id)) owners.set(id,{
         id, name:contacts.get(id)?.name || owner?.name || 'Propriétaire à préciser',
-        due:0, collected:0, balance:0, late:0, cash:0, lines:[], receipts:[]
+        due:0, collected:0, balance:0, late:0, cash:0, lines:[], receipts:[],
+        cutoff,payable:0,confirmed:matches ? 0 : null
       })
       return owners.get(id)
     }
@@ -45,9 +60,14 @@
         const dueDate = scheduled<lease.start ? lease.start : scheduled
         const receipts = paid.get(lease.id+'/'+month) || []
         const amounts = new Map()
+        const confirmedByOwner = new Map()
         for (const {payment,owner} of receipts) {
           const row = group(owner)
           amounts.set(row,(amounts.get(row)||0)+payment.amount)
+          const match = matches?.get(payment.id)
+          if (match && match.amount===payment.amount && payment.date<=match.date) {
+            confirmedByOwner.set(row,(confirmedByOwner.get(row)||0)+payment.amount)
+          }
         }
         const rest = Math.max(0,lease.rent-receipts.reduce((s,r)=>s+r.payment.amount,0))
         // Une échéance future n'est pas un impayé. Le solde non réglé
@@ -59,8 +79,13 @@
           const balance = row===balanceOwner ? rest : 0
           const due = balance+collected
           const late = dueDate<today ? balance : 0
+          // Les commissions de gestion n’affectent pas la dette locative.
+          const payable = dueDate<=cutoff ? due : 0
+          const confirmed = matches ? Math.min(payable,confirmedByOwner.get(row)||0) : null
+          row.payable+=payable
+          if (matches) row.confirmed+=confirmed
           const line = {month,leaseId:lease.id,property:prop?.name||'—',
-            tenant:contacts.get(lease.tenantId)?.name||'—',dueDate,due,collected,balance,late}
+            tenant:contacts.get(lease.tenantId)?.name||'—',dueDate,due,collected,balance,late,payable,confirmed}
           row.lines.push(line)
           for (const k of ['due','collected','balance','late']) row[k]+=line[k]
         }
@@ -94,8 +119,9 @@
   function workbook(rows, months, agency) {
     const interval = months[0]+' – '+months.at(-1)
     const sheets = [
-      ['Propriétaires',sheet(['Propriétaire','Agence','Période','Loyers prévus','Encaissé sur loyers','Reste à encaisser','Dont en retard','Entrées de caisse'],
-        rows.map(r=>[r.name,agency,interval,r.due,r.collected,r.balance,r.late,r.cash]),[3,4,5,6,7])],
+      ['Propriétaires',sheet(['Propriétaire','Agence','Période','Loyers prévus','Encaissé sur loyers','Reste à encaisser','Dont en retard','Entrées de caisse','Arrêté du taux','Confirmé imputé','Net exigible','Taux de recouvrement'],
+        rows.map(r=>[r.name,agency,interval,r.due,r.collected,r.balance,r.late,r.cash,r.cutoff,r.confirmed??'Accès restreint',r.payable,recovery([r]).label]),
+        rows.some(r=>r.confirmed===null)?[3,4,5,6,7,10]:[3,4,5,6,7,9,10])],
       ['Échéances',sheet(['Propriétaire','Bien','Locataire','Mois','Échéance','Loyer prévu','Encaissé','Reste à encaisser','Dont en retard'],
         rows.flatMap(r=>r.lines.map(l=>[r.name,l.property,l.tenant,l.month,l.dueDate,l.due,l.collected,l.balance,l.late])),[5,6,7,8])],
       ['Caisse',sheet(['Propriétaire','Reçu','Date de paiement','Mois du loyer','Mode','Montant'],
@@ -113,5 +139,5 @@
     sheets.forEach(([,content],i)=>put('xl/worksheets/sheet'+(i+1)+'.xml',content))
     return fflate.zipSync(files,{level:4})
   }
-  window.ownerBook={period,calculate,workbook}
+  window.ownerBook={period,calculate,recovery,workbook}
 })()
