@@ -75,6 +75,7 @@ jobs:
             done
             if (( ${#missing[@]} )); then
               echo "- $name — secrets manquants : ${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice title=$name — configuration incomplète::Secrets à renseigner : ${missing[*]}" >&2
               echo false
             else
               echo "- $name — secrets présents, validité à vérifier lors de la signature" >> "$GITHUB_STEP_SUMMARY"
@@ -101,6 +102,18 @@ jobs:
             echo "::warning::Configuration incomplète. Seules les compilations de test sont lancées."
             echo 'publish=false' >> "$GITHUB_OUTPUT"
           fi
+
+  check-api:
+    name: Vérifier l’API de production sans authentification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/build_verify_api.mjs
 
   verify:
     name: Verify Tests & Syntax
