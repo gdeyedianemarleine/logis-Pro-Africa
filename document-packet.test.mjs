@@ -118,5 +118,17 @@ test('API EX487, EX465, EX466, EX463, EX473 · casier réservé, restitution, do
     await req(agent,'GET','scanner/scans/'+scanId,null,403)
     assert.equal((await req(manager,'GET','scanner/scans/'+scanId)).image,imageDataUrl)
     assert.match((await submit('documentPacket',{...packet,reference:'AUTRE'},422)).error,/identique/)
+    await req(admin,'PATCH','caseFiles/'+row.id,{stage:'draft',expectedRevision:1})
+    await req(admin,'PATCH','caseFiles/'+row.id,{stage:'review',expectedRevision:2,details:{...packet,inspection:'Contrôlé'}})
+    await req(manager,'PATCH','caseFiles/'+row.id,{stage:'approved',expectedRevision:3})
+    const client=await req(admin,'PATCH','contacts/1',{idType:'Passeport',idNumber:'FICTIF',idFrontImage:imageDataUrl})
+    const verification={packet:row.id,category:'Justificatif de domicile',revision:client.identityRevision,original:'Oui',consistent:'Oui'}
+    const file=await submit('clientVerification',verification)
+    await req(admin,'PATCH','caseFiles/'+file.id,{stage:'approved',expectedRevision:1},403)
+    const modified=await req(admin,'PATCH','contacts/1',{idNumber:'FICTIF-2'})
+    await approve(file,422)
+    const fresh=await submit('clientVerification',{...verification,revision:modified.identityRevision})
+    assert.equal((await approve(fresh)).stage,'approved')
+
   }finally{app.close()}
 })

@@ -206,7 +206,6 @@
           <a href="/politique_confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a>
           <a href="/cgu.html" target="_blank" rel="noopener">CGU / CGV</a>
           <a href="/mentions_legales.html" target="_blank" rel="noopener">Mentions légales</a>
-          <a href="/tarifs_saas.html" target="_blank" rel="noopener">Tarifs SaaS</a>
         </div>
       </div>`
 

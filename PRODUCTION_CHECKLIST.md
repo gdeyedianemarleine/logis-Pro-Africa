@@ -243,7 +243,7 @@ Ce document liste toutes les vérifications et configurations nécessaires avant
 - [x] **Politique de confidentialité** (`public/politique_confidentialite.html`)
 - [x] **Conditions Générales d'Utilisation & de Vente** (`public/cgu.html`)
 - [x] **Mentions légales & licences** (`public/mentions_legales.html`)
-- [x] **Portail commercial & essai** (`public/tarifs_saas.html`, `public/inscription.html`, `public/contact.html`)
+- [x] **Coordonnées et assistance** (`public/contact.html`)
 - [x] **Politique de rétention, portabilité & anonymisation** (`rgpd.mjs`, `public/rgpd.js`, `/api/rgpd/*`)
   - Durées configurables (contacts 12-240 mois, journaux/comptabilité OHADA 36-240 mois, 120 mois par défaut)
   - Export JSON portable et anonymisation sécurisée des contacts inactifs
@@ -350,7 +350,7 @@ Avant le lancement commercial :
 - [Politique de Confidentialité](public/politique_confidentialite.html)
 - [CGU / CGV](public/cgu.html)
 - [Mentions Légales](public/mentions_legales.html)
-- [Tarifs SaaS](public/tarifs_saas.html)
+- [Contact](public/contact.html)
 - [Plan de Sauvegarde](backup_plan.md)
 
 ---

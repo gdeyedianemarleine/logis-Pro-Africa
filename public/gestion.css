@@ -643,3 +643,12 @@
 }
 .lot-overview div {display:grid;gap:5px;align-content:start;overflow-wrap:anywhere}
 .lot-overview small {color:var(--logis-muted,#536879)}
+
+.client-groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem;padding:1rem}
+.client-groups button{border:1px solid var(--logis-border,#d2e4e2);background:var(--logis-surface,#fff);color:inherit;border-radius:12px;padding:.75rem .3rem;font:inherit;font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+.client-groups b{display:inline-block;padding:.1em .5em;border-radius:2em;background:#809b9b29}
+.client-groups [aria-pressed=true]{background:#07584f;color:white;border-color:#07584f}
+.client-docs{display:grid;gap:.55rem;overflow-wrap:anywhere}
+.client-docs p{margin:0}
+.client-docs .btn{max-width:100%;white-space:normal;height:auto;overflow-wrap:anywhere}
+@media(max-width:780px){.client-groups{grid-template-columns:repeat(2,minmax(0,1fr));padding:.5rem}.client-groups button{font-size:.82rem}}
