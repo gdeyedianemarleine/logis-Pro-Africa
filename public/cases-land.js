@@ -78,7 +78,15 @@
         errors.push('IDUFCI déjà déclaré sur un autre terrain de cette agence. Enquête requise.')
       if(others.some(({details:x})=>fold(x.cadastre)===fold(d.cadastre)&&fold(x.commune)===fold(d.commune)&&fold(x.seller)!==fold(d.seller)))
         errors.push('Cédants concurrents pour cette parcelle. Visa suspendu.')
-      return {errors,metrics:{'Cadastre':d.cadastre,'Portée du titre':d.title==='Titre mère'?'Ne justifie aucun titre individuel':d.title}}
+      const unverified=[]
+      if(d.regime==='Inconnu')unverified.push('Régime foncier')
+      if(d.title==='Non vérifié')unverified.push('Titre')
+      if(d.occupation==='À vérifier'||!d.visit||d.visit>ctx.today)unverified.push('Occupation')
+      return {errors,metrics:{
+        'Commune':d.commune,'Village':d.village||'Non renseigné','Ancien toponyme':d.formerName||'Non renseigné',
+        'Reconnaissance':ctx.stage==='approved'&&!errors.length?'Visa interne':'Sans visa interne',
+        'Données non vérifiées':unverified.join(' · ')||'Aucune signalée par le déclarant',
+        'Cadastre':d.cadastre,'Portée du titre':d.title==='Titre mère'?'Ne justifie aucun titre individuel':d.title}}
     }),
     definition(8,'landLimits','Limites, servitude et succession des détenteurs',project,[
       ...['Nord','Est','Sud','Ouest'].map((side,i)=>text('limit'+i,side+' · voisin ou « indéterminé »')),
@@ -120,7 +128,11 @@
       if(d.result!=='Correspondance')errors.push('La recherche SIGFU ne confirme pas la concordance.')
       if(fold(d.beneficiary)!==fold(d.applicant))errors.push('Le bénéficiaire ADU diffère du déclarant.')
       if(fold(d.lot)!==fold(ctx.record.number))errors.push('Numéro de lot divergent sur l’ADU.')
-      return {errors,metrics:{'Lot de référence':ctx.record.number,'SIGFU':d.result,'Contrôle documentaire':errors.length?'À revoir':'Concordances déclarées, sans certification du droit'}}
+      return {errors,metrics:{
+        'Copies référencées':'Approbation '+d.approval+' · ADU '+d.adu,
+        'Constats':'Îlot '+d.block+' · lot ADU '+d.lot+' · SIGFU du '+d.queryDate+' · '+d.result,
+        'Réserves':errors.join(' ')||'Aucune anomalie détectée sur les champs contrôlés',
+        'Lot de référence':ctx.record.number,'SIGFU':d.result,'Contrôle documentaire':errors.length?'À revoir':'Concordances déclarées, sans certification du droit'}}
     }),
     definition(9,'urbanDeed','ACD, charges et mutation',plot,[
       text('deposit','Référence de dépôt'),choice('acd','État de l’ACD','Demande déposée','Complément rejeté','Acte présenté'),
@@ -306,7 +318,8 @@
       choice('use','Usage admis','Résidentiel','Commercial','Mixte'),choice('requested','Usage demandé','Résidentiel','Commercial'),
       choice('technical','État technique','Prêt','Bloqué'),choice('allocation','Destination','Offre publique','Compensation','Partenaire'),
       text('partner','Attributaire',true),date('start','Début d’affectation'),date('end','Fin d’affectation',true),
-      num('rate','Tarif de base au m² (FCFA)'),num('cornerRate','Tarif double façade au m² (FCFA)',true)
+      num('rate','Tarif de base au m² (FCFA)'),num('cornerRate','Tarif double façade au m² (FCFA)',true),
+      date('rateFrom','Grille applicable à partir du',true),date('rateTo','Fin de validité du tarif',true)
     ],(d,ctx)=>{
       const errors=[], lot=ctx.record
       if(lot.blockCode&&fold(lot.blockCode)!==fold(d.block))errors.push('Îlot différent du lot enregistré.')
@@ -321,11 +334,13 @@
       if(related(ctx,'lotEligibility').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&
         (!c.details.end||c.details.end>=d.start)&&(!d.end||d.end>=c.details.start)))
         errors.push('Une affectation existe déjà sur cette période.')
+      const rateFrom=d.rateFrom||d.start
+      if(rateFrom>d.start||d.rateTo&&d.rateTo<d.start)errors.push('La grille ne couvre pas le début de l’affectation.')
       const rate=d.frontage==='Double'&&d.cornerRate!==undefined?d.cornerRate:d.rate
       if(!(rate>0))errors.push('Tarif positif requis.')
       if(!Number.isSafeInteger(Math.round(rate*lot.area)))errors.push('Prix supérieur au plafond de calcul.')
       return {errors,metrics:{'État commercial':lot.status,'Offre publique envisageable':!errors.length&&d.allocation==='Offre publique'?'Oui':'Non',
-        'Tarif retenu au m²':money(rate),'Prix estimé':money(rate*lot.area),'Prix de la fiche inchangé':money(lot.price)}}
+        'Validité de la grille':rateFrom+' → '+(d.rateTo||'sans échéance'),'Tarif retenu au m²':money(rate),'Prix estimé':money(rate*lot.area),'Prix de la fiche inchangé':money(lot.price)}}
     }),
     definition(13,'lotRework','Contrôle de division ou de regroupement',plot,[
       choice('action','Opération','Division','Regroupement'),text('others','Autres numéros du même îlot séparés par ;',true),

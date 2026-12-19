@@ -275,3 +275,101 @@ test('EX287, EX288 · le filigrane utilise une surface vierge, les métadonnées
   assert.equal(result.metadata,undefined)
   assert.equal(original.metadata.gps,'privé')
 })
+
+test('EX283, EX290, EX291 · horizon strict à 30 jours et retrait dès verrouillage',()=>{
+  const near=(target,result='En cours')=>prospectTools.nearTerm({details:{target,result}},today)
+  assert.equal(near('2026-04-30'),true)
+  assert.equal(near('2026-05-01'),false)
+  assert.equal(near('2026-03-31'),false)
+  assert.equal(near(today,'Convertie'),false)
+  const held=[file('salesOption',option)]
+  const listing={channel:'Presse',published:100000,connector:'Non'}
+  assert.match(valid('salesListing',listing,held).Action,/Retirer/)
+  invalid(/indisponible/,'salesTour',{reference:'V',meeting:'Place',vehicle:'AB',date:today,start:'08:00',end:'09:00',status:'Prévue',barrier:'Aucun'},held)
+})
+test('EX309, EX312, EX315 · le même règlement ne garantit pas deux options, substitution sous quarantaine',()=>{
+  const previous={...file('salesOption',{...option,payment:'P 92',received:20}),stage:'archived',approvedBy:'Visa'}
+  invalid(/déjà affecté/,'salesOption',{...option,payment:'ｐ   92',received:10},[policy,previous])
+  const held=file('salesOption',option)
+  const target={...file('salesOption',{...option,others:''},3),id:444}
+  const change={source:held.id,operation:'Substitution',agreement:'A',target:3}
+  invalid(/quarantaine/,'optionChange',change,[held,target,file('optionReconciliation',{finding:'Incohérence'},3,'review')])
+  invalid(/financier/,'optionChange',change,[held,{...target,details:{...target.details,received:10,expires:'2026-03-31'}}])
+})
+test('EX324, EX325, EX328, EX336, EX340 · mandat, engagement, acte et accusé incomplet',()=>{
+  const ctx={record:lots[0],state:{...state,mandates:[]},stage:'approved',today}
+  assert.match(caseTools.review(caseTools.find('salesOffer'),offer,ctx).errors.join(),/Mandat/)
+  const deed={promise:'P',date:today,promisedBuyer:11,buyer:11,signature:today,act:'A',transfer:'M',pending:0,close:'Oui'}
+  invalid(/autre acquéreur/,'deedClosing',deed,[file('salesOffer',{...offer,buyer:12})])
+  invalid(/incompatibles/,'deedClosing',deed,[file('deedClosing',{...deed,act:'B',close:'Non'})])
+  const delivery={reference:'B',office:'Notaire',contact:'Vérifié',date:today,sent:'Plan, Acte',received:'Plan',ack:today}
+  invalid(/double/,'notaryDelivery',{...delivery,received:'Plan, PLAN'})
+  invalid(/ACTE/,'deedClosing',deed,[file('notaryDelivery',delivery)])
+  valid('deedClosing',deed,[file('notaryDelivery',{...delivery,received:'acte,plan'})])
+})
+test('EX349–350, EX359 · relevé détaillé par lot, identité isolée et déduplication des reçus archivés',()=>{
+  const receipt={reference:'V1',buyer:11,payment:'R1',received:100,amount:60,split:'2 : 30'}
+  const archived={...file('saleAllocation',receipt),stage:'archived',approvedBy:'Visa'}
+  const others=file('saleAllocation',{...receipt,buyer:12,payment:'secret'})
+  const snapshot={...state,caseFiles:[archived,others]}
+  const statement=prospectSales.buyerStatement(11,snapshot)
+  assert.deepEqual(statement.lines.map(r=>[r.lotId,r.value]),[[1,60],[2,30],[null,10]])
+  assert.equal(statement.credit+statement.allocated,statement.received)
+  assert.doesNotMatch(prospectTools.statementLines(11,snapshot).join(),/secret/)
+  invalid(/déjà ventilé/,'saleAllocation',{...receipt,payment:'ｒ1'},[archived])
+})
+test('EX354–358, EX360 · l’avenant signé conserve les remises et ne réactive aucun ancien calendrier',()=>{
+  const initial=file('salePlan',plan)
+  const target={...file('salePlan',{...plan,reference:'P2',compare:'P1'}),id:777}
+  const discount=file('saleDiscount',{plan:initial.id,amount:10000})
+  const amendment={...file('planAmendment',{initial:initial.id,target:target.id}),stage:'archived',approvedBy:'Visa'}
+  const files=[initial,target,discount]
+  const status=c=>prospectSales.planStatus(c,{caseFiles:files},today)
+  assert.equal(status(target),null)
+  assert.equal(status(initial).outstanding,30000)
+  files.push(amendment)
+  assert.equal(status(initial),null)
+  assert.equal(status(target).outstanding,30000)
+  assert.equal(status(target).next,'2026-03-31')
+  assert.equal(status(target).delay,1)
+  const request={reference:'R2',plan:target.id,amount:30001,reason:'Solde'}
+  invalid(/supérieure/,'saleDiscount',request,files)
+  files.push(file('saleDiscount',{...request,amount:30000}))
+  assert.equal(status(target).outstanding,0)
+  assert.equal(status(target).next,null)
+  assert.equal(status(target).due,0)
+  assert.equal(lots[0].status,'Disponible')
+})
+test('EX342–346 · conservation exacte des montants, année bissextile et limite de calendrier',()=>{
+  for(const count of [1,2,3,12,360]){
+    const row=file('salePlan',{...plan,first:'2028-01-31',count,monthEnd:'Non',paid:1})
+    const result=prospectSales.planStatus(row,{caseFiles:[row]},today)
+    assert.equal(result.payments.reduce((s,t)=>s+t.amount,0),plan.price)
+    assert.equal(result.outstanding,plan.price-1)
+    if(count>=2)assert.equal(result.payments[1].date,'2028-02-29')
+    if(count>=3)assert.equal(result.payments[2].date,'2028-03-31')
+  }
+  invalid(/hors plage/,'salePlan',{...plan,first:'9999-12-31'})
+})
+test('EX303 · seule la date du contexte serveur détermine la validité',()=>{
+  const ctx={stage:'approved',record:lots[0],state:{...state,caseFiles:[policy]}}
+  const result=today=>caseTools.review(caseTools.find('salesOption'),{...option,today:'2026-01-01',createdAt:'2000-01-01'}, {...ctx,today})
+  assert.equal(result(option.expires).metrics['Jours restants'],0)
+  assert.match(result('2026-04-07').errors.join(),/dépassée/)
+})
+test('EX313 · la demande de règlement ne vaut pas reçu et cesse après annulation ou échéance',()=>{
+  const held={...file('salesOption',option),metrics:valid('salesOption',option,[policy])}
+  const snapshot={caseFiles:[held]}
+  const text=prospectTools.paymentRequest(held,snapshot,today)
+  assert.match(text.replace(/\s/g,''),/40000FCFA/)
+  assert.match(text,/ne vaut pas reçu/)
+  assert.equal(prospectTools.paymentRequest(held,snapshot,'2026-04-07'),'')
+  snapshot.caseFiles.push(file('salesCancellation',{option:'g1'}))
+  assert.equal(prospectTools.paymentRequest(held,snapshot,today),'')
+  assert.equal(held.details.received,0)
+})
+test('EX326 · l’office et le contact vérifié restent au bordereau',()=>{
+  const d={reference:'B1',office:'Étude 5',contact:'Clerc A',date:today,sent:'Acte'}
+  assert.equal(valid('notaryDelivery',d).Office,'Étude 5 · Clerc A')
+  invalid(/Contact vérifié/,'notaryDelivery',{...d,contact:'   '})
+})

@@ -128,6 +128,11 @@ async function main(){
     await page.waitForSelector('#modalBody img[alt=Verso]')
     const archived=await page.locator('#modalBody img').evaluateAll(nodes=>nodes.map(node=>node.src))
     assert.ok(captured.every((src,i)=>src===archived[i]))
+    const audit=await page.evaluate(()=>api('audit'))
+    const log=audit.rows.find(r=>r.kind==='scanner_scans'&&r.action==='read'&&Number(r.id)===scanId)
+    assert.ok(log?.actor,'EX019 · une pièce consultée doit être journalisée')
+    assert.deepEqual(Object.keys(log).sort(),['action','actor','at','id','kind','seq'])
+    console.log('EX019 · lecture consignée sans image ni texte extrait.')
     assert.deepEqual(errors,[])
     console.log('Appairage par PIN, capture mobile, transfert des deux faces et consultation de l’historique validés.')
   } finally {

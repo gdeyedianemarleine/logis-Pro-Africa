@@ -851,7 +851,7 @@
           <tbody>
             ${filtered.map(p => {
               const prop = p.propertyId ? props.get(p.propertyId) : null
-              const canConvert = canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
+              const canConvert = !state.transactionOnly && canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
               return `<tr>
                 <td>
                   <b>${esc(p.name)}</b>
@@ -901,7 +901,7 @@
               </div>
               ${items.map(p => {
                 const prop = p.propertyId ? props.get(p.propertyId) : null
-                const canConvert = canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
+                const canConvert = !state.transactionOnly && canWrite('prospects') && canWrite('contacts') && p.stage !== 'Converti'
                 return `
                   <div style="background:var(--logis-surface-alt);border:1px solid var(--logis-border);border-radius:12px;padding:12px;display:grid;gap:6px">
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
@@ -967,7 +967,7 @@
               ${icon(crmViewMode === 'table' ? 'panel' : 'filter', 16)} ${crmViewMode === 'table' ? 'Vue Pipeline' : 'Vue Tableau'}
             </button>
             <button type="button" class="btn" onclick="openProspectTools()">Atelier de prospection</button>
-            ${canWrite('contacts') ? `<button type="button" class="btn" onclick="openTenantWizard()">${icon('user', 16)} Assistant Locataire (6 étapes)</button>` : ''}
+            ${!state.transactionOnly && canWrite('contacts') ? `<button type="button" class="btn" onclick="openTenantWizard()">${icon('user', 16)} Assistant Locataire (6 étapes)</button>` : ''}
             ${canWrite('prospects') ? `<button type="button" class="btn primary" onclick="openProspectForm()">${icon('plus', 17)} Nouveau prospect</button>` : ''}
           </div>
         </div>
@@ -1156,7 +1156,7 @@
   }
 
   window.convertProspectToTenant = async id => {
-    if (!canWrite('prospects') || !canWrite('contacts')) return toast('Droits insuffisants.', 'error')
+    if (state.transactionOnly || !canWrite('prospects') || !canWrite('contacts')) return toast('Droits insuffisants.', 'error')
     const p = ((state && state.prospects) || []).find(x => x.id === id)
     if (!p) return toast('Prospect introuvable.', 'error')
     if (p.stage === 'Converti') return toast('Ce prospect est déjà converti.', 'error')

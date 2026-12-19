@@ -220,3 +220,75 @@ test('EX491 · une intention ne peut devenir une vente, même après reconnexion
   assert.equal(writes,0)
   assert.equal((await offline.listOutbox()).length,1)
 })
+
+test('EX488/489 · autre agence active ou autorisation retirée, ni lecture ni transmission',async()=>{
+  const {ctx,offline}=offlineFixture()
+  ctx.canWrite=()=>true
+  offline.rememberSession(ctx.sessionUser,Date.now()+60000)
+  await offline.cacheState({visits:[{id:7}]})
+  const handle=offline.inspectionDraft(1,'Sortie')
+  await handle.store({notes:'réserve'})
+  await offline.enqueue('visits',{agent:'C'},'Visite','reprise-77')
+  let writes=0
+  ctx.save=async()=>{writes++;return {id:7}}
+  const key='logis_active_account_v1'
+  const original=ctx.localStorage.getItem(key)
+  ctx.localStorage.setItem(key,'changement dans un autre onglet')
+  assert.equal(await handle.load(),null)
+  assert.equal((await offline.loadCachedState()).state,null)
+  assert.equal((await offline.listOutbox()).length,0)
+  assert.equal((await offline.syncOutbox()).synced,0)
+  await assert.rejects(handle.store(null),/Session/)
+  await assert.rejects(offline.saleIntent({status:'Vendu',number:'001'},1),/Session/)
+  ctx.localStorage.setItem(key,original)
+  ctx.canWrite=()=>false
+  assert.equal((await offline.listOutbox()).length,0)
+  assert.equal((await offline.syncOutbox()).synced,0)
+  assert.equal(writes,0)
+  ctx.canWrite=()=>true
+  assert.equal((await offline.syncOutbox()).synced,1)
+  assert.equal(writes,1)
+})
+
+test('EX489 · même clé, une seule entrée et rejet du contenu divergent',async()=>{
+  const {offline}=offlineFixture()
+  const enqueue=agent=>offline.enqueue('visits',{agent},'Visite','cle-stable-1')
+  const first=await enqueue('Marie')
+  assert.equal((await enqueue('Marie')).id,first.id)
+  await assert.rejects(enqueue('Sophie'),/clé de reprise/)
+  assert.equal((await offline.listOutbox()).length,1)
+})
+
+test('EX489 · si le compte change pendant une lecture, aucune donnée privée ne traverse la transition',async()=>{
+  const {ctx,offline}=offlineFixture()
+  await offline.cacheState({visits:[{id:12}]})
+  await offline.enqueue('visits',{agent:'K.'},'Visite')
+  const snapshot=offline.loadCachedState()
+  const journal=offline.listOutbox()
+  ctx.sessionUser={...ctx.sessionUser,agencyId:2}
+  assert.equal((await snapshot).state,null)
+  assert.equal((await journal).length,0)
+})
+
+test('EX491 · une intention répétée ne duplique pas le dossier et ne valide rien',async()=>{
+  const {offline}=offlineFixture()
+  const data={status:'Vendu',number:'02',clientId:3,price:1500000}
+  const first=await offline.saleIntent(data,4)
+  assert.equal((await offline.saleIntent(data,4)).id,first.id)
+  assert.notEqual((await offline.saleIntent({...data,clientId:6},4)).id,first.id)
+  assert.equal((await offline.listOutbox()).length,2)
+  await assert.rejects(offline.saleIntent({...data,status:'Disponible'},4),/Intention/)
+})
+
+test('EX492 · ancienneté réelle des anomalies sans réinitialisation à chaque tentative',()=>{
+  const {offline}=offlineFixture()
+  const now=Date.parse('2026-04-05T08:06:00Z')
+  const rows=[
+    {status:'synced',firstFailureAt:'2020-01-01'},
+    {status:'intent',createdAt:'2024-01-01'},
+    {status:'pending',error:'coupure',firstFailureAt:'2026-04-03T06:00:00Z',lastAttemptAt:'2026-04-05T08:05:00Z'},
+    {status:'error',createdAt:'2026-04-04T06:00:00Z'}
+  ]
+  assert.match(offline.oldestFailure(rows,now),/2 j 2 h 6 min/)
+  assert.equal(offline.oldestFailure(rows.slice(0,2),now),'')
+})

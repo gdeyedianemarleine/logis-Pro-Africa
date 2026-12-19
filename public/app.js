@@ -177,7 +177,10 @@ async function saveOrQueue(resource,data,id,label){
 const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
+const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','proprietaires','patrimoine-pro'])
+const hiddenRental=k=>state?.transactionOnly&&rentalRoutes.has(k)
 function go(key){
+ if(hiddenRental(key))key='dashboard'
  document.body.classList.remove('openNav')
  closeModal()
  location.hash=key
@@ -210,27 +213,31 @@ function render(){
  if(onPlatform()){state=null;if(typeof renderBottomNav==='function')renderBottomNav();return renderPlatform()}
  const agency=state.agency[0]
  const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
- const hiddenRental=k=>state.transactionOnly&&['leases','dues','payments','statements','recovery','deposits','inspections','maintenance'].includes(k)
+ if(hiddenRental(page)){
+   page='dashboard'
+   history.replaceState(null,'','#dashboard')
+ }
  const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>Agence immobilière</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${state.transactionOnly?'Transactions':'Gestion locative'}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
- <h4>Finances & Rapports</h4>${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
+ ${!state.transactionOnly||canFinance()?'<h4>Finances & Rapports</h4>':''}${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>Foncier & Outils</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('conformite')+link('backup'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  el('side').querySelector('nav').scrollTop=navTop
  const isDark=document.documentElement.getAttribute('data-theme')==='dark'
  el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" onclick="toggleMenu()">${icon('menu',22)}</button><button class="icon-btn side-toggle" aria-label="Réduire ou agrandir le menu" title="Réduire / agrandir le menu" onclick="toggleSideCollapse()">${icon('panel',20)}</button><button class="searchBar" onclick="searchAll()">${icon('search',19)}<span>Rechercher un bien, un client…</span><kbd>Ctrl K</kbd></button>
  <span id="netStatusPill" class="net-pill ${navigator.onLine?'':'offline'}"><i></i>${navigator.onLine?'En ligne':'Mode local'}</span>
  <button id="themeToggleBtn" class="icon-btn theme-toggle" aria-label="Changer de thème" title="Mode sombre / clair" onclick="toggleTheme()">${icon(isDark?'sun':'moon',18)}</button>
- <button aria-label="Notifications" class="icon-btn bell" onclick="notifications()">${icon('bell',21)}${outstanding().length||agendaRows().length||(canDelete()&&conformiteCount())?'<i></i>':''}</button>
+ <button aria-label="Notifications" class="icon-btn bell" onclick="notifications()">${icon('bell',21)}${agendaRows().length||(!state.transactionOnly&&(outstanding().length||(canDelete()&&conformiteCount())))?'<i></i>':''}</button>
  <button class="profile" aria-label="Mon compte" onclick="profile()"><b>${initial(sessionUser.name)}</b><span>${esc(sessionUser.name)}<small>${roleTitle()}</small></span>${icon('chevron',16)}</button>`
- const [title,,action,subtitle]=nav[page], financial=['payments','dashboard','dues'].includes(page)
+ const [title,,action,defaultSubtitle]=nav[page], financial=['payments','dashboard','dues'].includes(page)
+ const subtitle=(state.transactionOnly&&({contacts:'Retrouvez les acquéreurs, propriétaires et prospects.',crm:'Suivez les demandes, affaires et visites commerciales.'})[page])||defaultSubtitle
  const btnResource=page==='proprietaires'?'contacts':page==='dues'||page==='dashboard'?'payments':page==='patrimoine-pro'?'properties':page==='crm'?'prospects':page==='maintenance'?'tickets':page==='recovery'?'recoveries':page==='cashbox'?'cashboxes':page==='accounting'?'expenses':page
  document.title=title+' · LOGIS PRO AFRICA'
  el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
- ${page==='dashboard'?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
+ ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
  ${!['caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'openClientWizard()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
@@ -298,12 +305,18 @@ function settings(){
  }
 }
 function help(){
+ if(state?.transactionOnly)return modal('Centre d’aide · Transactions',`<div class="stack">
+   <h3>Préparer une vente</h3><p>Ajoutez le propriétaire dans Clients, créez le lotissement puis ses lots. Vérifiez leur disponibilité avant de proposer une visite.</p>
+   <h3>Suivre les demandes</h3><p>Dans CRM & Prospection, ouvrez l’atelier pour préparer une annonce ou un bon de visite. Comparez deux clients depuis la recherche globale.</p>
+   <h3>Activités autorisées</h3><p>La direction déclare l’activité du siège dans Contrôles métier, rubrique Agrément et série de dossiers par entité. Un autre responsable doit viser le dossier. Pour changer d’activité, archivez la décision et faites viser la nouvelle déclaration.</p>
+   <a href="/contact.html" target="_blank">Contacter le support</a></div>`)
  modal('Centre d’aide',`<div class="stack"><h3>Démarrer</h3>Renseignez les paramètres de l’agence. Ajoutez le propriétaire et le locataire dans Clients, puis le bien, le mandat et le bail.<h3>Encaisser un loyer</h3>Choisissez le mois et le bail dans Suivi des loyers. Vérifiez le montant effectivement reçu avant de valider. Retrouvez le justificatif dans Paiements et reçus. Pour créer un PDF, sélectionnez cette destination lors de l’impression.<h3>Préparer un contrat</h3>Les modèles habitation, bail professionnel OHADA et mandat sont des projets éditables à compléter et à faire valider avant signature.<h3>Comptabilité</h3>Les responsables et comptables peuvent consulter le journal SYSCOHADA, les dépenses et la balance générale.<h3>Documents légaux</h3><p><a href="/cgu.html" target="_blank">CGU / CGV</a> · <a href="/politique_confidentialite.html" target="_blank">Politique de confidentialité (ARTCI / RGPD)</a> · <a href="/mentions_legales.html" target="_blank">Mentions légales</a> · <a href="/tarifs_saas.html" target="_blank">Tarifs SaaS</a> · <a href="/contact.html" target="_blank">Contact support</a></p></div>`)
 }
 function searchAll(){
  if(onPlatform())return saSearch()
  modal('Recherche globale','<input type="search" id="q" placeholder="Nom, téléphone, bien, reçu…" autocomplete="off"><div id="matches"></div>')
  const input=el('q')
+ if(state.transactionOnly)input.placeholder='Nom, téléphone, lot ou bien…'
  if(state.contacts?.length){
    const compare=document.createElement('button')
    compare.textContent='Comparer des fiches clients'
@@ -315,13 +328,14 @@ function searchAll(){
  input.oninput=()=>{
  let rows=[]
  if(input.value.trim()){
- for(const [key,[label,symbol]] of Object.entries(fieldPages))if(clean(label).includes(clean(input.value.trim())))rows.push(`<button class="match" onclick="go('${key}')">${icon(symbol)}${label}<small>Ouvrir la page</small></button>`)
- for(const l of state.leases){
+ for(const [key,[label,symbol]] of Object.entries(fieldPages))if(!hiddenRental(key)&&clean(label).includes(clean(input.value.trim())))rows.push(`<button class="match" onclick="go('${key}')">${icon(symbol)}${label}<small>Ouvrir la page</small></button>`)
+ if(!state.transactionOnly)for(const l of state.leases){
  const d=dossier(l.id)
  const label=d.tenant.name+' · '+d.property.name
  if(clean([label,d.deposit?.reference,d.settlement?.reference].join(' ')).includes(clean(input.value.trim())))rows.push(`<button class="match" onclick="openDeposit(${l.id})">${icon('shield')}${esc(label)}<small>Caution et départ</small></button>`)
  }}
  for(const k of ['contacts','properties','developments','lots','leases','mandates','payments']){
+ if(hiddenRental(k))continue
  for(const r of state[k]){
  const text=r.name||r.receipt|| (k==='lots'?'Lot '+r.number:state.properties.find(p=>p.id===r.propertyId)?.name)
  if(clean([text,r.phone,r.city,r.address,r.reference,r.snapshot?.tenant.name,state.contacts.find(c=>c.id===r.tenantId)?.name].join(' ')).includes(clean(input.value.trim())))
@@ -332,6 +346,7 @@ function searchAll(){
  input.oninput()
 }
 function notifications(){
+ if(state.transactionOnly)return modal('Notifications',transactionVisits())
  const rows=outstanding()
  modal('Notifications',`<div class="stack">${canDelete()?conformiteAlerts():''}${fieldAlerts()}<h3>${fmtMonth(month)} · ${rows.length} loyers à solder</h3>${rows.map(l=>`<button class="match" onclick="${canWrite('payments')?'collect('+l.id+')':'go(\'dues\')'}">${icon('clock')}${esc(state.contacts.find(c=>c.id===l.tenantId)?.name)}<small>${money(l.balance)}</small></button>`).join('')||'Aucun solde en attente.'}</div>`)
 }

@@ -42,7 +42,7 @@
         ['Lotissement',project?.name],['Îlot',row.blockCode],['Phase',row.phaseCode],
         ['Surface',row.area.toLocaleString('fr-FR')+' m²'],['Affectation',row.usageType],
         ['Référence cadastrale',row.cadastralRef],['Statut à l’impression',row.status],
-        ['Prix',money(row.price)]
+        ['Blocage technique ou juridique',row.freeze],['Prix',money(row.price)]
       ]
       printSheet(title,'<small>DOCUMENT INTERNE · '+esc(state.agency[0].name)+'</small><h1>'+esc(title)+'</h1>'+
         '<table>'+fields.filter(([,v])=>v).map(([k,v])=>'<tr><th>'+k+'</th><td>'+esc(v)+'</td></tr>').join('')+'</table>'+
@@ -51,12 +51,31 @@
         '<footer>Édité le '+new Date().toLocaleDateString('fr-FR')+' · Cette fiche ne vaut ni titre de propriété ni autorisation de vente.</footer>')
     }catch{toast('Impossible de générer le QR interne. Vérifiez l’adresse du serveur.','error')}
   }
-  window.followLotQr=function(){
-    const match=/^#lots\/(\d+)\/([1-9]\d*)$/.exec(location.hash)
+  let sequence=0
+  window.followLotQr=async function(){
+    const match=/^#lots\/([1-9]\d*)\/([1-9]\d*)$/.exec(location.hash)
     if(!match||!sessionUser||!state)return
     history.replaceState(history.state,'','#lots')
-    const row=String(sessionUser.agencyId)===match[1]&&authorized(Number(match[2]))
-    if(!row)return toast('Fiche indisponible ou accès refusé.','error')
-    showRecord('lots',row.id)
+    const user=sessionUser,id=Number(match[2]),request=++sequence
+    const unavailable=()=>toast('Fiche indisponible ou accès refusé.','error')
+    if(String(user.agencyId)!==match[1]||!authorized(id))return unavailable()
+    // Une fiche en cache peut précéder la vente, la suppression ou le retrait des droits.
+    const current=()=>request===sequence&&location.hash==='#lots'&&sessionUser===user
+    try{
+      const [{user:active},fresh]=await Promise.all([
+        api('auth/me',{cache:'no-store'}),api('lots/'+id,{cache:'no-store'})
+      ])
+      if(!current())return
+      const row=authorized(id)
+      if(!row||!active||active.agencyId!==user.agencyId||active.id!==user.id||
+        active.role!==user.role||active.restrictions?.includes('lots')||fresh?.id!==id||
+        (fresh.revision||0)<(row.revision||0))return unavailable()
+      state.lots[state.lots.indexOf(row)]=fresh
+      showRecord('lots',id)
+    }catch(err){
+      if(!current())return
+      if(err?.network)return toast('Connexion nécessaire pour vérifier les droits et le statut du lot.','error')
+      unavailable()
+    }
   }
 })()

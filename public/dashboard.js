@@ -22,7 +22,41 @@ function totals(m){
  const balance=rows.reduce((sum,l)=>sum+l.balance,0)
  return {due,balance,paid:due-balance,rows}
 }
+function transactionVisits(){
+ const visits=agendaRows()
+ const names=new Map(state.properties.map(p=>[p.id,p.name]))
+ return `<div class="stack"><h3>Visites planifiées · ${visits.length}</h3>
+ ${visits.slice(0,5).map(v=>`<button class="match" onclick="openVisit(${v.id})">${icon('visit')}${esc(names.get(v.propertyId)||'Visite #'+v.id)}<small>${fmtDate(v.date)} · ${esc(v.time)}</small></button>`).join('')||'Aucun rendez-vous planifié.'}
+ <button type="button" class="btn" onclick="go('visits')">Toutes les visites</button></div>`
+}
+function transactionDashboard(){
+ const sales=state.lots.filter(l=>l.status==='Vendu')
+ const free=state.lots.filter(l=>l.status==='Disponible'&&!l.freeze&&!l.held&&(!l.usageType||l.usageType==='Commercialisable'))
+ const active=(state.prospects||[]).filter(p=>!['Converti','Perdu'].includes(p.stage))
+ const metrics=[
+  ['lots','Lots disponibles',free.length,'Hors blocages et options'],
+  ['lots','Lots vendus',sales.length,'Sur '+state.lots.length+' lots enregistrés'],
+  ['developments','Lotissements',state.developments.length,'Opérations foncières'],
+  ['crm','Prospects actifs',active.length,'Hors dossiers convertis ou perdus']
+ ]
+ el('content').innerHTML=`<section class="stack">
+  <div class="lp-kpis">${metrics.map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div>
+  <section class="panel stack" style="padding:18px"><h2>Transactions immobilières</h2>
+   <div class="actions" style="display:flex;flex-wrap:wrap;gap:10px">
+    ${canWrite('prospects')?'<button class="btn primary" onclick="openProspectForm()">Nouveau prospect</button>':''}
+    <button class="btn" onclick="openProspectTools()">Atelier de prospection</button>
+    <button class="btn" onclick="openClientMatch()">Comparer des clients</button>
+    ${state.caseFiles?'<button class="btn" onclick="go(\'caseFiles\')">Contrôles et visas</button>':''}
+   </div>
+   <p>Créez un lotissement, ajoutez les lots et vérifiez leur disponibilité avant d’organiser une visite.</p>
+  </section>
+  <section class="panel" style="padding:18px">${transactionVisits()}</section>
+ </section>`
+ renderPriorities([])
+}
+
 function dashboard(){
+ if(state.transactionOnly)return transactionDashboard()
  const {due,balance,paid,rows}=totals(month)
  const occupied=new Set(rows.map(l=>l.propertyId)).size
  const count=state.properties.length
@@ -342,6 +376,7 @@ const renderPriorities=(()=>{
  const byDate=(a,b)=>a.date.localeCompare(b.date)
  const pageSize=3
  return rows=>{
+  if(state.transactionOnly)return injectSubscriptionReceiptBanner()
   const root=el('dash-priorities')
   const now=today(), current=now.startsWith(month)
   const datePlus=n=>new Date(Date.parse(now)+n*86400000).toISOString().slice(0,10)

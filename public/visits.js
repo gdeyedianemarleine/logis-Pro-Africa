@@ -28,9 +28,10 @@
           <input type="search" value="${esc(query)}" id="viSearch" aria-label="Rechercher une visite" placeholder="Bien, client, agent, type…">
           <select aria-label="Statut de visite" id="viStatus"><option value="">Tous les statuts</option>${options(statuses,filter)}</select>
         </div>
-        <div id="viResults"></div>
+        <div data-visit-queue></div><div id="viResults"></div>
       </div>
     </section>`
+    window.logisOffline?.showFieldQueue?.(host.querySelector('[data-visit-queue]'),'visits').catch(()=>{})
     const first = new Date(period+'-01T00:00Z')
     const next = offset => new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth()+offset,1))
     function move(offset) {

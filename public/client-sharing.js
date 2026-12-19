@@ -25,7 +25,8 @@
       }
     }
     for(const l of state.lots)if(l.clientId===contact.id)items.set('Acquéreur:'+l.id,'Acquéreur · lot '+l.number)
-    for(const f of state.caseFiles)if(f.stage==='approved'&&f.caseType==='tenantApplication'&&f.details.candidate===contact.id)
+    const withdrawn=new Set(state.caseFiles.filter(c=>c.caseType==='tenantWithdrawal'&&c.stage==='approved').map(c=>c.details.file))
+    for(const f of state.caseFiles)if(logisTenantSummary(f)&&!withdrawn.has(f.id)&&f.details.candidate===contact.id)
       items.set('Candidature:'+f.id,'Synthèse expurgée pour le bailleur · dossier #'+f.id)
     for(const f of state.caseFiles)if(f.stage==='approved'&&f.caseType==='salesSelection'&&f.linkedId===contact.id&&f.details.expires>=today())
       items.set('Sélection:'+f.id,'Sélection de lots · dossier #'+f.id)

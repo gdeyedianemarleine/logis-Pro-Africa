@@ -31,7 +31,7 @@
         roles:new Set([c.role,...(Array.isArray(c.roles)?c.roles:[])].filter(Boolean)),
         refs:[c.reference,'C-'+c.id,'Client '+c.id].filter(Boolean),
         aliases:[c.name,c.firstName,c.lastName,c.birthName,c.usageName].map(fold).filter(Boolean),
-        flags:[],timeline:[]
+        flags:[],timeline:[],journal:[]
       }
       contacts.set(c.id,row)
       if(row.phone.replace(/\D/g,'').length>=7)group(numbers,row.phone,row)
@@ -56,16 +56,22 @@
     for(const l of data.lots||[])link(l.clientId,l.status==='Vendu'?'Acheteur':l.status==='Réservé'?'Réservataire':null,[l.reference,'Lot '+l.number])
     for(const m of data.mandates||[])link(m.ownerId||owners.get(m.propertyId),'Mandant',[m.reference,'Mandat '+m.id],{date:m.start,label:'Mandat n° '+m.id})
     const tenants=new Map()
-    for(const l of data.leases||[]){
+    for(const l of data.transactionOnly?[]:data.leases||[]){
       tenants.set(l.id,l.tenantId)
       link(l.tenantId,'Locataire',[l.reference,'Bail '+l.id],{date:l.start,label:'Début du bail n° '+l.id})
       link(owners.get(l.propertyId),'Bailleur',[l.reference,'Bail '+l.id])
     }
     for(const v of data.visits||[])link(v.clientId,null,[v.reference,'Visite '+v.id],{date:v.date,time:v.time,label:[v.type,v.status].filter(Boolean).join(' · ')})
-    for(const p of data.payments||[])link(p.snapshot?.tenant?.id??tenants.get(p.leaseId),'Locataire',[p.receipt,p.reference],
+    for(const p of data.transactionOnly?[]:data.payments||[])link(p.snapshot?.tenant?.id??tenants.get(p.leaseId),'Locataire',[p.receipt,p.reference],
       {date:p.date,label:'Règlement · '+(p.receipt||p.id)})
-    for(const link of data.caseFiles||[]){
-      if(link.stage!=='approved'||link.caseType!=='identityUnion')continue
+    const decisions=globalThis.identityDecisions?.(data.caseFiles||[])||[]
+    for(const {union,split,active} of decisions){
+      const event='Regroupement #'+union.id+' · Fiches #'+union.linkedId+' et #'+union.details.secondary+
+        (active?' · Actif':split?' · Dissociation visée #'+split.id:' · Archivé')
+      for(const id of [union.linkedId,union.details.secondary])contacts.get(id)?.journal.push(event)
+    }
+    for(const {union:link,active} of decisions){
+      if(!active)continue
       const primary=contacts.get(link.linkedId),secondary=contacts.get(link.details.secondary)
       if(!primary||!secondary||primary===secondary)continue
       primary.roles=new Set([...primary.roles,...secondary.roles])
@@ -73,6 +79,8 @@
       primary.aliases.push(...secondary.aliases)
       primary.flags.push('Fiche associée #'+secondary.id)
       primary.timeline.push(...secondary.timeline)
+      primary.unionId=link.id
+      primary.journal=[...new Set([...primary.journal,...secondary.journal])]
       primary.secondaryId=secondary.id
       primary.secondaryPhone=secondary.phone
       contacts.delete(secondary.id)
@@ -145,12 +153,14 @@
       document.head.appendChild(style)
     }
     const rows=dossiers(state,today(),allows('scanner'))
+    const manage=state.caseFiles&&canWrite('caseFiles')&&allows('scanner')
     const roles=[...new Set(rows.flatMap(r=>r.roles))].sort()
     const selected=new Set()
     let limit=20
     root.innerHTML=`<section class="cm panel">
      <h2>Comparer des fiches clients</h2>
-     <p>Un nom ou un téléphone partagé ne prouve pas l’identité. Sélectionnez deux fiches pour vérifier les écarts. Aucune fusion ne sera effectuée.</p>
+     <p>Un nom ou un téléphone partagé ne prouve pas l’identité. Sélectionnez deux fiches pour vérifier les écarts. La comparaison ne modifie aucune fiche.</p>
+     ${manage?'<p>Choisissez la fiche de référence puis demandez un regroupement. Un autre responsable doit viser la décision dans Contrôles métier. Pour retrouver les deux dossiers, demandez la dissociation depuis le dossier regroupé. Les reçus conservent leur libellé initial.</p>':''}
      <div class="cm-tools">
       <input type="search" autocomplete="off" aria-label="Nom, téléphone ou référence" placeholder="Nom, téléphone, reçu, lot ou #identifiant">
       <select aria-label="Filtrer par rôle"><option value="">Tous les rôles</option>${roles.map(r=>`<option>${esc(r)}</option>`).join('')}</select>
@@ -173,6 +183,7 @@
         ${chosen.length===2?compare(...chosen).map(field=>`<div class="cm-pair${field.different?' diff':''}">
           <small>${field.label}${field.different?' · Différence':''}</small>
           ${field.values.map(v=>`<span>${esc(v||'Non renseigné')}</span>`).join('')}</div>`).join(''):''}
+        ${manage&&chosen.length===2&&!chosen.some(r=>r.unionId)?`<div class="cm-actions">${chosen.map(r=>`<button class="btn" data-union="${r.id}">Regrouper sous #${r.id} avec visa</button>`).join('')}</div>`:''}
       </div>`:''
       find('[role=status]').textContent=list.length?Math.min(limit,list.length)+' sur '+list.length+' fiches · '+selected.size+' / 2 sélectionnées':'Aucune fiche trouvée.'
       find('.cm-results').innerHTML=list.slice(0,limit).map(r=>`<article class="cm-row">
@@ -181,11 +192,14 @@
           <span>${esc(r.roles.join(' · '))}</span>
           <small>${esc([r.phone,r.document].filter(Boolean).join(' · '))}</small>
           ${[...r.flags,...(r.expired?['Pièce expirée · À vérifier']:[])].map(f=>`<span class="cm-flag">${f}</span>`).join('')}
+          ${r.journal.length?`<details><summary>Journal des rapprochements</summary><ul>${r.journal.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}
           ${r.timeline.length?`<details><summary>Chronologie (${r.timeline.length})</summary><ol>${r.timeline.map(e=>`<li>${esc(e.date)} ${esc(e.time)} · ${esc(e.label)}</li>`).join('')}</ol></details>`:''}
         </div>
         <div class="cm-actions">
           <button type="button" class="btn" data-pick="${r.id}" aria-pressed="${selected.has(r.id)}" ${selected.size===2&&!selected.has(r.id)?'disabled':''}>${selected.has(r.id)?'Retirer':'Comparer'}</button>
           <button type="button" class="btn" data-client="${r.id}">Ouvrir</button>
+          ${r.secondaryId?`<button type="button" class="btn" data-client="${r.secondaryId}">Fiche #${r.secondaryId}</button>`:''}
+          ${manage&&r.unionId?`<button class="btn" data-split="${r.id}">Demander la dissociation</button>`:''}
         </div>
       </article>`).join('')+(limit<list.length?'<button type="button" class="btn" data-more>Afficher 20 de plus</button>':'')
     }
@@ -194,6 +208,20 @@
       const button=e.target.closest('button')
       if(!button)return
       const {client,pick,review:flag,clear,more}=button.dataset
+      const {union,split}=button.dataset
+      if(manage&&(union||split)){
+        const id=Number(union||split)
+        const row=rows.find(r=>r.id===id)
+        const second=union?[...selected].find(x=>x!==id):row?.unionId
+        if(!row||!second)return
+        newCaseFile(union?'identityUnion':'identitySplit')
+        const form=el('modalBody').querySelector('.case-form')
+        if(!form)return
+        form.elements.linkedId.value=id
+        form.elements[union?'secondary':'unionId'].value=second
+        form.dispatchEvent(new Event('input'))
+        return
+      }
       if(client)return showRecord('contacts',Number(client))
       if(pick){
         const id=Number(pick)

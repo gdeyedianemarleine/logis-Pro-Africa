@@ -9,7 +9,7 @@ import './public/cases-property.js'
 import './public/cases-sales.js'
 import './public/case-identity.js'
 import './public/scan-engine.js'
-import {PAYMENT_METHODS,financeSchema,validateFinance} from './finance.mjs'
+import {PAYMENT_METHODS,financeSchema,validateFinance,verifyOperatorArchive} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
 import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
@@ -104,7 +104,7 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
-  caseFiles:'caseType linkedId stage details evidence? nextDate? assignee? note?',
+  caseFiles:'caseType linkedId stage details evidence? nextDate? assignee? note? reviewSector?',
   contacts:'name role phone email? address? postalAddress? landmark? birthName? usageName? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
   properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId attachments?',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes?',
@@ -667,6 +667,7 @@ function controlCase(row,old,data,actor,userId){
   const def=caseTools.find(row.caseType)
   check(def,'Contrôle inconnu.')
   const record=get(def.link,row.linkedId)
+  if(row.reviewSector)check(typeof row.reviewSector==='string'&&row.reviewSector.length<=80,'Secteur limité à 80 caractères.')
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
   if(old){
@@ -684,7 +685,7 @@ function controlCase(row,old,data,actor,userId){
   row.preparedId=userId
   row.preparedBy=actor
   if(row.stage==='approved'||row.stage==='archived'){
-    for(const key of ['details','evidence','nextDate','note','assignee']){
+    for(const key of ['details','evidence','nextDate','note','assignee','reviewSector']){
       check(JSON.stringify(row[key])===JSON.stringify(old[key]),'Renvoyez le dossier en préparation avant modification.',409)
     }
     row.preparedBy=old.preparedBy
@@ -698,6 +699,9 @@ function controlCase(row,old,data,actor,userId){
     check(typeof data.closure==='string' && data.closure.trim().length>=3 && data.closure.length<=500,
       'Renseignez la décision de clôture et sa référence.')
     row.closure=data.closure.trim()
+    if(row.caseType==='identityUnion')check(list('caseFiles').some(c=>
+      c.caseType==='identitySplit'&&c.details.unionId===row.id&&c.approvedBy),
+      'Dissociation visée requise.',409)
     if(row.caseType==='salesOption' && (row.details.received>0 || row.details.kind==='Réservation')){
       const ref=v=>v.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ')
       check(record.status==='Vendu' && record.clientId===row.details.buyer && !row.details.others ||
@@ -709,6 +713,7 @@ function controlCase(row,old,data,actor,userId){
   if(row.stage==='review'||row.stage==='approved'){
     check(row.evidence,'Référence justificative obligatoire.')
     const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage,nextDate:row.nextDate,
+      verifyOperatorArchive:(details,receipt)=>verifyOperatorArchive(details,receipt,agencyId),
       scanDigest:(id,face)=>{
         const data=scanImages(id)?.[face]
         return data&&createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex')
@@ -771,7 +776,16 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       const zeroDeposit=kind==='deposits' && row.method==='Aucun versement' && row.amount===0
       check(zeroDeposit || PAYMENT_METHODS.includes(row.method),'Choisissez espèces, virement ou chèque.')
     }
-    if(kind==='caseFiles')controlCase(row,old,data,actor,userId)
+    if(kind==='caseFiles'){
+      controlCase(row,old,data,actor,userId)
+      const withdrawn=row.caseType==='tenantWithdrawal'&&row.stage==='approved'
+      if(withdrawn||(row.caseType==='tenantApplication'&&row.stage==='archived')){
+        const source=withdrawn?row.details.file:row.id
+        const revoked=db.prepare("DELETE FROM client_links WHERE json_extract(summary,'$.applicationId')=? OR label=?")
+          .run(source,'Candidature · dossier n° '+source)
+        if(revoked.changes)db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('delete','client_links',?,?)").run(source,actor)
+      }
+    }
     validate(kind,row,old,actor,role)
     if(kind==='properties'){
       if(old && Object.hasOwn(data,'attachments'))
@@ -1168,7 +1182,8 @@ async function respond(req,res){
     const digest=linkDigest(token,code)
     const report=owner?.db.prepare('SELECT summary FROM client_links WHERE digest=? AND expires>?').get(digest,Date.now())
     check(report,'Partage indisponible ou code incorrect.',404)
-    return json(JSON.parse(report.summary))
+    const {label,lines,expires}=JSON.parse(report.summary)
+    return json({label,lines,expires})
   }
   if(kind==='verify-receipt'&&method==='GET'&&!rest.length){
     hitLimit(req,'verify-receipt',60)
@@ -1417,15 +1432,8 @@ async function respond(req,res){
     }else if(access==='Acquéreur'){
       const lot=store.get('lots',source)
       check(lot.clientId===contact&&['Réservé','Vendu'].includes(lot.status),'Lot non attribué à cet acquéreur.',403)
-      let credited=0
-      for(const f of store.list('caseFiles')){
-        if(f.stage!=='approved'||f.caseType!=='saleAllocation'||f.details.buyer!==contact)continue
-        if(f.linkedId===source)credited+=f.details.amount
-        for(const pair of globalThis.prospectSales.list(f.details.split)){
-          const [lotId,amount]=pair.split(':')
-          if(Number(lotId)===source)credited+=Number(amount)
-        }
-      }
+      const statement=globalThis.prospectSales.buyerStatement(contact,{caseFiles:store.list('caseFiles')})
+      const credited=statement.lines.filter(r=>r.lotId===source).reduce((sum,r)=>sum+r.value,0)
       check(Number.isSafeInteger(credited)&&credited>=0,'Imputations à contrôler.',409)
       lines.push(['Lot',lot.number],['État commercial',lot.status],['Prix convenu',lot.price.toLocaleString('fr-FR')+' FCFA'],
         ['Imputations visées',credited.toLocaleString('fr-FR')+' FCFA'],
@@ -1445,15 +1453,18 @@ async function respond(req,res){
       lines.push(['Disponibilité indicative','À confirmer en agence'])
     }else if(access==='Candidature'){
       const file=store.get('caseFiles',source)
-      check(file.details.candidate===contact&&file.caseType==='tenantApplication'&&file.stage==='approved','Candidature non visée.',403)
-      lines.push(['Décision',file.details.decision],['Justificatifs financiers','Confidentiels, exclus de cette synthèse'])
+      const safe=globalThis.logisTenantSummary(file)
+      check(safe&&file.details.candidate===contact&&!store.list('caseFiles').some(c=>
+        c.caseType==='tenantWithdrawal'&&c.stage==='approved'&&c.details.file===source),
+        'Candidature non partageable.',403)
+      lines.push(...Object.entries(safe))
     }else check(false,'Type de partage non autorisé.')
-    const label=access+' · dossier n° '+source
+    const label=access==='Candidature'?'Synthèse de candidature':access+' · dossier n° '+source
     const token=user.agencyId+'.'+randomBytes(32).toString('hex')
     const code=String(randomInt(10000000,100000000))
     const summary={label,expires,lines}
     const result=db.prepare('INSERT INTO client_links(contact,label,digest,expires,summary) VALUES(?,?,?,?,?)')
-      .run(contact,label,linkDigest(token,code),expires,JSON.stringify(summary))
+      .run(contact,label,linkDigest(token,code),expires,JSON.stringify(access==='Candidature'?{...summary,applicationId:source}:summary))
     db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('create','client_links',?,?)").run(String(result.lastInsertRowid),user.login)
     res.statusCode=201
     return json({token,code,id:result.lastInsertRowid,...summary})

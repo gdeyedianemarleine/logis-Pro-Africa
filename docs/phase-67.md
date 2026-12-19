@@ -4,7 +4,7 @@ Base de travail 308a345. Les travaux sont locaux. Le classeur de suivi distingue
 
 ## Parcours à vérifier en premier
 
-1. Dans les contrôles internes, préparer un rapprochement de deux contacts avec justificatif. Faire viser par un second responsable. Retrouver les deux numéros dans la recherche de dossiers, vérifier les reçus originaux puis archiver le rapprochement pour retrouver deux fiches.
+1. Dans les contrôles internes, préparer un rapprochement de deux contacts avec justificatif. Faire viser par un second responsable. Retrouver les deux numéros dans la recherche de dossiers, vérifier les reçus originaux puis faire viser une dissociation avant d’archiver le rapprochement.
 2. Sur une fiche contact, ouvrir **Partage privé**. Contrôler chaque ligne avant de communiquer le lien. Communiquer le code à huit chiffres par un canal distinct. Tester une fenêtre privée, un mauvais code et la révocation. La copie est figée. Une révocation empêche les prochaines lectures et ne retire pas les données déjà consultées. Un serveur HTTPS accessible au destinataire est nécessaire. Le rappel est un aperçu à copier.
 3. Encaisser un loyer de test, récupérer le reçu, vérifier sa référence par QR. La vérification ne certifie ni le montant imprimé ni l’identité. Un lien localhost ne fonctionne que sur le poste d’origine.
 4. Numériser les deux faces dans le scanner puis renseigner le numéro du scan dans **Document signé · pages et versions**. Vérifier l’ordre, le visa et la nouvelle version. Prévoir une conservation distincte des originaux du scanner. Les sauvegardes intégrales contiennent des informations sensibles dont les casiers. En restreindre l’accès et privilégier un export chiffré.

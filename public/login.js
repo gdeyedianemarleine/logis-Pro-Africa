@@ -70,6 +70,7 @@ function profile(){
  <button id="signOut"  class="btn" onclick="signOut()">${icon('off')} Se déconnecter</button></div>`,430)
 }
 async function mySyncStatus(){
+ if(window.logisOffline?.showMySync)return window.logisOffline.showMySync()
  const user=sessionUser
  const box=modal('Mes synchronisations','<p>Lecture des opérations locales…</p>')
  try{

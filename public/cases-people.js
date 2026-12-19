@@ -47,7 +47,8 @@
     const expired=record.idExpiry&&record.idExpiry<today
     if(d.purpose!=='Visite d’achat')need(!expired&&d.identity==='Contrôlée','Contrôler la pièce avant de valider cette démarche.')
     return {'Téléphone':number||'À corriger','Autres fiches avec ce numéro':String(shared),
-      'Identité':expired?'Pièce expirée à revoir':d.identity,'Repère':d.landmark||d.home||'Non renseigné'}
+      'Identité':expired?'Pièce expirée à revoir':d.identity,'Domicile':d.home||record.address||'Non renseigné',
+      'Boîte postale':d.postal||'Non renseignée','Repère':d.landmark||'Non renseigné'}
   })
 
   define(2,'clientCompany','Société et établissements','contacts',[
@@ -128,7 +129,7 @@
     need(d.authority===d.requested,'Le pouvoir justifié ne couvre pas cet acte.')
     need(d.death!=='Oui'||d.review,'Décès signalé. Soumettre la succession à revue avant validation.')
     const heirs=d.heirs?d.heirs.split(',').map(s=>Number(s.trim())):[]
-    need(heirs.every(contact)&&heirs.length===new Set(heirs).size,'Préciser des fiches distinctes pour les héritiers déclarés.')
+    need(!heirs.includes(record.ownerId)&&heirs.every(contact)&&heirs.length===new Set(heirs).size,'Préciser des fiches distinctes pour les héritiers déclarés.')
     return {'Héritiers déclarés sans mutation des parts':String(heirs.length),'Délégations':String(ids.length-1),'Dernier mandataire':contact(ids.at(-1))?.name||'À vérifier'}
   })
 
@@ -155,19 +156,37 @@
     return {'Compte':'•••• '+d.ending.slice(-4)}
   })
 
+  const approved=(ctx,type)=>(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.stage==='approved'&&c.caseType===type)
+  const mandateRows=(ctx,type)=>approved(ctx,type).filter(c=>c.linkedId===ctx.record.id).map(c=>c.details)
+  function revokedAt(ctx){
+    return [...mandateRows(ctx,'mandateRevocation').map(d=>d.effective),...mandateRows(ctx,'mandatePower').map(d=>d.revoked)].filter(Boolean).sort()[0]
+  }
+  define(4,'mandateRevocation','Révocation et cessation des pouvoirs','mandates',[
+    ['received','Notification reçue le','date'],['effective','Premier jour sans pouvoir','date'],['reference','Référence de la notification','text']
+  ],(d,ctx,need)=>{
+    need(d.received<=ctx.today&&d.received<=d.effective,'Vérifier la date de notification et la prise d’effet.')
+    need(d.effective>=ctx.record.start&&d.effective<=ctx.record.end,'La révocation doit prendre effet pendant le mandat.')
+    need(!revokedAt(ctx)||revokedAt(ctx)===d.effective,'Une autre date de révocation est déjà validée.')
+    need(!mandateRows(ctx,'mandateRevocation').length,'Une révocation existe déjà pour ce mandat.')
+    return {'Fin des pouvoirs':date(d.effective),'Diffusion':d.effective<=ctx.today?'Retrait requis':'Retrait à prévoir le '+date(d.effective)}
+  })
+
   define(4,'mandatePower','Périmètre et validité du mandat','mandates',[
     ['allowed','Pouvoir consenti',actions],['requested','Opération demandée',actions],
     ['operation','Date de l’opération','date'],['revoked','Révocation effective le','date',true],
     ['renewal','Clause de reconduction',yesNo],['notice','Préavis en jours','number'],
     ['lots','N° de fiches lots autorisées, séparés par des virgules','text',true],['target','N° de fiche lot visée','number',true]
-  ],(d,{record,state},need)=>{
+  ],(d,ctx,need)=>{
+    const {record,state}=ctx
     need(d.allowed===d.requested,'Le mandat ne permet pas cet acte.')
     need(record.start<=d.operation&&d.operation<=record.end,'Opération hors de la période signée.')
-    need(!d.revoked||d.operation<d.revoked,'La révocation a déjà pris effet.')
+    const revoked=revokedAt(ctx)
+    need(!d.revoked||d.revoked>=record.start&&d.revoked<=record.end&&(!revoked||d.revoked===revoked),'Date de révocation incohérente avec le mandat.')
+    need((!revoked||d.operation<revoked)&&(!d.revoked||d.operation<d.revoked),'La révocation a déjà pris effet.')
     need(d.notice<=36500,'Préavis hors limite.')
     if(d.lots||d.target!=null){
       const ids=(d.lots||'').split(',').map(n=>Number(n.trim()))
-      need(ids.every(id=>state.lots?.some(l=>l.id===id))&&ids.includes(d.target),'Vérifier le périmètre. Chaque lot doit exister et la cible doit figurer dans la liste.')
+      need(new Set(ids).size===ids.length&&ids.every(id=>state.lots?.some(l=>l.id===id))&&ids.includes(d.target),'Vérifier le périmètre. Chaque lot doit exister et la cible doit figurer dans la liste.')
     }
     const limit=new Date(record.end)
     limit.setUTCDate(limit.getUTCDate()-d.notice)
@@ -210,13 +229,14 @@
     ['transit','Fonds en transit (FCFA)','number']
   ],(d,ctx,need)=>{
     need(d.first+d.other<=100,'Les parts des agences dépassent 100 %.')
+    const prior=mandateRows(ctx,'mandateLimits').reduce((max,x)=>Math.max(max,x.used+x.extra),0)
+    need(d.used>=prior,'Le montant déjà engagé est inférieur au cumul visé pour ce mandat.')
     const total=d.used+d.extra
     need(total<=d.cap||d.visa,'Le cumul des travaux dépasse le plafond. Indiquer le visa.')
     need(!d.keys||d.reason,'Justifier les clés non restituées avant clôture.')
     return {'Travaux cumulés':money(total),'Dépassement':money(Math.max(0,total-d.cap)),'Fonds en transit':money(d.transit)}
   })
 
-  const approved=(ctx,type)=>(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.stage==='approved'&&c.caseType===type)
   define(4,'mandateExclusivity','Exclusivité par droit et par bien','mandates',[
     ['property','N° du bien','number'],['right','Droit exclusif',['Vente','Location','Gestion']],
     ['from','Premier jour d’exclusivité','date'],['until','Dernier jour d’exclusivité inclus','date']
@@ -225,6 +245,7 @@
     const property=ctx.state.properties?.find(p=>p.id===d.property)
     need(property&&(m.propertyId?m.propertyId===d.property:m.ownerId===property.ownerId),'Le bien doit être couvert par le mandat.')
     need(m.start<=d.from&&d.from<=d.until&&d.until<=m.end,'La période doit être ordonnée et comprise dans le mandat.')
+    need(!revokedAt(ctx)||d.until<revokedAt(ctx),'L’exclusivité ne peut pas se poursuivre après révocation.')
     const conflicts=approved(ctx,'mandateExclusivity').filter(({details:x})=>x.property===d.property&&x.right===d.right&&x.from<=d.until&&x.until>=d.from)
     need(!conflicts.length,'Une autre exclusivité validée couvre déjà ce droit sur la période.')
     return {'Exclusivités en conflit':String(conflicts.length)}
@@ -269,7 +290,10 @@
     ['funding','Référence du déblocage','text',true]
   ],(d,{today},need)=>{
     if(d.status!=='En instruction')need(d.expiry&&d.expiry>=today,'Attestation absente ou échue. Demander une actualisation.')
-    if(d.status==='Déblocage confirmé')need(d.funding,'Renseigner la référence du déblocage effectif.')
+    if(d.status==='Déblocage confirmé'){
+      need(d.funding,'Renseigner la référence du déblocage effectif.')
+      need(d.expertise!=='Manquante','Lever la réserve d’expertise avant confirmation du déblocage.')
+    }else need(!d.funding,'Une référence de déblocage exige une confirmation effective.')
     return {'Réserves':d.expertise==='Manquante'?'Expertise à fournir':'Aucune expertise manquante',
       'Fonds':d.status==='Déblocage confirmé'&&d.funding?'Déblocage documenté':'En attente du déblocage'}
   })
@@ -294,6 +318,28 @@
       'Écarts':issues.join(' · ')||'Aucun écart déclaré'}
   })
 
+  // EX095. Les deux lignes utilisent le même dénominateur et le prix courant hors frais.
+  define(5,'buyerComparison','Comparaison de parcelles par m²','contacts',[
+    ['first','N° du premier contrôle de parcelle visé','number'],['second','N° du second contrôle de parcelle visé','number'],
+    ['basis','Surface commune aux deux calculs',['Brute','Utile après servitude']]
+  ],(d,ctx,need)=>{
+    const files=approved(ctx,'buyerParcel').filter(c=>c.details.buyer===ctx.record.id)
+    const rows=[d.first,d.second].map(id=>{
+      const control=files.find(x=>x.id===id)
+      const lot=control&&(ctx.state.lots||[]).find(x=>x.id===control.linkedId)
+      if(!lot)return null
+      const area=lot.area-(d.basis==='Brute'?0:control.details.easement)
+      if(!Number.isFinite(area)||area<=0||!Number.isSafeInteger(lot.price)||lot.price<=0)return null
+      return {id:lot.id,area,unit:lot.price/area}
+    })
+    const [a,b]=rows
+    need(a&&b,'Sélectionner deux contrôles approuvés pour cet acheteur avec des prix et surfaces valides.')
+    if(!a||!b)return {}
+    need(a.id!==b.id,'Choisissez deux lots distincts.')
+    const line=x=>'Lot n° '+x.id+' · '+x.area.toLocaleString('fr-FR')+' m² · '+money(Math.round(x.unit))+'/m²'
+    return {'Base hors frais':d.basis,'Premier lot':line(a),'Second lot':line(b),'Écart absolu par m²':money(Math.round(Math.abs(a.unit-b.unit)))}
+  })
+
   define(5,'buyerSignatures','Acquéreurs, payeur et représentant','lots',[
     ['buyer','N° de l’acquéreur','number'],['signed','A signé',yesNo],
     ['joint','N° du coacquéreur','number',true],['jointSigned','Coacquéreur signataire',yesNo,true],
@@ -308,23 +354,45 @@
       'Payeur':[d.buyer,d.joint].includes(d.payer)?'Acquéreur':'Tiers payeur uniquement'}
   })
 
+  // EX107. Projeter uniquement des valeurs contrôlées, jamais le dossier ou ses métriques.
+  globalThis.logisTenantSummary=application=>{
+    const d=application?.details
+    if(application?.caseType!=='tenantApplication'||application.stage!=='approved'||!d||
+      !Number.isSafeInteger(d.candidate)||d.candidate<=0||!yesNo.includes(d.company)||
+      !['Admise','En étude'].includes(d.decision)||typeof d.wanted!=='string'||
+      !/^\d{4}-\d{2}-\d{2}$/.test(d.wanted)||!Number.isFinite(Date.parse(d.wanted))||
+      new Date(d.wanted).toISOString().slice(0,10)!==d.wanted)return null
+    if((d.occupant!=null||d.company==='Oui')&&(!Number.isSafeInteger(d.occupant)||d.occupant<=0||d.occupant===d.candidate))return null
+    return {'Entrée souhaitée':date(d.wanted),'Type de bail':d.company==='Oui'?'Entreprise':'Particulier',
+      'Occupation':d.occupant!=null?'Occupant distinct du preneur':'Preneur seul déclaré'}
+  }
+  function availability(ctx,wanted){
+    const lease=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=wanted&&wanted<=l.end)
+    if(lease)return 'Bail en cours jusqu’au '+date(lease.end)
+    const closure=approved(ctx,'chargeClosure').find(x=>x.linkedId===ctx.record.id&&x.details.start<=wanted&&wanted<=x.details.end)
+    return closure?'Fermeture pour travaux jusqu’au '+date(closure.details.end):null
+  }
+
   define(6,'tenantApplication','Candidature et disponibilité du logement','properties',[
     ['candidate','N° client du candidat','number'],['occupant','N° du simple occupant','number',true],
     ['company','Bail d’entreprise',yesNo],['wanted','Entrée souhaitée','date'],
+    ['holdUntil','Réservation jusqu’au (par défaut, entrée souhaitée)','date',true],
     ['decision','Décision',['En étude','Admise','Refusée','Désistement']],['reason','Motif interne','text',true]
   ],(d,ctx,need,contact)=>{
     need(contact(d.candidate),'Candidat introuvable.')
     if(d.company==='Oui'||d.occupant!=null)need(contact(d.occupant)&&d.occupant!==d.candidate,'Identifier l’occupant distinct du preneur.')
     if(d.decision==='Refusée')need(d.reason,'Un refus doit être motivé.')
-    const conflict=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=d.wanted&&d.wanted<=l.end)
+    const conflict=availability(ctx,d.wanted)
+    if(d.holdUntil)need(d.decision==='Admise'&&d.holdUntil<=d.wanted,'La réservation doit concerner une admission et se terminer au plus tard à l’entrée.')
     if(d.decision==='Admise'){
-      need(!conflict,'Le logement est déjà loué à la date d’entrée souhaitée.')
+      need(!conflict,'Logement indisponible. '+conflict)
+      need((d.holdUntil||d.wanted)>=ctx.today,'La réservation est déjà expirée.')
       const withdrawn=new Set(approved(ctx,'tenantWithdrawal').map(c=>c.details.file))
-      const locked=approved(ctx,'tenantApplication').some(c=>!withdrawn.has(c.id)&&c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&c.details.wanted===d.wanted)
-      need(!locked,'Une admission est déjà validée pour ce logement à cette date.')
+      const locked=approved(ctx,'tenantApplication').some(c=>!withdrawn.has(c.id)&&c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&(c.details.holdUntil||c.details.wanted)>=ctx.today)
+      need(!locked,'Une réservation est encore active sur ce logement.')
     }
     return {'Preneur':contact(d.candidate)?.name||'À vérifier','Occupant non signataire':contact(d.occupant)?.name||'Non déclaré',
-      'Disponibilité':conflict?'Bail en cours jusqu’au '+date(conflict.end):'Aucun bail à cette date'}
+      'Disponibilité':conflict||'Disponible à cette date','Fin de réservation':d.decision==='Admise'?date(d.holdUntil||d.wanted):'Sans réservation'}
   })
 
   define(6,'tenantEvidence','Pièces de candidature manquantes','contacts',[
@@ -345,7 +413,7 @@
     ['review','Référence de revue du justificatif alternatif','text',true]
   ],(d,ctx,need)=>{
     const observed=[d.recent,d.previous,d.earlier].filter(n=>n!=null)
-    const mean=observed.length?Math.round(observed.reduce((s,n)=>s+n,0)/observed.length):null
+    const mean=observed.length?Number((observed.reduce((s,n)=>s+BigInt(n),0n)+BigInt(Math.floor(observed.length/2)))/BigInt(observed.length)):null
     if(d.proof==='Alternatif'&&ctx.stage==='approved')need(d.review,'Soumettre le justificatif alternatif à revue.')
     return {'Mois renseignés':observed.length+' / 3','Revenu moyen déclaré':mean==null?'Inconnu':money(mean),
       'Reste mensuel':mean==null?'Indéterminé':money(mean-d.rent-d.charges)}
@@ -359,15 +427,19 @@
   ],(d,ctx,need,contact)=>{
     need(contact(d.guarantor)&&d.guarantor!==ctx.record.tenantId,'Le garant doit être un client distinct du locataire.')
     need(d.from<=d.until,'Corriger la période de garantie inversée.')
+    need(d.from<=ctx.record.end&&d.until>=ctx.record.start,'La garantie doit couvrir une période du bail.')
+    need(d.limit>0&&d.amount>0,'Le plafond de garantie et la dette doivent être positifs.')
     const guarantees=approved(ctx,'tenantGuarantee').filter(c=>c.linkedId===ctx.record.id)
     const same=guarantees.filter(c=>key(c.details.debt)===key(d.debt))
+    need(!guarantees.some(({details:x})=>x.guarantor===d.guarantor&&x.from<=d.until&&x.until>=d.from&&(x.from!==d.from||x.until!==d.until)),
+      'Une période chevauchante ne peut pas réinitialiser le plafond du garant.')
     const commitments=guarantees.filter(c=>c.details.guarantor===d.guarantor&&c.details.from===d.from&&c.details.until===d.until)
     need(commitments.every(c=>c.details.limit===d.limit),'Vérifier le plafond individuel de la période déjà visée.')
     need(same.every(c=>c.details.amount===d.amount),'Le montant de cet impayé diffère des demandes validées.')
     const allocated=same.reduce((sum,c)=>sum+c.details.request,0)
     // Le montant saisi comprend les demandes déjà visées. Ne pas compter deux fois ces appels.
     const reserved=commitments.reduce((sum,c)=>sum+c.details.request,0)
-    const remaining=Math.max(0,d.limit-Math.max(d.called,reserved))
+    const remaining=Math.max(0,d.limit-Math.max(d.called,reserved,...commitments.map(c=>c.details.called)))
     const available=Math.max(0,Math.min(remaining,d.amount-allocated))
     need(d.called<=d.limit&&d.request<=available,'La demande dépasse le plafond disponible ou le solde de la dette.')
     return {'Plafond résiduel':money(remaining),'Déjà demandé sur cette dette':money(allocated),'Demande maximale':money(available)}
@@ -453,12 +525,19 @@
     ['previous','Ancien taux (%)','decimal'],['updated','Nouveau taux (%)','decimal'],
     ['effective','Date d’effet du nouveau taux','date'],['closed','Dernière date clôturée','date',true],
     ['listing','Diffusion de l’annonce',['Interne','Publique','Retirée']]
-  ],(d,{record,today},need)=>{
+  ],(d,ctx,need)=>{
+    const {record,today}=ctx
+    const revoked=revokedAt(ctx)
+    const history=mandateRows(ctx,'mandateAmendment').sort((a,b)=>b.effective.localeCompare(a.effective))
+    const last=history[0]
+    need(d.effective>=record.start&&d.effective<=record.end&&(!revoked||d.effective<revoked),'L’avenant doit prendre effet pendant la validité du mandat.')
+    if(last)need(last.effective<d.effective&&key(d.prior)===key(last.next)&&last.updated===d.previous,'Reprendre la référence et le taux du dernier avenant visé avant de poursuivre.')
+    need(!history.some(x=>[key(x.prior),key(x.next)].includes(key(d.next))),'Cette référence d’avenant est déjà utilisée.')
     need(key(d.prior)!==key(d.next),'Indiquer deux références différentes.')
     need(d.previous<=100&&d.updated<=100,'Vérifier les taux contractuels.')
     need(!d.closed||d.effective>d.closed,'Le nouveau taux ne peut pas modifier une période clôturée.')
-    const expired=record.end<today
-    need(!expired||d.listing!=='Publique','Mandat expiré. Retirer la diffusion publique et conserver la fiche interne.')
+    const expired=record.end<today||record.start>today||revoked&&revoked<=today
+    need(!expired||d.listing!=='Publique','Mandat hors période ou révoqué. Retirer la diffusion publique et conserver la fiche interne.')
     return {'Écart en points':(d.updated-d.previous).toLocaleString('fr-FR'),'Diffusion':expired?'Retrait requis ou effectué':d.listing}
   })
 
@@ -491,6 +570,10 @@
     const file=applicants(ctx).find(c=>c.id===d.application&&c.details.decision==='Admise')
     const withdrawn=approved(ctx,'tenantWithdrawal').some(c=>c.details.file===d.application)
     need(file&&!withdrawn,'Une admission visée et non retirée est requise.')
+    if(file){
+      need((file.details.holdUntil||file.details.wanted)>=ctx.today,'Réservation expirée. Réexaminer la disponibilité.')
+      need(!availability(ctx,file.details.wanted),'Le bien n’est plus disponible à l’entrée souhaitée.')
+    }
     // Référence stable de préparation, aucun bail enregistré ou signé ici.
     return {'Référence du projet':file&&!withdrawn?'PROJET-'+ctx.record.id+'-'+file.id:'À vérifier',
       'Entrée souhaitée':date(file?.details.wanted)}

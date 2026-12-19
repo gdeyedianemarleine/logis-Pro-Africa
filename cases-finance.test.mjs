@@ -190,3 +190,48 @@ test('EX403–411 • retour historique, dédoublonnage, frais et option expiré
     assert.equal(duplicate.metrics['Reçu initial'],'R1')
   }
 })
+
+test('EX413 • rejet visé, créance rouverte à date et reversement bloqué',async()=>{
+  const {validateFinance}=await import('./finance.mjs')
+  const check={...payment,method:'Chèque'}
+  const rejection={reference:'CH-1',result:'Rejeté',date,bankProof:'Refus banque'}
+  const r=run('checkDeposit',rejection,{record:check})
+  assert.equal(amount(r,'Créance à rouvrir après visa'),100000)
+  const row=file('checkDeposit',rejection,check.id)
+  const ledger={...state,payments:[check],caseFiles:[row]}
+  const at=date=>run('disputedRent',{term,date,disputed:0},{record:lease,state:ledger})
+  assert.equal(amount(at('2026-02-04'),'Reste dû'),50000)
+  assert.equal(amount(at(date),'Reste dû'),150000)
+  assert.equal(amount(at(date),'Dont en attente de rapprochement'),0)
+  assert.equal(amount(run('principalFunds',{date,start:term,opening:0,requested:0},{state:ledger}),'Disponible'),0)
+  const store={get:()=>check,list:k=>ledger[k],check:(ok,msg)=>assert.ok(ok,msg)}
+  for(const kind of ['payouts','reconciliations'])assert.throws(()=>validateFinance(kind,{paymentId:1},store),/Chèque rejeté/)
+  row.stage='review'
+  assert.equal(amount(at(date),'Reste dû'),50000)
+})
+
+test('EX438 • le solde initial et chaque mouvement expliquent le disponible final',()=>{
+  const d={start:term,date,opening:20000,excluded:5000,expense:9000,authorized:'Oui',held:10000,reserve:5000,release:2000,requested:0}
+  const r=run('principalFunds',d,{state:{...state,payouts:[{ownerId:8,date,amount:12000}]}})
+  const n=key=>amount(r,key)
+  assert.equal(n('Variation du solde libre'),n('Encaissements rapprochés')-n('Exclusions')-n('Dépenses retenues')-n('Honoraires agence')-n('Réserves constituées')+n('Reprises')-n('Déjà reversé'))
+  assert.equal(n('Solde libre initial')+n('Variation du solde libre'),n('Disponible'))
+  assert.equal(n('Disponible'),81000)
+})
+
+test('EX452 • mandat de conseil circonscrit au seul dossier confié',()=>{
+  const d={reference:'Litige A',mandate:'M1',counsel:'Cabinet A'}
+  const ctx=context(lease,file('legalCounsel',d,lease.id))
+  assert.equal(run('legalCounsel',d,ctx).metrics['Accès externe'],'Aucun accès créé')
+  assert.ok(run('legalCounsel',{...d,reference:'Litige B'},ctx).errors.length)
+  assert.ok(run('legalCounsel',d,{...ctx,record:{...lease,id:22}}).errors.length)
+})
+
+test('EX454 • décision documentée avec portée et référence d’habilitation',()=>{
+  const d={reference:'Litige A',mandate:'M1',counsel:'Cabinet A',scope:'Délai de deux mois'}
+  assert.ok(run('legalCounsel',d,{record:lease}).errors.length)
+  const r=run('legalCounsel',{...d,authority:'HAB-10'},{record:lease})
+  assert.deepEqual(r.errors,[])
+  assert.equal(r.metrics.Décision,d.scope)
+  assert.equal(r.metrics['Habilitation déclarée'],'HAB-10')
+})

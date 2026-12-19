@@ -67,8 +67,8 @@
     const items = [
       ['dashboard', 'Accueil', 'dashboard'],
       ['properties', 'Biens', 'building'],
-      ['dues', 'Loyers', 'wallet'],
-      ['logis-ai', 'LOGIS AI', 'spark'],
+      state.transactionOnly ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
+      state.transactionOnly ? ['crm', 'Prospects', 'users'] : ['logis-ai', 'LOGIS AI', 'spark'],
       ['__menu', 'Menu', 'menu']
     ]
     bar.innerHTML = items.map(([k, label, ic]) => {
@@ -371,13 +371,19 @@
     const select=root.querySelector('[data-operator]')
     const journal=root.querySelector('[data-operator-journal]')
     const historical=state.payments.filter(p=>operators.includes(p.method))
+    const archives=new Map((state.caseFiles||[]).filter(c=>c.caseType==='operatorArchive'&&
+      (c.stage==='review'||c.approvedBy)).map(c=>[c.linkedId,c]))
     select.onchange=()=>{
       const rows=historical.filter(p=>!select.value||select.value===p.method)
+      const checked=rows.map(p=>archives.get(p.id)).filter(f=>f?.approvedBy)
+      const gross=checked.reduce((s,f)=>s+f.details.gross,0)
+      const fees=checked.reduce((s,f)=>s+f.details.fees,0)
+      root.querySelector('[data-operator-total]').textContent=checked.length?
+        checked.length+' ligne(s) visée(s) · Brut '+money(gross)+' · Frais '+money(fees)+' · Net '+money(gross-fees):''
       journal.innerHTML=rows.map(p=>{
-        const file=(state.caseFiles||[]).find(c=>c.caseType==='operatorArchive'&&c.linkedId===p.id&&
-          (c.stage==='review'||c.approvedBy))
+        const file=archives.get(p.id)
         return `<div class="lp-sim-row" style="flex-wrap:wrap;overflow-wrap:anywhere"><span>${esc(p.method)} · ${fmtDate(p.date)} · ${esc(p.receipt)}</span><b>${money(p.amount)}</b>
-          ${file?`<small>${esc(operatorRef(file.details))} · Frais ${money(file.details.fees)} · Net ${money(file.details.gross-file.details.fees)} · ${file.approvedBy?'Visé':'À contrôler'}</small>`:''}</div>`
+          ${file?`<small>${esc(operatorRef(file.details))} · Brut ${money(file.details.gross)} · Frais ${money(file.details.fees)} · Net ${money(file.details.gross-file.details.fees)} · ${file.approvedBy?'Visé':'À contrôler'} · ${esc(file.metrics?.Provenance||'Non authentifiée')}</small>`:''}</div>`
       }).join('')||'<p>Aucun reçu historique.</p>'
     }
     select.onchange()
@@ -388,6 +394,7 @@
         <p>Chaque ligne doit correspondre à un reçu existant. L’import prépare des contrôles pour la direction sans créer de transaction.</p>
         <small>CSV UTF-8 avec séparateur point-virgule. Utilisez un alias de compte et une référence de preuve vérifiée. Dates AAAA-MM-JJ. Laissez la dernière colonne vide en l’absence d’option.</small>
         <code style="overflow-wrap:anywhere">${esc(header)}</code>
+        <small>Pour une archive signée, ajoutez la colonne <b>signature</b> après expiration. Le serveur vérifie chaque signature Ed25519 en Base64 avec la clé publique du compte. Les lignes non signées sont identifiées comme non authentifiées et refusées si des clés sont configurées.</small>
         <label>Relevé opérateur<input type="file" accept=".csv,text/csv" required></label>
         <p role="status"></p><button class="btn primary">Soumettre au visa interne</button>
       </form>`,570)
@@ -410,7 +417,7 @@
             if(!record)throw Error('Ligne '+(index+2)+' · reçu historique introuvable.')
             const duplicate=files.find(c=>c.caseType==='operatorArchive'&&(c.stage==='review'||c.approvedBy)&&
               operatorRef(c.details)===operatorRef(details))
-            if(duplicate&&duplicate.linkedId===record.id&&['gross','fees','date','expires','proof'].every(k=>duplicate.details[k]===details[k])){
+            if(duplicate&&duplicate.linkedId===record.id&&['gross','fees','date','expires','proof','signature'].every(k=>duplicate.details[k]===details[k])){
               duplicates.push(receipt)
               continue
             }
@@ -534,6 +541,7 @@
         <p>Mobile Money désactivé. Consultation des anciens reçus uniquement.</p>
         <label>Opérateur<select data-operator><option value="">Tous les opérateurs</option>${logisOperatorArchive.operators.map(o=>`<option>${esc(o)}</option>`).join('')}</select></label>
         ${state.caseFiles&&canWrite('caseFiles')?'<button type="button" class="btn" data-import-operator>Importer un relevé CSV historique</button>':''}
+        <p data-operator-total aria-live="polite"></p>
         <div data-operator-journal style="max-height:320px;overflow:auto"></div>
       </section>
     `
@@ -549,7 +557,7 @@
           <input type="date" name="date" required value="${today()}" max="${today()}">
         </label>
         <label>Fond de caisse initial en espèces (FCFA)
-          <input type="number" name="openingBalance" min="0" step="500" required value="0">
+          <input type="number" name="openingBalance" min="0" step="1" required value="0">
         </label>
         <label>Observations d’ouverture
           <textarea name="notes" rows="2" placeholder="Ex : Billetage initial vérifié…"></textarea>
@@ -593,8 +601,17 @@
           <div class="lp-sim-row"><span>Dépenses en espèces</span><strong>${money(dayExp)}</strong></div>
           <div class="lp-sim-row total"><span>Solde théorique attendu</span><strong>${money(expected)}</strong></div>
         </div>
+        <details><summary>Compter les espèces par coupure</summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:8px;margin-top:10px">
+            ${caseTools.find('cashCount').fields.filter(([key])=>key.startsWith('units')).map(([key])=>{
+              const unit=Number(key.slice(5))
+              return `<label>${money(unit)}<input type="number" min="0" step="1" placeholder="0" data-unit="${unit}"></label>`
+            }).join('')}
+          </div>
+          <small>La saisie des quantités renseigne automatiquement le montant compté. Effacez-les pour revenir à la saisie libre.</small>
+        </details>
         <label>Montant physique compté en caisse (FCFA)
-          <input type="number" name="countedBalance" id="countedInput" min="0" step="100" required value="${expected}">
+          <input type="number" name="countedBalance" id="countedInput" min="0" step="1" required value="${Math.max(0,expected)}">
         </label>
         <div id="variancePreview" style="font-weight:600;font-size:13px;color:var(--logis-emerald)">Écart estimé : 0 FCFA (Caisse équilibrée)</div>
         <label>Justification / Notes de clôture
@@ -614,6 +631,14 @@
       const v = Number(inp.value || 0) - expected
       prev.style.color = v === 0 ? 'var(--logis-emerald)' : 'var(--logis-danger)'
       prev.textContent = v === 0 ? 'Écart estimé : 0 FCFA (Caisse équilibrée)' : `Écart détecté : ${v > 0 ? '+' : ''}${money(v)}`
+    }
+    inp.oninput()
+    const units=[...box.querySelectorAll('[data-unit]')]
+    for(const input of units)input.oninput=()=>{
+      inp.readOnly=units.some(field=>field.value!=='')
+      const total=units.reduce((s,field)=>s+Number(field.dataset.unit)*Number(field.value),0)
+      inp.value=inp.readOnly?total:''
+      inp.oninput()
     }
     box.querySelector('#closeCashForm').onsubmit = async e => {
       e.preventDefault()

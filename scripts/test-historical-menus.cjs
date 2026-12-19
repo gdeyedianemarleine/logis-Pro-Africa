@@ -16,43 +16,54 @@ async function main(){
   try{
     const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(15000)})
     const url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
-    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
-    const view=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block'})
-    view.setDefaultTimeout(5000)
-    const errors=[]
-    view.on('pageerror',e=>errors.push(view.url()+' '+e.message))
-    view.on('response',r=>{if(r.status()>=400&&r.url().startsWith(url+'/api/'))errors.push(r.status()+' '+r.url())})
-    await view.goto(url)
-    await view.click('#demoButton')
-    await view.waitForSelector('#side .navItem')
-    assert.deepEqual(await view.evaluate(()=>Object.keys(nav).sort()),[...platform,...agency].sort())
-    async function visit(key){
-      const action='go(\''+key+'\')'
-      try{
-        await view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])').click()
-        await view.waitForFunction(k=>page===k&&location.hash==='#'+k&&
-          document.querySelector('#heading h1')?.textContent===nav[k][0]&&
-          document.querySelector('#side .navItem.selected')&&
-          document.querySelector('#content').innerText.trim().length>10&&
-          !/^Chargement|Réessayer/.test(document.querySelector('#content').innerText.trim()),key)
-        console.log('✓',key)
-      }catch(e){
-        console.error(key,await view.locator('#content').innerText().then(t=>t.slice(0,100)),errors)
-        throw e
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+    for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+      const view=await browser.newPage({viewport,serviceWorkers:'block'})
+      const openMenu=async()=>{
+        if(viewport.width<600 && !await view.locator('body.openNav').count())await view.click('#top .menu')
       }
+      view.setDefaultTimeout(5000)
+      const errors=[]
+      view.on('pageerror',e=>errors.push(view.url()+' '+e.message))
+      view.on('response',r=>{if(r.status()>=400&&r.url().startsWith(url+'/api/'))errors.push(r.status()+' '+r.url())})
+      await view.goto(url)
+      await view.click('#demoButton')
+      await view.waitForSelector('#side .navItem')
+      assert.deepEqual(await view.evaluate(()=>Object.keys(nav).sort()),[...platform,...agency].sort())
+      async function visit(key){
+        const action='go(\''+key+'\')'
+        try{
+          await openMenu()
+          await view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])').click()
+          await view.waitForFunction(k=>page===k&&location.hash==='#'+k&&
+            document.querySelector('#heading h1')?.textContent===nav[k][0]&&
+            document.querySelector('#side .navItem.selected')&&
+            document.querySelector('#content').innerText.trim().length>10&&
+            !/^Chargement|Réessayer/.test(document.querySelector('#content').innerText.trim()),key)
+          assert.equal(await view.locator('#side .navItem.selected').evaluate(el=>el.getAttribute('onclick')||el.dataset.onclick),action)
+          console.log('✓',viewport.width,key)
+        }catch(e){
+          console.error(key,await view.locator('#content').innerText().then(t=>t.slice(0,100)),errors)
+          throw e
+        }
+      }
+      for(const key of [...platform,...agency])await visit(key)
+      await openMenu()
+      await view.click('#side .navItem[title="Centre d’aide"]')
+      await view.waitForSelector('#dialog[open]')
+      await view.click('#dismiss')
+      await visit('platform')
+      await openMenu()
+      await view.click('#side .navItem[data-onclick="profile()"]')
+      await view.waitForSelector('#dialog[open]')
+      await view.click('#dismiss')
+      await openMenu()
+      await view.click('#side .navItem[data-onclick="signOut()"]')
+      await view.waitForSelector('#demoButton')
+      assert.deepEqual(errors,[])
+      console.log('EX500 ·',viewport.width,'px ·',platform.length+agency.length,'destinations, aide, compte et déconnexion.')
+      await view.close()
     }
-    for(const key of [...platform,...agency])await visit(key)
-    await view.click('#side .navItem[title="Centre d’aide"]')
-    await view.waitForSelector('#dialog[open]')
-    await view.click('#dismiss')
-    await visit('platform')
-    await view.click('#side .navItem[data-onclick="profile()"]')
-    await view.waitForSelector('#dialog[open]')
-    await view.click('#dismiss')
-    await view.click('#side .navItem[data-onclick="signOut()"]')
-    await view.waitForSelector('#demoButton')
-    assert.deepEqual(errors,[])
-    console.log('EX500 ·',platform.length+agency.length,'destinations, aide, compte et déconnexion.')
   }finally{
     server.kill()
     await browser?.close()

@@ -32,7 +32,8 @@
         <select aria-label="Statut"><option value="">Tous les statuts</option>${options([DRAFT,READY])}</select>
       </div><div data-local-drafts></div><div class="ins-list"></div></section>`
     const drafts=root.querySelector('[data-local-drafts]')
-    if(window.logisOffline && canWrite('inspections')){
+    window.logisOffline?.showFieldQueue?.(drafts,'inspections').catch(()=>{})
+    if(window.logisOffline?.listInspectionDrafts && canWrite('inspections')){
       window.logisOffline.listInspectionDrafts().then(rows=>{
         if(!drafts.isConnected)return
         for(const {leaseId,type} of rows){
