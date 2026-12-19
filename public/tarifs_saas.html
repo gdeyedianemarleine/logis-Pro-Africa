@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>Tarifs SaaS ImmoVia · Gestion Locative</title>
+  <title>Tarifs SaaS LOGIS PRO AFRICA · Gestion Locative</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#007d58">
   <link rel="icon" href="/mark.svg">
@@ -63,19 +63,21 @@
     .foot-in{max-width:1040px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
     .foot-links{display:flex;gap:16px;flex-wrap:wrap}
     @media(max-width:680px){
-      .tarifs-grid{grid-template-columns:1fr}
+      .tarifs-grid{grid-template-columns:minmax(0,1fr)}.tarif-amount{flex-wrap:wrap}.tarif-amount big{font-size:24px}
       .hero-box,.card{padding:22px 18px}
       table,thead,tbody,tr,th,td{display:block}
       thead{display:none}
       tr{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:10px}
       td{border:0;padding:4px 0}
     }
+    body{overflow-wrap:anywhere}
+    @media(max-width:680px){.brand{font-size:17px;letter-spacing:0;gap:5px}.nav{gap:8px 14px}.topbar{position:static}.topbar-in{padding:12px 16px}}
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-in">
-      <a class="brand" href="/"><img src="/mark.svg" width="32" height="32" alt="">Immo<span>Via</span></a>
+      <a class="brand" href="/"><img src="/mark.svg" width="32" height="32" alt="">LOGIS PRO <span>AFRICA</span></a>
       <nav class="nav" aria-label="Navigation">
         <a href="/">Accueil</a>
         <a href="/tarifs_saas.html" class="active">Tarifs</a>
@@ -90,7 +92,7 @@
   <section class="hero">
     <div class="hero-box">
       <span class="badge">Tarification transparente · 100% FCFA</span>
-      <h1>Tarifs SaaS ImmoVia</h1>
+      <h1>Tarifs SaaS LOGIS PRO AFRICA</h1>
       <p>Des formules simples et adaptées à votre activité immobilière en Côte d’Ivoire. Tous les prix sont en Francs CFA (XOF) hors taxes.</p>
     </div>
   </section>
@@ -138,7 +140,7 @@
 
     <article class="card">
       <h2><span class="num">2</span> Paiements acceptés</h2>
-      <p>LOGIS PRO AFRICA (ImmoVia) accepte les paiements suivants, adaptés au marché ivoirien :</p>
+      <p>LOGIS PRO AFRICA accepte les paiements suivants, adaptés au marché ivoirien :</p>
       <ul>
         <li><strong>Virement bancaire</strong> - Transfert depuis votre compte bancaire</li>
         <li><strong>Chèque</strong> - Chèque à l'ordre de LOGIS PRO AFRICA</li>
@@ -159,7 +161,7 @@
 
   <footer>
     <div class="foot-in">
-      <span>© 2026 LOGIS PRO AFRICA · Abidjan, Côte d’Ivoire</span>
+      <span>© 2026 LOGIS PRO AFRICA · Grand-Lahou, Côte d’Ivoire</span>
       <div class="foot-links">
         <a href="/">Accueil</a>
         <a href="/tarifs_saas.html">Tarifs SaaS</a>
