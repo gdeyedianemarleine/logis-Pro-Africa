@@ -1127,3 +1127,82 @@ test('Restrictions individuelles du compte, révocation de session et conservati
     assert.ok((await overview()).events.some(e=>e.target==='agence'&&e.action.includes('Restrictions du compte')))
   } finally { app.close() }
 })
+
+test('Contrôles métiers • cycle, double visa, refus des lectures et verrou de révision',async()=>{
+  const app=await application(':memory:')
+  try{
+    const req=async(cookie,method,path,body,status=200)=>{
+      const res=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(res.status,status,path+' '+(res.json?.error||''))
+      return res.json
+    }
+    const login=async(login,password,code)=>{
+      const result=await callApp(app,'POST','/api/auth/login',{body:{login,password,code}})
+      assert.equal(result.status,200)
+      return extractCookie(result.headers)
+    }
+    const admin=await login('admin','ImmoVia!2026','IMMO-DEMO-2026')
+    const add=async role=>{
+      const user={role,agencyId:1,login:'check.'+role,name:'Test '+role,password:'CheckManager!2026'}
+      const {code}=await req(admin,'POST','admin/users',user)
+      return login(user.login,user.password,code)
+    }
+    const manager=await add('manager'),agent=await add('agent')
+    const initial={caseType:'clientProfile',linkedId:1,stage:'draft',details:{}}
+    const draft=await req(admin,'POST','caseFiles',initial,201)
+    const path='caseFiles/'+draft.id
+    await req(agent,'GET',path,null,403)
+    await req(agent,'POST','caseFiles',initial,403)
+    assert.equal((await req(agent,'GET','state')).caseFiles,undefined)
+    await req(admin,'POST','caseFiles',{...initial,linkedId:999999},404)
+    await req(admin,'PATCH',path,{stage:'review',expectedRevision:1},422)
+    const submit={stage:'review',expectedRevision:1,evidence:'PJ-001',details:{mobile:'0701020304',purpose:'Visite d’achat',identity:'Non demandée'}}
+    await req(admin,'PATCH',path,submit)
+    await req(admin,'PATCH',path,submit,409)
+    const visa={stage:'approved',expectedRevision:2}
+    await req(admin,'PATCH',path,visa,403)
+    await req(manager,'PATCH',path,{...visa,evidence:'autre'},409)
+    const approved=await req(manager,'PATCH',path,visa)
+    assert.equal(approved.history.length,3)
+    assert.equal(approved.approvedBy,'check.manager')
+    await req(manager,'DELETE',path,null,403)
+    await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3},422)
+    await req(manager,'PATCH',path,{stage:'archived',expectedRevision:3,closure:'Fin de visite, PJ-002'})
+    await req(manager,'PATCH',path,{stage:'draft',expectedRevision:4},409)
+  } finally {app.close()}
+})
+
+test('Registre • 25 modules, schémas de saisie et enregistrement par agence',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const snapshot=(await callApp(app,'GET','/api/state',{cookie})).json
+    const modules=new Set(), ids=new Set()
+    for(const def of globalThis.logisCases){
+      assert.ok(!ids.has(def.id),def.id)
+      ids.add(def.id)
+      modules.add(def.module)
+      const record=snapshot[def.link]?.[0]
+      assert.ok(record,def.link)
+      const details={}
+      for(const [key,label,type] of def.fields){
+        assert.ok(label && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(key),def.id+' '+key)
+        assert.ok(!Object.hasOwn(details,key),def.id+' '+key)
+        details[key]=Array.isArray(type)?type[0]:type==='date'?'2026-01-01':type==='text'?'Essai':1
+      }
+      const ctx={record,state:snapshot,id:null,stage:'review',today:'2026-01-01'}
+      const result=caseTools.review(def,details,ctx)
+      assert.ok(Array.isArray(result.errors)&&result.metrics,def.id)
+      const body={caseType:def.id,linkedId:record.id,details,stage:'draft'}
+      const output=await callApp(app,'POST','/api/caseFiles',{cookie,body})
+      assert.equal(output.status,201,def.id+' '+output.json?.error)
+      assert.deepEqual(output.json.details,details)
+    }
+    assert.deepEqual([...modules].sort((a,b)=>a-b),Array.from({length:25},(_,i)=>i+1))
+    const after=(await callApp(app,'GET','/api/state',{cookie})).json
+    assert.equal(after.caseFiles.length,ids.size)
+    assert.deepEqual(after.payments,snapshot.payments)
+    assert.deepEqual(after.lots,snapshot.lots)
+  }finally{app.close()}
+})

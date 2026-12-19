@@ -1,0 +1,114 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+globalThis.logisCases=[]
+await import('./public/cases-finance.js')
+const controls=new Map(globalThis.logisCases.map(c=>[c.id,c]))
+const payment={id:1,receipt:'R1',method:'Virement',date:'2026-02-01',month:'2026-01',leaseId:10,amount:100000,snapshot:{owner:{id:8},mandate:{commission:10}}}
+const proof={paymentId:1,amount:100000,date:'2026-02-03'}
+const state={payments:[payment],reconciliations:[proof]}
+const record={id:8,role:'Propriétaire'}
+const lease={id:10,start:'2026-01-01',end:'2026-12-31',dueDay:1,rent:150000}
+const run=(id,d,override={})=>controls.get(id).evaluate(d,{state,record,today:'2026-03-01',stage:'approved',...override})
+const amount=(result,k)=>Number(result.metrics[k].replace(/[^0-9-]/g,''))
+const date='2026-02-05'
+const term='2026-01-01'
+
+test('EX402 et EX418 • billetage et signe de l’écart',()=>{
+  const d={date,desk:'A',units10000:3,expected:35000}
+  const r=run('cashCount',d)
+  assert.equal(amount(r,'Espèces comptées'),30000)
+  assert.equal(amount(r,'Écart de fermeture'),-5000)
+  assert.equal(r.errors.length,1)
+  assert.deepEqual(run('cashCount',{...d,reason:'Recomptage demandé'}).errors,[])
+  assert.ok(run('cashCount',{...d,units10000:Number.MAX_SAFE_INTEGER}).errors.length)
+})
+
+test('EX406, EX410, EX412 et EX414 • ni une capture, ni une remise, ni un virement ambigu ne confirment un paiement',()=>{
+  const ctx={record:payment,state:{payments:[payment,{...payment,id:2,receipt:'R2'}]}}
+  const d={reference:'ref',amount:100000,proof:'Capture client'}
+  assert.equal(run('paymentEvidence',d,ctx).metrics.Contrôle,'En attente de rapprochement')
+  assert.equal(run('paymentEvidence',{...d,amount:90000},ctx).metrics.Contrôle,'Rapprochement manuel')
+  const t={date:payment.date,amount:100000,statement:'L2'}
+  const ambiguous=run('transferMatch',t,ctx)
+  assert.equal(ambiguous.metrics.Candidats,'2')
+  assert.equal(ambiguous.errors.length,1)
+  assert.equal(run('transferMatch',t,{state:{...ctx.state,reconciliations:[proof]}}).metrics['Reçu à vérifier'],'R2')
+  const result=run('checkDeposit',{date,reference:'CH',result:'En attente'},{...ctx,record:{...payment,method:'Chèque'}})
+  assert.deepEqual(result.errors,[])
+  assert.equal(result.metrics['Situation du chèque'],'En attente de rapprochement')
+})
+
+test('EX423, EX425–427 • partie double, facture impayée, exclusion du dépôt et barème daté',()=>{
+  const pair={date,reference:'A',debitAccount:'521',creditAccount:'411',debit:1000,credit:0}
+  assert.ok(run('journalPair',pair).errors.length)
+  assert.deepEqual(run('journalPair',{...pair,credit:1000}).errors,[])
+  const d={date,reference:'B',base:100000,deposit:200000,rate:7.5,received:0}
+  const r=run('feeReview',d)
+  assert.equal(amount(r,'À encaisser'),7500)
+  assert.equal(r.metrics['Fiscalité sur honoraires'],'En revue')
+  assert.ok(r.errors.length)
+  const tax={...d,tax:18,start:'2026-01-01',end:'2026-03-01',source:'Barème de test'}
+  assert.equal(amount(run('feeReview',tax),'Fiscalité sur honoraires'),1350)
+  assert.ok(run('feeReview',{...tax,end:'2026-02-04'}).errors.length)
+})
+
+test('EX421, EX428–430 et EX432 • disponible fondé sur le mandant et les seuls encaissements rapprochés',()=>{
+  const d={start:term,date,opening:0,expense:20000,authorized:'Non',requested:90001,verified:'Oui'}
+  const other={...payment,id:2,snapshot:{...payment.snapshot,owner:{id:9}}}
+  const ctx={state:{payments:[payment,other,{...payment,id:3}],reconciliations:[proof,{...proof,paymentId:2}]}}
+  const r=run('principalFunds',d,ctx)
+  assert.equal(amount(r,'Disponible'),90000)
+  assert.equal(amount(r,'Honoraires agence'),10000)
+  assert.equal(r.errors.length,1)
+  assert.deepEqual(run('principalFunds',{...d,requested:90000},ctx).errors,[])
+  const s=run('principalFunds',{...d,opening:10000,authorized:'Oui',excluded:5000,reserve:9000,held:7000,release:2000,requested:0},{state:{...state,payouts:[{ownerId:8,date,amount:3000}]}})
+  assert.equal(amount(s,'Disponible'),65000)
+  assert.equal(amount(s,'Réserve au crédit du mandant'),14000)
+  assert.deepEqual(s.errors,[])
+  assert.ok(run('principalFunds',{...d,release:1,requested:0}).errors.length)
+})
+
+test('EX431 • plus forts restes et égalité au franc près',()=>{
+  for(const n of [1,2,7,100000,2000000001]){
+    const r=run('jointShares',{amount:n,shares:'1,1,1'})
+    assert.equal(amount(r,'Total réparti'),n)
+    assert.equal(amount(r,'Titulaire 1'),Math.ceil(n/3))
+  }
+  assert.ok(run('jointShares',{amount:10,shares:'0,1'}).errors.length)
+})
+
+test('EX445–446, EX448–449, EX458 • ancienneté, contestation et promesse partiellement honorée',()=>{
+  const d={date:'2026-02-01',term,disputed:10000,legal:2000,other:500}
+  const ctx={record:lease}
+  const r=run('disputedRent',d,ctx)
+  assert.equal(r.metrics.Ancienneté,'31 à 60 jours')
+  assert.equal(amount(r,'Principal non contesté'),140000)
+  assert.equal(amount(r,'Frais de procédure hors principal'),2500)
+  assert.equal(run('disputedRent',{...d,date:'2026-01-31'},ctx).metrics.Ancienneté,'1 à 30 jours')
+  const p=run('paymentPromise',{term,date,made:'2026-01-20',deadline:'2026-02-04',amount:120000},ctx)
+  assert.equal(amount(p,'Reste dû'),50000)
+  assert.equal(amount(p,'Reliquat de la promesse'),20000)
+  assert.equal(p.metrics.Suivi,'Reliquat à revoir')
+})
+
+test('EX441, EX450–451, EX453 et EX455 • référence croisée, preuve de réception et recours',()=>{
+  const d={date,first:'A-1',second:'B-2'}
+  const c={id:2,caseType:'saleConflict',linkedId:5,details:d,stage:'approved'}
+  const ctx={record:{id:5,number:'LOT5'},state:{caseFiles:[c]}}
+  assert.ok(run('saleConflict',{date,first:'b-2',second:'A-1'},ctx).errors.length)
+  assert.deepEqual(run('saleConflict',d,{...ctx,id:2}).errors,[])
+  const letter={date,reference:'1',visa:'Non',authorized:'Oui',result:'Échec'}
+  assert.ok(run('letterDelivery',letter).errors.length)
+  assert.equal(run('letterDelivery',{...letter,visa:'Oui'}).metrics.Réception,'Non établie')
+  const hearing=run('hearingReview',{reference:'1',hearing:term,postponed:date,appeal:'Oui',close:'Oui',scope:'Délai accordé'})
+  assert.equal(hearing.metrics['Audience initiale'],term)
+  assert.equal(hearing.metrics['Audience retenue'],date)
+  assert.ok(hearing.errors.length)
+})
+
+test('Les quantités et réserves négatives ne peuvent augmenter un disponible',()=>{
+  assert.ok(run('cashCount',{date,expected:0,units10000:-1}).errors.length)
+  assert.ok(run('principalFunds',{date,start:term,opening:0,reserve:-1,requested:90001,verified:'Oui',authorized:'Non'}).errors.length)
+  assert.ok(run('jointShares',{amount:-1,shares:'1,1'}).errors.length)
+})

@@ -1,0 +1,11 @@
+.case-form,.case-center,.case-form label,.case-card span{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.case-form fieldset,.case-stats,.case-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;padding:0;border:0;min-width:0;margin:0}
+.case-form fieldset{padding:12px 0;border-top:1px solid #a0b5b955}
+.case-form .full{grid-column:1/-1}
+.case-form :is(select,input,button),.case-actions>*{min-width:0;width:100%;max-width:100%;white-space:normal;height:auto;min-height:44px}
+.case-stats div{padding:14px;background:#15998312;border-radius:12px;display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.case-stats strong{font-size:1.1rem}
+.case-card{display:flex;justify-content:space-between;gap:14px;align-items:center;width:100%;text-align:left;color:inherit;padding:16px 6px;border:none;border-bottom:1px solid #a0b5b955;background:transparent;cursor:pointer}
+.case-card:hover,.case-card:focus-visible{background:#15998312}
+.case-form [role=alert],.case-form li{color:#b85424}
+@media(max-width:560px){.case-card{display:grid}.case-stats{grid-template-columns:1fr 1fr}.case-form .case-stats{grid-template-columns:1fr}}

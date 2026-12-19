@@ -76,6 +76,7 @@
   const issues = l => {
     const project=find('developments',l.developmentId)
     const list=logisLand.reasons(project,l,state.mandates,today())
+    if(l.held)list.push('Engagement commercial en cours')
     if(l.status==='Réservé' && l.reservedPlanRevision!==(project?.planRevision??0))list.push('Plan modifié, réservation à réexaminer')
     return list
   }

@@ -1,0 +1,369 @@
+// Contrôles de dossiers EX021–EX120. Aucune écriture comptable ni mutation de fiche.
+;(() => {
+  function money(n){
+    if(!Number.isSafeInteger(n))throw new RangeError('Montant hors de la plage de calcul exacte.')
+    return n.toLocaleString('fr-FR')+' FCFA'
+  }
+  const date=s=>s?.split('-').reverse().join('/')||'À préciser'
+  const yesNo=['Non','Oui']
+  const actions=['Visiter','Louer','Encaisser','Vendre','Engager des travaux']
+  const key=s=>String(s??'').trim().toLocaleLowerCase('fr').replace(/\s+/g,' ')
+  const phone=value=>{
+    const raw=String(value||'').replace(/[\s().-]/g,'').replace(/^00/,'+')
+    if(/^\d{10}$/.test(raw))return '+225'+raw
+    if(/^225\d{10}$/.test(raw))return '+'+raw
+    if(raw.startsWith('+225'))return /^\+225\d{10}$/.test(raw)?raw:''
+    return /^\+[1-9]\d{6,14}$/.test(raw)?raw:''
+  }
+  function define(module,id,title,link,fields,check){
+    globalThis.logisCases.push({id,module,title,link,fields,evaluate(d,ctx){
+      const errors=[]
+      const need=(ok,reason)=>{if(!ok)errors.push(reason)}
+      for(const [k,label,type,optional] of fields){
+        const v=d[k]
+        if(v==null||v===''){need(optional,label+' à renseigner.');continue}
+        if(type==='number'||type==='decimal')need(Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER&&(type==='decimal'||Number.isSafeInteger(v)),label+' invalide.')
+        if(Array.isArray(type))need(type.includes(v),label+' à vérifier.')
+      }
+      if(errors.length)return {errors,metrics:{}}
+      const contact=id=>(ctx.state.contacts||[]).find(c=>c.id===id)
+      try{return {errors,metrics:check(d,ctx,need,contact)}}
+      catch(err){
+        if(!(err instanceof RangeError))throw err
+        return {errors:[err.message],metrics:{}}
+      }
+    }})
+  }
+
+  define(2,'clientProfile','Coordonnées et identité','contacts',[
+    ['birthName','Nom de naissance','text',true],['usageName','Nom d’usage','text',true],
+    ['home','Domicile','text',true],['postal','Boîte postale','text',true],['landmark','Repère d’accès','text',true],
+    ['mobile','Téléphone à vérifier','text',true],['purpose','Démarche',['Visite d’achat','Location','Mandat']],
+    ['identity','Pièce justificative',['Non demandée','À contrôler','Contrôlée']]
+  ],(d,{record,state,today},need)=>{
+    const number=phone(d.mobile||record.phone)
+    need(number,'Saisir dix chiffres locaux ou un numéro international avec indicatif.')
+    const shared=(state.contacts||[]).filter(c=>c.id!==record.id&&number&&number===phone(c.phone)).length
+    const expired=record.idExpiry&&record.idExpiry<today
+    if(d.purpose!=='Visite d’achat')need(!expired&&d.identity==='Contrôlée','Contrôler la pièce avant de valider cette démarche.')
+    return {'Téléphone':number||'À corriger','Autres fiches avec ce numéro':String(shared),
+      'Identité':expired?'Pièce expirée à revoir':d.identity,'Repère':d.landmark||d.home||'Non renseigné'}
+  })
+
+  define(2,'clientCompany','Société et établissements','contacts',[
+    ['representative','N° client du représentant','number'],['authority','Référence du pouvoir','text'],
+    ['branch','Établissement','text'],['localContact','N° client de l’interlocuteur local','number']
+  ],(d,{record},need,contact)=>{
+    for(const id of [d.representative,d.localContact])need(id!==record.id&&contact(id),'Indiquer une fiche de personne distincte de la société.')
+    return {'Représentant':contact(d.representative)?.name||'À vérifier','Interlocuteur':contact(d.localContact)?.name||'À vérifier'}
+  })
+
+  define(2,'clientMainContact','Interlocuteur principal par usage','contacts',[
+    ['channel','Canal',['Courriel','Téléphone','Courrier']],['purpose','Usage',['Avis contractuels','Prospection','Relevés']],
+    ['recipient','N° client de l’interlocuteur','number']
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.recipient),'Vérifier la fiche du destinataire.')
+    const current=approved(ctx,'clientMainContact').find(c=>c.linkedId===ctx.record.id&&c.details.channel===d.channel&&c.details.purpose===d.purpose)
+    need(!current,'Archiver la préférence active pour ce canal et cet usage avant de la remplacer.')
+    return {'Interlocuteur':contact(d.recipient)?.name||'À vérifier'}
+  })
+
+  define(2,'clientCorrection','Demande de rectification','contacts',[
+    ['field','Rubrique à rectifier',['Nom','Coordonnées','Adresse','État civil','Autre']],
+    ['reason','Motif de rectification','text'],['source','Référence de la demande','text'],
+    ['decision','Avis',['À instruire','Acceptée','Refusée']]
+  ],(d,ctx,need)=>{
+    if(ctx.stage==='approved')need(d.decision!=='À instruire','Renseigner la décision avant le visa.')
+    return {'Rubrique':d.field,'Décision':d.decision,'Mise à jour de la fiche':'À effectuer séparément après visa'}
+  })
+
+  define(2,'clientCommunication','Préférences de communication','contacts',[
+    ['channel','Canal',['Téléphone','Courriel','Courrier']],
+    ['commercial','Prospection commerciale autorisée',yesNo],['notices','Avis contractuels autorisés',yesNo],
+    ['source','Référence de la décision','text'],['effective','Date de recueil','date']
+  ],(d,{today},need)=>{
+    need(d.effective<=today,'La date de recueil est future.')
+    return {'Prospection':d.commercial,'Avis contractuels':d.notices}
+  })
+
+  // Répartition en centièmes de point, sans arrondir un total incomplet à 100 %.
+  define(3,'ownerShares','Droits et répartition entre titulaires','properties',[
+    ['right','Nature du droit',['Pleine propriété','Indivision','Usufruit','Nue-propriété']],
+    ['from','Début de jouissance','date'],['until','Fin de jouissance','date',true],
+    ['owners','Titulaires, parts (%) et références de pièce (ex. 27:60:ACT1 ; 28:40:ACT2)','text'],
+    ['instruction','Référence de l’instruction validée sur les loyers','text',true],
+    ['expected','Nombre de signatures requises','number'],['signed','Signatures vérifiées','number']
+  ],(d,ctx,need,contact)=>{
+    need(!d.until||d.from<=d.until,'Corriger la période de jouissance inversée.')
+    const ids=new Set()
+    let points=0
+    for(const item of d.owners.split(';')){
+      const m=item.trim().match(/^(\d+)\s*:\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*:\s*(\S.*)$/)
+      if(!m){need(false,'Pour chaque titulaire, saisir numéro client, part et justificatif séparés par deux-points.');continue}
+      const id=Number(m[1]),part=Math.round(Number(m[2].replace(',','.'))*100)
+      need(contact(id),'Client n° '+id+' introuvable.')
+      need(!ids.has(id),'Un titulaire figure deux fois.')
+      need(part>0&&part<=10000,'Chaque part doit être positive et au plus égale à 100 %.')
+      ids.add(id)
+      points+=part
+    }
+    need(points===10000,'La répartition doit totaliser 100 % avant validation.')
+    need(d.right!=='Indivision'||ids.size>=2,'Indiquer au moins deux indivisaires.')
+    if(['Usufruit','Nue-propriété'].includes(d.right))need(d.instruction,'Indiquer l’instruction validée sur le bénéficiaire des loyers.')
+    need(d.expected>0&&d.signed>=d.expected,'Recueillir les signatures requises.')
+    return {'Titulaires':String(ids.size),'Répartition':(points/100).toLocaleString('fr-FR')+' %','Signatures manquantes':String(Math.max(0,d.expected-d.signed))}
+  })
+
+  define(3,'ownerDelegation','Pouvoirs et chaîne de représentation','properties',[
+    ['chain','N° clients du titulaire puis de ses mandataires (séparés par >)','text'],
+    ['authority','Pouvoir justifié',['Porte-parole familial',...actions]],
+    ['requested','Acte envisagé',actions],['proof','Référence de l’acte de représentation','text'],
+    ['death','Décès signalé',yesNo],['review','Référence de la revue successorale','text',true],
+    ['heirs','N° clients des héritiers déclarés, séparés par des virgules','text',true]
+  ],(d,{record},need,contact)=>{
+    const ids=d.chain.split('>').map(s=>Number(s.trim()))
+    need(ids.length>=2&&ids.every(contact),'Identifier le titulaire et chaque mandataire par un numéro client existant.')
+    need(ids[0]===record.ownerId,'La chaîne doit commencer par le propriétaire enregistré.')
+    need(ids.length===new Set(ids).size,'Délégation circulaire à corriger.')
+    need(d.authority===d.requested,'Le pouvoir justifié ne couvre pas cet acte.')
+    need(d.death!=='Oui'||d.review,'Décès signalé. Soumettre la succession à revue avant validation.')
+    const heirs=d.heirs?d.heirs.split(',').map(s=>Number(s.trim())):[]
+    need(heirs.every(contact)&&heirs.length===new Set(heirs).size,'Préciser des fiches distinctes pour les héritiers déclarés.')
+    return {'Héritiers déclarés sans mutation des parts':String(heirs.length),'Délégations':String(ids.length-1),'Dernier mandataire':contact(ids.at(-1))?.name||'À vérifier'}
+  })
+
+  define(3,'ownerProration','Mutation et prorata convenu des loyers','properties',[
+    ['previous','N° client du cédant','number'],['next','N° client du cessionnaire','number'],
+    ['effective','Premier jour du nouveau bénéficiaire','date'],['proof','Référence de la convention au jour réel','text'],
+    ['rent','Quote-part mensuelle cédée (FCFA)','number'],['cost','Frais personnels du cédant (FCFA)','number']
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.previous)&&contact(d.next)&&d.previous!==d.next,'Choisir deux titulaires distincts.')
+    const end=new Date(d.effective)
+    end.setUTCMonth(end.getUTCMonth()+1,0)
+    const days=end.getUTCDate(),elapsed=Number(d.effective.slice(-2))-1
+    const previous=Number((BigInt(d.rent)*BigInt(elapsed)+BigInt(Math.floor(days/2)))/BigInt(days))
+    return {'Jours du cédant':String(elapsed),'Jours du cessionnaire':String(days-elapsed),
+      'Part brute du cédant':money(previous),'Net du cédant':money(previous-d.cost),'Part du cessionnaire':money(d.rent-previous)}
+  })
+
+  define(3,'ownerBankReview','Contrôle du changement de compte','contacts',[
+    ['ending','Quatre derniers caractères du compte','text'],['requestedBy','Identifiant du demandeur','text'],
+    ['checkedBy','Identifiant du contrôleur indépendant','text'],['proof','Référence du contrôle','text']
+  ],(d,ctx,need)=>{
+    need(/^[a-zA-Z0-9]{4}$/.test(d.ending),'Limiter la saisie aux quatre derniers caractères du compte.')
+    need(key(d.requestedBy)!==key(d.checkedBy),'Un contrôleur distinct doit vérifier le changement.')
+    return {'Compte':'•••• '+d.ending.slice(-4)}
+  })
+
+  define(4,'mandatePower','Périmètre et validité du mandat','mandates',[
+    ['allowed','Pouvoir consenti',actions],['requested','Opération demandée',actions],
+    ['operation','Date de l’opération','date'],['revoked','Révocation effective le','date',true],
+    ['renewal','Clause de reconduction',yesNo],['notice','Préavis en jours','number'],
+    ['lots','N° de fiches lots autorisées, séparés par des virgules','text',true],['target','N° de fiche lot visée','number',true]
+  ],(d,{record,state},need)=>{
+    need(d.allowed===d.requested,'Le mandat ne permet pas cet acte.')
+    need(record.start<=d.operation&&d.operation<=record.end,'Opération hors de la période signée.')
+    need(!d.revoked||d.operation<d.revoked,'La révocation a déjà pris effet.')
+    need(d.notice<=36500,'Préavis hors limite.')
+    if(d.lots||d.target!=null){
+      const ids=(d.lots||'').split(',').map(n=>Number(n.trim()))
+      need(ids.every(id=>state.lots?.some(l=>l.id===id))&&ids.includes(d.target),'Vérifier le périmètre. Chaque lot doit exister et la cible doit figurer dans la liste.')
+    }
+    const limit=new Date(record.end)
+    limit.setUTCDate(limit.getUTCDate()-d.notice)
+    return {'Date limite du préavis':Number.isFinite(+limit)?date(limit.toISOString().slice(0,10)):'À vérifier',
+      'Au terme':d.renewal==='Oui'?'Vérifier les conditions de reconduction':'Fin du mandat'}
+  })
+
+  define(4,'mandateFees','Honoraires progressifs et prix net vendeur','mandates',[
+    ['offer','Prix proposé hors charges (FCFA)','number'],['charges','Charges (FCFA)','number'],
+    ['include','Inclure les charges dans l’assiette',yesNo],['threshold','Seuil de la première tranche (FCFA)','number'],
+    ['rate','Premier taux (%)','decimal'],['upper','Taux au-delà du seuil (%)','decimal'],
+    ['minimum','Minimum contractuel (FCFA)','number'],['payer','Honoraires à la charge de',['Vendeur','Acheteur']],
+    ['floor','Net vendeur minimal (FCFA)','number'],['consent','Nouvelle instruction du vendeur','text',true],
+    ['trigger','Jalon contractuel',['Visite','Signature','Règlement']],['reached','Dernier jalon atteint',['Aucun','Visite','Signature','Règlement']]
+  ],(d,ctx,need)=>{
+    need(d.rate<=100&&d.upper<=100,'Les taux doivent être compris entre 0 et 100 %.')
+    const base=d.offer+(d.include==='Oui'?d.charges:0)
+    const rate=Math.round(d.rate*100),upper=Math.round(d.upper*100)
+    need(d.rate===rate/100&&d.upper===upper/100,'Saisir les taux au centième de point.')
+    if(d.rate>100||d.upper>100)return {}
+    // Arrondi unique au franc après addition des deux tranches.
+    const fees=BigInt(Math.min(base,d.threshold))*BigInt(rate)+BigInt(Math.max(0,base-d.threshold))*BigInt(upper)
+    const gross=Number((fees+5000n)/10000n)
+    const fee=Math.max(gross,d.minimum)
+    const net=d.offer-(d.payer==='Vendeur'?fee:0)
+    const due=d.offer+d.charges+(d.payer==='Acheteur'?fee:0)
+    need(net>=0,'Les honoraires dépassent le prix de vente.')
+    need(net>=d.floor||d.consent,'Une nouvelle instruction du vendeur est nécessaire sous le prix net convenu.')
+    const steps=['Aucun','Visite','Signature','Règlement']
+    return {'Assiette':money(base),'Ajustement au minimum':money(fee-gross),'Honoraires prévus':money(fee),
+      'Exigibles au jalon':money(steps.indexOf(d.reached)>=steps.indexOf(d.trigger)?fee:0),
+      'Net vendeur':money(net),'Total acheteur':money(due)}
+  })
+
+  define(4,'mandateLimits','Partage, travaux et clôture','mandates',[
+    ['first','Part agence (%)','decimal'],['other','Cumul des autres agences (%)','decimal'],
+    ['cap','Plafond de travaux (FCFA)','number'],['used','Travaux déjà engagés (FCFA)','number'],
+    ['extra','Travaux proposés (FCFA)','number'],['visa','Référence du visa de dépassement','text',true],
+    ['keys','Clés restant à restituer','number'],['reason','Justification des clés manquantes','text',true],
+    ['transit','Fonds en transit (FCFA)','number']
+  ],(d,ctx,need)=>{
+    need(d.first+d.other<=100,'Les parts des agences dépassent 100 %.')
+    const total=d.used+d.extra
+    need(total<=d.cap||d.visa,'Le cumul des travaux dépasse le plafond. Indiquer le visa.')
+    need(!d.keys||d.reason,'Justifier les clés non restituées avant clôture.')
+    return {'Travaux cumulés':money(total),'Dépassement':money(Math.max(0,total-d.cap)),'Fonds en transit':money(d.transit)}
+  })
+
+  const approved=(ctx,type)=>(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.stage==='approved'&&c.caseType===type)
+  define(4,'mandateExclusivity','Exclusivité par droit et par bien','mandates',[
+    ['property','N° du bien','number'],['right','Droit exclusif',['Vente','Location','Gestion']],
+    ['from','Premier jour d’exclusivité','date'],['until','Dernier jour d’exclusivité inclus','date']
+  ],(d,ctx,need)=>{
+    const m=ctx.record
+    const property=ctx.state.properties?.find(p=>p.id===d.property)
+    need(property&&(m.propertyId?m.propertyId===d.property:m.ownerId===property.ownerId),'Le bien doit être couvert par le mandat.')
+    need(m.start<=d.from&&d.from<=d.until&&d.until<=m.end,'La période doit être ordonnée et comprise dans le mandat.')
+    const conflicts=approved(ctx,'mandateExclusivity').filter(({details:x})=>x.property===d.property&&x.right===d.right&&x.from<=d.until&&x.until>=d.from)
+    need(!conflicts.length,'Une autre exclusivité validée couvre déjà ce droit sur la période.')
+    return {'Exclusivités en conflit':String(conflicts.length)}
+  })
+
+  define(5,'buyerSearch','Recherche par projet et communes','contacts',[
+    ['purpose','Projet',['Résidence','Investissement']],['cities','Communes séparées par des virgules','text'],
+    ['minimum','Surface minimale du lot (m²)','decimal'],['budget','Prix maximum hors frais (FCFA)','number'],
+    ['paused','Recherche en veille',yesNo]
+  ],(d,ctx,need)=>{
+    const towns=new Set(d.cities.split(',').map(key).filter(Boolean))
+    need(towns.size,'Saisir au moins une commune.')
+    const projects=new Set((ctx.state.developments||[]).filter(p=>towns.has(key(p.city))).map(p=>p.id))
+    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&l.area>=d.minimum&&l.price<=d.budget)
+    return {'Projet':d.purpose,'Lots à examiner':String(matches.length),
+      'Présélection interne':d.paused==='Oui'?'En veille':matches.slice(0,10).map(l=>'#'+l.id).join(', ')||'Aucun lot'}
+  })
+
+  define(5,'buyerBudget','Budget d’acquisition et financement','contacts',[
+    ['project','Projet',['Résidence','Investissement']],['price','Prix du bien (FCFA)','number'],
+    ['fees','Frais estimés (FCFA)','number'],['budget','Budget maximum (FCFA)','number'],
+    ['declared','Apport annoncé (FCFA)','number'],['available','Apport mobilisable (FCFA)','number'],
+    ['received','Apport effectivement reçu (FCFA)','number'],['limit','Plafond mensuel déclaré (FCFA)','number',true],
+    ['peak','Plus forte mensualité prévue (FCFA)','number',true]
+  ],(d,ctx,need)=>{
+    const cost=d.price+d.fees
+    need((d.limit==null)===(d.peak==null),'Renseigner ensemble le plafond et la plus forte mensualité.')
+    return {'Coût complet':money(cost),'Dépassement du budget':money(Math.max(0,cost-d.budget)),
+      'Apport annoncé':money(d.declared),'Apport reçu':money(d.received),
+      'Financement nécessaire':money(Math.max(0,cost-d.available)),
+      'Échéancier':d.limit==null?'Non étudié':d.peak>d.limit?'Dépassement à examiner de '+money(d.peak-d.limit):'Dans le plafond déclaré'}
+  })
+
+  define(5,'buyerLoan','Réserves et validité bancaires','contacts',[
+    ['bank','Référence du dossier bancaire','text'],['status','Décision',['En instruction','Accord de principe','Déblocage confirmé']],
+    ['expiry','Validité de l’attestation','date',true],['expertise','Expertise',['Non requise','Manquante','Reçue']],
+    ['funding','Référence du déblocage','text',true]
+  ],(d,{today},need)=>{
+    if(d.status!=='En instruction')need(d.expiry&&d.expiry>=today,'Attestation absente ou échue. Demander une actualisation.')
+    if(d.status==='Déblocage confirmé')need(d.funding,'Renseigner la référence du déblocage effectif.')
+    return {'Réserves':d.expertise==='Manquante'?'Expertise à fournir':'Aucune expertise manquante',
+      'Fonds':d.status==='Déblocage confirmé'&&d.funding?'Déblocage documenté':'En attente du déblocage'}
+  })
+
+  define(5,'buyerParcel','Adéquation d’une parcelle au projet','lots',[
+    ['buyer','N° client acheteur','number'],['minimum','Surface utile minimale (m²)','decimal'],
+    ['easement','Servitude à déduire (m²)','decimal'],['networkRequired','Raccordement exigé',yesNo],
+    ['network','État du réseau',['Absent','Prévu','Raccordé']],['proofRequired','Pièce contrôlée exigée',yesNo],
+    ['proof','État de la pièce',['Absente','Déclarée','Contrôlée']],['decision','Décision',['À étudier','Retenue','Refusée']],
+    ['reason','Motif du refus','text',true]
+  ],(d,{record},need,contact)=>{
+    need(contact(d.buyer),'Acheteur introuvable.')
+    const usable=record.area-d.easement
+    need(usable>0,'Vérifier la surface et la servitude.')
+    const issues=[]
+    if(usable<d.minimum)issues.push('Surface utile insuffisante')
+    if(d.networkRequired==='Oui'&&d.network!=='Raccordé')issues.push('Raccordement non réalisé')
+    if(d.proofRequired==='Oui'&&d.proof!=='Contrôlée')issues.push('Pièce non contrôlée')
+    if(d.decision==='Retenue')for(const issue of issues)need(false,issue+'.')
+    need(d.decision!=='Refusée'||d.reason,'Indiquer le motif du refus.')
+    return {'Surface utile':usable.toLocaleString('fr-FR')+' m²','Prix au m² utile':usable>0?money(Math.round(record.price/usable)):'Indéterminé',
+      'Écarts':issues.join(' · ')||'Aucun écart déclaré'}
+  })
+
+  define(5,'buyerSignatures','Acquéreurs, payeur et représentant','lots',[
+    ['buyer','N° de l’acquéreur','number'],['signed','A signé',yesNo],
+    ['joint','N° du coacquéreur','number',true],['jointSigned','Coacquéreur signataire',yesNo,true],
+    ['payer','N° du payeur','number'],['agent','N° du représentant local','number',true],
+    ['power','Référence du pouvoir','text',true]
+  ],(d,ctx,need,contact)=>{
+    for(const id of [d.buyer,d.joint,d.payer,d.agent])if(id!=null)need(contact(id),'Client n° '+id+' introuvable.')
+    need(d.buyer!==d.joint,'Identifier deux acquéreurs distincts.')
+    need((d.joint!=null)===!!d.jointSigned,'Préciser ensemble le coacquéreur et son statut de signature.')
+    if(d.agent!=null)need(d.power&&d.agent!==d.buyer,'Vérifier le représentant et la référence de son pouvoir.')
+    return {'Signatures attendues':String(Number(d.signed==='Non')+Number(d.jointSigned==='Non')),
+      'Payeur':[d.buyer,d.joint].includes(d.payer)?'Acquéreur':'Tiers payeur uniquement'}
+  })
+
+  define(6,'tenantApplication','Candidature et disponibilité du logement','properties',[
+    ['candidate','N° client du candidat','number'],['occupant','N° du simple occupant','number',true],
+    ['company','Bail d’entreprise',yesNo],['wanted','Entrée souhaitée','date'],
+    ['decision','Décision',['En étude','Admise','Refusée','Désistement']],['reason','Motif interne','text',true]
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.candidate),'Candidat introuvable.')
+    if(d.company==='Oui'||d.occupant!=null)need(contact(d.occupant)&&d.occupant!==d.candidate,'Identifier l’occupant distinct du preneur.')
+    if(d.decision==='Refusée')need(d.reason,'Un refus doit être motivé.')
+    const conflict=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=d.wanted&&d.wanted<=l.end)
+    if(d.decision==='Admise'){
+      need(!conflict,'Le logement est déjà loué à la date d’entrée souhaitée.')
+      const locked=approved(ctx,'tenantApplication').some(c=>c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&c.details.wanted===d.wanted)
+      need(!locked,'Une admission est déjà validée pour ce logement à cette date.')
+    }
+    return {'Preneur':contact(d.candidate)?.name||'À vérifier','Occupant non signataire':contact(d.occupant)?.name||'Non déclaré',
+      'Disponibilité':conflict?'Bail en cours jusqu’au '+date(conflict.end):'Aucun bail à cette date'}
+  })
+
+  define(6,'tenantEvidence','Pièces de candidature manquantes','contacts',[
+    ['required','Types de pièces attendues, séparés par des virgules','text'],
+    ['accepted','Types de pièces déjà acceptées, séparés par des virgules','text',true]
+  ],(d,ctx,need)=>{
+    const items=s=>new Set((s||'').split(',').map(key).filter(Boolean))
+    const wanted=items(d.required),received=items(d.accepted)
+    need(wanted.size,'Décrire les pièces attendues.')
+    const missing=[...wanted].filter(k=>!received.has(k))
+    return {'À demander':missing.join(', ')||'Aucune pièce manquante','Restantes':String(missing.length)}
+  })
+
+  define(6,'tenantIncome','Revenus irréguliers et reste mensuel','contacts',[
+    ['recent','Dernier mois (FCFA)','number',true],['previous','Mois précédent (FCFA)','number',true],
+    ['earlier','Il y a deux mois (FCFA)','number',true],['rent','Loyer mensuel (FCFA)','number'],
+    ['charges','Autres engagements mensuels (FCFA)','number'],['proof','Justificatif',['Habituel','Alternatif','À fournir']],
+    ['review','Référence de revue du justificatif alternatif','text',true]
+  ],(d,ctx,need)=>{
+    const observed=[d.recent,d.previous,d.earlier].filter(n=>n!=null)
+    const mean=observed.length?Math.round(observed.reduce((s,n)=>s+n,0)/observed.length):null
+    if(d.proof==='Alternatif'&&ctx.stage==='approved')need(d.review,'Soumettre le justificatif alternatif à revue.')
+    return {'Mois renseignés':observed.length+' / 3','Revenu moyen déclaré':mean==null?'Inconnu':money(mean),
+      'Reste mensuel':mean==null?'Indéterminé':money(mean-d.rent-d.charges)}
+  })
+
+  define(6,'tenantGuarantee','Garantie personnelle et plafond résiduel','leases',[
+    ['guarantor','N° client du garant','number'],['from','Début de garantie','date'],['until','Fin de garantie','date'],
+    ['limit','Plafond individuel (FCFA)','number'],['called','Montant déjà mobilisé sur la garantie (FCFA)','number'],
+    ['debt','Référence de l’impayé','text'],['amount','Montant de l’impayé (FCFA)','number'],
+    ['request','Montant demandé au garant (FCFA)','number']
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.guarantor)&&d.guarantor!==ctx.record.tenantId,'Le garant doit être un client distinct du locataire.')
+    need(d.from<=d.until,'Corriger la période de garantie inversée.')
+    const guarantees=approved(ctx,'tenantGuarantee').filter(c=>c.linkedId===ctx.record.id)
+    const same=guarantees.filter(c=>key(c.details.debt)===key(d.debt))
+    const commitments=guarantees.filter(c=>c.details.guarantor===d.guarantor&&c.details.from===d.from&&c.details.until===d.until)
+    need(commitments.every(c=>c.details.limit===d.limit),'Vérifier le plafond individuel de la période déjà visée.')
+    need(same.every(c=>c.details.amount===d.amount),'Le montant de cet impayé diffère des demandes validées.')
+    const allocated=same.reduce((sum,c)=>sum+c.details.request,0)
+    // Le montant saisi comprend les demandes déjà visées. Ne pas compter deux fois ces appels.
+    const reserved=commitments.reduce((sum,c)=>sum+c.details.request,0)
+    const remaining=Math.max(0,d.limit-Math.max(d.called,reserved))
+    const available=Math.max(0,Math.min(remaining,d.amount-allocated))
+    need(d.called<=d.limit&&d.request<=available,'La demande dépasse le plafond disponible ou le solde de la dette.')
+    return {'Plafond résiduel':money(remaining),'Déjà demandé sur cette dette':money(allocated),'Demande maximale':money(available)}
+  })
+})()

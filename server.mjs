@@ -1,4 +1,11 @@
 import './public/land-rules.js'
+import './public/cases-core.js'
+import './public/cases-agency.js'
+import './public/cases-people.js'
+import './public/cases-finance.js'
+import './public/cases-land.js'
+import './public/cases-property.js'
+import './public/cases-sales.js'
 import './public/scan-engine.js'
 import {PAYMENT_METHODS,financeSchema,validateFinance} from './finance.mjs'
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
@@ -95,6 +102,7 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
+  caseFiles:'caseType linkedId stage details evidence? nextDate? assignee? note?',
   contacts:'name role phone email? address? postalAddress? landmark? birthName? usageName? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
   properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? unitCount? latitude? longitude? area? rent ownerId attachments?',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes?',
@@ -193,6 +201,8 @@ const rolePermissions = {
 function can(kind, perm, user) {
   if (!user) return false
   const denied=user.restrictions||[]
+  if(kind==='caseFiles')return ['manager','superadmin'].includes(user.role) && perm!=='del' &&
+    denied.every(d=>d==='readOnly' && perm==='read')
   if (kind==='scanner') return !denied.includes('scanner')
   if (kind==='backup' && (denied.includes('backup') || denied.includes('exports') || denied.includes('scanner'))) return false
   if (perm!=='read') {
@@ -285,6 +295,7 @@ const state = () => Object.fromEntries(kinds.map(k => [k, list(k)]))
 const choices = {
   role:['Locataire','Propriétaire','Prospect'],
   'properties.type':['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'],
+  'caseFiles.stage':['draft','review','approved','archived'],
   'mandates.landRight':['Gestion seule','Réservation et vente'],
   'developments.regime':['À qualifier','Urbain','Rural'],
   'lots.usageType':['Commercialisable','Espace vert','Équipement collectif','Compensation','Hors marché'],
@@ -314,7 +325,14 @@ function fields(kind,id,source) {
       check(spec.endsWith('?'), 'Tous les champs obligatoires doivent être renseignés.')
       continue
     }
-    if(field==='attachments'){
+    if(kind==='caseFiles' && field==='details'){
+      const def=caseTools.find(row.caseType)
+      check(def && typeof v==='object' && !Array.isArray(v),'Contrôle métier inconnu.')
+      try{v=caseTools.parse(def,v,false).data}catch(e){check(false,e.message)}
+    } else if(kind==='caseFiles' && field==='linkedId'){
+      v=Number(v)
+      check(Number.isSafeInteger(v)&&v>0,'Fiche liée invalide.')
+    } else if(field==='attachments'){
       check(Array.isArray(v) && v.length<=4,'Quatre pièces maximum par bien.')
       v=v.map(item=>{
         check(item && ['photo','document'].includes(item.category),'Catégorie de pièce invalide.')
@@ -346,7 +364,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date','birthDate','idExpiry',...logisDateFields].includes(field)) {
+      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -456,6 +474,7 @@ function validate(kind,r,old,actor,role) {
       if(old)check(['developmentId','blockCode','number','area','usageType','freeze','idufci','phaseCode','cadastralRef'].every(k=>old[k]===r[k]),
         'Enregistrez les modifications du lot avant la transaction.',409)
       const issues=logisLand.reasons(project,r,list('mandates'),today())
+      if(old)issues.push(...logisOptionLock(r,list('caseFiles'),today()))
       check(!issues.length,issues.join(' · '),409)
     }
   }
@@ -604,7 +623,54 @@ function splitProperties(data,old,key,actor) {
     .run(key,creationFingerprint('properties',payload),String(first.id))
   return {row:first}
 }
-function mutate(kind,id,data,key,actor,sameTransfer=false,role) {
+function controlCase(row,old,data,actor,userId){
+  const def=caseTools.find(row.caseType)
+  check(def,'Contrôle inconnu.')
+  const record=get(def.link,row.linkedId)
+  const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
+  check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
+  if(old){
+    check(old.revision===data.expectedRevision,'Dossier modifié. Rechargez avant de poursuivre.',409)
+    check(old.caseType===row.caseType && old.linkedId===row.linkedId,'La fiche liée doit rester identique.',409)
+  }
+  const stamp=new Date().toISOString()
+  row.revision=(old?.revision||0)+1
+  row.author=old?.author||actor
+  row.authorId=old?.authorId??userId
+  row.preparedId=userId
+  row.preparedBy=actor
+  if(row.stage==='approved'||row.stage==='archived'){
+    for(const key of ['details','evidence','nextDate','note','assignee']){
+      check(JSON.stringify(row[key])===JSON.stringify(old[key]),'Renvoyez le dossier en préparation avant modification.',409)
+    }
+    row.preparedBy=old.preparedBy
+    row.preparedId=old.preparedId
+    if(row.stage==='approved'){
+      check(userId && userId!==old.authorId && userId!==old.preparedId && actor!==old.preparedBy && actor!==old.author,'Le visa exige un autre responsable.',403)
+      row.approvedBy=actor
+    }else if(old.approvedBy)row.approvedBy=old.approvedBy
+  }
+  if(row.stage==='archived' && old.stage==='approved'){
+    check(typeof data.closure==='string' && data.closure.trim().length>=3 && data.closure.length<=500,
+      'Renseignez la décision de clôture et sa référence.')
+    row.closure=data.closure.trim()
+    if(row.caseType==='salesOption' && (row.details.received>0 || row.details.kind==='Réservation')){
+      const ref=v=>v.trim().normalize('NFKC').toUpperCase().replace(/\s+/g,' ')
+      check(record.status==='Vendu' && record.clientId===row.details.buyer && !row.details.others ||
+        list('caseFiles').some(c=>c.stage==='approved' && c.caseType==='salesCancellation' &&
+          c.linkedId===row.linkedId && ref(c.details.option)===ref(row.details.reference)),
+        'Une annulation visée est requise avant de libérer cet engagement.',409)
+    }
+  }
+  if(row.stage==='review'||row.stage==='approved'){
+    check(row.evidence,'Référence justificative obligatoire.')
+    const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage})
+    check(!result.errors.length,result.errors.join(' · '))
+    row.metrics=result.metrics
+  }else if(row.stage==='archived')row.metrics=old.metrics
+  row.history=[...(old?.history||[]),{stage:row.stage,actor,stamp,revision:row.revision}]
+}
+function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   const old = id ? get(kind,id) : null
   if(kind==='properties' && data?.splitUnits===true)return splitProperties(data,old,key,actor)
   if(Object.hasOwn(financeSchema,kind))check(!old&&data,'Écriture financière définitive.',405)
@@ -612,6 +678,10 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role) {
   check(kind!=='agency'|| (old && data),'Agence unique.',405)
   if (kind==='lots' && old) {
     check(old.status!=='Vendu','Ce lot est déjà vendu. La vente est définitive.',409)
+    if(!data || (old.status==='Disponible' && (!data.status||data.status==='Disponible') &&
+      ['number','area','price','developmentId','blockCode','usageType'].some(k=>Object.hasOwn(data,k)&&data[k]!==old[k]))){
+      check(!logisOptionLock(old,list('caseFiles'),today()).length,'Engagement en cours sur ce lot.',409)
+    }
     check(data || !old.freeze,'Un gel doit être levé avant suppression.',409)
     check(data || old.status!=='Réservé','Libérez la réservation avant de supprimer le lot.',409)
     if(data?.expectedRevision!==undefined)
@@ -621,6 +691,8 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role) {
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
+    check(kind!=='caseFiles','Archivez le contrôle pour conserver sa trace.',405)
+    check(!list('caseFiles').some(f=>f.linkedId===old.id&&caseTools.find(f.caseType)?.link===kind),'Fiche rattachée à un dossier de contrôle.',409)
     for (const [fk,target] of Object.entries(refs)) if (kind===target) {
       for (const k of kinds) if (schema[k].includes(fk))
         check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
@@ -648,6 +720,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role) {
       const zeroDeposit=kind==='deposits' && row.method==='Aucun versement' && row.amount===0
       check(zeroDeposit || PAYMENT_METHODS.includes(row.method),'Choisissez espèces, virement ou chèque.')
     }
+    if(kind==='caseFiles')controlCase(row,old,data,actor,userId)
     validate(kind,row,old,actor,role)
     if(kind==='properties'){
       if(old && Object.hasOwn(data,'attachments'))
@@ -1571,6 +1644,9 @@ async function respond(req,res){
   }
   if (method === 'GET' && pathname === '/api/state') {
     const records=store.state()
+    for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
+      lot.held=true
+    if(!can('caseFiles','read',user))delete records.caseFiles
     // Transmettre les modèles du seul espace connecté, y compris pour l’impression hors ligne.
     const {documentTemplates,branding}=store.getEnterpriseConfig()
     records.documentSettings={agencyId:user.agencyId,documentTemplates,branding}
@@ -1614,7 +1690,7 @@ async function respond(req,res){
     check(!Object.hasOwn(data,'idFrontImage') && !Object.hasOwn(data,'idBackImage'),'Modification des pièces interdite.',403)
   }
   if(data&&['payments','deposits','settlements','returns','expenses'].includes(kind))data.agent=user.name
-  const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role)
+  const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
     if(method==='POST')res.statusCode=201
