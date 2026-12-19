@@ -227,7 +227,7 @@ for (const mode of ['mémoire','SQLite']) {
     const other=a.createSession(principal)
     assert.notEqual(token,other.token)
     if(db){
-      const row=db.prepare('SELECT token FROM scanner_sessions LIMIT 1').get()
+      const row=db.prepare('SELECT token FROM scanner_sessions_qr LIMIT 1').get()
       assert.notEqual(row.token,token)
       assert.notEqual(row.token,other.token)
       assert.equal(a.resolveSession(row.token),null)
@@ -269,7 +269,7 @@ for (const mode of ['mémoire','SQLite']) {
     assert.equal(b.completeClaim(y.token,reservation,{scanId:6}),null)
     assert.equal(b.claimSession(x.token),null)
     assert.equal(a.resolveSession(x.token),null)
-    if(db)assert.equal(db.prepare('SELECT COUNT(*) AS n FROM scanner_sessions').get().n,0)
+    if(db)assert.equal(db.prepare('SELECT COUNT(*) AS n FROM scanner_sessions_qr').get().n,0)
   })
 }
 
@@ -286,9 +286,15 @@ test('Migration SQLite · révoque les anciennes sessions par PIN et préserve l
   const manager=createScannerSessionManager(db)
   assert.equal(manager.resolveSession('ABC123'),null)
   assert.equal(manager.resolveSession(legacy),null)
-  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions)').all().some(r=>r.name==='pin'),false)
+  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions)').all().length,0)
+  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions_qr)').all().some(r=>r.name==='pin'),false)
   const fresh=manager.createSession(principal)
+  // Retour temporaire à la version historique, qui recrée sa table et ses index.
+  db.exec(`CREATE TABLE IF NOT EXISTS scanner_sessions(token TEXT PRIMARY KEY,pin TEXT UNIQUE NOT NULL,expiresAt INTEGER);
+    CREATE INDEX IF NOT EXISTS scanner_sessions_pin ON scanner_sessions(pin);
+    CREATE INDEX IF NOT EXISTS scanner_sessions_exp ON scanner_sessions(expiresAt);`)
   assert.ok(createScannerSessionManager(db).resolveSession(fresh.token))
+  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions)').all().length,0)
   assert.equal(db.prepare('SELECT label FROM scanner_scans WHERE id=1').get().label,'CNI')
 })
 
@@ -297,9 +303,29 @@ test('QR · migration SQLite sans claimHash et envoi unique après mise à nivea
   t.after(()=>db.close())
   const first=createScannerSessionManager(db)
   const {token}=first.createSession(principal)
-  db.exec('ALTER TABLE scanner_sessions DROP COLUMN claimHash')
+  db.exec(`ALTER TABLE scanner_sessions_qr RENAME TO scanner_sessions;
+    DROP INDEX scanner_sessions_qr_exp;
+    CREATE INDEX scanner_sessions_exp ON scanner_sessions(expiresAt);
+    ALTER TABLE scanner_sessions DROP COLUMN claimHash;`)
   const upgraded=createScannerSessionManager(db)
   assert.equal(upgraded.resolveSession(token).status,'waiting')
   assert.equal(upgraded.completeSession(token,{scanId:6}).result.scanId,6)
   assert.equal(upgraded.completeSession(token,{scanId:7}),null)
+})
+
+test('QR · fusion après retour temporaire à une version QR intermédiaire',t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const manager=createScannerSessionManager(db)
+  const first=manager.createSession(principal)
+  db.exec('CREATE TABLE scanner_sessions AS SELECT * FROM scanner_sessions_qr')
+  assert.equal(manager.completeSession(first.token,{scanId:8}).result.scanId,8)
+  const second=manager.createSession(principal)
+  db.exec(`INSERT INTO scanner_sessions SELECT * FROM scanner_sessions_qr WHERE status='waiting';
+    DELETE FROM scanner_sessions_qr WHERE status='waiting'`)
+  const upgraded=createScannerSessionManager(db)
+  assert.equal(upgraded.completeSession(first.token,{scanId:9}),null)
+  assert.equal(upgraded.resolveSession(first.token).result.scanId,8)
+  assert.equal(upgraded.resolveSession(second.token).status,'waiting')
+  assert.equal(db.prepare('PRAGMA table_info(scanner_sessions)').all().length,0)
 })

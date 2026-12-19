@@ -335,13 +335,31 @@ export function createScannerSessionManager(db = null) {
     db.exec('SAVEPOINT scanner_session_schema')
     try {
       const columns = db.prepare('PRAGMA table_info(scanner_sessions)').all()
+      const qrColumns = db.prepare('PRAGMA table_info(scanner_sessions_qr)').all()
+      if (qrColumns.length && !qrColumns.some(c => c.name === 'claimHash')) {
+        db.exec('ALTER TABLE scanner_sessions_qr ADD COLUMN claimHash TEXT')
+      }
       if (columns.some(c => c.name === 'pin')) db.exec('DROP TABLE scanner_sessions')
-      else if (columns.length && !columns.some(c => c.name === 'claimHash')) {
-        // Mise à niveau depuis une table QR sans colonne de réservation du transfert.
-        db.exec('ALTER TABLE scanner_sessions ADD COLUMN claimHash TEXT')
+      else if (columns.length) {
+        // Les versions QR précédentes utilisaient encore le nom historique.
+        // Libérer ce nom et celui de l'index permet à une ancienne version de
+        // rouvrir l'archive sans jamais lire les empreintes des jetons QR.
+        if (!columns.some(c => c.name === 'claimHash')) {
+          db.exec('ALTER TABLE scanner_sessions ADD COLUMN claimHash TEXT')
+        }
+        if (qrColumns.length) {
+          // Retour temporaire à une version QR intermédiaire.
+          const fields = 'token,agencyId,userId,actor,category,target,status,createdAt,expiresAt,receivedAt,result,claimHash'
+          db.exec(`INSERT INTO scanner_sessions_qr (${fields})
+            SELECT ${fields} FROM scanner_sessions WHERE true ON CONFLICT(token) DO NOTHING;
+            DROP TABLE scanner_sessions;`)
+        } else {
+          db.exec(`ALTER TABLE scanner_sessions RENAME TO scanner_sessions_qr;
+            DROP INDEX IF EXISTS scanner_sessions_exp;`)
+        }
       }
       db.exec(`
-        CREATE TABLE IF NOT EXISTS scanner_sessions (
+        CREATE TABLE IF NOT EXISTS scanner_sessions_qr (
           token TEXT PRIMARY KEY NOT NULL,
           agencyId INTEGER NOT NULL,
           userId INTEGER NOT NULL,
@@ -355,7 +373,7 @@ export function createScannerSessionManager(db = null) {
           result TEXT,
           claimHash TEXT
         );
-        CREATE INDEX IF NOT EXISTS scanner_sessions_exp ON scanner_sessions(expiresAt);
+        CREATE INDEX IF NOT EXISTS scanner_sessions_qr_exp ON scanner_sessions_qr(expiresAt);
       `)
       db.exec('RELEASE scanner_session_schema')
     } catch (error) {
@@ -366,7 +384,7 @@ export function createScannerSessionManager(db = null) {
 
   function cleanup() {
     const now = Date.now()
-    if (db) db.prepare('DELETE FROM scanner_sessions WHERE expiresAt <= ?').run(now)
+    if (db) db.prepare('DELETE FROM scanner_sessions_qr WHERE expiresAt <= ?').run(now)
     else for (const [key, s] of sessions) if (s.expiresAt <= now) sessions.delete(key)
   }
 
@@ -383,7 +401,7 @@ export function createScannerSessionManager(db = null) {
       expiresAt: now + Math.round(ttl * 60000), result: null
     }
     if (db) {
-      db.prepare(`INSERT INTO scanner_sessions
+      db.prepare(`INSERT INTO scanner_sessions_qr
         (token,agencyId,userId,actor,category,target,status,createdAt,expiresAt)
         VALUES (?,?,?,?,?,?,?,?,?)`).run(key, agencyId, userId, actor, s.category, target, s.status, s.createdAt, s.expiresAt)
     } else sessions.set(key, structuredClone(s))
@@ -394,7 +412,7 @@ export function createScannerSessionManager(db = null) {
     const key = digest(token)
     if (!key) return null
     cleanup()
-    const row = db ? db.prepare('SELECT * FROM scanner_sessions WHERE token=?').get(key) : sessions.get(key)
+    const row = db ? db.prepare('SELECT * FROM scanner_sessions_qr WHERE token=?').get(key) : sessions.get(key)
     if (!row || row.expiresAt <= Date.now()) return null
     const { claimHash, ...data } = row
     return { ...data, token, receivedAt: row.receivedAt || undefined, result: row.result ? JSON.parse(row.result) : null }
@@ -408,7 +426,7 @@ export function createScannerSessionManager(db = null) {
     const claim = generate()
     const hash = digest(claim)
     if (db) {
-      const changed = db.prepare(`UPDATE scanner_sessions SET status='processing',claimHash=?
+      const changed = db.prepare(`UPDATE scanner_sessions_qr SET status='processing',claimHash=?
         WHERE token=? AND status='waiting' AND expiresAt>?`).run(hash,key,Date.now())
       return changed.changes ? claim : null
     }
@@ -426,7 +444,7 @@ export function createScannerSessionManager(db = null) {
     const now = Date.now()
     const receivedAt = new Date(now).toISOString()
     if (db) {
-      const changed = db.prepare(`UPDATE scanner_sessions
+      const changed = db.prepare(`UPDATE scanner_sessions_qr
         SET status='received',receivedAt=?,result=?,claimHash=NULL
         WHERE token=? AND claimHash=? AND status='processing' AND expiresAt>?`)
         .run(receivedAt,result,key,hash,now)
@@ -447,7 +465,7 @@ export function createScannerSessionManager(db = null) {
   function cancelSession(token, agencyId, userId) {
     const key = digest(token)
     if (!key || !Number.isSafeInteger(agencyId) || !Number.isSafeInteger(userId)) return false
-    if (db) return db.prepare(`DELETE FROM scanner_sessions
+    if (db) return db.prepare(`DELETE FROM scanner_sessions_qr
       WHERE token=? AND agencyId=? AND userId=? AND expiresAt>?`).run(key,agencyId,userId,Date.now()).changes === 1
     const s = sessions.get(key)
     return !!s && s.agencyId === agencyId && s.userId === userId && s.expiresAt > Date.now() && sessions.delete(key)

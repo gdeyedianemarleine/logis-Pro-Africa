@@ -190,6 +190,8 @@ try {
     Write-Info "Synchronisation des ressources web et plugins (npx cap sync android)..."
     & npx cap sync android
     if ($LASTEXITCODE -ne 0) { throw "npx cap sync android a echoue (code $LASTEXITCODE)." }
+    & node prepare-android.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Compilation WebView Android impossible.' }
     & node ../scripts/mobile-config.mjs android
     if ($LASTEXITCODE -ne 0) { throw "Configuration mobile invalide." }
 }
@@ -198,7 +200,7 @@ finally {
 }
 
 function Test-LogisAndroidAssets {
-    & $javaInfo.Path (Join-Path $PSScriptRoot 'build_verify_android_assets.java') (Join-Path $RepoRoot 'public') (Join-Path $AndroidDir 'app/src/main/assets/public') @args
+    & $javaInfo.Path (Join-Path $PSScriptRoot 'build_verify_android_assets.java') (Join-Path $RepoRoot 'mobile/node_modules/.logis-web') (Join-Path $AndroidDir 'app/src/main/assets/public') @args
     if ($LASTEXITCODE -ne 0) { throw 'Ressources mobiles absentes ou obsoletes.' }
 }
 Test-LogisAndroidAssets

@@ -24,6 +24,31 @@ function open(bytes,key){
  if(!files['agency.sqlite.auth.sqlite']||!files['agency.sqlite']||Object.keys(files).some(n=>!filename.test(n)))throw Error('Invalid archive')
  return files
 }
+// Un instantané par migration, créé sans écrasement. Le témoin séparé
+// distingue une copie vérifiée d'un transfert interrompu avant relecture.
+const snapshot='immovia/backups/pre-foncier-560-v1.bin'
+const receipt=snapshot+'.verified'
+async function preserveOriginal(storage,original){
+ const read=async name=>{
+  try{return await storage.get(name,{access:'private',useCache:false})}
+  catch(e){if(e instanceof BlobNotFoundError)return null;throw e}
+ }
+ const create=(name,bytes)=>storage.put(name,bytes,{access:'private',addRandomSuffix:false,allowOverwrite:false})
+ const revision=etag=>etag?.replace(/^"|"$/g,'')
+ const verified=await read(receipt)
+ if(verified){
+  const expected=await new Response(verified.stream).text()
+  if(!expected||expected!==revision((await storage.head(snapshot))?.etag))throw Error('Backup revision mismatch')
+  return
+ }
+ let copy=await read(snapshot)
+ if(!copy){
+  await create(snapshot,original)
+  copy=await read(snapshot)
+ }
+ if(!copy?.blob?.etag||!original.equals(Buffer.from(await new Response(copy.stream).arrayBuffer())))throw Error('Backup verification failed')
+ await create(receipt,Buffer.from(revision(copy.blob.etag)))
+}
 // Indicateur privé de changement. Aucune fiche, aucun cookie ni ETag global
 // dans la réponse ou le cache. Une instance froide refait le contrôle complet.
 const checks=new Map()
@@ -82,8 +107,10 @@ export async function dispatch(req,res,storage={get,put,head}){
   if(!saved&&req.method==='GET'&&url.pathname==='/api/auth/me')return res.end(JSON.stringify({user:null,demo:false}))
   if(!saved&&!['/api/auth/login','/api/contact','/api/signup','/api/webhook/paystack'].includes(url.pathname))return fail(401,'Authentification requise.')
   dir=await mkdtemp(join(tmpdir(),'immovia-'))
+  let original
   if(saved){
-   const files=open(Buffer.from(await new Response(saved.stream).arrayBuffer()),key)
+   original=Buffer.from(await new Response(saved.stream).arrayBuffer())
+   const files=open(original,key)
    for(const [name,data] of Object.entries(files))await writeFile(join(dir,name),Buffer.from(data,'base64'),{mode:0o600})
   }
   app=await application(join(dir,'agency.sqlite'),true)
@@ -106,7 +133,9 @@ export async function dispatch(req,res,storage={get,put,head}){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')
     files[name]=(await readFile(join(dir,name))).toString('base64')
    }
-   await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:(prior?.etag||saved.blob.etag).replace(/^"|"$/g,'')}:{})})
+   const next=seal(files,key)
+   if(saved&&process.env.VERCEL_ENV==='production')await preserveOriginal(storage,original)
+   await storage.put(path,next,{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:(prior?.etag||saved.blob.etag).replace(/^"|"$/g,'')}:{})})
   }
   if(compact&&saved&&response.statusCode===200)rememberCheck(req,res,saved.blob.etag)
   for(const [k,v] of headers)res.setHeader(k,v)

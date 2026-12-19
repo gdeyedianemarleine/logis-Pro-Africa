@@ -190,9 +190,10 @@ fi
 
 log_info "Synchronisation des ressources web et plugins (npx cap sync android)..."
 npx cap sync android
+node prepare-android.mjs
 node ../scripts/mobile-config.mjs android
 verify_assets() {
-  "$JAVA_BIN" "$SCRIPT_DIR/build_verify_android_assets.java" "$REPO_ROOT/public" "$ANDROID_DIR/app/src/main/assets/public" "$@"
+  "$JAVA_BIN" "$SCRIPT_DIR/build_verify_android_assets.java" "$MOBILE_DIR/node_modules/.logis-web" "$ANDROID_DIR/app/src/main/assets/public" "$@"
 }
 verify_assets
 

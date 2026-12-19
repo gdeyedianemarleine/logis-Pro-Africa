@@ -113,6 +113,7 @@ Le script vérifie le JDK et le SDK Android, synchronise les ressources Capacito
 ```bash
 cd mobile
 npx cap sync android
+node prepare-android.mjs
 node ../scripts/mobile-config.mjs android
 cd android
 bash gradlew assembleDebug

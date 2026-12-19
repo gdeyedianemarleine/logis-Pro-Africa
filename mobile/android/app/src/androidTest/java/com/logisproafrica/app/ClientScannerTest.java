@@ -33,7 +33,7 @@ public class ClientScannerTest {
         Context app = runner.getTargetContext();
         assertEquals("com.logisproafrica.app.test", app.getPackageName());
         StringBuilder js = new StringBuilder("(()=>{try{\n");
-        for (String file : new String[]{"cases-core.js", "cases-people.js", "logis-crm.js"})
+        for (String file : new String[]{"webview-compat.js","cases-core.js", "cases-people.js", "logis-crm.js"})
             js.append(read(app, "public/" + file)).append("\n");
         js.append(read(runner.getContext(), "client-check.js"));
         js.append("\n}catch(e){return String(e)}})()");
