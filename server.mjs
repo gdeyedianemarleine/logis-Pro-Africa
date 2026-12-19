@@ -1942,8 +1942,12 @@ async function respond(req,res,localTerminal=false){
     if(id==='check' && method==='GET' && !rest.length){
       const cfg=store.getUpdaterConfig()
       try{
-        const result=await checkGithubUpdates(cfg,globalThis.fetch,url.searchParams.get('os')||'')
-        if(result.updateAvailable && cfg.notifyUsers){
+        const os=url.searchParams.get('os')||''
+        const native=/^(windows|android)$/i.test(os)
+        const result=await checkGithubUpdates(cfg,globalThis.fetch,os,{cached:native})
+        // Les clients natifs mettent à jour leur seule bannière. Un événement
+        // métier ici forcerait tous les postes à recharger leur vue de saisie.
+        if(!native && result.updateAvailable && cfg.notifyUsers){
           broadcast(user.agencyId,{kind:'updates',method:'AVAILABLE',latestVersion:result.latestVersion})
         }
         return json(user.role==='superadmin'?result:sanitizeUpdateForClient(result))

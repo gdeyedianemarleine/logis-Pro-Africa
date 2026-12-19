@@ -272,7 +272,7 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX196 | P2 | Enregistrer le certificat foncier | Le certificat ne devient jamais un ACD | Dédiée | [individual-land.test.mjs L608](../individual-land.test.mjs#L608) |
 | EX197 | P2 | Comparer membres et titulaires | Une omission déclenche une demande de vérification | Dédiée | [individual-land.test.mjs L615](../individual-land.test.mjs#L615) |
 | EX198 | P2 | Suivre l’immatriculation séparément | Un certificat seul ne clôt pas cette étape | Dédiée | [individual-land.test.mjs L620](../individual-land.test.mjs#L620) |
-| EX199 | P2 | Examiner l’éligibilité de l’opération | Sans avis compétent la cession reste suspendue | Individuelle | [test-scanner-browser.cjs L49](../scripts/test-scanner-browser.cjs#L49) · [cases-land.test.mjs L276](../cases-land.test.mjs#L276) |
+| EX199 | P2 | Examiner l’éligibilité de l’opération | Sans avis compétent la cession reste suspendue | Individuelle | [cases-land.test.mjs L276](../cases-land.test.mjs#L276) |
 | EX200 | P2 | Préparer un dossier pour l’interlocuteur rural | Les pièces urbaines non pertinentes sont exclues | Dédiée | [individual-land.test.mjs L625](../individual-land.test.mjs#L625) |
 
 ## Cartographie et bornage · EX201 à EX220
@@ -282,14 +282,14 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX201 | P2 | Capturer un point GPS | Le rayon de précision est visible | Dédiée | [individual-field.test.mjs L122](../individual-field.test.mjs#L122) |
 | EX202 | P2 | Saisir les coordonnées projetées | Le système de référence est obligatoire | Dédiée | [individual-field.test.mjs L135](../individual-field.test.mjs#L135) |
 | EX203 | P2 | Importer un contour GeoJSON | Un anneau non fermé est signalé | Dédiée | [individual-field.test.mjs L145](../individual-field.test.mjs#L145) |
-| EX204 | P2 | Charger un fichier KML | Les objets incompatibles figurent au rapport | Individuelle | [survey.test.mjs L24](../survey.test.mjs#L24) · [test-survey-browser.cjs L1](../scripts/test-survey-browser.cjs#L1) |
+| EX204 | P2 | Charger un fichier KML | Les objets incompatibles figurent au rapport | Individuelle | [survey.test.mjs L24](../survey.test.mjs#L24) · [test-survey-browser.cjs L56](../scripts/test-survey-browser.cjs#L56) |
 | EX205 | P2 | Transformer les coordonnées | Les valeurs sources restent consultables | Dédiée | [individual-field.test.mjs L152](../individual-field.test.mjs#L152) |
 | EX206 | P2 | Repérer les axes inversés | Un point hors zone attendue exige confirmation | Dédiée | [individual-field.test.mjs L164](../individual-field.test.mjs#L164) |
 | EX207 | P2 | Numéroter les bornes | Deux bornes du même relevé ne partagent pas un code | Dédiée | [individual-field.test.mjs L173](../individual-field.test.mjs#L173) |
 | EX208 | P2 | Calculer les distances de côtés | Chaque longueur est exprimée en mètres | Dédiée | [individual-field.test.mjs L181](../individual-field.test.mjs#L181) |
 | EX209 | P2 | Calculer l’aire projetée | Un rectangle de 20 sur 25 m donne 500 m² | Dédiée | [individual-field.test.mjs L188](../individual-field.test.mjs#L188) |
 | EX210 | P2 | Détecter un contour croisé | Un polygone en papillon est refusé | Dédiée | [individual-field.test.mjs L197](../individual-field.test.mjs#L197) |
-| EX211 | P2 | Identifier les chevauchements | Une frontière commune seule ne déclenche aucun conflit | Individuelle | [survey.test.mjs L42](../survey.test.mjs#L42) · [test-survey-browser.cjs L1](../scripts/test-survey-browser.cjs#L1) |
+| EX211 | P2 | Identifier les chevauchements | Une frontière commune seule ne déclenche aucun conflit | Individuelle | [survey.test.mjs L42](../survey.test.mjs#L42) |
 | EX212 | P2 | Vérifier l’inclusion dans la parcelle mère | Une saillie hors limite est quantifiée | Dédiée | [individual-field.test.mjs L201](../individual-field.test.mjs#L201) |
 | EX213 | P2 | Mesurer les vides entre lots | Les espaces non classés apparaissent sur le plan | Dédiée | [individual-field.test.mjs L212](../individual-field.test.mjs#L212) |
 | EX214 | P2 | Photographier une borne | Le cliché est rattaché au sommet choisi | Dédiée | [individual-field.test.mjs L220](../individual-field.test.mjs#L220) |

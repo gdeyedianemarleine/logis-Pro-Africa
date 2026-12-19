@@ -1469,3 +1469,23 @@ test('EX138 EX373 • visa, exécution unique de fusion, changement de bailleur 
     }
   }finally{app.close()}
 })
+
+test('Immeuble sous bail habitation · plafonds individuels identiques au contrat',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const post=(kind,body)=>callApp(app,'POST','/api/'+kind,{cookie,body})
+    const owner=await post('contacts',{name:'Propriétaire immeuble',role:'Propriétaire',phone:'0700001191'})
+    const tenant=await post('contacts',{name:'Locataire immeuble',role:'Locataire',phone:'0700001192'})
+    const property=await post('properties',{name:'Immeuble test',type:'Immeuble',address:'Cocody',city:'Abidjan',rooms:8,rent:500000,ownerId:owner.json.id})
+    assert.equal(property.status,201)
+    const lease={propertyId:property.json.id,tenantId:tenant.json.id,start:'2026-01-01',end:'2026-12-31',rent:500000,deposit:1000000,advance:1000000,dueDay:5}
+    for(const field of ['advance','deposit']){
+      const rejected=await post('leases',{...lease,[field]:1000001})
+      assert.match(JSON.stringify(rejected.json),/deux mois/)
+      assert.equal(rejected.status,422)
+    }
+    assert.equal((await post('leases',lease)).status,201)
+  }finally{app.close()}
+})

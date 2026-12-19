@@ -1,6 +1,13 @@
 // Personnalisation locale. Seules les rubriques autorisées du menu courant sont proposées.
 ;(() => {
   const limit=6
+  const palettes={lagune:'Lagune',foret:'Forêt',indigo:'Indigo',argile:'Argile'}
+  function appearance({palette,compact,reduced}){
+    const root=document.documentElement
+    root.dataset.palette=palette
+    root.classList.toggle('np-compact',compact)
+    root.classList.toggle('np-reduced',reduced)
+  }
   const tools={manual:['Manuel','file','openManual'],video:['Démonstration vidéo','play','openDemoVideo'],voice:['Assistant vocal','mic','openVoice']}
   const defaults=['payments','contacts','properties','dues','crm','lots','developments','visits']
   const validKey=k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9-]{0,39}$/.test(k)
@@ -23,7 +30,8 @@
     for(const [k,n] of Object.entries(src.counts||{})){
       if(validKey(k)&&Number.isSafeInteger(n)&&n>0)counts[k]=n
     }
-    return {pins:list(src.pins,validKey).slice(0,limit),counts,auto:src.auto!==false,
+    return {palette:typeof src.palette==='string'&&Object.hasOwn(palettes,src.palette)?src.palette:'lagune',
+      compact:src.compact===true,reduced:src.reduced===true,pins:list(src.pins,validKey).slice(0,limit),counts,auto:src.auto!==false,
       closed:list(src.closed,s=>typeof s==='string'&&s.length<80)}
   }
   function rank(prefs,catalog){
@@ -92,6 +100,7 @@
     const catalog=new Map()
     const storageKey=scope(user,platform)
     const prefs=read(storageKey)
+    appearance(prefs)
     current={storageKey,catalog,prefs,allowed}
     let section
     const groups=[]
@@ -133,7 +142,13 @@
     const ctx=current
     const {prefs,catalog}=ctx
     const selected=new Set(prefs.pins.filter(k=>catalog.has(k)))
-    const box=modal('Mes raccourcis',`<div class="np-editor">
+    const box=modal('Personnaliser mon espace',`<div class="np-editor">
+      <fieldset class="np-palette"><legend>Couleur de mon espace</legend>
+        ${Object.entries(palettes).map(([key,name])=>`<label data-palette="${key}"><input type="radio" name="npPalette" value="${key}" ${key===prefs.palette?'checked':''}><span>${name}</span></label>`).join('')}
+      </fieldset>
+      <label><input type="checkbox" data-compact ${prefs.compact?'checked':''}>Resserrer les lignes des tableaux sur ordinateur</label>
+      <label><input type="checkbox" data-reduced ${prefs.reduced?'checked':''}>Réduire les animations</label>
+      <strong>Mes raccourcis</strong>
       <p>Épinglez jusqu’à ${limit} pages dans l’ordre souhaité. Vos choix sont propres à ce compte et à cette agence sur cet appareil.</p>
       <label><input type="checkbox" data-auto-nav ${prefs.auto?'checked':''}>Compléter avec mes pages les plus consultées</label>
       <strong data-nav-count aria-live="polite"></strong>
@@ -142,6 +157,14 @@
       <button type="button" class="btn primary" data-save-nav>Enregistrer</button></div>
     </div>`,560)
     const auto=box.querySelector('[data-auto-nav]')
+    const compact=box.querySelector('[data-compact]'),reduced=box.querySelector('[data-reduced]')
+    const chosen=()=>({palette:box.querySelector('[name=npPalette]:checked').value,compact:compact.checked,reduced:reduced.checked})
+    for(const input of box.querySelectorAll('[name=npPalette],[data-compact],[data-reduced]')){
+      input.onchange=()=>{if(ctx===current)appearance(chosen())}
+    }
+    document.getElementById('dialog').addEventListener('close',()=>{
+      if(current)appearance(current.prefs)
+    },{once:true})
     let reset=false
     const draw=()=>{
       const order=[...selected]
@@ -162,13 +185,17 @@
     box.querySelector('[data-clear-nav]').onclick=()=>{
       selected.clear()
       auto.checked=true
+      box.querySelector('[value=lagune]').checked=true
+      compact.checked=reduced.checked=false
+      appearance(chosen())
       reset=true
       draw()
-      box.querySelector('[data-nav-count]').textContent='Épingles et historique seront effacés à l’enregistrement.'
+      box.querySelector('[data-nav-count]').textContent='L’enregistrement rétablira l’apparence initiale et effacera les épingles et l’historique.'
     }
     box.querySelector('[data-save-nav]').onclick=()=>{
       if(ctx!==current)return closeModal()
       prefs.pins=[...selected].filter(ctx.allowed)
+      Object.assign(prefs,chosen())
       prefs.auto=auto.checked
       if(reset)prefs.counts=Object.create(null)
       const persisted=save()

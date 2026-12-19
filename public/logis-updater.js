@@ -5,7 +5,12 @@
 ;(() => {
   let latestUpdateInfo = null
   let updateCheckTimer = null
-  let checkingUpdates = false
+  let checkingUpdates = null
+  let lastAttempt = -Infinity
+  let lastUser = null
+  let onlineRetry = false
+  const activeInterval = 150000
+  const activeNative = () => !ios() && (android() || desktop())
 
   const android = () => window.Capacitor?.Plugins?.LogisUpdate
 
@@ -31,7 +36,8 @@
 
   async function checkVersion() {
     if (ios()) return checkAppStore()
-    const info = await api('updates/check' + (android() ? '?os=Android' : desktop() ? '?os=Windows' : ''))
+    const info = await api('updates/check' + (android() ? '?os=Android' : desktop() ? '?os=Windows' : ''),
+      {cache:'no-store',signal:window.AbortSignal?.timeout?.(30000)})
     if (!info.ok) throw Error(info.error || 'Service indisponible')
     if (android()) {
       const installed = await android().version()
@@ -46,7 +52,9 @@
   const desktop = () => location.hostname === '127.0.0.1' && /Windows/i.test(navigator.userAgent)
 
   function showUpdateBanner(info, cfg = {}) {
-    el('updateBanner')?.remove()
+    const previous = el('updateBanner')
+    if(previous?.querySelector('[aria-busy="true"]'))return
+    previous?.remove()
     if (!info?.updateAvailable || !sessionUser) return
     const apk = info.assets?.androidApk
     const windows = info.assets?.windowsSetup
@@ -65,6 +73,7 @@
         : '/api/downloads/package?os=Windows&arch=64'
     } else return
 
+    const owner = sessionUser
     const bar = document.createElement('aside')
     bar.id = 'updateBanner'
     bar.setAttribute('role', 'status')
@@ -82,7 +91,7 @@
     } else {
       button.type = 'button'
       button.onclick = async () => {
-        if (button.disabled) return
+        if (button.disabled || sessionUser !== owner) return
         if ((info.refresh || desktop()) && !confirm('Enregistrez vos modifications avant de continuer. Mettre à jour maintenant ?')) return
         button.disabled = true
         button.setAttribute('aria-busy', 'true')
@@ -111,42 +120,75 @@
     previousWorker = navigator.serviceWorker.controller
   })
 
+  // Au retour au premier plan, focus, visibilité et reprise du WebView
+  // peuvent survenir ensemble. Un seul contrôle doit démarrer par session.
+  function resumeNative() {
+    if (!activeNative() || document.hidden || !sessionUser || navigator.onLine === false) return
+    if (lastUser === sessionUser && !onlineRetry && Date.now()-lastAttempt < 30000) return
+    window.silentCheckUpdates()
+  }
+
   window.silentCheckUpdates = async () => {
-    if (!sessionUser || navigator.onLine === false) return
-    if (checkingUpdates) return
-    checkingUpdates = true
+    const owner = sessionUser
+    if (!owner || navigator.onLine === false || checkingUpdates === owner) return
+    if (owner !== lastUser) {
+      latestUpdateInfo = null
+      el('updateBanner')?.remove()
+      lastUser = owner
+    }
+    clearTimeout(updateCheckTimer)
+    updateCheckTimer = null
+    if (activeNative() && document.hidden) {
+      onlineRetry = true
+      return
+    }
+    checkingUpdates = owner
+    lastAttempt = Date.now()
+    onlineRetry = false
+    let delay = activeNative() ? 60000 : 0
     try {
-      const cfg = await api('updates/config')
+      const cfg = await api('updates/config', {cache:'no-store',signal:window.AbortSignal?.timeout?.(15000)})
+      if (sessionUser !== owner) return
       if (!cfg.enabled || !cfg.autoCheck) {
-        clearInterval(updateCheckTimer)
-        updateCheckTimer = null
+        delay = 0
         latestUpdateInfo = null
         el('updateBanner')?.remove()
         return
       }
-      clearInterval(updateCheckTimer)
       const intervalHours = Math.min(168, Math.max(1, Number(cfg.checkIntervalHours) || 6))
-      updateCheckTimer = setInterval(() => {
-        if (navigator.onLine !== false) window.silentCheckUpdates()
-      }, intervalHours * 60 * 60 * 1000)
+      delay = intervalHours * 60 * 60 * 1000
+      if (activeNative()) delay = activeInterval
       if (!android() && !ios() && !desktop() && !isAdmin()) {
         if (webUpdateReady && cfg.notifyUsers) showUpdateBanner({ updateAvailable: true, refresh: true })
         return
       }
+      if (activeNative() && !cfg.notifyUsers) {
+        el('updateBanner')?.remove()
+        return
+      }
       const res = await checkVersion()
+      if (sessionUser !== owner) return
       latestUpdateInfo = res
       if (!res.updateAvailable || !cfg.notifyUsers) el('updateBanner')?.remove()
-      if (res.updateAvailable && cfg.notifyUsers) {
-        showUpdateBanner(res, cfg)
-      }
+      else showUpdateBanner(res, cfg)
     } catch (err) {
+      if (activeNative()) delay = 60000
       console.error('Échec de la vérification automatique des mises à jour', err)
-      // Réessai sur reconnexion ou à la prochaine échéance.
     } finally {
-      checkingUpdates = false
+      if (checkingUpdates === owner) checkingUpdates = null
+      if (sessionUser === owner && delay) {
+        updateCheckTimer = setTimeout(() => {
+          if (sessionUser !== owner) return
+          if (activeNative()) resumeNative()
+          else window.silentCheckUpdates()
+        }, delay)
+      }
     }
   }
-  window.addEventListener('online', () => window.silentCheckUpdates())
+  window.addEventListener('offline',()=>{onlineRetry = true})
+  window.addEventListener('online', () => activeNative() ? resumeNative() : window.silentCheckUpdates())
+  for(const event of ['focus','pageshow','resume'])window.addEventListener(event,resumeNative)
+  for(const event of ['visibilitychange','resume'])document.addEventListener(event,resumeNative)
 
   window.renderUpdatesCenter = async () => {
     if (!isAdmin()) return
@@ -246,7 +288,8 @@
               <option value="beta" ${cfg.channel === 'beta' ? 'selected' : ''}>Bêta (nouvelles fonctionnalités en avant-première)</option>
             </select>
           </label>
-          <label>Fréquence de vérification (heures)
+          <label>Fréquence de vérification hors Android et Windows (heures)
+            <small>Sur Android et Windows, vérification automatique toutes les 2 min 30 au premier plan et au retour dans l’application.</small>
             <input type="number" name="checkIntervalHours" min="1" max="168" value="${cfg.checkIntervalHours}">
           </label>
         </div>

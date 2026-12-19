@@ -26,13 +26,22 @@ async function installShell(){
   // Un échec de téléchargement ou de vérification laisse la version active intacte.
   const cache=await caches.open(cacheName)
   const queue=[...paths]
-  await Promise.all(Array.from({length:6},async()=>{
+  const results=await Promise.allSettled(Array.from({length:6},async()=>{
     while(queue.length){
       const path=queue.pop()
       await cache.put(path,await resource(path))
     }
   }))
-  await cache.put('/index.html',index)
+  // Attendre les six téléchargements avant de supprimer un cache incomplet.
+  // Les opérations hors ligne et le cache actif sont conservés.
+  try{
+    const failed=results.find(result=>result.status==='rejected')
+    if(failed)throw failed.reason
+    await cache.put('/index.html',index)
+  }catch(error){
+    if(build)await caches.delete(cacheName)
+    throw error
+  }
   await self.skipWaiting()
 }
 self.addEventListener('install',event=>event.waitUntil(installShell()))

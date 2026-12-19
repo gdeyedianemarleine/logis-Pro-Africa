@@ -210,10 +210,51 @@ export function sanitizeUpdateForClient(result) {
   return copy
 }
 
+// Les appareils d'un même serveur partagent uniquement les métadonnées
+// publiques. Un téléchargement ou une installation vérifie toujours à neuf.
+const discoveryCaches = new WeakMap()
+function discover(fetchImpl,url,options,format,ttl) {
+  let cache=discoveryCaches.get(fetchImpl)
+  if(!cache)discoveryCaches.set(fetchImpl,cache=new Map())
+  const old=cache.get(url)
+  if(old?.until>Date.now())return old.pending
+  const entry={until:Infinity}
+  async function request(){
+    const headers={...options.headers}
+    if(old?.etag)headers['If-None-Match']=old.etag
+    let delay=60000
+    try{
+      const res=await fetchImpl(url,{...options,headers})
+      if(res.status===304&&old?.etag){
+        entry.etag=old.etag
+        entry.payload=old.payload
+      }else{
+        if(res.status===429||res.status===403){
+          const retry=Number(res.headers?.get('retry-after'))*1000
+          const reset=Number(res.headers?.get('x-ratelimit-reset'))*1000-Date.now()
+          delay=Math.min(3600000,Math.max(180000,retry||0,reset||0))
+        }
+        if(res.status===404){delay=ttl;return {status:404,ok:false}}
+        if(!res.ok)throw Error('GitHub Releases inaccessible (HTTP '+res.status+').')
+        const body=await res[format]()
+        entry.payload={ok:true,status:res.status,[format]:async()=>body}
+        entry.etag=res.headers?.get('etag')
+      }
+      delay=ttl
+      return entry.payload
+    }finally{entry.until=Date.now()+delay}
+  }
+  cache.delete(url)
+  if(cache.size>=32)cache.delete(cache.keys().next().value)
+  cache.set(url,entry)
+  entry.pending=request()
+  return entry.pending
+}
+
 /**
  * Interroge GitHub Releases pour vérifier les nouvelles versions disponibles.
  */
-export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch, os = '') {
+export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch, os = '', {cached=false}={}) {
   const cfg = sanitizeUpdaterConfig({}, config)
   const currentVersion = getCurrentAppVersion()
   if (!cfg.enabled) {
@@ -243,7 +284,10 @@ export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch, o
   const timeout = AbortSignal.timeout(12000)
   for (let page = 1; page <= 5; ++page) {
     const endpoint = listing ? `${base}?per_page=100&page=${page}` : base + '/latest'
-    const resp = await fetchImpl(endpoint, { headers, signal: timeout })
+    const options={ headers, signal: timeout }
+    const resp = cached && platform
+      ? await discover(fetchImpl, endpoint, options, 'json', page===1 ? 120000 : 900000)
+      : await fetchImpl(endpoint, options)
     if (resp.status === 404) break
     if (!resp.ok) throw Error(`GitHub Releases inaccessible (HTTP ${resp.status}).`)
     const json = await resp.json()
@@ -264,7 +308,10 @@ export async function checkGithubUpdates(config, fetchImpl = globalThis.fetch, o
   const shaAsset = (release.assets || []).find(a => /SHA256SUMS\.txt$/i.test(a.name || ''))
   if (shaAsset?.browser_download_url) {
     try {
-      const shaResp = await fetchImpl(shaAsset.browser_download_url, { headers, signal: AbortSignal.timeout(10000) })
+      const options={headers,signal:AbortSignal.timeout(10000)}
+      const shaResp = cached && platform
+        ? await discover(fetchImpl,shaAsset.browser_download_url,options,'text',120000)
+        : await fetchImpl(shaAsset.browser_download_url,options)
       if (shaResp.ok) shaMap = parseSha256Sums(await shaResp.text())
     } catch {}
   }
