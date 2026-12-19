@@ -1,0 +1,46 @@
+npm test
+ℹ tests 1003
+ℹ suites 7
+ℹ pass 1002
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 21188.288999
+
+node scripts/test-survey-browser.cjs
+  OK · GPS simulé, GeoJSON, KML, photographie et tâche, comparaison, fond hors ligne, export anonyme et tracé métrique vérifiés.
+node scripts/test-dashboard-browser.cjs
+  OK · Guide, périodes, recherche, détail, export, largeur et configuration validés.
+node scripts/test-documents-browser.cjs
+  OK · Édition, persistance, impression du bail, reçu de loyer et caution avec avance validés.
+node scripts/test-register-browser.cjs
+  OK · EX018 et EX499 · visas par secteur et export anonyme contrôlés.
+node scripts/test-foncier-317-browser.cjs
+  OK · Lot sur mobile · avertissement selon le bénéficiaire et division masquée tant que la promesse est active.
+node scripts/test-scanner-browser.cjs
+  OK · Appairage par QR, capture mobile, transfert des deux faces et consultation de l’historique validés.
+node scripts/test-dossiers-317-browser.cjs
+  OK · Validation réelle à deux comptes · deux visas, filtres et changement d’identité à 320 px.
+node scripts/test-offline-field-browser.cjs
+  OK · Constat restauré, visite unique après rejeu, intention non transmise.
+node scripts/test-navigation-browser.cjs
+  OK · OK raccourcis et groupes à 320 px, agence, transaction et plateforme
+node scripts/test-pwa-browser.cjs
+  OK · Installation, refus, guide iOS, déploiement partiel rejeté, détection automatique au premier plan et à la reconnexion, saisies et interface hors ligne vérifiés.
+node scripts/test-prospect-browser.cjs
+  OK · CRM · sélection, partage préparé, visites, campagne, annonces, filigrane et copie JPEG validés.
+node scripts/test-recovery560-browser.cjs
+  OK · GEO060 · carte, photographie, réouverture, reprise hors ligne et retour arrière réussis.
+node scripts/test-agency-xlsx-browser.cjs
+  OK · EX483 · XLSX compressé, aperçu, confirmation, identifiants texte et formules refusées, 390 px.
+node scripts/test-geo-files-browser.cjs
+  OK · GEO044 et GEO049 · KML hors réseau et extrait PNG sans pixels masqués, mobile 390 px.
+node scripts/test-cadastre-browser.cjs
+  OK · GEO003–004 · homonymes, confirmation de tranche, aperçu SIGFU et six contrôles à 360 px
+node scripts/test-historical-menus.cjs
+  OK · EX500 · 390 px · 41 destinations, aide, compte et déconnexion.
+node scripts/test-land-dashboard.cjs
+  OK · Suivi cadastral, filtres, pagination, formulaires et carte validés.
+node scripts/geo-map-browser.cjs
+  OK · Prospection, portail, export local et contrôles topographiques vérifiés sur mobile.

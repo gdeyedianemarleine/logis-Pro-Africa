@@ -215,6 +215,7 @@
     }))
   }
   function stageLabel(row){
+    if(row.stage==='approved'&&globalThis.logisCadastre?.due(row,today()))return 'À renouveler · visa historique'
     if(row.caseType!=='clientVerification'||row.stage!=='approved')return stages[row.stage]
     const contact=state.contacts.find(c=>c.id===row.linkedId)
     return contact&&clientDocumentStatus(contact,state,today(),row).valid?'Visé':'À revoir · visa historique'
@@ -315,6 +316,7 @@
     }
     update()
     form.oninput=update
+    if(def.id.startsWith('cad'))window.mountCadastre?.(form,def.id,row,update)
     if(def.id==='tenantDraft')bindLeaseDraft(form,row)
     if(def.id==='retentionReview')window.mountPurgeTarget?.(form,row,read)
     if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
@@ -382,7 +384,7 @@
     if(!rows){root.textContent='Accès réservé à la direction sans restriction de dossier.';return}
     const sector=r=>String(r.reviewSector||r.details?.sector||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('fr')
     const sectors=[...new Set(rows.map(sector).filter(Boolean))].sort()
-    const due=r=>r.nextDate&&r.nextDate<=today()&&['draft','review'].includes(r.stage)
+    const due=r=>globalThis.logisCadastre?.due(r,today())||r.nextDate&&r.nextDate<=today()&&['draft','review'].includes(r.stage)
     root.innerHTML=`<section class="panel stack case-center">
       <div class="case-stats"></div>
       ${canWrite('caseFiles')?`<div class="case-actions"><select aria-label="Contrôle à ouvrir" data-kind>${choices()}</select><button class="btn primary" data-new>Nouveau contrôle</button></div>`:''}
@@ -391,8 +393,9 @@
       <select data-module aria-label="Module"><option value="">Tous les modules</option>${Object.entries(modules).map(([k,v])=>option(k,v)).join('')}</select>
       <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option><option value="executed">Exécutés</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
       ${canExport()?'<button class="btn" data-stats>Exporter les totaux anonymes des 25 modules</button>':''}
-      <div data-list></div></section>`
+      <div data-geo-monitor></div><div data-list></div></section>`
     const q=s=>root.querySelector(s)
+    if(q('[data-geo-monitor]'))globalThis.logisDecisions?.render(q('[data-geo-monitor]'),state)
     if(q('[data-stats]'))q('[data-stats]').onclick=()=>{
       const scope=q('[data-sector]').value
       const selected=rows.filter(r=>!scope||sector(r)===scope)
@@ -418,8 +421,9 @@
         const d=caseTools.find(r.caseType)
         if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        if(![name,d.title,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search)&&
+          !(r.caseType==='cadAlias'&&globalThis.logisCadastre?.aliasMatches(search,r.details)))continue
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}${r.caseType==='cadAlias'?'<small>'+esc([r.details.former,r.details.plan,r.details.start,r.details.end].filter(Boolean).join(' · '))+'</small>':''}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }
@@ -436,5 +440,6 @@
       draw()
     }
     draw()
+    window.mountCadastreActions?.(q('[data-list]'),rows,editor)
   }
 })()

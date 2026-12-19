@@ -64,9 +64,34 @@ async function main(){
       ctx.fillStyle='#fff';ctx.fillRect(0,0,300,120)
       return canvas.toDataURL('image/jpeg').split(',')[1]
     }),'base64')
+    // EX287–288 · TIFF little endian, IFD GPS pointant sur 5° N, 4° O (valeurs fictives).
+    const tiff=Buffer.alloc(128)
+    tiff.write('II')
+    tiff.writeUInt16LE(42,2)
+    tiff.writeUInt32LE(8,4)
+    const entry=(offset,tag,type,count,value)=>{
+      tiff.writeUInt16LE(tag,offset)
+      tiff.writeUInt16LE(type,offset+2)
+      tiff.writeUInt32LE(count,offset+4)
+      tiff.writeUInt32LE(value,offset+8)
+    }
+    tiff.writeUInt16LE(1,8)
+    entry(10,0x8825,4,1,26)
+    tiff.writeUInt16LE(4,26)
+    entry(28,1,2,2,78)
+    entry(40,2,5,3,80)
+    entry(52,3,2,2,87)
+    entry(64,4,5,3,104)
+    for(const [index,degrees] of [5,0,0,4,0,0].entries()){
+      tiff.writeUInt32LE(degrees,80+8*index)
+      tiff.writeUInt32LE(1,84+8*index)
+    }
+    const exif=Buffer.concat([Buffer.from([255,225,0,tiff.length+8]),Buffer.from('Exif\0\0'),tiff])
+    const source=Buffer.concat([jpeg.subarray(0,2),exif,jpeg.subarray(2)])
+    assert.equal(await page.evaluate(bytes=>prospectTools.checkPhotoCopy(bytes),Array.from(source)),false)
     // Segment de commentaire JPEG portant un marqueur privé.
     const marker=Buffer.from('GPS-TEST-PRIVE')
-    const buffer=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,254,0,marker.length+2]),marker,jpeg.subarray(2)])
+    const buffer=Buffer.concat([jpeg.subarray(0,2),Buffer.from([255,254,0,marker.length+2]),marker,source.subarray(2)])
     await page.setInputFiles('#prospectPanel input[type=file]',{name:'terrain.jpg',mimeType:'image/jpeg',buffer})
     await page.getByText('Prévisualiser',{exact:true}).click()
     await page.getByText('Aperçu interne uniquement.').waitFor()
@@ -76,6 +101,10 @@ async function main(){
     const pending=page.waitForEvent('download')
     await page.getByText('Télécharger la copie JPEG').click()
     const copy=readFileSync(await (await pending).path())
+    assert.equal(await page.evaluate(bytes=>prospectTools.checkPhotoCopy(bytes),Array.from(copy)),true)
+    assert.ok(!copy.includes(Buffer.from('Exif\0\0')))
+    const original=await page.evaluate(async()=>Array.from(new Uint8Array(await document.querySelector('#prospectPanel input[type=file]').files[0].arrayBuffer())))
+    assert.deepEqual(Buffer.from(original),buffer)
     assert.ok(copy.length>100&&!copy.includes(marker)&&buffer.includes(marker))
     assert.equal(await page.evaluate(()=>document.querySelector('#prospectPanel canvas').getContext('2d').getImageData(1,118,1,1).data[0]<200),true)
     assert.deepEqual(errors,[])

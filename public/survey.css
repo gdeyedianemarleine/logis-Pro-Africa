@@ -37,3 +37,8 @@
 .survey-panel .survey-work>*{min-width:0}
 .survey-panel [data-tasks] button{min-width:0;white-space:normal;text-align:left}
 .survey-panel input[type=file]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.survey-panel :is([data-inspection],[data-found],[data-gate],[data-nearby]):not(:empty){padding:12px;background:#18806a11;white-space:pre-line;margin:8px 0;border-inline-start:3px solid #18806a;border-radius:6px}
+.survey-panel [data-found] button{display:block;text-align:start}
+.survey-panel:has([data-prospect][open]) [data-map] svg{cursor:crosshair}
+.survey-panel .survey-tools textarea{width:100%;min-width:0;resize:vertical;border-radius:8px;padding:10px;color:inherit;background:var(--logis-surface,#fff);border:1px solid var(--logis-border,#d3dbe3)}
+.survey-panel input[data-convert]{width:20px;min-height:20px}

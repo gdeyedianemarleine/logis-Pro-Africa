@@ -43,6 +43,23 @@
       return canvas
     }finally{bitmap.close()}
   }
+  // Vérifier le JPEG créé par le navigateur, avant d'en permettre le téléchargement.
+  // APP1 (EXIF/XMP), APP13 (IPTC) et commentaires ne sont pas nécessaires à la copie.
+  function checkPhotoCopy(bytes){
+    if(bytes[0]!==255||bytes[1]!==216)return false
+    let offset=2
+    while(offset<bytes.length){
+      if(bytes[offset++]!==255)return false
+      while(bytes[offset]===255)offset++
+      const marker=bytes[offset++]
+      if([225,237,254].includes(marker)||offset+2>bytes.length)return false
+      const size=bytes[offset]*256+bytes[offset+1]
+      if(size<2||offset+size>bytes.length)return false
+      if(marker===218)return true // début des pixels encodés par le canvas
+      offset+=size
+    }
+    return false
+  }
   function statementLines(id,state){
     const data=buyerStatement(id,state)
     return [...data.lines.map(r=>'Reçu '+r.payment+' · '+(r.lotId?'Lot n° '+r.lotId:'Crédit non affecté')+' · '+amount(r.value)),
@@ -103,7 +120,7 @@
       root.append(b)
     }
   }
-  globalThis.prospectTools={crmReview,listing,selection,visitLines,watermark,statementLines,nearTerm,paymentRequest}
+  globalThis.prospectTools={checkPhotoCopy,crmReview,listing,selection,visitLines,watermark,statementLines,nearTerm,paymentRequest}
   function photos(root){
     root.innerHTML=`<label>Photo locale<input type="file" accept="image/jpeg,image/png,image/webp"></label>
       <label>Filigrane<input type="text" maxlength="50" value="LOGIS PRO AFRICA"></label>
@@ -126,9 +143,16 @@
         const save=document.createElement('button')
         save.className='btn primary'
         save.textContent='Télécharger la copie JPEG'
-        save.onclick=()=>canvas.toBlob(blob=>{
+        save.onclick=()=>canvas.toBlob(async blob=>{
           if(!allowed())return
           if(!blob)return toast('Encodage impossible.','error')
+          try{
+            if(!checkPhotoCopy(new Uint8Array(await blob.arrayBuffer())))throw Error()
+          }catch{
+            if(allowed())toast('Copie non vérifiable ou métadonnées détectées. Export suspendu.','error')
+            return
+          }
+          if(!allowed())return
           const a=document.createElement('a')
           a.href=URL.createObjectURL(blob)
           a.download='annonce.jpg'

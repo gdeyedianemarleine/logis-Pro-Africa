@@ -45,10 +45,123 @@ function landMetrics(){
  ]
  return metrics
 }
+// GEO058–059. Les tracés de la carte locale ne sont pas des visas de lots.
+function landCoverage(data,date,projectId=0){
+ const programs=new Map((data.developments||[]).filter(d=>!projectId||projectId===d.id).map(d=>[d.id,d]))
+ const all=new Map((data.lots||[]).filter(l=>programs.has(l.developmentId)).map(l=>[l.id,l]))
+ const surveys=new Map(),pending=[],answers=[]
+ const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d)
+ const days=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000
+ let incomplete=0
+ for(const file of data.caseFiles||[]){
+   if(file.stage==='archived')continue
+   const lot=all.get(file.linkedId),d=file.details||{}
+   if(!lot)continue
+   if(file.caseType==='lotSurvey'){
+     if(!d.points||lot.status==='Inactif')continue
+     const prior=surveys.get(lot.id)
+     if(!prior||prior.id<file.id)surveys.set(lot.id,file)
+   }
+   if(file.caseType!=='urbanDeposit')continue
+   if(!valid(d.requested)||d.requested>date){incomplete++;continue}
+   if(d.received||d.response){
+     if(!d.response||!valid(d.received)||d.received>date||d.received<d.requested){incomplete++;continue}
+     answers.push({file,lot,days:days(d.requested,d.received)})
+   }else pending.push({file,lot,days:days(d.requested,date),late:!!d.expected&&date>=d.expected})
+ }
+ const groups={none:[],indicative:[],approved:[]}
+ for(const lot of all.values()){
+   if(lot.status==='Inactif')continue
+   const file=surveys.get(lot.id),program=programs.get(lot.developmentId)
+   let key='none'
+   if(file){
+     const check=caseTools.review(caseTools.find('lotSurvey'),file.details,{record:lot,state:{developments:[program]},today:date})
+     if(check.metrics['Aire projetée'])key=file.stage==='approved'&&!check.errors.length?'approved':'indicative'
+   }
+   groups[key].push({lot,file})
+ }
+ const total=Object.values(groups).reduce((n,g)=>n+g.length,0)
+ return {programs,groups,total,pending:pending.sort((a,b)=>b.days-a.days),answers,incomplete,
+   mean:answers.length?answers.reduce((n,r)=>n+r.days,0)/answers.length:null}
+}
+function landDesk(){
+ if(!state.caseFiles||!state.developments?.length||!allows('lots')||!allows('caseFiles'))return ''
+ return `<section class="panel land-desk" aria-label="Suivi cadastral">
+ <header><div><h2>Suivi cadastral</h2><small>Registre interne · ${fmtDate(today())}</small></div>
+ <select aria-label="Lotissement à suivre" data-program><option value="">Tous les lotissements</option>
+ ${state.developments.map(d=>`<option value="${d.id}">${esc(d.name)} · ${esc(d.city||'')} #${d.id}</option>`).join('')}</select></header>
+ <div data-land-metrics></div><div data-parcel-view></div>
+ <div class="ld-detail" hidden><label>Afficher <select data-kind-land aria-label="Lots ou demandes à examiner"></select></label>
+ <div data-land-results aria-live="polite"></div></div></section>`
+}
+function bindLandDesk(){
+ if(!state.caseFiles||!state.developments?.length)return
+ const node=el('content').querySelector('.land-desk')
+ if(!node)return
+ const q=s=>node.querySelector(s),select=q('[data-program]'),filter=q('[data-kind-land]')
+ const labels={none:'Sans tracé',indicative:'Tracés indicatifs',approved:'Tracés visés',pending:'Demandes en attente',answers:'Réponses reçues'}
+ const keys=Object.keys(labels)
+ let report,offset=0
+ function draw(){
+  report=landCoverage(state,today(),Number(select.value))
+  globalThis.parcelView?.mount(q("[data-parcel-view]"),report,report.programs.get(Number(select.value)))
+  const {groups,total,pending,answers,mean,incomplete}=report
+  const item=(key,n,caption)=>`<button type="button" class="ld-${key}" data-group="${key}" aria-expanded="false">
+   <span>${labels[key]}</span><strong>${n}</strong><small>${caption}</small></button>`
+  const totalMapped=total-groups.none.length
+  q('[data-land-metrics]').innerHTML=`<div class="ld-grid"><section>
+   <h3>Couverture des lots actifs</h3>
+   <div class="ld-actions">${keys.slice(0,3).map(key=>item(key,groups[key].length,total?Math.round(groups[key].length*100/total)+' % du total':'Aucun lot actif')).join('')}</div>
+   <small>${totalMapped} / ${total} avec contour · Dernier dossier de lot non archivé. Les plans locaux et les visas du lotissement sont exclus.</small>
+   </section><section><h3>Demandes d’état foncier</h3>
+   <div class="ld-actions">${item('pending',pending.length,pending.length?'Plus ancienne · '+pending[0].days+' j':'Aucune attente')}
+   ${item('answers',mean===null?'—':mean.toLocaleString('fr-FR',{maximumFractionDigits:1})+' j','Moyenne · '+answers.length+' retour'+(answers.length>1?'s':''))}</div>
+   <small>Jours calendaires par dossier non archivé. ${incomplete?'Dates ou références à compléter · '+incomplete+' dossier(s) exclu(s).':''}</small></section></div>
+   <footer><button type="button" class="btn" data-controls>Contrôles et visas</button>
+   ${select.value&&canWrite('developments')?'<button type="button" class="btn primary" data-plan>Ouvrir la carte du lotissement</button>':''}</footer>`
+  filter.innerHTML=keys.map(k=>`<option value="${k}">${labels[k]} (${(groups[k]||report[k]).length})</option>`).join('')
+  q('.ld-detail').hidden=true
+ }
+ function details(){
+  const key=filter.value,rows=report.groups[key]||report[key],limit=6
+  q('.ld-detail').hidden=false
+  node.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.group===key))
+  q('[data-land-results]').innerHTML=rows.slice(offset,offset+limit).map(({lot,file,days,late})=>{
+   const project=report.programs.get(lot.developmentId)
+   return `<div class="ld-row"><div><strong>${esc(project.name)} · ${lot.blockCode?'Îlot '+esc(lot.blockCode)+' · ':''}Lot ${esc(lot.number)}</strong>
+    <small>${file?'Dossier #'+file.id+' · ':''}${days===undefined?labels[key]:days+' j · '+fmtDate(file.details.requested)+(late?' · Relance due':'')}</small></div>
+    <button type="button" class="btn" data-lot="${lot.id}">Fiche lot</button>
+    ${canWrite('caseFiles')&&!file?`<button type="button" class="btn" data-trace="${lot.id}">Saisir le tracé</button>`:''}</div>`
+  }).join('')||'<p>Aucun dossier pour ce filtre.</p>'
+  if(rows.length>limit)q('[data-land-results]').insertAdjacentHTML('beforeend',`<footer>
+    <button class="btn" type="button" data-page-land="-1" ${!offset?'disabled':''}>Précédent</button>
+    <small>${offset+1}–${Math.min(offset+limit,rows.length)} sur ${rows.length}</small>
+    <button class="btn" type="button" data-page-land="1" ${offset+limit>=rows.length?'disabled':''}>Suivant</button></footer>`)
+ }
+ select.onchange=draw
+ filter.onchange=()=>{offset=0;details()}
+ node.onclick=e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  const d=b.dataset
+  if(d.group){
+   if(b.getAttribute('aria-expanded')==='true'){q('.ld-detail').hidden=true;b.setAttribute('aria-expanded','false');return}
+   filter.value=d.group;offset=0;details();filter.focus()
+  }
+  if(d.pageLand){offset+=Number(d.pageLand)*6;details();filter.focus()}
+  if(d.lot)showRecord('lots',Number(d.lot))
+  if(d.trace)newCaseFile('lotSurvey',{linkedId:Number(d.trace),details:{plan:report.programs.get(state.lots.find(l=>l.id===Number(d.trace)).developmentId).planVersion}})
+  if('plan' in d)openSurvey(report.programs.get(Number(select.value)))
+  if('controls' in d)go('caseFiles')
+ }
+ draw()
+}
+
 function transactionDashboard(){
  const metrics=landMetrics()
  el('content').innerHTML=`<section class="stack">
   <div class="lp-kpis">${metrics.map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div>
+  ${landDesk()}
   ${window.logisNavigation?.dashboard()||''}
   <section class="panel stack" style="padding:18px"><h2>Transactions immobilières</h2>
    <div class="actions" style="display:flex;flex-wrap:wrap;gap:10px">
@@ -61,6 +174,7 @@ function transactionDashboard(){
   </section>
   <section class="panel" style="padding:18px">${transactionVisits()}</section>
  </section>`
+ bindLandDesk()
  renderPriorities([])
 }
 
@@ -116,6 +230,7 @@ function dashboard(){
 
  el('content').innerHTML=`
  ${state.service==='both'?`<section aria-label="Activité foncière" style="margin-bottom:16px"><div class="lp-kpis">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>`:''}
+ ${state.service==='both'?landDesk():''}
  <section class="dash-hero" aria-label="Trésorerie et échéances">
   <div class="dash-summary-top">
    <h2 class="dash-hero-title">Point mensuel</h2>
@@ -301,6 +416,7 @@ function dashboard(){
    btn.onclick=()=>openDashboardFlow(btn.dataset.flow,flows[btn.dataset.flow])
  })
  drawGraph()
+ if(state.service==='both')bindLandDesk()
  renderPriorities(rows)
  renderOwnerBook()
  renderStartGuide()

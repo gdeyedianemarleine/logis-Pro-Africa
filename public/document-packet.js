@@ -26,6 +26,12 @@
     const pending=(d.source==='Réception en ligne'||d.inspection)&&d.inspection!=='Contrôlé'
     if(ctx.stage==='approved'&&pending)errors.push('Document en quarantaine. Renvoyez le dossier pour contrôle.')
     if(d.ocrProposal&&d.ocrConfirmed!=='Oui')errors.push('Vérifiez la référence OCR sur la pièce et confirmez la référence saisie.')
+    if(d.ocrZone&&!validZone(d.ocrZone,order))errors.push('Zone OCR ou page invalide.')
+    if(d.planLots){
+      const ids=d.planLots.split(',').map(s=>s.trim())
+      if(new Set(ids).size!==ids.length||ids.some(v=>!(/^[1-9]\d*$/.test(v))||!ctx.state.lots?.some(l=>l.id===Number(v))))
+        errors.push('Indiquez des identifiants distincts de lots accessibles.')
+    }
     if(d.signed>ctx.today)errors.push('La signature ne peut pas être future.')
     if(other.some(r=>same(r,ctx.record.id,d.reference)&&r.stage==='review'&&r.details.version===d.version))
       errors.push('Une version attend déjà un visa.')
@@ -43,6 +49,11 @@
     if(d.order!=='Validé')errors.push('Confirmez l’ordre des pages après lecture.')
     return {errors,metrics:{Classement:pending?'Quarantaine':ctx.stage==='approved'?'Visé':'Visa attendu','Nombre de pages':order.length,'Version attendue':next,'Ordre':order.join(' → ')}}
   }
+  function validZone(value,order){
+    const [key,...rect]=value.split(':')
+    const [x,y,w,h]=rect.map(Number)
+    return order.includes(key)&&rect.length===4&&rect.every(n=>/^\d+$/.test(n))&&w>0&&h>0&&x+w<=100&&y+h<=100
+  }
   async function digest(data){
     if(!/^data:image\/(?:png|jpeg|webp);base64,/.test(data||''))throw Error('Face indisponible. Vérifiez la conservation de l’image dans le scanner.')
     const bytes=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
@@ -50,7 +61,7 @@
     return Array.from(new Uint8Array(sum),n=>n.toString(16).padStart(2,'0')).join('')
   }
   globalThis.logisPacket={
-    digest,extractReference,
+    digest,extractReference,validZone,
     quarantined:(rows,id)=>packets(rows).some(r=>!sealed(r)&&
       (r.details.source==='Réception en ligne'||r.details.inspection==='Rejeté'||r.details.inspection==='À contrôler')&&
       pages(r.details).some(p=>valid(p)&&scan(p)===Number(id))),
@@ -63,6 +74,8 @@
       ['source','Origine',['Interne','Réception en ligne'],true],
       ['inspection','Contrôle du fichier',['À contrôler','Contrôlé','Rejeté'],true],
       ['ocrProposal','Référence lue par OCR','text',true],['ocrConfirmed','Référence vérifiée sur la pièce',['Non','Oui'],true],
+      ['ocrZone','Zone OCR · face et rectangle en % (x, y, largeur, hauteur)','text',true],
+      ['planLots','Plan partagé · identifiants des lots séparés par virgules','text',true],
       ['order','Ordre des pages',['À contrôler','Validé']]]
   })
   if(typeof window==='undefined')return
@@ -130,6 +143,41 @@
     form.querySelector('fieldset').after(panel)
     const list=panel.querySelector('[data-pages]'),message=panel.querySelector('[role=status]'),image=panel.querySelector('[data-image]')
     input('ocrProposal').readOnly=true
+    input('ocrZone').readOnly=true
+    if(!read&&allows('scanner')&&globalThis.geoFiles){
+      const orphan=document.createElement('button')
+      orphan.type='button';orphan.className='btn';orphan.textContent='Scans sans dossier visible'
+      const output=document.createElement('div')
+      orphan.onclick=async()=>{
+        try{
+          const ids=geoFiles.orphans((await api('scanner/scans')).scans,state.caseFiles||[])
+          output.textContent=ids.length?'À rapprocher · '+ids.join(', '):'Aucun scan à rapprocher.'
+        }catch(e){output.textContent=e.message}
+      }
+      panel.append(orphan,output)
+    }
+    if(row?.stage==='approved'&&read&&allows('scanner')&&canExport()&&globalThis.geoFiles){
+      const exportBtn=document.createElement('button')
+      exportBtn.type='button';exportBtn.className='btn';exportBtn.textContent='Exporter les originaux visés et le manifeste ZIP'
+      exportBtn.onclick=async()=>{
+        if(!canExport()||!allows('scanner')||!confirm('Exporter ces pièces confidentielles non masquées ?'))return
+        exportBtn.disabled=true
+        try{
+          const files={},manifest={format:'LPA-1',packet:row.id,version:row.details.version,pages:[]}
+          for(const {key,hash} of items){
+            const data=(await api('scanner/scans/'+scan(key)))[face(key)]
+            if(await digest(data)!==hash)throw Error('Empreinte non conforme.')
+            const name=key+'.'+data.split(';')[0].split('/')[1]
+            files[name]=Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))
+            manifest.pages.push({name,sha256:hash})
+          }
+          files['manifest.json']=new TextEncoder().encode(JSON.stringify(manifest,null,2))
+          if(form.isConnected&&canExport()&&allows('scanner'))geoFiles.save(new Blob([fflate.zipSync(files,{level:0})],{type:'application/zip'}),'dossier-'+row.id+'.zip')
+        }catch(e){message.textContent=e.message}
+        finally{exportBtn.disabled=false}
+      }
+      panel.append(exportBtn)
+    }
     let request=0
     const rows=()=>packets(state.caseFiles||[]).filter(f=>f.id!==row?.id)
     const linked=()=>Number(input('linkedId').value)
@@ -144,6 +192,7 @@
       original.value=items.map(x=>x.key).join(' ')
       fingerprints.value=items.map(x=>x.hash).join(' ')
       input('order').value='À contrôler'
+      input('ocrZone').value=''
       input('ocrProposal').value=''
       input('ocrConfirmed').value='Non'
       if(input('source').value==='Réception en ligne')input('inspection').value='À contrôler'
@@ -171,6 +220,41 @@
         img.style.cssText='display:block;max-width:100%;max-height:60vh;margin:auto'
         img.src=data
         image.append(img)
+        const zone=document.createElement('div')
+        zone.className='case-actions'
+        const defaults=input('ocrZone').value.split(':')
+        zone.innerHTML=['Gauche','Haut','Largeur','Hauteur'].map((label,i)=>'<label>'+label+' (%)<input type="number" min="0" max="100" value="'+(defaults[0]===key&&validZone(input('ocrZone').value,[key])?defaults[i+1]:[0,0,100,100][i])+'"></label>').join('')
+        image.append(zone)
+        const coords=()=>[key,...Array.from(zone.querySelectorAll('input'),el=>el.value)].join(':')
+        function crop(rect){
+          if(!validZone(rect,[key])||!img.naturalWidth)throw Error('Vérifiez la zone et le chargement de la page.')
+          const [x,y,w,h]=rect.split(':').slice(1).map(Number)
+          const canvas=document.createElement('canvas')
+          const left=Math.ceil(x*img.naturalWidth/100),top=Math.ceil(y*img.naturalHeight/100)
+          const width=Math.floor((x+w)*img.naturalWidth/100)-left,height=Math.floor((y+h)*img.naturalHeight/100)-top
+          if(width<=0||height<=0||width*height>32000000)throw Error('Zone vide ou trop grande.')
+          canvas.width=width;canvas.height=height
+          canvas.getContext('2d').drawImage(img,left,top,width,height,0,0,width,height)
+          return canvas
+        }
+        if(read&&row?.stage==='approved'&&canExport()&&globalThis.geoFiles){
+          const preview=document.createElement('button'),area=document.createElement('div')
+          preview.type='button';preview.className='btn';preview.textContent='Prévisualiser uniquement la zone à diffuser'
+          preview.onclick=()=>{
+            area.replaceChildren()
+            try{
+              const rect=coords()
+              if(rect.split(':').slice(1).map(Number).join(':')==='0:0:100:100')throw Error('Réduisez le cadre pour retirer les mentions privées.')
+              const canvas=crop(rect),save=document.createElement('button')
+              canvas.style.maxWidth='100%'
+              save.type='button';save.className='btn';save.textContent='Télécharger cet extrait PNG après contrôle visuel'
+              save.onclick=()=>canvas.toBlob(blob=>{if(blob&&canExport()&&allows('scanner')&&area.isConnected)geoFiles.save(blob,'extrait.png')})
+              area.append(canvas,save)
+            }catch(e){message.textContent=e.message}
+          }
+          zone.oninput=()=>area.replaceChildren()
+          image.append(preview,area)
+        }
         if(!read){
           const button=document.createElement('button')
           button.type='button'
@@ -181,10 +265,12 @@
             button.disabled=true
             const report=text=>{if(opened===request)message.textContent=text}
             try{
-              const [result]=await LogisScan.recognize([data],report)
+              const rect=coords()
+              const [result]=await LogisScan.recognize([crop(rect)],report)
               if(opened!==request||!form.isConnected)return
               const value=extractReference(result.text)
               if(!value)return report('Référence non reconnue. Saisissez-la manuellement.')
+              input('ocrZone').value=rect
               input('ocrProposal').value=value
               input('ocrConfirmed').value='Non'
               input('ocrProposal').dispatchEvent(new Event('input',{bubbles:true}))
@@ -226,9 +312,10 @@
       input('linkedId').onchange=()=>{items=[];input('ocrProposal').value='';suggest()}
       input('source').onchange=()=>{input('inspection').value='À contrôler';original.dispatchEvent(new Event('input',{bubbles:true}))}
       input('reference').oninput=()=>{
-        const proposal=input('ocrProposal').value
+        const proposal=input('ocrProposal').value,zone=input('ocrZone').value
         suggest()
         input('ocrProposal').value=proposal
+        input('ocrZone').value=zone
         original.dispatchEvent(new Event('input',{bubbles:true}))
       }
       if(!row)suggest()

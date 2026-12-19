@@ -22,7 +22,15 @@ export function sameNetwork(local,peer,mask) {
   const subnet=ip&m, broadcast=subnet|~m
   return (remote&m)===subnet&&![subnet,broadcast].some(n=>n===ip||n===remote)
 }
-export function networks(interfaces=networkInterfaces()) {
+export function networks(interfaces) {
+  if(interfaces===undefined){
+    try { interfaces=networkInterfaces() }
+    catch(error){
+      // En environnement cloisonné, aucun réseau ne peut être présumé sûr.
+      if(error.syscall==='uv_interface_addresses'||['EPERM','EACCES'].includes(error.code)) return []
+      throw error
+    }
+  }
   const found=new Map()
   for(const [label,list] of Object.entries(interfaces)){
     for(const {address,netmask,internal} of list||[]){

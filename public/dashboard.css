@@ -1236,3 +1236,55 @@
  .start-steps[open] li:nth-child(3){animation-delay:.08s}
  @keyframes guideIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 }
+
+/* Suivi cadastral */
+.land-desk {
+  --ld-ink:#12354a; --ld-dim:#466175; --ld-bg:#f4f8fa; --ld-line:#dbe6eb;
+  --ld-green:#006c5e; --ld-gold:#976000;
+  padding:clamp(12px,2vw,22px); color:var(--ld-ink); margin-bottom:16px;
+  container-type:inline-size;
+}
+[data-theme=dark] .land-desk {
+  --ld-ink:#f3fafc; --ld-dim:#c5d6e5; --ld-bg:#192e42; --ld-line:#375368;
+  --ld-green:#6de4c5; --ld-gold:#ffcd78;
+}
+.land-desk :is(header,footer,.ld-row) {
+  display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+}
+.land-desk h2,.land-desk h3{color:inherit;margin:0;font-size:18px;line-height:1.35}
+.land-desk h3{font-size:15px}
+.land-desk select{max-width:100%;min-width:0;font-size:16px;min-height:44px}
+.land-desk small{display:block;font-size:12px;color:var(--ld-dim);line-height:1.5}
+.land-desk button{min-height:44px;cursor:pointer}
+.land-desk button:focus-visible,.land-desk select:focus-visible{outline:3px solid var(--ld-green);outline-offset:2px}
+.land-desk footer{margin-top:12px;justify-content:flex-start}
+.ld-grid{display:grid;grid-template-columns:3fr 2fr;gap:20px;margin-top:16px}
+.ld-actions{display:flex;gap:8px;margin:10px 0}
+.ld-actions button{
+  flex:1;min-width:0;text-align:left;padding:12px;border:1px solid var(--ld-line);
+  background:var(--ld-bg);color:inherit;border-radius:12px;overflow-wrap:anywhere;
+  font:inherit;font-size:13px;line-height:1.4;
+}
+.ld-actions strong{display:block;font-size:24px;line-height:1.6;font-variant-numeric:tabular-nums}
+.ld-actions :is(.ld-approved,.ld-answers) strong{color:var(--ld-green)}
+.ld-actions :is(.ld-indicative,.ld-pending) strong{color:var(--ld-gold)}
+.ld-actions button:is(:hover,[aria-expanded=true]){border-color:var(--ld-green);box-shadow:inset 0 0 0 1px var(--ld-green)}
+.ld-detail,.ld-row{padding-top:12px;margin-top:12px;border-top:1px solid var(--ld-line)}
+.ld-row div{flex:1 1 180px;overflow-wrap:anywhere}
+@container (max-width:790px){.ld-grid{grid-template-columns:1fr}}
+@container (max-width:380px){
+  .ld-actions{flex-direction:column}
+  .ld-actions button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;padding:9px 12px}
+  .ld-actions strong{grid-column:2;grid-row:1/3;font-size:20px}
+}
+.land-desk [data-parcel-view] details{margin-top:16px;border-top:1px solid var(--ld-line);padding-top:12px}
+.land-desk [data-parcel-view] summary{cursor:pointer;font-weight:600;padding:8px 0}
+.parcel-body svg{display:block;width:100%;background:var(--ld-bg);border:1px solid var(--ld-line);border-radius:12px;cursor:crosshair;margin:10px 0}
+.parcel-body :is(select,input,button){max-width:100%;min-height:44px;margin:3px 4px 3px 0}
+.parcel-body polygon{fill-opacity:.24;stroke-width:2}
+.parcel-approved{fill:var(--ld-green);stroke:var(--ld-green)}
+.parcel-indicative{fill:var(--ld-gold);stroke:var(--ld-gold);stroke-dasharray:6 3}
+.parcel-body polygon:hover{fill-opacity:.55}
+.land-desk .ld-actions button{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:3px;white-space:normal}
+.land-desk .ld-actions button>*{max-width:100%;text-align:left}
+.parcel-body svg text{fill:var(--ld-ink);font:600 15px sans-serif;pointer-events:none}

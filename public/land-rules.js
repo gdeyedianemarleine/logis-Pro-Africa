@@ -25,8 +25,45 @@
       yieldPercent:cents(project.area) ? 100*market/cents(project.area) : 0}
   }
   const fold=v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase()
+  // Les divisions exécutées sont immuables. Aucun rapprochement par numéro commercial.
+  function ancestors(lot, files){
+    const parents=new Map()
+    function connect(child,parent){
+      if(!parents.has(child))parents.set(child,new Set())
+      parents.get(child).add(parent)
+    }
+    for(const c of files||[]){
+      if(c.caseType==='cadParent'&&c.stage==='approved')connect(c.linkedId,c.details.parent)
+      if(c.caseType!=='lotReferences'||!c.execution?.result?.childIds)continue
+      for(const id of c.execution.result.childIds)connect(id,c.linkedId)
+    }
+    if(lot.parentLotId)connect(lot.id,lot.parentLotId)
+    const seen=new Set(),queue=[lot.id]
+    while(queue.length){
+      const id=queue.pop()
+      if(!id||seen.has(id))continue
+      seen.add(id)
+      for(const parent of parents.get(id)||[])queue.push(parent)
+    }
+    return seen
+  }
+  function affectedLots(stock,ids){
+    const targets=new Set(ids.map(Number))
+    const parents=new Map(stock.map(l=>[l.id,l.parentLotId]))
+    return stock.filter(l=>{
+      if(l.status==='Inactif')return false
+      const seen=new Set()
+      for(let id=l.id;id&&!seen.has(id);id=parents.get(id)){
+        if(targets.has(id))return true
+        seen.add(id)
+      }
+      return false
+    })
+  }
   function holds(lot,files=[],date){
     const issues=[],origins=[]
+    issues.push(...(globalThis.logisCadastre?.holds?.(lot,files,date)||[]))
+    const lineage=ancestors(lot,files)
     if(lot.status==='Inactif')issues.push('Lot inactif après division. Sélectionnez un lot enfant.')
     for(const c of files||[]){
       if(c.stage==='archived'||!c.details)continue
@@ -37,9 +74,13 @@
       // Un gel manuel peut être levé indépendamment du dossier de contestation.
       // Chaque périmètre reste opposable à la commercialisation jusqu’à sa clôture.
       if(c.caseType==='landDispute'&&c.linkedId===lot.developmentId&&['review','approved'].includes(c.stage)
-        &&String(d.ids||'').split(';').map(fold).some(id=>/^\d+$/.test(id)&&Number(id)===lot.id))
+        &&String(d.ids||'').split(';').map(fold).some(id=>/^\d+$/.test(id)&&lineage.has(Number(id))))
         issues.push('Lot situé dans un périmètre contesté. Vérifiez les dossiers de litige ouverts.')
-      if(c.linkedId!==lot.id)continue
+      if(c.linkedId!==lot.id){
+        if(lineage.has(c.linkedId)&&['review','approved'].includes(c.stage)&&['ownerDispute','saleConflict'].includes(c.caseType))
+          issues.push('Opposition sur une parcelle mère. Vérifiez les divisions antérieures.')
+        continue
+      }
       if(c.caseType==='urbanCheck'){
         const presented=fold(d.block),actual=fold(lot.blockCode)
         const allowed=String(d.blocks||'').split(';').map(fold)
@@ -79,5 +120,5 @@
     return {former:[...former].join(' '),matches:(frontage,use)=>
       (!frontage||frontages.has(frontage))&&(!use||uses.has(use)||uses.has('Mixte'))}
   }
-  globalThis.logisLand = Object.freeze({reasons,balance,holds,attributes})
+  globalThis.logisLand = Object.freeze({reasons,balance,holds,attributes,affectedLots,ancestors})
 })()

@@ -169,19 +169,31 @@
       row.push(field)
       if (row.some(c => c.trim() !== '')) table.push(row)
     }
+    return agencyTable(table)
+  }
+
+  function agencyTable(table,kind,lines) {
     if (table.length === 0) return { headers: [], rows: [] }
 
     const normalizeHeader = h => {
       const trimmed = h.trim()
       const folded = trimmed.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
-      return HEADER_ALIASES[folded] || trimmed
+      return Object.hasOwn(HEADER_ALIASES,folded) ? HEADER_ALIASES[folded] : trimmed
     }
 
-    const headers = table[0].map(normalizeHeader)
+    const headers = Array.from(table[0], h => normalizeHeader(h || ''))
+    if (kind) {
+      const allowed = CSV_TEMPLATES[kind].headers
+      const required = kind === 'contacts' ? ['name','role','phone'] : ['name','type','address','city','rooms','rent','ownerId']
+      if (headers.some(h => !allowed.includes(h)) || new Set(headers).size !== headers.length ||
+          required.some(h => !headers.includes(h)) || table.some(row => row.length > headers.length)) {
+        throw Error('Colonnes Excel manquantes, inconnues ou en double. Utilisez le modèle proposé.')
+      }
+    }
     const rows = []
     for (let r = 1; r < table.length; r++) {
       const values = table[r]
-      const obj = { _line: r + 1 }
+      const obj = { _line: lines?.[r] ?? r + 1 }
       for (let c = 0; c < headers.length; c++) {
         const key = headers[c]
         if (!key) continue
@@ -191,6 +203,13 @@
     }
     return { headers: headers.filter(Boolean), rows }
   }
+
+  async function agencyFile(file,kind) {
+    if (!/\.xlsx$/i.test(file.name)) return parseCsvText(await file.text())
+    const records = await globalThis.logisLotImport.read(file,true)
+    return agencyTable(records.map(r => r.cells),kind,records.map(r => r.line))
+  }
+  window.readAgencyList = agencyFile
 
   function renderComparisonHtml(dryRun) {
     const current = dryRun.currentCounts || {}
@@ -290,8 +309,8 @@
         <div class="bk-head">
           <div class="bk-icon">${icon('file', 20)}</div>
           <div>
-            <h2>Importation CSV / Migration</h2>
-            <small>Import en lot de contacts ou biens immobiliers (séparateur point-virgule, UTF-8)</small>
+            <h2>Importation CSV / Excel · Migration</h2>
+            <small>Contacts ou biens · CSV UTF-8 ou Excel XLSX de 2 Mo maximum. Première feuille visible, 1 000 lignes maximum. Conservez téléphones et références au format texte.</small>
           </div>
         </div>
         <div class="bk-row">
@@ -304,8 +323,8 @@
           </label>
           <button type="button" class="btn" id="bk-csv-template">${icon('download', 17)} Télécharger le modèle CSV</button>
           <label class="bk-grow">
-            Fichier CSV à importer
-            <input type="file" id="bk-csv-file" accept=".csv,text/csv">
+            Fichier CSV ou XLSX à importer
+            <input type="file" id="bk-csv-file" accept=".csv,.xlsx,text/csv">
           </label>
         </div>
         <small id="bk-csv-hint" class="bk-muted"></small>
@@ -668,14 +687,14 @@
     }
     loadCloudBackups()
 
-    // --- d) Importation CSV / Migration ---
+    // --- d) Importation CSV / Excel · Migration ---
     const csvKindSelect = root.querySelector('#bk-csv-kind')
     const csvTemplateBtn = root.querySelector('#bk-csv-template')
     const csvFileInput = root.querySelector('#bk-csv-file')
     const csvHint = root.querySelector('#bk-csv-hint')
     const csvPreview = root.querySelector('#bk-csv-preview')
     const csvResult = root.querySelector('#bk-csv-result')
-    let parsedCsv = null
+    let parsedCsv = null, fileRevision = 0
 
     function updateCsvHint() {
       csvHint.textContent = CSV_TEMPLATES[csvKindSelect.value].hint
@@ -683,6 +702,7 @@
     updateCsvHint()
 
     csvKindSelect.onchange = () => {
+      fileRevision++
       updateCsvHint()
       parsedCsv = null
       csvFileInput.value = ''
@@ -703,6 +723,9 @@
 
     csvFileInput.onchange = async () => {
       csvResult.innerHTML = ''
+      const revision = ++fileRevision, kind = csvKindSelect.value
+      parsedCsv = null
+      csvPreview.innerHTML = ''
       const file = csvFileInput.files?.[0]
       if (!file) {
         parsedCsv = null
@@ -710,11 +733,11 @@
         return
       }
       try {
-        const text = await file.text()
-        const { headers, rows } = parseCsvText(text)
+        const { headers, rows } = await agencyFile(file,kind)
+        if (revision !== fileRevision || !root.isConnected) return
         if (!rows.length) {
           parsedCsv = null
-          csvPreview.innerHTML = '<div class="bk-warn">Aucune ligne de données détectée dans ce fichier CSV.</div>'
+          csvPreview.innerHTML = '<div class="bk-warn">Aucune ligne de données détectée dans ce fichier.</div>'
           return
         }
         parsedCsv = { kind: csvKindSelect.value, headers, rows }
@@ -738,7 +761,8 @@
         `
         const importBtn = csvPreview.querySelector('#bk-csv-import')
         importBtn.onclick = async () => {
-          if (!parsedCsv) return
+          if (!parsedCsv || revision !== fileRevision) return
+          csvFileInput.disabled = csvKindSelect.disabled = true
           importBtn.disabled = true
           csvResult.innerHTML = '<p class="bk-muted">Importation en cours…</p>'
           try {
@@ -775,10 +799,12 @@
             csvResult.innerHTML = `<div class="bk-warn" role="alert">${esc(err.message)}</div>`
             toast(err.message, 'error')
           } finally {
+            csvFileInput.disabled = csvKindSelect.disabled = false
             importBtn.disabled = false
           }
         }
       } catch (err) {
+        if (revision !== fileRevision) return
         parsedCsv = null
         csvPreview.innerHTML = `<div class="bk-warn" role="alert">${esc(err.message)}</div>`
       }

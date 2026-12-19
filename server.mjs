@@ -13,6 +13,7 @@ import './public/cases-agency.js'
 import './public/cases-people.js'
 import './public/cases-finance.js'
 import './public/cases-land.js'
+import './public/geo-decisions.js'
 import './public/cases-property.js'
 import './public/cases-sales.js'
 import './public/lease-occupancy.js'
@@ -783,10 +784,23 @@ function importLots({rows,batchId},user){
   return {count:rows.length}
 }
 // Bind each visa to the physical units reviewed by both operators.
+const landVisaTypes=new Set(['geoSurveyChoice','salesOption','salesOffer','salesListing','urbanCheck','deedClosing',
+  'cadLink','cadAlias','cadParent','cadQuery','cadCandidate','cadRights'])
 function operationFingerprint(file){
   if(file.caseType==='lotReferences'&&file.details.change==='Projet de division'){
     const lot=get('lots',file.linkedId)
     return createHash('sha256').update(JSON.stringify([lot,get('developments',lot.developmentId)])).digest('hex')
+  }
+  if(landVisaTypes.has(file.caseType)){
+    const ids=[file.linkedId,...globalThis.prospectSales.list(file.details.others).map(Number)]
+    if(file.caseType==='cadParent')ids.push(file.details.parent)
+    const lots=ids.map(id=>get('lots',id))
+    const files=list('caseFiles')
+    const surveys=ids.map(id=>logisDecisions.currentSurvey(id,files))
+    return createHash('sha256').update(JSON.stringify([lots,get('developments',lots[0].developmentId),surveys])).digest('hex')
+  }
+  if(['landPlan','landSurvey'].includes(file.caseType)){
+    return createHash('sha256').update(JSON.stringify([get('developments',file.linkedId),file.planSnapshot])).digest('hex')
   }
   const ids=file.caseType==='unitMerge'?[file.linkedId,file.details.second]:
     file.caseType==='leaseLandlordChange'?[get('leases',file.linkedId).propertyId]:[]
@@ -860,13 +874,20 @@ function controlCase(row,old,data,actor,userId){
       const target=purgeTarget(db,row.details.targetScan,check)
       check(target.digest===row.details.targetDigest&&target.since===row.details.since&&target.category===row.details.category,"Vérifiez de nouveau la cible de purge.",409)
     }
+    if(row.caseType==='landPlan')row.planSnapshot=logisDecisions.snapshot(context,row)
     const fingerprint=operationFingerprint(row)
+    if(row.stage==='approved'&&(landVisaTypes.has(row.caseType)||['landPlan','landSurvey'].includes(row.caseType)))
+      check(old.operationFingerprint===fingerprint,'Lot ou plan modifié. Rechargez et renvoyez le dossier en préparation.',409)
     if(fingerprint){
       if(row.stage==='approved'&&old.operationFingerprint)check(old.operationFingerprint===fingerprint,'Bien modifié. Renvoyez en préparation.',409)
       row.operationFingerprint=fingerprint
     }
     row.metrics=result.metrics
-  }else if(row.stage==='archived')row.metrics=old.metrics
+  }else if(row.stage==='archived'){
+    row.metrics=old.metrics
+    if(old.planSnapshot)row.planSnapshot=old.planSnapshot
+    if(old.withdrawalRequired)row.withdrawalRequired=old.withdrawalRequired
+  }
   row.history=[...(old?.history||[]),{stage:row.stage,actor,stamp,revision:row.revision}]
 }
 // Dans la même transaction que mutate. Vérifier la clé AVANT la révision,
@@ -1001,6 +1022,20 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if (!old && kind !== 'payments' && token) {
       db.prepare('INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES(?,?,?,?)')
         .run(kind,token,creationFingerprint(kind,payload),String(row.id))
+    }
+  }
+  // Le retrait externe reste à confirmer même si le gel est levé ensuite.
+  if((kind==='lots'&&old)||(kind==='caseFiles'&&['landDispute','landPlan','ownerDispute','saleConflict','salesListing','cadParent','cadRights','cadLink'].includes(row.caseType))){
+    const files=list('caseFiles')
+    if(files.some(c=>c.caseType==='salesListing'&&c.stage==='approved'&&!c.withdrawalRequired)){
+      for(const ad of logisDecisions.withdrawals({lots:list('lots'),caseFiles:files},today())){
+        if(ad.withdrawalRequired)continue
+        ad.withdrawalRequired={stamp:new Date().toISOString(),kind,id:row.id}
+        ad.revision++
+        save.run('caseFiles',String(ad.id),JSON.stringify(ad))
+        if(kind==='caseFiles'&&ad.id===row.id)Object.assign(row,ad)
+        db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update','caseFiles',?,?)").run(ad.id,actor)
+      }
     }
   }
   if(kind==='lots')recordLot(row,!data)

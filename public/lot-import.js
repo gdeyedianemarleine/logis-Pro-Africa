@@ -53,7 +53,7 @@
 
   // Lecture ciblée des seules parties XML nécessaires du classeur XLSX.
   // Aucune macro, formule, relation externe ou référence réseau n'est exécutée.
-  async function xlsx(buffer){
+  async function xlsx(buffer,agency=false){
     const view=new DataView(buffer),u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true)
     const decode=bytes=>new TextDecoder('utf-8',{fatal:true}).decode(bytes)
     const files=new Map()
@@ -64,6 +64,7 @@
     for(let i=0;i<u16(e+10);i++){
       if(u32(pos)!==0x02014b50)fail('Archive Excel invalide.')
       const len=u16(pos+28),name=decode(new Uint8Array(buffer,pos+46,len))
+      if(agency&&/(?:vbaProject\.bin|^xl\/externalLinks\/)/i.test(name))fail('Macros ou liens externes interdits.')
       if(files.has(name))fail('Fichier Excel ambigu.')
       files.set(name,pos)
       pos+=46+len+u16(pos+30)+u16(pos+32)
@@ -96,6 +97,7 @@
     if(!sheet||sheet.getAttribute('state')==='hidden'||sheet.getAttribute('state')==='veryHidden')fail('La première feuille doit être visible.')
     const rels=await xml('xl/_rels/workbook.xml.rels')
     const rel=[...rels.querySelectorAll('Relationship')].find(x=>x.getAttribute('Id')===sheet.getAttribute('r:id'))
+    if(agency&&(!sheet.getAttribute('r:id')||rel?.getAttribute('TargetMode')==='External'))fail('Feuille externe ou sans identifiant.')
     let target=rel?.getAttribute('Target')||''
     target=target.startsWith('/')?target.slice(1):'xl/'+target
     if(!/^xl\/worksheets\/[\w.-]+\.xml$/.test(target))fail('La première feuille doit être une feuille de calcul.')
@@ -103,7 +105,9 @@
     const strings=files.has('xl/sharedStrings.xml')?[...(await xml('xl/sharedStrings.xml')).querySelectorAll('si')].map(text):[]
     const doc=await xml(target),rows=[]
     for(const row of doc.querySelectorAll('sheetData > row')){
+      if(agency&&['1','true'].includes(row.getAttribute('hidden')))fail('Affichez les lignes masquées avant import.')
       const line=Number(row.getAttribute('r'))||rows.length+1,cells=[]
+      if(agency&&(!Number.isSafeInteger(line)||line<=0||line>1048576||line<=(rows.at(-1)?.line||0)))fail('Numéro de ligne invalide.')
       for(const cell of row.querySelectorAll('c')){
         const letters=/^[A-Z]+/.exec(cell.getAttribute('r'))?.[0]
         const index=letters?[...letters].reduce((i,c)=>26*i+c.charCodeAt(0)-64,0)-1:cells.length
@@ -115,15 +119,16 @@
         cells[index]=value.trim()
       }
       if(cells.some(Boolean))rows.push({line,cells})
-      if(rows.length>limit+1)fail('Ligne '+line+' · maximum de 200 lots par fichier.')
+      if(agency&&rows.length>1001)fail('Maximum de 1 000 lignes par fichier.')
+      if(!agency&&rows.length>limit+1)fail('Ligne '+line+' · maximum de 200 lots par fichier.')
     }
     return rows
   }
-  async function read(file){
+  async function read(file,agency=false){
     if(!file.size||file.size>bytesLimit)fail('Choisissez un fichier non vide de 2 Mo maximum.')
     const bytes=await file.arrayBuffer()
     if(/\.xlsx$/i.test(file.name)){
-      try{return await xlsx(bytes)}
+      try{return await xlsx(bytes,agency)}
       catch(e){
         if(e instanceof TypeError||e instanceof RangeError)fail('Classeur illisible. Enregistrez-le au format CSV UTF-8.')
         throw e
@@ -221,6 +226,7 @@
         <button class="btn primary" type="button" data-submit disabled>Confirmer l’import</button>
       </div>`,900)
     const box=panel.querySelector('[data-lot-import]')
+    globalThis.geoFiles?.mount(box)
     const get=key=>box.querySelector('[data-'+key+']')
     let pending=false,request=0,result,batchId,page=0
     const pageSize=8

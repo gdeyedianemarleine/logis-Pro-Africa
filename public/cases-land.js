@@ -269,6 +269,23 @@
         'Cultures au début de l’usage':[...crops].map(([crop,size])=>crop+' · '+area(size)).join(' ; '),
         'Culture':d.crop+' · '+area(d.area),'Part de récolte':fmt(d.share)+' %','Loyer financier':money(d.rent)}}
     }),
+    definition(11,'lotSurvey','Contour individuel du lot',plot,[
+      text('plan','Version du plan'),text('crs','Système projeté en mètres'),
+      text('points','Bornes · A 0 0; B 20 0; C 20 25; D 0 25'),
+      choice('source','Origine','Capture mobile','Relevé professionnel'),decimal('accuracy','Rayon de précision (m)'),
+      text('visa','Référence du visa professionnel',true)
+    ],(d,ctx)=>{
+      const result=caseTools.find('landSurvey').evaluate(d,ctx)
+      const program=ctx.state.developments.find(r=>r.id===ctx.record.developmentId)
+      if(!program?.planVersion||program.planVersion!==d.plan)result.errors.push('Vérifiez la version du plan du lotissement avant visa.')
+      if(d.source!=='Relevé professionnel')result.errors.push('La capture mobile reste indicative.')
+      if(ctx.record.status==='Inactif')result.errors.push('Lot inactif.')
+      if(result.metrics['Aire projetée']){
+        result.metrics['Écart au lot']=result.metrics['Écart au lotissement']
+        delete result.metrics['Écart au lotissement']
+      }
+      return result
+    }),
     definition(11,'landSurvey','Bornage et contrôle du contour',project,[
       text('crs','Système projeté en mètres'),text('points','Bornes · A 0 0; B 20 0; C 20 25; D 0 25'),
       choice('source','Origine','Capture mobile','Relevé professionnel'),decimal('accuracy','Rayon de précision (m)'),
@@ -572,6 +589,9 @@
       if(d.change==='Projet de division'){
         if(!lot.usageType||lot.usageType==='Compensation')errors.push('Vérifiez l’affectation du parent. Une compensation ne peut être divisée ici.')
         const files=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id)
+        if(files.some(c=>c.caseType==='saleAllocation'&&['review','approved'].includes(c.stage)&&
+          (c.linkedId===lot.id||String(c.details.split||'').split(/[,;\n]/).some(x=>Number(x.split(':')[0])===lot.id))))
+          errors.push('Imputation sur le parent. Réexaminez et clôturez la ventilation avant toute division.')
         if(reworkBlocked(lot,files,ctx.today))
           errors.push('Une option, une promesse ou un blocage actif interdit la division.')
         const reserved=new Set()
@@ -602,12 +622,16 @@
       text('from','Borne de départ'),text('to','Borne d’arrivée'),choice('occupation','Occupation','Sans objet','Résolue','Non résolue'),
       date('visit','Visite contradictoire proposée le',true)
     ],(d,ctx)=>{
-      const errors=[], stock=lots(ctx), ids=names(d.ids), affected=[]
+      const errors=[], stock=(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id), ids=names(d.ids), affected=[]
       const seen=new Set()
       for(const id of ids){
         const lot=/^\d+$/.test(id)&&stock.find(l=>l.id===Number(id))
         if(!lot||seen.has(lot.id)){errors.push('Lot hors périmètre, inconnu ou répété · '+id);continue}
         seen.add(lot.id)
+      }
+      const targets=globalThis.logisLand?.affectedLots?.(stock,ids)||stock.filter(l=>seen.has(l.id))
+      if(ids.length&&!targets.length)errors.push('Aucun descendant actif dans ce périmètre.')
+      for(const lot of targets){
         const label=[lot.blockCode,lot.number].filter(Boolean).join(' / ')
         affected.push(label)
         if(!lot.freeze)errors.push('Gel à poser sur la fiche du lot '+label+' avant le visa.')
@@ -628,6 +652,154 @@
       if(d.occupation==='Non résolue'&&(!d.visit||d.visit<ctx.today))errors.push('Planifiez une visite contradictoire à compter du '+ctx.today+'.')
       return {errors,metrics:{'Limite contestée':d.plan+' · '+d.from+' → '+d.to,'Lots déclarés':affected.join(', '),
         'Suivi occupation':d.occupation==='Non résolue'?'Visite contradictoire · '+(d.visit||'à proposer dès le '+ctx.today):d.occupation}}
+    })
+  )
+  // Un dossier par rattachement ou réponse. La décision interne ne produit aucun titre.
+  const parcelKey=d=>JSON.stringify([d.district,d.section,d.parcel].map(fold))
+  function lineage(record,state){
+    const graph=new Map()
+    const connect=(child,parent)=>{
+      if(!graph.has(child))graph.set(child,new Set())
+      graph.get(child).add(parent)
+    }
+    for(const l of state.lots||[])if(l.parentLotId)connect(l.id,l.parentLotId)
+    for(const f of state.caseFiles||[])if(f.caseType==='cadParent'&&f.stage==='approved')
+      connect(f.linkedId,f.details.parent)
+    const waiting=[record.id],seen=new Set()
+    while(waiting.length){
+      for(const parent of graph.get(waiting.pop())||[])if(!seen.has(parent)){
+        seen.add(parent)
+        waiting.push(parent)
+      }
+    }
+    return [...seen]
+  }
+  function claims(lot,files){
+    const links=files.filter(f=>f.caseType==='cadLink'&&f.stage!=='archived'&&f.details?.district&&f.details.section&&f.details.parcel)
+    const keys=new Set(links.filter(f=>f.linkedId===lot.id).map(f=>parcelKey(f.details)))
+    const ids=new Map()
+    for(const f of links){
+      const key=parcelKey(f.details)
+      if(!keys.has(key))continue
+      if(!ids.has(key))ids.set(key,new Set())
+      if(f.details.idufci)ids.get(key).add(fold(f.details.idufci))
+    }
+    if(keys.size===1&&lot.idufci)ids.get([...keys][0])?.add(fold(lot.idufci))
+    return [...ids.values()].some(s=>s.size>1)
+  }
+  function due(c,date){
+    return ['cadQuery','cadRights'].includes(c.caseType)&&c.stage!=='archived'&&c.nextDate&&c.nextDate<=date
+  }
+  function holds(lot,files=[],date){
+    const issues=[]
+    if(claims(lot,files||[]))issues.push('IDUFCI concurrents sur une même parcelle. Vérification juridique requise.')
+    for(const c of files||[]){
+      if(c.linkedId!==lot.id||c.stage==='archived')continue
+      if(due(c,date))issues.push('Contrôle cadastral à renouveler · #'+c.id)
+      if(c.caseType==='cadRights'&&c.details?.restriction)
+        issues.push('Restriction à examiner par le juriste · #'+c.id)
+      if(c.caseType==='cadRights'&&(c.details?.response!=='État individuel'||
+        !c.details?.individual||fold(c.details.answer)!==fold(c.details.individual)||c.stage!=='approved'))
+        issues.push('Vérification des droits individuels ouverte · #'+c.id)
+    }
+    return issues
+  }
+  function query(d){
+    return [['Localité',d.city],['Lotissement',d.project],['Tranche',d.phase],['Îlot',d.block],['Lot',d.lot],
+      ['Ressort',d.district],['Section',d.section],['Parcelle',d.parcel]]
+      .filter(([,v])=>v).map(([k,v])=>k+' · '+v).join('\n')
+  }
+  function checkScope(d,errors){
+    if((d.section||d.parcel)&&!(d.district&&d.section&&d.parcel))errors.push('Ressort, section et parcelle sont indissociables.')
+  }
+  const fieldsBlock=[choice('blockMode','Îlot sur le plan','Numéroté','Sans îlot selon le plan','Inconnu'),text('block','Code îlot',true)]
+  function blockCheck(d,errors){
+    if(d.blockMode==='Inconnu'||(d.blockMode==='Numéroté')!==!!d.block)
+      errors.push('Indiquez le code de l’îlot ou confirmez son absence sur le plan sans saisir de code.')
+  }
+  function aliasMatches(search,d){
+    const n=fold(search)
+    if(!/^\d+$/.test(n))return false
+    const former=fold(d?.former).match(/^(\d+)(?:\s*BIS|\s*TER)?$/)
+    return !!former&&former[1].replace(/^0+(?=\d)/,'')===n.replace(/^0+(?=\d)/,'')
+  }
+  globalThis.logisCadastre=Object.freeze({lineage,holds,due,query,claims,aliasMatches})
+  globalThis.logisCases.push(
+    definition(8,'cadLink','Cadastre · rattacher une parcelle au lot',plot,[
+      text('district','Ressort'),text('section','Section'),text('parcel','Parcelle'),
+      text('idufci','IDUFCI revendiqué',true),text('plan','Version du plan'),...fieldsBlock,
+      text('mother','Titre mère',true),text('individual','Titre individuel',true),
+      text('reason','Justification du lien')
+    ],(d,ctx)=>{
+      const errors=[],lot=ctx.record
+      blockCheck(d,errors)
+      if(lot.blockCode&&fold(lot.blockCode)!==fold(d.block))errors.push('Îlot différent de la fiche du lot.')
+      if(d.mother&&fold(d.mother)===fold(d.individual))errors.push('Vérifiez le titre individuel. Il reprend le titre mère.')
+      const links=related(ctx,'cadLink')
+      const conflict=claims(lot,[...links,{linkedId:lot.id,caseType:'cadLink',details:d}])
+      if(conflict&&ctx.stage==='approved')errors.push('IDUFCI contesté. Résolvez les revendications avant visa.')
+      const onLot=links.filter(c=>c.linkedId===lot.id)
+      return {errors,metrics:{'Rattachement':[d.district,d.section,d.parcel].join(' / '),
+        'Autres liens':onLot.map(({details:x})=>[x.district,x.section,x.parcel,x.reason].join(' · ')).join(' | ')||'Aucun',
+        'Anomalie':conflict?'IDUFCI concurrents · gel commercial':'Aucun conflit détecté','Titre individuel':d.individual||'Non communiqué'}}
+    }),
+    definition(8,'cadAlias','Cadastre · ancienne désignation',plot,[
+      text('plan','Plan historique'),text('former','Ancien numéro de lot'),text('phase','Tranche',true),
+      ...fieldsBlock,date('start','Employé depuis le'),date('end','Jusqu’au')
+    ],(d,ctx)=>{
+      const errors=[]
+      blockCheck(d,errors)
+      if(d.start>d.end||d.end>ctx.today)errors.push('Vérifiez la période historique.')
+      return {errors,metrics:{'Désignation':d.former+' · '+d.plan+' · '+d.start+' → '+d.end,'Lot actuel':ctx.record.number}}
+    }),
+    definition(8,'cadParent','Cadastre · filiation de division ou fusion',plot,[
+      num('parent','ID du parent · un dossier par parent'),choice('kind','Origine','Division','Fusion'),text('plan','Plan justificatif')
+    ],(d,ctx)=>{
+      const parent=ctx.state.lots.find(l=>l.id===d.parent),errors=[]
+      if(!parent)errors.push('Lot parent introuvable.')
+      else if(parent.id===ctx.record.id||lineage(parent,ctx.state).includes(ctx.record.id))errors.push('Boucle de filiation interdite.')
+      return {errors,metrics:{'Ascendants proposés':errors.length?'À corriger':lineage(ctx.record,{...ctx.state,caseFiles:[
+        ...(ctx.state.caseFiles||[]),{caseType:'cadParent',stage:'approved',linkedId:ctx.record.id,details:d}
+      ]}).map(n=>'#'+n).join(', ')}}
+    }),
+    definition(9,'cadQuery','Cadastre · consultation manuelle SIGFU',plot,[
+      text('city','Localité'),text('project','Lotissement'),text('phase','Tranche',true),...fieldsBlock,text('lot','Lot recherché'),
+      text('district','Ressort',true),text('section','Section',true),text('parcel','Parcelle',true),
+      date('asked','Consulté le'),choice('result','Issue','Portail indisponible','Non trouvé à cette date','Candidats à examiner')
+    ],(d,ctx)=>{
+      const errors=[]
+      blockCheck(d,errors)
+      checkScope(d,errors)
+      if(d.asked>ctx.today)errors.push('Date de consultation future.')
+      if(!ctx.nextDate||ctx.nextDate<=ctx.today)errors.push('Fixez une prochaine échéance de relance ou de revue dans le futur.')
+      return {errors,metrics:{'Requête transcrite':query(d),'Réponse':d.result==='Portail indisponible'?'Indisponible · aucune conclusion':d.result,
+        'Relance':ctx.nextDate,'Portée':'Repérage uniquement. Droits à contrôler séparément.'}}
+    }),
+    definition(9,'cadCandidate','Cadastre · candidat SIGFU et écarts',plot,[
+      num('request','N° de consultation interne'),text('source','Source et référence du candidat'),
+      text('city','Localité retournée'),text('project','Lotissement retourné'),text('phase','Tranche retournée',true),
+      text('block','Îlot retourné',true),text('lot','Lot retourné'),choice('decision','Décision','Retenu pour étude','Écarté'),text('reason','Motif')
+    ],(d,ctx)=>{
+      const q=related(ctx,'cadQuery').find(c=>c.linkedId===ctx.record.id&&c.id===d.request&&c.stage==='approved')
+      if(!q||q.details.result!=='Candidats à examiner')return {errors:['Consultation visée avec candidats requise sur ce lot.'],metrics:{}}
+      const metrics={}
+      for(const [field,label] of Object.entries({city:'Localité',project:'Lotissement',phase:'Tranche',block:'Îlot',lot:'Lot'}))
+        metrics[label]=fold(q.details[field])===fold(d[field])?d[field]||'Non indiqué':'Écart · '+(q.details[field]||'—')+' → '+(d[field]||'—')
+      return {errors:[],metrics}
+    }),
+    definition(9,'cadRights','Cadastre · état des droits réels et restrictions',plot,[
+      text('service','Service destinataire'),text('requester','Demandeur habilité'),text('power','Justification du pouvoir'),
+      text('individual','Titre individuel demandé'),text('mother','Titre mère',true),
+      choice('response','Portée du retour','En attente','Capture du portail','État sur titre mère','État individuel'),
+      text('answer','Titre concerné par la réponse',true),text('restriction','Restriction à examiner',true),text('lawyer','Juriste chargé du suivi',true)
+    ],(d,ctx)=>{
+      const errors=[]
+      if(fold(d.individual)===fold(d.mother))errors.push('Le titre individuel doit être distinct du titre mère.')
+      if(d.restriction&&!d.lawyer)errors.push('Affectez la restriction à un juriste.')
+      if(!ctx.nextDate||ctx.nextDate<=ctx.today)errors.push('Prochaine échéance de revue future obligatoire.')
+      const open=d.response!=='État individuel'||fold(d.answer)!==fold(d.individual)||!!d.restriction
+      return {errors,metrics:{'Droits individuels':open?'Contrôle ouvert · visa commercial suspendu':'Réponse à examiner · aucun transfert automatique',
+        'Tâche juridique':d.restriction?[d.lawyer,d.restriction,ctx.nextDate].join(' · '):'Revue le '+(ctx.nextDate||'…')}}
     })
   )
 })()
