@@ -21,6 +21,7 @@ import {PAYMENT_METHODS,financeSchema,validateFinance,verifyOperatorArchive,reje
 import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.mjs'
 import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,deskKey,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
+import {createScannerNetwork,webQr} from './scanner-network.mjs'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
 import {verifyPackageBytes,sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion,resolvePackageForPlatform,sanitizeUpdateForClient} from './updater-service.mjs'
@@ -74,7 +75,7 @@ async function readScan(data,category,cfg) {
     return value
   }
   const imageDataUrl=photo(data.imageDataUrl)
-  const backImageDataUrl=identity?photo(data.backImageDataUrl):''
+  const backImageDataUrl=category==='photo'?'':photo(data.backImageDataUrl)
   const rawText=typeof data.rawText==='string'?data.rawText.slice(0,4000):''
   const mrzText=typeof data.mrzText==='string'?data.mrzText.slice(0,1000):''
   const pages=Array.isArray(data.pages)?data.pages.slice(0,3).map(p=>({text:String(p?.text||'').slice(0,4000)})):[]
@@ -1192,7 +1193,7 @@ function validateWorkflow(kind,r,old,data) {
   store.rgpd = createRgpd(db, {get,list,check})
   return store
 }
-export async function application(DB_PATH,cloud=false,desktopInstall=null){
+export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
 const auth = await createAuth({
   path:DB_PATH===':memory:' ? DB_PATH : DB_PATH+'.auth.sqlite', production,
   agencyName:production?'Mon agence':seed.agency[0].name, cloud
@@ -1218,6 +1219,8 @@ for(const {agencyId} of auth.unbound()){
 const peers=new Map()
 const publicHits=new Map()
 scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
+const terminal=desktop&&!cloud?createScannerNetwork((req,res)=>respond(req,res,true)):null
+const scanTimer=!cloud&&setInterval(()=>scannerSessions.cleanup(),60000).unref()
 function clientIp(req){
   const fwd = process.env.VERCEL && typeof req.headers['x-forwarded-for']==='string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : ''
   return fwd || req.socket?.remoteAddress || 'local'
@@ -1284,7 +1287,7 @@ function linkDigest(token,code){
   check(typeof token==='string' && typeof code==='string' && /^\d{8}$/.test(code),'Partage indisponible ou code incorrect.',404)
   return createHash('sha256').update(token+'|'+code).digest('hex')
 }
-async function respond(req,res){
+async function respond(req,res,localTerminal=false){
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','same-origin')
@@ -1464,8 +1467,9 @@ async function respond(req,res){
     }))
     return json({status:'success',requestId:Number(info.lastInsertRowid),message:'Demande d’essai de 14 jours enregistrée. Vous recevrez vos accès d’activation par e-mail après vérification.'})
   }
-  // Terminal Smartphone (Android / iOS) — appairage par jeton/PIN temporaire
+  // Terminal par QR temporaire. Sur PC, seule la passerelle TLS reçoit les photos.
   if(kind==='scanner' && id==='pair' && rest.length>=1){
+    check(!terminal||localTerminal,'Session indisponible.',404)
     hitLimit(req, 'scanner-pair', 30)
     const code=decodeURIComponent(rest[0])
     const sess=scannerSessions.resolveSession(code)
@@ -1476,10 +1480,10 @@ async function respond(req,res){
     check(cfg.enabled && cfg.allowMobileTerminal,'Le terminal smartphone est désactivé dans la configuration de l’agence.',403)
     if(method==='GET' && rest.length===1){
       return json({
-        ok:true, pin:sess.pin, category:sess.category, status:sess.status,
+        ok:true, category:sess.category, status:sess.status,
         expiresAt:sess.expiresAt,
         agencyName:pairStore.get('agency',1)?.name||'LOGIS PRO AFRICA',
-        config:{defaultDocumentQuality:cfg.defaultDocumentQuality,maxPhotoKb:cfg.maxPhotoKb,ocrMode:cfg.ocrMode,freellmapiPort:cfg.freellmapiPort}
+        config:{defaultDocumentQuality:cfg.defaultDocumentQuality,maxPhotoKb:cfg.maxPhotoKb,ocrMode:cfg.ocrMode}
       })
     }
     if(method==='POST' && rest.length===2 && rest[1]==='upload'){
@@ -1490,7 +1494,12 @@ async function respond(req,res){
       const label=typeof data.label==='string'?data.label.trim().slice(0,200):''
       const {imageDataUrl,backImageDataUrl,extracted}=await readScan(data,category,cfg)
       check(auth.canScan(sess.userId),'Scanner désactivé pour ce compte.',403)
-      check(sess.status==='waiting','Session déjà utilisée.',409)
+      check(!terminal||terminal.authorized(sess.token),'Session du poste fermée.',403)
+      const current=pairStore.getScannerConfig()
+      check(current.enabled&&current.allowMobileTerminal,'Terminal désactivé.',403)
+      const claim=scannerSessions.claimSession(sess.token)
+      check(claim,'Session déjà utilisée ou expirée.',409)
+      const retain=current.keepOriginalImage&&cfg.keepOriginalImage
       const storedScan=pairStore.addScan({
         actor:`${sess.actor} (Mobile)`,
         category,
@@ -1498,16 +1507,16 @@ async function respond(req,res){
         source:extracted.source,
         confidence:extracted.confidence,
         extracted:extracted.fields,
-        image:cfg.keepOriginalImage?imageDataUrl:'', backImage:cfg.keepOriginalImage?backImageDataUrl:''
+        image:retain?imageDataUrl:'', backImage:retain?backImageDataUrl:''
       })
-      scannerSessions.completeSession(sess.token,{
+      check(scannerSessions.completeClaim(sess.token,claim,{
         scanId:storedScan.id,
         category,
         label:storedScan.label,
-        imageDataUrl:cfg.keepOriginalImage?imageDataUrl:'',
-        backImageDataUrl:cfg.keepOriginalImage?backImageDataUrl:'',
+        imageDataUrl:retain?imageDataUrl:'',
+        backImageDataUrl:retain?backImageDataUrl:'',
         extracted
-      })
+      }),'Session expirée. Vérifiez l’historique avant tout nouvel envoi.',409)
       broadcast(sess.agencyId,{kind:'scanner',method:'UPLOAD',scanId:storedScan.id})
       return json({ok:true,scanId:storedScan.id,extracted})
     }
@@ -1715,20 +1724,26 @@ async function respond(req,res){
           ttlMinutes:cfg.sessionTtlMinutes,
           target:data.target||'wizard'
         })
-        res.statusCode=201
-        return json({
-          ok:true,
-          token:sess.token,
-          pin:sess.pin,
-          category:sess.category,
-          expiresAt:sess.expiresAt,
-          urlPath:`/scanner.html?token=${sess.token}`
-        })
+        const loggedIn={headers:{cookie:req.headers.cookie}}
+        const authorized=()=>auth.session(loggedIn)?.id===user.id&&auth.canScan(user.id)
+        try{
+          const qr=terminal?await terminal.open(sess,authorized):webQr(req,sess.token)
+          res.statusCode=201
+          return json({ok:true,token:sess.token,category:sess.category,expiresAt:sess.expiresAt,...qr})
+        }catch(error){
+          scannerSessions.cancelSession(sess.token,user.agencyId,user.id)
+          throw error
+        }
       }
-      if(method==='GET' && rest.length===1){
+      if((method==='GET'||method==='DELETE')&&rest.length===1){
         const sess=scannerSessions.resolveSession(decodeURIComponent(rest[0]))
-        check(sess && sess.agencyId===user.agencyId && (sess.userId===user.id || can('agency','write',user)),'Session d’appairage introuvable ou expirée.',404)
-        return json({status:sess.status,pin:sess.pin,category:sess.category,receivedAt:sess.receivedAt||null,expiresAt:sess.expiresAt,result:sess.result})
+        check(sess&&sess.agencyId===user.agencyId&&sess.userId===user.id,'Session d’appairage introuvable ou expirée.',404)
+        if(method==='DELETE'){
+          scannerSessions.cancelSession(sess.token,user.agencyId,user.id)
+          terminal?.release(sess.token)
+          return json({ok:true})
+        }
+        return json({status:sess.status,paired:terminal?.paired(sess.token)||false,category:sess.category,receivedAt:sess.receivedAt||null,expiresAt:sess.expiresAt,result:sess.result})
       }
       check(false,'Action session introuvable.',404)
     }
@@ -2116,6 +2131,8 @@ async function respond(req,res){
 }
 return {respond,close(){
   closed=true
+  terminal?.close()
+  clearInterval(scanTimer)
   clearInterval(heartbeat)
   clearInterval(rentTimer)
   clearTimeout(backupTimer)

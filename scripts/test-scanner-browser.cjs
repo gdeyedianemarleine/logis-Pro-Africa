@@ -82,14 +82,14 @@ async function main(){
     await page.evaluate(()=>openIdScannerModal({onExtracted:fields=>{window.mobileScanResult=fields}}))
     const created = page.waitForResponse(r=>r.url().endsWith('/api/scanner/sessions') && r.request().method()==='POST')
     await page.locator('[data-m="mobile"]').click()
-    const {pin} = await (await created).json()
-    assert.equal(pin.length,6)
+    const {token} = await (await created).json()
+    assert.match(token,/^[a-f0-9]{64}$/)
     const phone = await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true})
     phone.on('pageerror',err=>errors.push(err.message))
     phone.setDefaultTimeout(10000)
-    await phone.goto(url+'/scanner.html')
-    await phone.fill('#pinInput',pin)
-    await phone.click('#pairBtn')
+    await phone.goto(url+'/scanner.html#token='+token)
+    assert.equal(await phone.locator('#pinInput').count(),0)
+    assert.equal(new URL(phone.url()).hash,'')
     await phone.waitForSelector('#scanCard')
     const captured=[]
     for (const [i,side] of ['front','back'].entries()) {
@@ -134,7 +134,7 @@ async function main(){
     assert.deepEqual(Object.keys(log).sort(),['action','actor','at','id','kind','seq'])
     console.log('EX019 · lecture consignée sans image ni texte extrait.')
     assert.deepEqual(errors,[])
-    console.log('Appairage par PIN, capture mobile, transfert des deux faces et consultation de l’historique validés.')
+    console.log('Appairage par QR, capture mobile, transfert des deux faces et consultation de l’historique validés.')
   } finally {
     await browser?.close()
     server.kill()

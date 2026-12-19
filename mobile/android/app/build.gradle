@@ -19,6 +19,8 @@ if (releaseVersionCode > 2100000000L) {
 android {
     namespace "com.logisproafrica.app"
     compileSdk rootProject.ext.compileSdkVersion
+    // ZXing also runs on API 23 (Java 8 library APIs are native starting at 24).
+    compileOptions { coreLibraryDesugaringEnabled true }
     defaultConfig {
         applicationId "com.logisproafrica.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -83,6 +85,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "com.journeyapps:zxing-android-embedded:4.3.0"
+    implementation "com.google.zxing:core:3.5.3"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

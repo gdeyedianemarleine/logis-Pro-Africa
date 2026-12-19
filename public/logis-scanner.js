@@ -4,10 +4,34 @@
    ========================================================================== */
 ;(() => {
   let scannerTab = 'capture' // 'capture' | 'history' | 'config'
-  let pollTimer = null
-
+  let cancelPairing = null
   function stopPolling() {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+    cancelPairing?.()
+    cancelPairing = null
+  }
+  window.addEventListener('pagehide',stopPolling)
+
+  // Dans l’APK, la page embarquée s’ouvre sans dépendre de la connexion au serveur.
+  window.scannerTerminalEntry = (nav=false) => {
+    const native=window.Capacitor
+    if(native?.getPlatform?.()!=='android'&&!native?.Plugins?.LogisScanner)return ''
+    return `<button type="button" data-open-terminal class="${nav?'navItem':'btn'}" title="Scanner le QR du PC"
+      style="width:100%;min-height:44px;white-space:normal" onclick="location.assign('/scanner.html')">
+      ${icon('camera',18)}<span class="${nav?'nav-label':''}">Scanner le QR du PC</span></button>`
+  }
+
+  function discardSession(token) {
+    if(token)api('scanner/sessions/'+encodeURIComponent(token),{method:'DELETE',keepalive:true}).catch(()=>{})
+  }
+
+  function renderQr(slot,text) {
+    if(typeof text!=='string'||!text)throw Error('Le serveur n’a pas fourni de QR utilisable.')
+    const code=qrcode(0,'M')
+    code.addData(text,'Byte')
+    code.make()
+    slot.innerHTML=code.createSvgTag({scalable:true})
+    const svg=slot.querySelector('svg')
+    svg.style.cssText='display:block;width:100%;height:auto;max-width:100%;background:#fff'
   }
 
   function compressPhoto80(file, maxDim = 1280) {
@@ -82,7 +106,7 @@
     const warns = (extracted?.warnings || []).map(w => `<small style="color:var(--logis-warning)">${esc(w)}</small>`).join('')
     return `
       <div class="lp-sim-result" style="margin-top:8px">
-        ${imageDataUrl ? `<img src="${imageDataUrl}" alt="Scan" style="max-height:170px;width:100%;object-fit:contain;border-radius:10px;background:#0f172a;margin-bottom:6px">` : ''}
+        ${imageDataUrl ? `<img src="${esc(imageDataUrl)}" alt="Scan" style="max-height:170px;width:100%;object-fit:contain;border-radius:10px;background:#0f172a;margin-bottom:6px">` : ''}
         <div class="lp-sim-row">
           <span>Moteur d’extraction</span>
           <span class="lp-pill ok">${esc(extracted?.source || 'local')}${extracted?.confidence ? ` · ${Math.round(extracted.confidence * 100)}%` : ''}</span>
@@ -96,7 +120,7 @@
   // =========================================================================
   // 1. MODAL UNIVERSELLE DE SCAN (Smartphone Android/iOS, Caméra, MRZ/OCR)
   // =========================================================================
-  window.openIdScannerModal = ({ onExtracted = null, onCancel = null, category = 'id_card', title = 'Scanner & Extraire une pièce d’identité' } = {}) => {
+  window.openIdScannerModal = ({ onExtracted = null, onCancel = null, category = 'id_card', startMobile = false, title = 'Scanner & Extraire une pièce d’identité' } = {}) => {
     stopPolling()
     const identity = category === 'id_card'
     if (!allows('scanner') || !(canWrite('contacts') || (!identity && (canWrite('inspections') || canWrite('properties'))))) return toast('Scanner non autorisé pour ce compte.', 'error')
@@ -114,8 +138,7 @@
     }
     dialog.addEventListener('close', cancel, {once:true})
     const active = slot => !finished && dialog.open && slot.isConnected
-    let mode = 'local' // 'local' | 'mobile' | 'mrz'
-    let activeSession = null
+    let mode = startMobile ? 'mobile' : 'local' // 'local' | 'mobile' | 'mrz'
     let lastExtracted = null
     let lastImage = ''
     let lastBackImage = ''
@@ -124,14 +147,14 @@
     function drawModal() {
       const box = modal(title, `
         <div class="stack" style="gap:14px">
-          <div class="lp-tabs">
+          <div class="lp-tabs" style="flex-wrap:wrap;gap:6px">
             <button type="button" class="lp-tab ${mode === 'mobile' ? 'active' : ''}" data-m="mobile">${icon('phone', 15)} Smartphone Android / iOS</button>
             <button type="button" class="lp-tab ${mode === 'local' ? 'active' : ''}" data-m="local">${icon('camera', 15)} Caméra / Photo locale</button>
             <button type="button" class="lp-tab ${mode === 'mrz' ? 'active' : ''}" data-m="mrz" ${identity ? '' : 'hidden'}>${icon('file', 15)} Zone MRZ / Texte</button>
           </div>
           <div id="scanModalBody"></div>
           <div id="scanModalResult"></div>
-          <div style="display:flex;justify-content:flex-end;gap:10px">
+          <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px">
             <button type="button" class="btn" id="scanCancelBtn">Fermer</button>
             ${lastExtracted && (identity || onExtracted) ? `<button type="button" class="btn primary" id="scanApplyBtn">${icon('check', 16)} ${!identity ? 'Joindre au dossier' : onExtracted ? 'Pré-remplir le formulaire' : 'Créer client (6 étapes)'}</button>` : ''}
           </div>
@@ -139,7 +162,8 @@
       `, 660)
 
       box.querySelectorAll('[data-m]').forEach(b => {
-        b.onclick = () => { stopPolling(); activeSession = null; mode = b.dataset.m; drawModal() }
+        b.style.cssText='white-space:normal;min-width:0;max-width:100%;overflow-wrap:anywhere'
+        b.onclick = () => { if(mode!==b.dataset.m)restart(b.dataset.m) }
       })
       box.querySelector('#scanCancelBtn').onclick = () => { stopPolling(); closeModal() }
       const applyBtn = box.querySelector('#scanApplyBtn')
@@ -180,54 +204,8 @@
       const bodySlot = box.querySelector('#scanModalBody')
 
       if (mode === 'mobile') {
-        if (!activeSession) {
-          bodySlot.innerHTML = `<div class="lp-card" style="text-align:center;padding:24px"><small>Génération de la session d’appairage smartphone…</small></div>`
-          api('scanner/sessions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ category, target: onExtracted ? 'wizard' : 'center' })
-          }).then(sess => {
-            if (!active(bodySlot)) return
-            activeSession = sess
-            drawModal()
-            startPolling(sess.token)
-          }).catch(err => {
-            bodySlot.innerHTML = `<div class="lp-card" style="color:var(--logis-danger)">${esc(err.message)}</div>`
-          })
-        } else {
-          const origin = new URL(window.LOGIS_API_BASE || localStorage.getItem('logis_api_base') || location.origin).origin
-          const fullUrl = origin + activeSession.urlPath
-          bodySlot.innerHTML = `
-            <div class="lp-card" style="display:grid;gap:12px">
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-                <div>
-                  <h3 style="margin:0">Terminal Smartphone prêt</h3>
-                  <small>Ouvrez le lien ci-dessous sur votre Android ou iPhone, ou saisissez le code PIN sur <b>${esc(origin)}/scanner.html</b></small>
-                </div>
-                <span class="lp-pill ${lastExtracted ? 'ok' : 'open'}" id="pairPollState">${lastExtracted ? 'Scan reçu' : 'En attente du mobile…'}</span>
-              </div>
-              <div class="lp-grid-2" style="align-items:center">
-                <div style="text-align:center;padding:16px;border-radius:14px;background:var(--logis-surface-alt);border:1px solid var(--logis-border)">
-                  <small style="text-transform:uppercase;letter-spacing:1.2px">Code PIN d’appairage</small>
-                  <div style="font-size:32px;font-weight:800;letter-spacing:6px;color:var(--logis-primary);margin:6px 0">${esc(activeSession.pin)}</div>
-                  <small>Valide jusqu’à ${new Date(activeSession.expiresAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</small>
-                </div>
-                <div class="stack" style="gap:8px">
-                  <label>Lien direct mobile Android / iOS
-                    <input readonly value="${esc(fullUrl)}" onclick="this.select()">
-                  </label>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap">
-                    <button type="button" class="btn" id="copyMobileLinkBtn">${icon('copy', 15)} Copier le lien</button>
-                    <a class="btn primary" href="${esc(fullUrl)}" target="_blank" rel="noopener">${icon('link', 15)} Ouvrir ici</a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          `
-          bodySlot.querySelector('#copyMobileLinkBtn').onclick = async () => {
-            try { await navigator.clipboard.writeText(fullUrl); toast('Lien mobile copié.') } catch { toast('Copiez le lien manuellement.') }
-          }
-        }
+        if(lastExtracted)showPairingMessage(bodySlot,'Document reçu. Vérifiez le résultat avant de continuer.')
+        else pairMobile(bodySlot)
       } else if (mode === 'local') {
         const face = (id, label) => `<label>${label}<input type="file" accept="image/*" id="${id}"></label>`
         bodySlot.innerHTML = `
@@ -307,31 +285,113 @@
       }
     }
 
-    function startPolling(token) {
+    function restart(nextMode='mobile'){
       stopPolling()
-      pollTimer = setInterval(async () => {
-        if (!el('dialog')?.open) { stopPolling(); return }
-        try {
-          const s = await api('scanner/sessions/' + encodeURIComponent(token))
-          if (token !== activeSession?.token || finished || !dialog.open) return
-          if (s.status === 'received' && s.result) {
-            stopPolling()
-            lastBackImage = s.result.backImageDataUrl || ''
-            lastImage = s.result.imageDataUrl || ''
-            lastExtracted = s.result.extracted || { fields: {}, source: 'mobile', confidence: 0, warnings: [] }
-            toast('Scan reçu depuis votre smartphone !')
-            drawModal()
-          }
-        } catch (err) {
-          if (err.network && activeSession?.token === token && Date.parse(activeSession.expiresAt)>Date.now()) return
-          stopPolling()
-          if (dialog.open && !finished) {
-            const status = el('pairPollState')
-            if (status) status.textContent = 'Session interrompue'
-            toast(err.message, 'error')
-          }
+      lastExtracted=null
+      lastImage=lastBackImage=''
+      mode=nextMode
+      drawModal()
+    }
+
+    function showPairingMessage(slot,message){
+      slot.innerHTML=`<div class="lp-card stack" style="padding:14px;gap:10px">
+        <span id="pairPollState" role="status">${esc(message)}</span>
+        <button id="pairRenewBtn" type="button" class="btn">Nouveau QR</button></div>`
+      slot.querySelector('#pairRenewBtn').onclick=()=>restart()
+    }
+
+    async function pairMobile(slot){
+      slot.innerHTML='<div class="lp-card" role="status">Préparation du QR sécurisé…</div>'
+      let session,interval,cancelled=false
+      const cancel=()=>{
+        if(cancelled)return
+        cancelled=true
+        clearInterval(interval)
+        discardSession(session?.token)
+      }
+      cancelPairing=cancel
+      const current=()=>!cancelled&&active(slot)&&mode==='mobile'
+      const fail=message=>{
+        if(!current())return
+        cancel()
+        showPairingMessage(slot,message)
+      }
+      try{
+        session=await api('scanner/sessions',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({category,target:onExtracted?'wizard':'center'}),
+          signal:window.AbortSignal?.timeout?.(20000)
+        })
+        // La réponse peut arriver après fermeture ou changement d’onglet.
+        if(!current()){discardSession(session?.token);return}
+        const expiry=new Date(session.expiresAt).getTime()
+        if(!session.token||!Number.isFinite(expiry))throw Error('Session invalide. Demandez un nouveau QR.')
+        const networks=Array.isArray(session.localNetworks)?session.localNetworks.filter(n=>n?.qrText):[]
+        const instructions=session.localNetwork?
+          'Sur le même réseau Wi-Fi que ce PC, ouvrez l’application LOGIS sur Android et touchez « Scanner le QR du PC ». Aucune connexion au compte n’est nécessaire.':
+          'Scannez ce QR avec l’appareil photo de votre téléphone, puis ouvrez la page proposée.'
+        slot.innerHTML=`<section class="lp-card" style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;text-align:center">
+          <h3 style="margin:0">Connecter le smartphone</h3>
+          <p style="margin:0">${instructions}</p>
+          ${networks.length>1?`<label>Réseau du PC<select id="pairNetworks" style="max-width:100%;width:100%;min-width:0">
+            ${networks.map((n,i)=>`<option value="${i}" ${n.qrText===session.qrText?'selected':''}>${esc(n.label||'Réseau '+(i+1))}</option>`).join('')}
+          </select></label>`:''}
+          <div id="pairQr" role="img" aria-label="QR temporaire de connexion au scanner" style="width:100%;max-width:288px;justify-self:center;background:white"></div>
+          <strong role="status" id="pairPollState">En attente du téléphone…</strong>
+          <small>Expiration dans <b id="pairCountdown" role="timer"></b> · Réservez ce QR à votre téléphone.</small>
+          <button class="btn" id="pairRenewBtn" type="button" style="justify-self:center">Nouveau QR</button>
+        </section>`
+        const qr=slot.querySelector('#pairQr')
+        renderQr(qr,session.qrText)
+        const select=slot.querySelector('#pairNetworks')
+        if(select)select.onchange=()=>{
+          try{renderQr(qr,networks[Number(select.value)].qrText)}
+          catch{fail('Ce réseau ne fournit pas de QR utilisable.')}
         }
-      }, 1500)
+        slot.querySelector('#pairRenewBtn').onclick=()=>restart()
+        const timer=slot.querySelector('#pairCountdown')
+        const status=slot.querySelector('#pairPollState')
+        let busy=false,nextCheck=0
+        const tick=async()=>{
+          if(!current()){cancel();return}
+          const left=Math.ceil((expiry-Date.now())/1000)
+          if(left<=0){fail('Ce QR a expiré. Générez-en un nouveau pour continuer.');return}
+          timer.textContent=Math.floor(left/60)+' min '+String(left%60).padStart(2,'0')+' s'
+          if(busy||Date.now()<nextCheck)return
+          busy=true
+          nextCheck=Date.now()+1500
+          try{
+            const response=await api('scanner/sessions/'+encodeURIComponent(session.token),{
+              cache:'no-store',signal:window.AbortSignal?.timeout?.(12000)
+            })
+            if(!current())return
+            if(response.status==='received'&&response.result){
+              clearInterval(interval)
+              cancelPairing=null
+              if(session.localNetwork)discardSession(session.token)
+              lastBackImage=response.result.backImageDataUrl||''
+              lastImage=response.result.imageDataUrl||''
+              lastExtracted=response.result.extracted||{fields:{},source:'mobile',confidence:0,warnings:[]}
+              toast('Document reçu depuis votre téléphone.')
+              drawModal()
+            }else if(['expired','cancelled'].includes(response.status))fail('QR expiré ou annulé.')
+            else if(response.status==='processing'||response.paired){
+              qr.replaceChildren()
+              qr.hidden=true
+              if(select)select.disabled=true
+              status.textContent=response.status==='processing'?'Document transféré. Lecture en cours…':'Téléphone connecté. Photographiez la pièce puis envoyez-la.'
+            }else status.textContent='En attente du téléphone…'
+          }catch(err){
+            if(!current())return
+            if(err.network||err.status>=500)status.textContent='Connexion interrompue. Nouvelle tentative automatique…'
+            else fail(err.status===404||err.status===410?'QR expiré ou annulé.':err.message)
+          }finally{busy=false}
+        }
+        interval=setInterval(tick,500)
+        tick()
+      }catch(err){
+        fail(err.message||'Impossible de générer le QR. Vérifiez la connexion et réessayez.')
+      }
     }
 
     drawModal()
@@ -378,7 +438,7 @@
           <section class="lp-card stack">
             <h3>${icon('building', 18)} Photo terrain / État des lieux</h3>
             <p style="font-size:13px;color:var(--logis-muted)">Transformez votre smartphone en terminal photo sans fil pour capturer les pièces, façades ou dégradations directement dans votre espace.</p>
-            <button type="button" class="btn" onclick="openIdScannerModal({ category: 'photo', title: 'Capturer une photo depuis smartphone' })">${icon('phone', 16)} Connecter le smartphone</button>
+            <button type="button" class="btn" onclick="openIdScannerModal({ category: 'photo', startMobile:true, title: 'Capturer une photo depuis smartphone' })">${icon('phone', 16)} Connecter le smartphone</button>
           </section>
 
           <section class="lp-card stack">

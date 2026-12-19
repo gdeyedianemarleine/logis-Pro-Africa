@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LogisUpdatePlugin.class);
+        registerPlugin(LogisScannerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

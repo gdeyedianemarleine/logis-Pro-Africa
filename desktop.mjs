@@ -7,7 +7,7 @@ const PORT = Number.parseInt(process.env.PORT || '5173', 10)
 const DB_PATH = process.env.DB_PATH || 'agency.sqlite'
 
 async function startDesktop() {
-  const { respond, close } = await application(DB_PATH, false)
+  const { respond, close } = await application(DB_PATH, false, null, true)
   const server = createServer((req, res) => {
     respond(req, res).catch(err => {
       console.error('Handler error:', err)

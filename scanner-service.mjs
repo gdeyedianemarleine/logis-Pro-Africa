@@ -6,7 +6,7 @@
 // 4. Appairage sécurisé temporaire Smartphone (Android / iOS) <-> PC Desktop
 
 import './public/identity-parser.js'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 export const { parseIdText, parseMrz, normalizeFrDate, titleCase } = globalThis.LogisIdentity
@@ -324,138 +324,131 @@ export async function extractIdentity({ imageDataUrl = '', rawText = '', mrzText
  * Gestionnaire de sessions d'appairage temporaire Smartphone (Android/iOS) <-> Desktop.
  */
 export function createScannerSessionManager(db = null) {
-  const byToken = new Map()
-  const byPin = new Map()
+  const sessions = new Map()
+  const generate = () => randomBytes(32).toString('hex')
+  const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+    ? createHash('sha256').update(value).digest('hex') : null
 
   if (db) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS scanner_sessions (
-        token TEXT PRIMARY KEY,
-        pin TEXT UNIQUE NOT NULL,
-        agencyId INTEGER NOT NULL,
-        userId INTEGER NOT NULL,
-        actor TEXT NOT NULL,
-        category TEXT NOT NULL,
-        target TEXT NOT NULL,
-        status TEXT NOT NULL,
-        createdAt TEXT NOT NULL,
-        expiresAt INTEGER NOT NULL,
-        receivedAt TEXT,
-        result TEXT
-      );
-      CREATE INDEX IF NOT EXISTS scanner_sessions_pin ON scanner_sessions(pin);
-      CREATE INDEX IF NOT EXISTS scanner_sessions_exp ON scanner_sessions(expiresAt);
-    `)
-  }
-
-  function hydrate(row) {
-    if (!row) return null
-    let result = null
-    if (row.result) {
-      try { result = JSON.parse(row.result) } catch {}
-    }
-    return {
-      token: row.token,
-      pin: row.pin,
-      agencyId: row.agencyId,
-      userId: row.userId,
-      actor: row.actor,
-      category: row.category,
-      target: row.target,
-      status: row.status,
-      createdAt: row.createdAt,
-      expiresAt: row.expiresAt,
-      receivedAt: row.receivedAt || undefined,
-      result
+    // Les anciens appairages temporaires sont révoqués au changement de
+    // format. L'historique des documents est dans une table distincte.
+    db.exec('SAVEPOINT scanner_session_schema')
+    try {
+      const columns = db.prepare('PRAGMA table_info(scanner_sessions)').all()
+      if (columns.some(c => c.name === 'pin')) db.exec('DROP TABLE scanner_sessions')
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS scanner_sessions (
+          token TEXT PRIMARY KEY NOT NULL,
+          agencyId INTEGER NOT NULL,
+          userId INTEGER NOT NULL,
+          actor TEXT NOT NULL,
+          category TEXT NOT NULL,
+          target TEXT NOT NULL,
+          status TEXT NOT NULL,
+          createdAt TEXT NOT NULL,
+          expiresAt INTEGER NOT NULL,
+          receivedAt TEXT,
+          result TEXT,
+          claimHash TEXT
+        );
+        CREATE INDEX IF NOT EXISTS scanner_sessions_exp ON scanner_sessions(expiresAt);
+      `)
+      db.exec('RELEASE scanner_session_schema')
+    } catch (error) {
+      db.exec('ROLLBACK TO scanner_session_schema; RELEASE scanner_session_schema')
+      throw error
     }
   }
 
   function cleanup() {
     const now = Date.now()
-    if (db) {
-      db.prepare('DELETE FROM scanner_sessions WHERE expiresAt <= ?').run(now)
-    }
-    for (const [token, s] of byToken) {
-      if (s.expiresAt <= now) {
-        byToken.delete(token)
-        byPin.delete(s.pin)
-      }
-    }
-  }
-
-  function generatePin() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    const bytes = randomBytes(6)
-    let pin = ''
-    for (let i = 0; i < 6; i++) pin += chars[bytes[i] % chars.length]
-    return pin
-  }
-
-  function pinTaken(pin) {
-    if (byPin.has(pin)) return true
-    if (db) return Boolean(db.prepare('SELECT 1 FROM scanner_sessions WHERE pin = ?').get(pin))
-    return false
+    if (db) db.prepare('DELETE FROM scanner_sessions WHERE expiresAt <= ?').run(now)
+    else for (const [key, s] of sessions) if (s.expiresAt <= now) sessions.delete(key)
   }
 
   function createSession({ agencyId, userId, actor, category = 'id_card', ttlMinutes = 15, target = 'wizard' }) {
     cleanup()
-    const token = randomBytes(20).toString('hex')
-    let pin = generatePin()
-    while (pinTaken(pin)) pin = generatePin()
+    const token = generate()
+    const key = digest(token)
     const now = Date.now()
-    const session = {
-      token,
-      pin,
-      agencyId,
-      userId,
-      actor,
+    const ttl = Number.isFinite(Number(ttlMinutes)) ? Math.min(60, Math.max(3, Number(ttlMinutes))) : 15
+    const s = {
+      agencyId, userId, actor, target,
       category: DOC_CATEGORIES.includes(category) ? category : 'id_card',
-      target,
-      status: 'waiting', // 'waiting' | 'received'
-      createdAt: new Date(now).toISOString(),
-      expiresAt: now + Math.max(3, Math.min(60, ttlMinutes)) * 60 * 1000,
-      result: null
+      status: 'waiting', createdAt: new Date(now).toISOString(),
+      expiresAt: now + Math.round(ttl * 60000), result: null
     }
     if (db) {
-      db.prepare(`
-        INSERT INTO scanner_sessions(token, pin, agencyId, userId, actor, category, target, status, createdAt, expiresAt, receivedAt, result)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
-      `).run(
-        session.token, session.pin, session.agencyId, session.userId,
-        session.actor, session.category, session.target, session.status,
-        session.createdAt, session.expiresAt
-      )
-    }
-    byToken.set(token, session)
-    byPin.set(pin, session)
-    return session
+      db.prepare(`INSERT INTO scanner_sessions
+        (token,agencyId,userId,actor,category,target,status,createdAt,expiresAt)
+        VALUES (?,?,?,?,?,?,?,?,?)`).run(key, agencyId, userId, actor, s.category, target, s.status, s.createdAt, s.expiresAt)
+    } else sessions.set(key, structuredClone(s))
+    return { ...s, token }
   }
 
-  function resolveSession(tokenOrPin) {
-    cleanup()
-    const key = String(tokenOrPin || '').trim()
+  function resolveSession(token) {
+    const key = digest(token)
     if (!key) return null
-    if (db) {
-      const row = db.prepare('SELECT * FROM scanner_sessions WHERE token = ? OR pin = ?').get(key, key.toUpperCase())
-      return hydrate(row)
-    }
-    return byToken.get(key) || byPin.get(key.toUpperCase()) || null
+    cleanup()
+    const row = db ? db.prepare('SELECT * FROM scanner_sessions WHERE token=?').get(key) : sessions.get(key)
+    if (!row || row.expiresAt <= Date.now()) return null
+    const { claimHash, ...data } = row
+    return { ...data, token, receivedAt: row.receivedAt || undefined, result: row.result ? JSON.parse(row.result) : null }
   }
 
-  function completeSession(tokenOrPin, payload) {
-    const s = resolveSession(tokenOrPin)
-    if (!s) return null
-    s.status = 'received'
-    s.receivedAt = new Date().toISOString()
-    s.result = payload
+  // Réserver après l'OCR, juste avant l'enregistrement du document. Deux
+  // requêtes concurrentes ne peuvent jamais obtenir le même appairage.
+  function claimSession(token) {
+    const key = digest(token)
+    if (!key) return null
+    const claim = generate()
+    const hash = digest(claim)
     if (db) {
-      db.prepare('UPDATE scanner_sessions SET status = ?, receivedAt = ?, result = ? WHERE token = ?')
-        .run(s.status, s.receivedAt, JSON.stringify(payload ?? null), s.token)
+      const changed = db.prepare(`UPDATE scanner_sessions SET status='processing',claimHash=?
+        WHERE token=? AND status='waiting' AND expiresAt>?`).run(hash,key,Date.now())
+      return changed.changes ? claim : null
     }
-    byToken.set(s.token, s)
-    byPin.set(s.pin, s)
-    return s
+    const s = sessions.get(key)
+    if (s?.status !== 'waiting' || s.expiresAt <= Date.now()) return null
+    s.status = 'processing'
+    s.claimHash = hash
+    return claim
   }
 
-  return { createSession, resolveSession, completeSession, cleanup }
+  function completeClaim(token, claim, payload) {
+    const key = digest(token), hash = digest(claim)
+    if (!key || !hash) return null
+    const result = JSON.stringify(payload ?? null)
+    const now = Date.now()
+    const receivedAt = new Date(now).toISOString()
+    if (db) {
+      const changed = db.prepare(`UPDATE scanner_sessions
+        SET status='received',receivedAt=?,result=?,claimHash=NULL
+        WHERE token=? AND claimHash=? AND status='processing' AND expiresAt>?`)
+        .run(receivedAt,result,key,hash,now)
+      if (!changed.changes) return null
+    } else {
+      const s = sessions.get(key)
+      if (s?.status !== 'processing' || s.claimHash !== hash || s.expiresAt <= now) return null
+      Object.assign(s, {status:'received',receivedAt,result,claimHash:null})
+    }
+    return resolveSession(token)
+  }
+
+  function completeSession(token, payload) {
+    const claim = claimSession(token)
+    return claim ? completeClaim(token, claim, payload) : null
+  }
+
+  function cancelSession(token, agencyId, userId) {
+    const key = digest(token)
+    if (!key || !Number.isSafeInteger(agencyId) || !Number.isSafeInteger(userId)) return false
+    if (db) return db.prepare(`DELETE FROM scanner_sessions
+      WHERE token=? AND agencyId=? AND userId=? AND expiresAt>?`).run(key,agencyId,userId,Date.now()).changes === 1
+    const s = sessions.get(key)
+    return !!s && s.agencyId === agencyId && s.userId === userId && s.expiresAt > Date.now() && sessions.delete(key)
+  }
+
+  cleanup()
+  return { createSession, resolveSession, completeSession, claimSession, completeClaim, cancelSession, cleanup }
 }
