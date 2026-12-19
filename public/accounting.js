@@ -28,6 +28,9 @@
   const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const numFmt = n => (n ? money(n) : '0 FCFA')
   const signedMoney = n => (n < 0 ? '−' + money(Math.abs(n)) : money(n))
+  const rejectionNote = t => t.totalRejected
+    ? `Les sorties incluent ${money(t.totalRejected)} de chèques rejetés, déduits des loyers et honoraires à leur date de rejet. Aucun virement effectué.`
+    : ''
   const endOfMonth = ym => {
     const [y, m] = ym.split('-').map(Number)
     return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
@@ -128,12 +131,12 @@
         <h3>Synthèse de la période</h3>
         <table>
           <tbody>
-            <tr><th>Loyers encaissés</th><td>${money(kpis.totalCollected)}</td><th>Honoraires de gestion</th><td>${money(kpis.totalCommissions)}</td></tr>
+            <tr><th>Loyers nets de rejets</th><td>${signedMoney(kpis.totalCollected)}</td><th>Honoraires de gestion</th><td>${signedMoney(kpis.totalCommissions)}</td></tr>
             <tr><th>Dépenses enregistrées</th><td>${money(kpis.totalExpenses)}</td><th>Reversements mandants</th><td>${money(kpis.totalPayouts)}</td></tr>
             <tr><th>Trésorerie nette période</th><td>${signedMoney(kpis.treasuryNet)}</td><th>Résultat net agence</th><td>${signedMoney(kpis.netResult)}</td></tr>
           </tbody>
         </table>
-        <h3>Trésorerie par canal</h3>
+        <h3>Trésorerie par canal</h3><small>${rejectionNote(treasury)}</small>
         <table>
           <thead><tr><th>Canal</th><th>Entrées</th><th>Sorties</th><th>Solde net</th></tr></thead>
           <tbody>
@@ -182,14 +185,14 @@
     const { kpis, treasury, incomeStatement } = report
     return `
       <div class="kpis acc-kpis">
-        <div class="panel kpi"><span><i>${icon('coins', 18)}</i>Encaissements loyers</span><strong>${money(kpis.totalCollected)}</strong><small>Honoraires : ${money(kpis.totalCommissions)}</small></div>
+        <div class="panel kpi"><span><i>${icon('coins', 18)}</i>Loyers nets de rejets</span><strong>${signedMoney(kpis.totalCollected)}</strong><small>Honoraires : ${signedMoney(kpis.totalCommissions)}</small></div>
         <div class="panel kpi"><span><i>${icon('bank', 18)}</i>Trésorerie nette période</span><strong>${signedMoney(kpis.treasuryNet)}</strong><small>Entrées ${money(treasury.totals.inflows)} · Sorties ${money(treasury.totals.outflows)}</small></div>
         <div class="panel kpi"><span><i>${icon('wallet', 18)}</i>Dépenses enregistrées</span><strong>${money(kpis.totalExpenses)}</strong><small>Reversements : ${money(kpis.totalPayouts)}</small></div>
         <div class="panel kpi"><span><i>${icon('trend', 18)}</i>Résultat net agence</span><strong>${signedMoney(kpis.netResult)}</strong><small>Impayés à date : ${money(kpis.totalReceivables)}</small></div>
       </div>
       <div class="acc-grid">
         <section class="panel acc-card">
-          <div class="acc-card-head"><h2>Trésorerie par canal de règlement</h2><small>Flux encaissés et décaissés sur la période</small></div>
+          <div class="acc-card-head"><h2>Trésorerie par canal de règlement</h2><small>${rejectionNote(treasury) || "Flux encaissés et décaissés sur la période"}</small></div>
           <div class="tableWrap">
             <table class="acc-table">
               <thead><tr><th>Canal</th><th class="num">Entrées</th><th class="num">Sorties</th><th class="num">Solde net</th></tr></thead>
@@ -443,7 +446,7 @@
         </div>
         <div class="tableWrap">
           <table class="acc-table">
-            <thead><tr><th>Propriétaire</th><th class="num">Loyers encaissés</th><th class="num">Commissions</th><th class="num">Dépenses imputées</th><th class="num">Reversements</th><th class="num">Variation nette</th><th class="num">Solde rapproché au ${fmtDate(period.to)}</th></tr></thead>
+            <thead><tr><th>Propriétaire</th><th class="num">Loyers nets de rejets</th><th class="num">Commissions</th><th class="num">Dépenses imputées</th><th class="num">Reversements</th><th class="num">Variation nette</th><th class="num">Solde rapproché au ${fmtDate(period.to)}</th></tr></thead>
             <tbody>
               ${ownerBalances.map(o => `<tr>
                 <td><strong>${esc(o.ownerName)}</strong></td>

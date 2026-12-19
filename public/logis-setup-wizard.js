@@ -105,7 +105,7 @@
       stampDataUrl: '',
       signatureDataUrl: '',
       documentHeaderNote: '',
-      documentFooterNote: 'Document généré par LOGIS PRO AFRICA · Conforme SYSCOHADA & Loi n°2019-576'
+      documentFooterNote: 'Document généré par LOGIS PRO AFRICA'
     },
     financial: {
       currency: 'XOF',

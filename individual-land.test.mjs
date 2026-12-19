@@ -630,3 +630,49 @@ test('EX200 · le bordereau rural exclut les pièces urbaines et les autres parc
   assert.equal(m.Destinataire,'Commission villageoise')
   assert.doesNotMatch(JSON.stringify(m),/ACD|Tiers|AUTRE/)
 })
+
+test('Régression EX254 · une division ne fait pas disparaître une affectation future déjà visée',async()=>{
+  const create=await site('Protection des attributions futures')
+  const parent=await create()
+  const other=await create({number:'13'})
+  const assignment=await approve('lotEligibility',parent.id,{...eligibility,
+    allocation:'Partenaire',partner:'Partenaire K',start:'2028-10-01',end:'2028-12-31'})
+  const submit=expected=>admin('POST','caseFiles',{caseType:'lotReferences',linkedId:parent.id,
+    stage:'review',details:division,evidence:'Plan 7'},expected)
+  assert.match((await submit(422)).error,/affectation|blocage/i)
+  await manager('PATCH','lots/'+parent.id,{status:'Vendu',clientId:35,reference:'ACT-1'},409)
+  assert.equal((await manager('PATCH','lots/'+other.id,{status:'Réservé',clientId:35})).status,'Réservé')
+  assert.equal((await admin('GET','lots/'+parent.id)).status,'Disponible')
+  await admin('PATCH','caseFiles/'+assignment.id,{stage:'archived',closure:'Résiliation AV-9',expectedRevision:assignment.revision})
+  await submit(201)
+})
+
+test('Régression EX250 · une division approuvée bloque une nouvelle attribution au parent',async()=>{
+  const create=await site('Protection des divisions')
+  const parent=await create()
+  await approve('lotReferences',parent.id,division)
+  const result=await admin('POST','caseFiles',{caseType:'lotEligibility',linkedId:parent.id,stage:'review',
+    evidence:'CONV-9',details:{...eligibility,allocation:'Compensation',partner:'Village K',start:'2028-10-01'}},422)
+  assert.match(result.error,/division/i)
+})
+
+test('Régression EX252 · relecture des affectations au moment d’exécuter une ancienne division visée',async()=>{
+  const future=file('lotEligibility',{...eligibility,allocation:'Compensation',partner:'Famille A',start:'2028-10-01'})
+  const {applyLotDivision}=await import('./lot-division.mjs')
+  const old={...file('lotReferences',division,lot.id,77),evidence:'PV-7',approvedBy:'Awa',preparedBy:'Paul'}
+  const writes=[]
+  assert.throws(()=>applyLotDivision(old,{
+    actor:'Direction',role:'manager',userId:42,today,
+    get:(kind,id)=>kind==='lots'&&id===lot.id?lot:old,
+    list:kind=>kind==='lots'?[lot]:[old,future],
+    check:(ok,message)=>{if(!ok)throw Error(message)},
+    update:()=>writes.push('update'),mutate:()=>writes.push('mutate')
+  }),/blocage|affectation/i)
+  assert.deepEqual(writes,[])
+  refused(/blocage|affectation/i,'lotReferences',division,{caseFiles:[{...future,details:{...future.details,start:'2028-07-01',end:today}}]})
+  const expired={...future,details:{...future.details,start:'2028-05-01',end:'2028-07-30'}}
+  valid('lotReferences',division,{caseFiles:[expired]})
+  valid('lotReferences',division,{caseFiles:[{...future,stage:'archived'}]})
+  valid('lotReferences',division,{caseFiles:[{...future,linkedId:13}]})
+  valid('lotReferences',division,{caseFiles:[{...future,details:{...eligibility,start:'2028-10-01'}}]})
+})

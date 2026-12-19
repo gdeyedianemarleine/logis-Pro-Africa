@@ -571,7 +571,7 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX435 | P1 | Valider les paiements à deux niveaux | Le préparateur ne peut donner le visa final | Dédiée | [individual-finance.test.mjs L375](../individual-finance.test.mjs#L375) |
 | EX436 | P1 | Traiter un rejet bancaire partiel | Seule la ligne rejetée revient en attente | Dédiée | [individual-finance.test.mjs L387](../individual-finance.test.mjs#L387) |
 | EX437 | P1 | Lettrer les reversements | Un même virement ne solde pas deux fois le relevé | Dédiée | [individual-finance.test.mjs L397](../individual-finance.test.mjs#L397) |
-| EX438 | P1 | Produire le compte rendu de gestion | Solde initial et mouvements expliquent le solde final | Individuelle | [cases-finance.test.mjs L213](../cases-finance.test.mjs#L213) · [logis-domain.test.mjs L284](../logis-domain.test.mjs#L284) |
+| EX438 | P1 | Produire le compte rendu de gestion | Solde initial et mouvements expliquent le solde final | Individuelle | [cases-finance.test.mjs L217](../cases-finance.test.mjs#L217) · [logis-domain.test.mjs L284](../logis-domain.test.mjs#L284) |
 | EX439 | P1 | Clôturer un mois comptable | Une écriture rétroactive exige une procédure de réouverture | Dédiée | [individual-finance.test.mjs L405](../individual-finance.test.mjs#L405) |
 | EX440 | P1 | Calculer la marge par programme | Le rapport distingue ventes, coût des lots cédés et stock restant | Dédiée | [individual-finance.test.mjs L413](../individual-finance.test.mjs#L413) |
 
@@ -590,9 +590,9 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX449 | P1 | Pointer une promesse non tenue | Le versement partiel laisse le reliquat à revoir | Dédiée | [individual-finance.test.mjs L497](../individual-finance.test.mjs#L497) |
 | EX450 | P1 | Préparer un courrier pour validation | Aucun courrier ne part sans visa et autorisation | Dédiée | [individual-finance.test.mjs L506](../individual-finance.test.mjs#L506) |
 | EX451 | P1 | Conserver une preuve de remise | Un échec de livraison ne devient pas réception | Dédiée | [individual-finance.test.mjs L516](../individual-finance.test.mjs#L516) |
-| EX452 | P1 | Désigner un conseil externe | Son accès est limité au seul dossier confié | Individuelle | [cases-finance.test.mjs L222](../cases-finance.test.mjs#L222) |
+| EX452 | P1 | Désigner un conseil externe | Son accès est limité au seul dossier confié | Individuelle | [cases-finance.test.mjs L226](../cases-finance.test.mjs#L226) |
 | EX453 | P1 | Tenir le calendrier des audiences | Un renvoi conserve la date précédente | Dédiée | [individual-finance.test.mjs L523](../individual-finance.test.mjs#L523) |
-| EX454 | P1 | Consigner une décision | La portée est saisie par un habilité | Individuelle | [cases-finance.test.mjs L230](../cases-finance.test.mjs#L230) |
+| EX454 | P1 | Consigner une décision | La portée est saisie par un habilité | Individuelle | [cases-finance.test.mjs L234](../cases-finance.test.mjs#L234) |
 | EX455 | P1 | Tracer une voie de recours | Le recours ouvert empêche la clôture automatique | Dédiée | [individual-finance.test.mjs L530](../individual-finance.test.mjs#L530) |
 | EX456 | P1 | Suivre un protocole amiable | Une clause en retard reste signalée | Dédiée | [individual-finance.test.mjs L537](../individual-finance.test.mjs#L537) |
 | EX457 | P1 | Suspendre la purge des preuves | Une pièce sous gel ne peut être détruite | Dédiée | [individual-finance.test.mjs L559](../individual-finance.test.mjs#L559) |

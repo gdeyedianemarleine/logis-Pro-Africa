@@ -318,6 +318,15 @@
   // =========================================================================
 
   // --- TYPE 1 : Bail à usage d'habitation (Loi ivoirienne n° 2019-576) ---
+  function residentialAmounts(record) {
+    const valid = v => (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v.trim()))) &&
+      Number.isSafeInteger(Number(v)) && Number(v) >= 0
+    if (![record.rent, record.deposit, record.advance].every(valid) || Number(record.rent) === 0)
+      return 'incomplete'
+    const limit = 2 * Number(record.rent)
+    return Number(record.deposit) <= limit && Number(record.advance) <= limit ? 'ok' : 'over'
+  }
+
   function residentialClauses(lease, property, owner, tenant, agency) {
     const rent = Math.round(Number(lease.rent) || 0)
     const deposit = Math.round(Number(lease.deposit) || 0)
@@ -328,13 +337,12 @@
     const city = property.city || 'Abidjan'
     const ownerAddr = owner.address || `${city}, Côte d’Ivoire`
     const tenantAddr = tenant.address || `${property.address || property.name}, ${city}`
-    const depOk = rent <= 0 || deposit <= rent * 2
-    const advOk = rent <= 0 || advance <= rent * 2
-    const isCompliant = depOk && advOk
-
-    const complianceText = isCompliant
-      ? `Les parties constatent expressément que les montants convenus respectent le plafond légal de deux (2) mois de dépôt de garantie et deux (2) mois d’avance sur loyers fixé par la <strong>Loi n° 2019-576 du 26 juin 2019</strong> instituant Code de la Construction et de l’Habitat.`
-      : `Les parties rappellent que la <strong>Loi n° 2019-576 du 26 juin 2019</strong> plafonne en principe le dépôt de garantie à deux (2) mois et l’avance sur loyers à deux (2) mois ; toute modalité particulière devra être régularisée conformément aux dispositions légales en vigueur.`
+    const status = residentialAmounts(lease)
+    const complianceText = status === 'incomplete'
+      ? 'Montants à vérifier avant signature. Le contrôle du loyer, du dépôt et de l’avance est incomplet.'
+      : status === 'over'
+        ? 'Le dépôt ou l’avance dépasse deux mois de loyer. Régulariser les montants avant signature.'
+        : 'Le dépôt de garantie et l’avance sur loyers représentent chacun au plus deux mois de loyer.'
 
     return [
       article(1, 'Objet et destination des lieux',
@@ -504,13 +512,17 @@
       const rent = Number(record.rent) || 0
       const dep = Number(record.deposit) || 0
       const adv = Number(record.advance) || 0
-      const capOk = rent <= 0 || (dep <= rent * 2 && adv <= rent * 2)
-      pillHtml = capOk
-        ? `<span class="ct-legal-pill">Conforme Loi n° 2019-576 · Plafond 2 mois caution / 2 mois avance respecté</span>`
-        : `<span class="ct-legal-pill warn">Attention Loi n° 2019-576 · Caution ou avance supérieure au plafond légal de 2 mois</span>`
-      complianceBanner = capOk
-        ? `<div class="contract-compliance-alert ok">✓ Contrôle légal automatique (Loi 2019-576) : Caution (${esc(monthEquivalent(dep, rent))}) et Avance (${esc(monthEquivalent(adv, rent))}) conformes au plafond légal de 2 mois.</div>`
-        : `<div class="contract-compliance-alert warn">⚠ Vigilance Loi 2019-576 : Caution (${esc(monthEquivalent(dep, rent))}) ou Avance (${esc(monthEquivalent(adv, rent))}) dépasse le plafond légal de 2 mois de loyer. Vérifiez avant signature.</div>`
+      const status = residentialAmounts(record)
+      const ok = status === 'ok'
+      const title = ok ? 'Dépôt et avance vérifiés séparément' :
+        status === 'over' ? 'Plafond de deux mois dépassé' : 'Contrôle des montants incomplet'
+      const detail = status === 'incomplete'
+        ? 'Renseignez un loyer positif, le dépôt et l’avance en FCFA entiers. Indiquez 0 si aucun dépôt ou aucune avance ne sont prévus.'
+        : 'Dépôt (' + esc(monthEquivalent(dep, rent)) + ') et avance (' + esc(monthEquivalent(adv, rent)) +
+          '). Plafond retenu pour chaque montant, deux mois de loyer.'
+      pillHtml = '<span class="ct-legal-pill' + (ok ? '' : ' warn') + '">' + title + '</span>'
+      complianceBanner = '<div class="contract-compliance-alert ' + (ok ? 'ok' : 'warn') + '">' +
+        title + '. ' + detail + ' Vérifiez les clauses avant signature.</div>'
     } else if (isCommercial) {
       docTitle = 'Contrat de Bail à Usage Professionnel & Commercial'
       legalSubtitle = 'Régi par l’Acte Uniforme OHADA portant sur le Droit Commercial Général (AUDCG, Art. 101 à 134)'

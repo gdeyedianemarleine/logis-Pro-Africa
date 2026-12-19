@@ -371,6 +371,9 @@
       if(d.use!=='Mixte'&&d.use!==d.requested)errors.push('Usage non admis.')
       if(d.technical==='Bloqué')errors.push('Blocage technique indépendant du statut commercial.')
       if(d.allocation!=='Offre publique'&&!d.partner)errors.push('Attributaire requis pour ce lot réservé.')
+      if(related(ctx,'lotReferences').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&
+        c.details.change==='Projet de division'&&!c.execution))
+        errors.push('Division déjà visée. Réexaminez le projet avant toute nouvelle affectation du parent.')
       if(lot.status!=='Disponible')errors.push('Lot déjà engagé. Le prix convenu est conservé.')
       if(d.end&&d.start>d.end)errors.push('Dates d’affectation inversées.')
       if(related(ctx,'lotEligibility').some(c=>c.linkedId===lot.id&&c.stage==='approved'&&

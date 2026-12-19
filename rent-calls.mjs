@@ -44,6 +44,14 @@ export function createRentCalls(db){
           terms.set(c.linkedId+'/'+c.details.period.slice(0,7),c)
       }
       const mandates=list('mandates').filter(m=>isDate(m.start)&&isDate(m.end))
+      const byId=new Map(mandates.map(m=>[m.id,m]))
+      // L’échéance est la date de référence, y compris pour les mandats révoqués après génération.
+      function covers(m,p,month,due){
+        if(!m||!p||m.start>due||m.end<due||revoked.get(m.id)<=due)return false
+        const owner=ownerForTerm(p,month,due)
+        if(m.scope==='owner_all'||!m.propertyId)return !!owner&&m.ownerId===owner
+        return m.propertyId===p.id&&(!m.ownerId||m.ownerId===owner)
+      }
       const existing=new Set(read.all(today).map(r=>r.leaseId+'/'+r.month))
       for(const l of leases.values()){
         const p=properties.get(l.propertyId)
@@ -56,9 +64,7 @@ export function createRentCalls(db){
           if(existing.has(key))continue
           const due=dueDate(l,month)
           if(due>today)continue
-          const owner=ownerForTerm(p,month,due)
-          const mandate=candidates.find(m=>m.start<=due&&due<=m.end&&(!revoked.has(m.id)||revoked.get(m.id)>due)&&
-            (m.scope==='owner_all'||!m.propertyId?owner&&m.ownerId===owner:!m.ownerId||m.ownerId===owner))
+          const mandate=candidates.find(m=>covers(m,p,month,due))
           const file=terms.get(key)
           if(!mandate&&!file)continue
           let amount=l.rent
@@ -78,9 +84,14 @@ export function createRentCalls(db){
       }
       const result=read.all(today).map(row=>{
         const l=leases.get(row.leaseId)
-        const stale=!l||l.propertyId!==row.propertyId||l.tenantId!==row.tenantId||l.rent!==row.rent||
-          dueDate(l,row.month)!==row.dueDate||row.caseId!==(terms.get(row.leaseId+'/'+row.month)?.id??null)
-        return {...row,reference:'BAIL-'+row.leaseId+'-'+row.month,stale}
+        // Le visa de terme demeure une base autonome. À défaut, vérifier le mandat
+        // d’origine sans rattacher un ancien appel à un nouveau mandat.
+        const leaseChanged=!l||l.propertyId!==row.propertyId||l.tenantId!==row.tenantId||l.rent!==row.rent||
+          dueDate(l,row.month)!==row.dueDate
+        const termChanged=row.caseId!==(terms.get(row.leaseId+'/'+row.month)?.id??null)
+        const mandateChanged=!row.caseId&&!covers(byId.get(row.mandateId),properties.get(row.propertyId),row.month,row.dueDate)
+        const reason=leaseChanged?'Bail modifié':termChanged?'Terme modifié':mandateChanged?'Mandat non valide à l’échéance':''
+        return {...row,reference:'BAIL-'+row.leaseId+'-'+row.month,stale:!!reason,...(reason?{reviewReason:reason}:{})}
       })
       db.exec('RELEASE rent_call_run')
       return result

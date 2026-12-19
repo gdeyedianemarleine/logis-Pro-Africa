@@ -292,3 +292,27 @@ test('EX492 · ancienneté réelle des anomalies sans réinitialisation à chaqu
   assert.match(offline.oldestFailure(rows,now),/2 j 2 h 6 min/)
   assert.equal(offline.oldestFailure(rows.slice(0,2),now),'')
 })
+
+test('EX490 · le choix distant vérifie la révision puis remplace la copie hors ligne',async()=>{
+  const {ctx,offline}=offlineFixture()
+  ctx.state={visits:[{id:10,revision:1,notes:'Avant'}]}
+  await offline.cacheState(ctx.state)
+  ctx.navigator.onLine=false
+  await offline.submitField('visits',{revision:1,notes:'Terrain'},10,'Visite')
+  ctx.navigator.onLine=true
+  ctx.save=async()=>{throw Object.assign(Error('Version périmée'),{status:409})}
+  await offline.syncOutbox()
+  const item=(await offline.listOutbox())[0]
+  let remote={id:10,revision:2,notes:'Bureau'}
+  ctx.api=async path=>path==='visits/10'?remote:{visits:[remote]}
+  const comparison=await offline.compareConflict(item.id)
+  remote={id:10,revision:3,notes:'Dernière'}
+  await assert.rejects(comparison.resolve('remote'),/changé/)
+  assert.equal((await offline.listOutbox())[0].conflict,true)
+  assert.equal((await offline.loadCachedState()).state.visits[0].notes,'Avant')
+  const latest=await offline.compareConflict(item.id)
+  await latest.resolve('remote')
+  assert.equal((await offline.listOutbox())[0].status,'synced')
+  assert.equal(ctx.state.visits[0].revision,3)
+  assert.equal((await offline.loadCachedState()).state.visits[0].notes,'Dernière')
+})

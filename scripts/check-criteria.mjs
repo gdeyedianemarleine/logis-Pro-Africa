@@ -33,3 +33,26 @@ assert.deepEqual(counts,{P1:291,P2:143})
 if(process.argv.includes('--write'))writeFileSync(file,doc)
 else assert.ok(doc===md.replaceAll('\r\n','\n'),'Actualiser la matrice avec node scripts/check-criteria.mjs --write')
 console.log('500 références contrôlées dont 291 nouveaux tests P1 et 143 P2.')
+
+export const criteria=[]
+for(const line of doc.split('\n').filter(line=>/^\| EX\d{3} \| P[12] \|/.test(line))){
+  const [id,priority,title,acceptance,kind,links]=line.slice(2,-2).split(' | ')
+  const refs=[]
+  for(const [,file,start] of links.matchAll(/\(\.\.\/([\w./-]+)#L(\d+)\)/g)){
+    assert.match(file,/^(?:[\w-]+\.test\.mjs|scripts\/test-[\w-]+\.cjs)$/)
+    const source=readFileSync(file,'utf8').split(/\r?\n/)[Number(start)-1]
+    assert.ok(source?.trim(),id+' référence vide '+file+':'+start)
+    const browser=file.endsWith('.cjs')
+    if(!browser){
+      assert.match(source,/^test\('/,id+' ancienne ligne '+file+':'+start)
+      const ranges=[...source.matchAll(/EX(\d{3})(?:[–—-](?:EX)?(\d{3}))?/g)]
+      const n=Number(id.slice(2))
+      assert.ok(ranges.some(([,a,b])=>n>=Number(a)&&n<=Number(b||a)),id+' scénario déplacé '+source)
+    }
+    refs.push({file,line:Number(start),browser})
+  }
+  assert.ok(refs.length,id+' sans référence')
+  criteria.push({id,priority,title,acceptance,kind,refs})
+}
+assert.deepEqual(criteria.map(row=>row.id).sort(),Array.from({length:500},(_,i)=>'EX'+String(i+1).padStart(3,'0')))
+assert.equal(criteria.filter(row=>row.priority==='P1').length,340)

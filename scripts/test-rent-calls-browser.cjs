@@ -41,6 +41,19 @@ async function main(){
     assert.equal(fresh.total,original.total)
     assert.equal(fresh.unique,original.total)
     assert.equal(fresh.payments,original.payments)
+    // Simuler le signal de réexamen sans modifier de mandat réel.
+    await page.evaluate(()=>{
+      const row=state.rentCalls.find(r=>r.month===month)
+      row.stale=true
+      row.reviewReason='Mandat non valide à l’échéance'
+      renderLoyers('dues')
+    })
+    assert.match(await page.innerText('[data-rent-register] summary'),/à réexaminer/)
+    await page.click('[data-rent-register] summary')
+    const flagged=await page.locator('[data-rent-register] li').filter({hasText:original.reference}).first().innerText()
+    assert.match(flagged,/À réexaminer · Mandat non valide à l’échéance/)
+    assert.doesNotMatch(flagged,/Solde indicatif|Aucun solde/)
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth+1))
     assert.deepEqual(errors,[])
     console.log('OK registre de loyers, unicité, affichage mobile et paiements inchangés')
   }finally{await browser?.close();server.kill()}

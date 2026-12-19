@@ -36,8 +36,9 @@
       if(c.linkedId!==lot.id)continue
       if(c.caseType==='urbanCheck'&&d.blocks&&d.block&&!d.blocks.split(';').map(fold).includes(fold(d.block)))
         issues.push('Îlot absent du périmètre approuvé.')
-      if(c.caseType==='lotEligibility'&&c.stage==='approved'&&d.allocation!=='Offre publique'&&d.start<=date&&(!d.end||d.end>=date))
-        issues.push('Affectation réservée · '+d.allocation+'.')
+      // La division ou la vente ferait disparaître le lot promis, même avant la date d’effet.
+      if(c.caseType==='lotEligibility'&&c.stage==='approved'&&['Partenaire','Compensation'].includes(d.allocation)&&(!d.end||d.end>=date))
+        issues.push('Affectation réservée · '+d.allocation+(d.start>date?' à compter du '+d.start:'')+'.')
       if(c.caseType==='lotReferences'&&c.stage==='approved'&&d.change==='Projet de division'&&!c.execution)
         issues.push('Division visée en attente d’exécution.')
     }
