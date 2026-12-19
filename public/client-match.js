@@ -45,7 +45,7 @@
       if(!row)return
       if(role)row.roles.add(role)
       row.refs.push(...refs.filter(Boolean))
-      if(event?.date)row.timeline.push(event)
+      if(event?.date)row.timeline.push({...event,contactId:id})
     }
     const owners=new Map()
     for(const p of data.properties||[]){
@@ -63,11 +63,15 @@
     }
     for(const v of data.visits||[])link(v.clientId,null,[v.reference,'Visite '+v.id],{date:v.date,time:v.time,label:[v.type,v.status].filter(Boolean).join(' · ')})
     for(const p of data.transactionOnly?[]:data.payments||[])link(p.snapshot?.tenant?.id??tenants.get(p.leaseId),'Locataire',[p.receipt,p.reference],
-      {date:p.date,label:'Règlement · '+(p.receipt||p.id)})
+      {date:p.date,paymentId:p.id,label:'Règlement · '+(p.receipt||p.id)})
     const decisions=globalThis.identityDecisions?.(data.caseFiles||[])||[]
+    const visa=file=>{
+      const entry=file.history?.find(e=>e.stage==='approved')
+      return entry?' · '+entry.actor+' · '+entry.stamp.slice(0,10):''
+    }
     for(const {union,split,active} of decisions){
-      const event='Regroupement #'+union.id+' · Fiches #'+union.linkedId+' et #'+union.details.secondary+
-        (active?' · Actif':split?' · Dissociation visée #'+split.id:' · Archivé')
+      const event='Regroupement #'+union.id+' · Fiches #'+union.linkedId+' et #'+union.details.secondary+visa(union)+
+        (active?' · Actif':split?' · Dissociation visée #'+split.id+visa(split):' · Archivé')
       for(const id of [union.linkedId,union.details.secondary])contacts.get(id)?.journal.push(event)
     }
     for(const {union:link,active} of decisions){
@@ -198,7 +202,8 @@
           <small>${esc([r.phone,r.document].filter(Boolean).join(' · '))}</small>
           ${[...r.flags,...(r.expired?['Pièce expirée · À vérifier']:[])].map(f=>`<span class="cm-flag">${f}</span>`).join('')}
           ${r.journal.length?`<details><summary>Journal des rapprochements</summary><ul>${r.journal.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}
-          ${r.timeline.length?`<details><summary>Chronologie (${r.timeline.length})</summary><ol>${r.timeline.map(e=>`<li>${esc(e.date)} ${esc(e.time)} · ${esc(e.label)}</li>`).join('')}</ol></details>`:''}
+          ${r.timeline.length?`<details><summary>Chronologie (${r.timeline.length})</summary><ol>${r.timeline.map(e=>`<li>${esc(e.date)} ${esc(e.time)} · ${esc(e.label)}${r.secondaryId?' · Fiche #'+e.contactId:''}
+            ${e.paymentId?`<button type="button" class="btn" data-history-payment="${e.paymentId}">Voir le justificatif</button>`:''}</li>`).join('')}</ol></details>`:''}
         </div>
         <div class="cm-actions">
           <button type="button" class="btn" data-pick="${r.id}" aria-pressed="${selected.has(r.id)}" ${selected.size===2&&!selected.has(r.id)?'disabled':''}>${selected.has(r.id)?'Retirer':'Comparer'}</button>
@@ -213,18 +218,14 @@
       const button=e.target.closest('button')
       if(!button)return
       const {client,pick,review:flag,clear,more}=button.dataset
-      const {union,split}=button.dataset
+      const {union,split,historyPayment}=button.dataset
+      if(historyPayment&&!state.transactionOnly)return showReceipt(Number(historyPayment))
       if(manage&&(union||split)){
         const id=Number(union||split)
         const row=rows.find(r=>r.id===id)
         const second=union?[...selected].find(x=>x!==id):row?.unionId
         if(!row||!second)return
-        newCaseFile(union?'identityUnion':'identitySplit')
-        const form=el('modalBody').querySelector('.case-form')
-        if(!form)return
-        form.elements.linkedId.value=id
-        form.elements[union?'secondary':'unionId'].value=second
-        form.dispatchEvent(new Event('input'))
+        newCaseFile(union?'identityUnion':'identitySplit',{linkedId:id,details:{[union?'secondary':'unionId']:second}})
         return
       }
       if(client)return showRecord('contacts',Number(client))

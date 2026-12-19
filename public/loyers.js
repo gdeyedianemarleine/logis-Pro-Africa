@@ -259,6 +259,7 @@
   function rentRegister(period) {
     if(!Array.isArray(state.rentCalls))return ''
     const entries=state.rentCalls.filter(row=>row.month===period)
+    const pending=entries.filter(row=>row.stale).length
     const properties=new Map((state.properties||[]).map(p=>[p.id,p.name]))
     const collected=new Map()
     for(const p of state.payments||[]){
@@ -266,7 +267,7 @@
     }
     const rows=entries.map(row=>{
       const remaining=Math.max(0,row.amount-(collected.get(row.leaseId)||0))
-      const status=row.stale?'À réexaminer':remaining?'Solde indicatif · '+money(remaining):'Aucun solde sur cet appel'
+      const status=row.stale?['À réexaminer',row.reviewReason].filter(Boolean).join(' · '):remaining?'Solde indicatif · '+money(remaining):'Aucun solde sur cet appel'
       return `<li style="padding:10px 0;overflow-wrap:anywhere">
         <strong>${esc(properties.get(row.propertyId)||'Bien n° '+row.propertyId)}</strong> · ${esc(row.reference)}
         <br>Échéance du ${fullDate(row.dueDate)} · ${money(row.amount)} · ${esc(status)}
@@ -274,7 +275,7 @@
       </li>`
     }).join('')
     return `<details class="panel" data-rent-register style="padding:14px;margin-bottom:14px">
-      <summary style="cursor:pointer;overflow-wrap:anywhere">Appels de loyer · ${esc(monthName(period))} (${entries.length})</summary>
+      <summary style="cursor:pointer;overflow-wrap:anywhere">Appels de loyer · ${esc(monthName(period))} (${entries.length})${pending?' · '+pending+' à réexaminer':''}</summary>
       <p>Registre interne hors charges. Les appels sont générés à l’échéance sous mandat ou sur terme validé. Aucun paiement ni message n’est déclenché.</p>
       ${rows?'<ul style="padding-left:20px">'+rows+'</ul>':'<p>Aucun appel généré pour ce mois.</p>'}
     </details>`

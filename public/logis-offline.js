@@ -659,6 +659,19 @@
         if(remote.status==='Validé'||!canWrite(item.kind)||!['manager','superadmin'].includes(currentUser()?.role))
           throw Error('Visa de la direction requis sur un dossier modifiable.')
         await save(item.kind,{...item.data,revision:remote.revision},item.recordId)
+      }else{
+        // Le flux d’événements peut manquer une révision pendant la coupure.
+        // Ne clôturer le conflit qu’après avoir conservé la version réellement comparée.
+        const next=await api('state?photos=0')
+        if(!stillActive(item.scope))throw Error('Session modifiée.')
+        const latest=next[item.kind]?.find(x=>x.id===item.recordId)
+        if(!latest||latest.revision!==remote.revision)throw Error('La version distante a changé. Comparez à nouveau avant de décider.')
+        await cacheState(next)
+        if(!stillActive(item.scope))throw Error('Session modifiée.')
+        if(typeof state!=='undefined'&&state){
+          state=next
+          if(typeof refreshView==='function')refreshView()
+        }
       }
       if(!stillActive(item.scope))throw Error('Session modifiée.')
       item.status='synced'

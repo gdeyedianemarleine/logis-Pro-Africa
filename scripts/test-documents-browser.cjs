@@ -66,6 +66,21 @@ async function main(){
     assert.match(deposit,/Dépôt test/)
     assert.match(deposit,/Avance sur loyers prévue au bail/)
     assert.match(deposit,/DEMO-/)
+    for(const [rent,deposit,advance,expected] of [
+      [0,0,0,/incomplet/],[90000,null,0,/incomplet/],[90000,0,-1,/incomplet/],
+      [90000,180000,180000,/vérifiés séparément/],[90000,180001,0,/dépassé/],[90000,0,180001,/dépassé/]
+    ]){
+      await page.evaluate(values=>{
+        closeModal()
+        const row=state.leases.find(l=>state.properties.some(p=>p.id===l.propertyId&&p.type!=='Commerce'))
+        const original={...row}
+        try{Object.assign(row,values);window.printContract('leases',row.id)}
+        finally{Object.assign(row,original)}
+      },{rent,deposit,advance})
+      const body=await page.locator('.contract-page').innerText()
+      assert.match(body,expected)
+      assert.doesNotMatch(body,/Conforme Loi|Contrôle légal automatique/i)
+    }
     console.log('Édition, persistance, impression du bail, reçu de loyer et caution avec avance validés.')
     assert.deepEqual(errors,[])
   } finally {

@@ -223,13 +223,15 @@ export function buildAccountingReport(state, options = {}) {
   }
 
   let totalCollected = 0
+  let totalRejected = 0
   let totalCommissions = 0
   let totalPayouts = 0
 
   const rejected=rejectedChecks(state.caseFiles)
   // 1. Payments (EN)
   for (const p of state.payments || []) {
-    if (!inRange(p.date) || rejected.get(p.id)<=to) continue
+    const rejection=p.method==='Chèque'?rejected.get(p.id):undefined
+    if (!inRange(p.date) && !inRange(rejection)) continue
     const ctx = p.snapshot || leaseContext(p.leaseId)
     const tenantName = ctx.tenant?.name || ''
     const ownerName = ctx.owner?.name || ''
@@ -242,53 +244,31 @@ export function buildAccountingReport(state, options = {}) {
       ? Math.round(p.amount * mandate.commission / 100)
       : 0
     const net = p.amount - fee
-    totalCollected += p.amount
-    totalCommissions += fee
-
-    pushEntry({
-      date: p.date,
-      journal: 'EN',
-      piece,
-      account: tAcc,
-      accountLabel: tLabel,
-      label: `Encaissement loyer ${p.month || ''}${propertyName ? ' · ' + propertyName : ''}`.trim(),
-      debit: p.amount,
-      thirdParty: tenantName,
-      channel: p.method
-    })
-    if (net !== 0) {
-      pushEntry({
-        date: p.date,
-        journal: 'EN',
-        piece,
-        account: '467100',
-        accountLabel: 'Propriétaires mandants',
-        label: `Quote-part mandant · Loyer ${p.month || ''}`.trim(),
-        credit: net,
-        thirdParty: ownerName,
-        channel: p.method
+    // Conserver les deux dates au journal, même si la période choisie
+    // ne comprend que le retour de banque. Aucune écriture en base.
+    function record(date, correction) {
+      if(!inRange(date))return
+      const sign=correction?-1:1
+      const line=(account,accountLabel,label,value,thirdParty)=>pushEntry({
+        date,journal:'EN',piece,account,accountLabel,thirdParty,channel:p.method,
+        label:correction?'Rejet de chèque · '+label:label,
+        debit:Math.max(0,sign*value),credit:Math.max(0,-sign*value)
       })
+      line(tAcc,tLabel,`Encaissement loyer ${p.month || ''}${propertyName ? ' · ' + propertyName : ''}`.trim(),p.amount,tenantName)
+      line('467100','Propriétaires mandants',`Quote-part mandant · Loyer ${p.month || ''}`.trim(),-net,ownerName)
+      if(fee>0)line('706100','Honoraires de gestion locative',`Honoraires de gestion (${mandate.commission} %)`,-fee,ownerName)
+      if(correction)totalRejected+=p.amount
+      totalCollected+=sign*p.amount
+      totalCommissions+=sign*fee
+      addTreasury(p.method,correction?0:p.amount,correction?p.amount:0)
+      const ow=ensureOwner(ownerId,ownerName)
+      if(ow){
+        ow.collected+=sign*p.amount
+        ow.commissions+=sign*fee
+      }
     }
-    if (fee > 0) {
-      pushEntry({
-        date: p.date,
-        journal: 'EN',
-        piece,
-        account: '706100',
-        accountLabel: 'Honoraires de gestion locative',
-        label: `Honoraires de gestion (${mandate.commission} %)`,
-        credit: fee,
-        thirdParty: ownerName,
-        channel: p.method
-      })
-    }
-
-    addTreasury(p.method, p.amount, 0)
-    const ow = ensureOwner(ownerId, ownerName)
-    if (ow) {
-      ow.collected += p.amount
-      ow.commissions += fee
-    }
+    record(p.date,false)
+    if(rejection)record(rejection,true)
   }
 
   // 2. Deposits (CA)
@@ -618,7 +598,7 @@ export function buildAccountingReport(state, options = {}) {
     entries,
     trialBalance: { rows: trialRows, totals: trialTotals },
     incomeStatement: { revenues, charges, totalRevenues, totalCharges, netResult, commissionRevenue, tvaEstimate },
-    treasury: { channels: treasuryRows, totals: treasuryTotals },
+    treasury: { channels: treasuryRows, totals: treasuryTotals, totalRejected },
     ownerBalances,
     agedReceivables: { rows: receivableRows, totals: receivableTotals }
   }

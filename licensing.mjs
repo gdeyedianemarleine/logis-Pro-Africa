@@ -172,7 +172,7 @@ export const DEFAULT_ENTERPRISE_CONFIG = Object.freeze({
     stampDataUrl: '',
     signatureDataUrl: '',
     documentHeaderNote: '',
-    documentFooterNote: 'Document généré par LOGIS PRO AFRICA · Conforme SYSCOHADA & Loi n°2019-576'
+    documentFooterNote: 'Document généré par LOGIS PRO AFRICA'
   }),
   documentTemplates: Object.freeze({
     leaseTitle: 'CONTRAT DE BAIL À USAGE D’HABITATION',

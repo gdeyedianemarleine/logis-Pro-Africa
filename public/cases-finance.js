@@ -122,6 +122,7 @@
         const errors=[],p=ctx.record
         if(p.method!=='Chèque')errors.push('Sélectionnez un reçu par chèque.')
         if(d.date<p.date||d.date>ctx.today)errors.push('Contrôlez la date de remise du chèque.')
+        if(d.result==='Rejeté'&&periodClosed(ctx,d.date))errors.push('Mois du rejet clôturé. Procédure de réouverture requise.')
         if(d.result!=='En attente'&&!d.bankProof)errors.push('Référence du retour bancaire requise.')
         if(rejectedChecks(ctx,ctx.today).has(p.id))errors.push('Chèque déjà rejeté. Enregistrez séparément une nouvelle remise.')
         const confirmed=matched(p,confirmations(ctx.state,d.date).get(p.id))

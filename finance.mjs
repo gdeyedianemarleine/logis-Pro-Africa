@@ -37,21 +37,28 @@ export function projectCheckReturns(state){
 
 // Disponible réellement rapproché, toutes périodes et tous biens confondus.
 // Un reçu sans taux documenté ne finance jamais le versement d’un autre reçu.
-export function confirmedOwnerBalances(state, cutoff) {
-  const balances=new Map()
-  const change=(id,delta)=>balances.set(id,(balances.get(id)||0)+delta)
+function ownerMovements(state, cutoff, change) {
   const rejected=rejectedChecks(state.caseFiles,cutoff)
   const proofs=new Map((state.reconciliations||[]).filter(r=>r.date<=cutoff).map(r=>[r.paymentId,r]))
   for(const p of state.payments||[]){
     const proof=proofs.get(p.id)
     const rate=p.snapshot?.mandate?.commission
     const ownerId=p.snapshot?.owner?.id
-    if(!ownerId||!proof||proof.amount!==p.amount||p.date>proof.date||rejected.has(p.id)||
+    if(!ownerId||!proof||proof.amount!==p.amount||p.date>proof.date||
       !Number.isFinite(rate)||rate<0||rate>100)continue
-    change(ownerId,p.amount-Math.round(p.amount*rate/100))
+    const rejection=rejected.get(p.id)
+    if(rejection<=proof.date)continue
+    const net=p.amount-Math.round(p.amount*rate/100)
+    change(ownerId,proof.date,net)
+    if(rejection)change(ownerId,rejection,-net)
   }
-  for(const ex of state.expenses||[])if(ex.imputer==='Propriétaire'&&ex.date<=cutoff)change(ex.ownerId,-ex.amount)
-  for(const po of state.payouts||[])if(po.date<=cutoff)change(po.ownerId,-po.amount)
+  for(const ex of state.expenses||[])if(ex.imputer==='Propriétaire'&&ex.date<=cutoff)change(ex.ownerId,ex.date,-ex.amount)
+  for(const po of state.payouts||[])if(po.date<=cutoff)change(po.ownerId,po.date,-po.amount)
+}
+
+export function confirmedOwnerBalances(state, cutoff) {
+  const balances=new Map()
+  ownerMovements(state,cutoff,(id,date,delta)=>balances.set(id,(balances.get(id)||0)+delta))
   return balances
 }
 
@@ -96,8 +103,17 @@ export function validateFinance(kind, row, { get, list, check, actor }) {
   check(row.balance>=0,'Le montant dépasse le net disponible après commission et reversements précédents.',409)
   const state={payments:list('payments'),reconciliations:list('reconciliations'),expenses:list('expenses'),payouts:existing,caseFiles:list('caseFiles')}
   const now=new Date().toISOString().slice(0,10)
-  for(const cutoff of new Set([row.date,now])){
-    const available=confirmedOwnerBalances(state,cutoff).get(owner.id)||0
+  // Une recette ultérieure ne peut pas financer un découvert intermédiaire.
+  // Grouper par jour évite de supposer un ordre intrajournalier inexistant.
+  const changes=new Map([[row.date,0]])
+  ownerMovements(state,now,(id,date,delta)=>{
+    if(id!==owner.id)return
+    const day=date<row.date?row.date:date
+    changes.set(day,(changes.get(day)||0)+delta)
+  })
+  let available=0
+  for(const cutoff of [...changes.keys()].sort()){
+    available+=changes.get(cutoff)
     check(row.amount<=available,'Disponible mandant insuffisant au '+cutoff+' après dépenses et reversements ('+available+' FCFA).',409)
   }
 }
