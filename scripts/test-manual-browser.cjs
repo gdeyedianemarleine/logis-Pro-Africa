@@ -25,7 +25,7 @@ async function main(){
     await page.evaluate(()=>openManual())
     const manual=page.locator('#lpManual')
     assert.equal(await manual.locator('section').count(),9)
-    if(process.env.MANUAL_PDF)await page.evaluate(()=>document.title="Manuel de prise en main · LOGIS PRO AFRICA 3.0.12")
+    if(process.env.MANUAL_PDF)await page.evaluate(()=>document.title="Manuel de prise en main · LOGIS PRO AFRICA 3.0.13")
     if(process.env.MANUAL_PDF)await page.pdf({path:process.env.MANUAL_PDF,preferCSSPageSize:true,printBackground:true})
     await manual.locator('input').fill('recu')
     assert.ok(await manual.locator('article').count()>1)

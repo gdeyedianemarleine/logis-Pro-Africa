@@ -316,3 +316,64 @@ test('EX490 · le choix distant vérifie la révision puis remplace la copie hor
   assert.equal(ctx.state.visits[0].revision,3)
   assert.equal((await offline.loadCachedState()).state.visits[0].notes,'Dernière')
 })
+
+test('Reprise · 20 ajouts concurrents de même clé ne conservent qu’une opération',async()=>{
+  const {ctx,offline}=offlineFixture()
+  ctx.navigator.onLine=false
+  const add=name=>offline.enqueue('contacts',{name},'Client','meme-cle')
+  const rows=await Promise.all(Array.from({length:20},()=>add('Client 1')))
+  assert.equal(new Set(rows.map(r=>r.id)).size,1)
+  await assert.rejects(add('Client 2'),/autre opération/)
+  assert.equal((await offline.listOutbox()).length,1)
+  ctx.save=async()=>({})
+  ctx.navigator.onLine=true
+  assert.equal((await offline.syncOutbox()).errors,1)
+  assert.equal((await offline.listOutbox())[0].status,'pending')
+})
+
+test('Reprise · collision de stockage Vercel sans faux conflit de visite',async()=>{
+  const {ctx,offline}=offlineFixture()
+  let attempts=0,original
+  ctx.save=async(kind,data,id,key)=>{
+    if(!attempts++){
+      original=key
+      throw Object.assign(Error('Modification simultanée. Actualisez avant de réessayer.'),{status:409})
+    }
+    assert.equal(key,original)
+    return {id:7,revision:2}
+  }
+  await offline.submitField('visits',{revision:1,agent:'Terrain'},7,'Visite')
+  assert.equal((await offline.listOutbox())[0].status,'pending')
+  assert.equal((await offline.syncOutbox()).synced,1)
+})
+
+test('Reprise · une réponse d’une autre agence ou dépassée par une écriture ne remplace jamais la copie',async()=>{
+  const {ctx,offline}=offlineFixture()
+  const row=(agencyId,name)=>({agency:[{id:1}],documentSettings:{agencyId},contacts:[{name}]})
+  ctx.state=row(1,'Initial')
+  ctx.save=async()=>({id:1})
+  await offline.cacheState(ctx.state)
+  await assert.rejects(offline.cacheState(row(2,'Autre')),/agence/)
+  ctx.api=async()=>row(2,'Autre')
+  await offline.syncOutbox({pull:true})
+  assert.equal(ctx.state.contacts[0].name,'Initial')
+  ctx.mutationEpoch=1
+  ctx.api=async()=>{ctx.mutationEpoch++;return row(1,'Ancienne réponse')}
+  await offline.syncOutbox({pull:true})
+  assert.equal(ctx.state.contacts[0].name,'Initial')
+  assert.equal((await offline.loadCachedState()).state.contacts[0].name,'Initial')
+  ctx.api=async()=>row(1,'Bureau')
+  await offline.syncOutbox({pull:true})
+  assert.equal(ctx.state.contacts[0].name,'Bureau')
+  assert.equal((await offline.loadCachedState()).state.contacts[0].name,'Bureau')
+})
+
+test('Reprise · fin d’une ancienne session sans invalider le nouveau compte actif',async()=>{
+  const {ctx,offline}=offlineFixture()
+  const key='logis_active_account_v1'
+  offline.rememberSession(ctx.sessionUser,Date.now()+60000)
+  ctx.localStorage.setItem(key,'nouveau compte')
+  offline.forgetSession()
+  assert.equal(ctx.localStorage.getItem(key),'nouveau compte')
+  await assert.rejects(offline.enqueue('visits',{agent:'Terrain'},'Visite'),/Session/)
+})

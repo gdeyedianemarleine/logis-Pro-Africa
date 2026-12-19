@@ -526,6 +526,7 @@
     return changes
   }
   function editRecord(r,id=null,defaults={}) {
+    const expectedVersion=id?state.editVersions?.[r]?.[id]:undefined
     if(!canWrite(['lots','developments','properties','mandates','contacts','leases'].includes(r)?r:undefined))return id?showRecord(r,id):undefined
     const {title}=schemas[r]
     const fields=schemas[r].fields.filter(f=>r!=='mandates'||f.key!=='propertyId')
@@ -807,6 +808,7 @@
       const submit=form.querySelector('[type=submit]')
       if(submit.disabled)return
       const data={...captures}
+      if(expectedVersion)data.expectedVersion=expectedVersion
       for(const f of fields) {
         const raw=form.elements[f.key].value.trim()
         if(f.optional&&!raw){data[f.key]=null;continue}

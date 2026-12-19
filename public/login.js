@@ -59,9 +59,96 @@ async function signOut(){
  location.reload()
  }catch(err){signingOut=false;toast(err.message,'error')}
 }
+// Le profil du lanceur contient les données locales. L’espace web s’ouvre séparément,
+// sans modifier la cible de l’API, les cookies ni la file d’opérations de ce poste.
+const desktopWorkspace=(()=>{
+ const website='https://gestlocatif.vercel.app/'
+ const pref='logis.desktop.workspace'
+ let enabled=false
+ async function detect(){
+  if(location.protocol!=='http:'||location.hostname!=='127.0.0.1'||window.Capacitor||window.LOGIS_API_BASE)return
+  try{
+   if(localStorage.getItem('logis_api_base'))return
+   const reply=await fetch('/api/health',{credentials:'omit',cache:'no-store',redirect:'error'})
+   enabled=reply.ok&&reply.headers.get('X-Logis-Desktop')==='1'
+  }catch{}
+ }
+ function save(choice){
+  try{localStorage.setItem(pref,choice)}catch{}
+ }
+ function panel(){
+  if(!enabled)return ''
+  return `<div class="desktopSpace">
+    <strong>Espace partagé</strong>
+    <p>Retrouvez votre agence et vos dossiers en ligne comme sur mobile. Utilisez les accès du compte en ligne. Ce choix ne transfère aucun dossier local.${sessionUser?' Votre session locale reste ouverte.':''}</p>
+    <a class="btn primary" data-shared-site href="${website}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Ouvrir l’espace partagé ${icon('arrow',18)}</a>
+    <small>gestlocatif.vercel.app · Nouvelle fenêtre</small>
+    <button type="button" class="desktopShortcut" data-shared-shortcut>${icon('download',16)} Télécharger le raccourci Windows</button>
+    <small>Placez le fichier .url sur le Bureau pour démarrer directement en ligne. Relancez LOGIS PRO AFRICA pour revenir au poste local.</small>
+  </div>`
+ }
+ function mountLogin(){
+  if(!enabled)return
+  const form=el('signIn')
+  form.insertAdjacentHTML('beforebegin',`<div class="desktopChoice">
+   <div role="group" aria-label="Choisir un espace">
+    <button type="button" data-space="local">Ce poste</button>
+    <button type="button" data-space="shared">Espace partagé</button>
+   </div>
+   ${panel()}
+  </div>`)
+  const selector=form.previousElementSibling
+  function choose(value){
+   const shared=value==='shared'
+   if(shared)form.reset()
+   form.hidden=shared
+   selector.querySelector('.desktopSpace').hidden=!shared
+   selector.querySelectorAll('[data-space]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.space===value)))
+  }
+  selector.querySelectorAll('[data-space]').forEach(b=>b.onclick=()=>{
+   choose(b.dataset.space)
+   save(b.dataset.space)
+  })
+  let preference
+  try{preference=localStorage.getItem(pref)}catch{}
+  choose(preference==='shared'?'shared':'local')
+ }
+ function mountMenu(){
+  if(!enabled)return
+  const side=el('side')
+  function render(){
+   const nav=side.querySelector('nav')
+   if(!nav||nav.querySelector('[data-desktop-space]'))return
+   const button=document.createElement('button')
+   button.className='navItem'
+   button.type='button'
+   button.dataset.desktopSpace=''
+   button.title='Ce poste · Ouvrir l’espace partagé'
+   button.innerHTML=icon('link',19)+'<span class="nav-label">Espace partagé</span>'
+   button.onclick=()=>modal('Vous utilisez le poste local',panel(),465)
+   nav.prepend(button)
+  }
+  render()
+  // Le menu de navigation est reconstruit à chaque changement de rubrique.
+  new MutationObserver(render).observe(side,{childList:true})
+ }
+ document.addEventListener('click',e=>{
+  if(!enabled)return
+  if(e.target.closest('[data-shared-site]'))save('shared')
+  if(!e.target.closest('[data-shared-shortcut]'))return
+  const file=new Blob(['[InternetShortcut]\r\nURL='+website+'\r\n'],{type:'application/octet-stream'})
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(file)
+  link.download='Logis - Espace partage.url'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+ })
+ return {detect,mountLogin,mountMenu,panel,local:()=>enabled}
+})()
 function profile(){
  modal('Mon compte',`<div class="stack"><div class="myAccount"><b>${initial(sessionUser.name)}</b><div><h2>${esc(sessionUser.name)}</h2><small>${esc(sessionUser.login)} · ${roleTitle()}</small></div></div>
  <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId}</small></div>
+ ${desktopWorkspace.panel()}
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
  ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
  ${canDelete()?'<button class="btn" onclick="go(\'settings\')">'+icon('settings')+' Paramètres de l’agence</button>':''}
@@ -104,8 +191,8 @@ async function loginPage(demo){
  <div class="loginTop"><div class="brand"><img src="${esc(b.logo||'/mark.svg')}" width="40" alt=""><span>${esc(b.name)}</span></div><button type="button" onclick="loginHelp()">${icon('help',17)} Besoin d’aide ?</button></div>
  <form id="signIn">
  <div class="loginBadge">${icon('shield',14)} Espace sécurisé · ${esc(env.os)}${env.arch?' '+esc(env.arch):''}</div>
- <h1>Connexion</h1>
- <p>${esc(b.tagline||'Accédez à votre espace de gestion immobilière.')}</p>
+ <h1>${desktopWorkspace.local()?'Connexion locale':'Connexion'}</h1>
+ <p>${desktopWorkspace.local()?'Utilisez le compte enregistré sur ce PC. Pour retrouver vos dossiers mobiles, choisissez Espace partagé.':esc(b.tagline||'Accédez à votre espace de gestion immobilière.')}</p>
  ${input('login','Identifiant (Login)','Ex. : agence.abidjan','user',false,true)}
  ${input('password','Mot de passe','Mot de passe généré par le Super Admin','lock',true,true)}
  <details class="mfa-login"><summary>Options avancées (Code personnel / Double authentification)</summary>
@@ -139,6 +226,7 @@ async function loginPage(demo){
    <span class="loginArtPin">${icon('pin',16)} ${esc(b.address||'Abidjan, Côte d’Ivoire')}</span>
   </div>
  </div>`
+ desktopWorkspace.mountLogin()
  const form=el('signIn')
  for(const btn of form.querySelectorAll('.reveal')){
  btn.onclick=()=>{
@@ -153,7 +241,7 @@ async function loginPage(demo){
  async function submit(values){
  const message=el('loginError')
  message.hidden=true
- const buttons=form.querySelectorAll('button')
+ const buttons=document.querySelectorAll('#signIn button,.desktopChoice [data-space]')
  buttons.forEach(b=>b.disabled=true)
  try{
  const payload={login:values.login,password:values.password}
@@ -176,6 +264,7 @@ async function boot(){
  const terminal=window.scannerTerminalEntry?.()||''
  if(terminal)el('login').innerHTML='<div class="stack loginRetry">Ouverture de votre espace…'+terminal+'</div>'
  try{
+ await desktopWorkspace.detect()
  if(typeof window.loadSaasBranding==='function')await window.loadSaasBranding()
  let identity
  try {
@@ -205,6 +294,7 @@ el('dismiss')?.addEventListener('click',()=>typeof closeModal==='function'&&clos
 async function openApp(user,expiresAt,offline=false){
  sessionUser=user
  await start()
+ desktopWorkspace.mountMenu()
  window.silentCheckUpdates?.()
  el('login').replaceChildren()
  document.body.classList.remove('locked')

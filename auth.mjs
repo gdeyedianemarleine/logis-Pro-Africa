@@ -453,6 +453,10 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       if (!id) return write(()=>{
         keys(data,['name'])
         const label=name(data.name)
+        // Le pilote partagé doit rester unique, même si deux assistants le lancent en parallèle.
+        const isPilot=value=>value.trim().replace(/\s+/g,' ').toUpperCase()==='PILOTE 312 · ESSAI FICTIF'
+        if(isPilot(label))check(!db.prepare('SELECT name FROM agencies').all().some(a=>isPilot(a.name)),
+          'Agence pilote déjà créée. Actualisez les agences pour reprendre.',409)
         const result=db.prepare('INSERT INTO agencies(name) VALUES(?)').run(label)
         platform.register(result.lastInsertRowid)
         log(actor,'Création de l’agence',label)

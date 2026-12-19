@@ -79,6 +79,8 @@ Source: "..\..\dist\windows\LogisProAfrica\runtime\*"; DestDir: "{app}\runtime";
 Source: "..\..\dist\windows\freeLLMAPI\*"; DestDir: "{app}\freeLLMAPI"; Components: freellmapi; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
+Name: "{group}\{#MyAppName} - Espace partagé"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--agency-online"; WorkingDir: "{app}"; Comment: "Ouvrir la même agence que sur Android et le Web"; Tasks: startmenuicon
+Name: "{autodesktop}\{#MyAppName} - Espace partagé"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--agency-online"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Comment: "Lancer LOGIS PRO AFRICA V3.0"; Tasks: startmenuicon
 Name: "{group}\Diagnostic système {#MyAppName}"; Filename: "{app}\{#MyAppDiagName}"; WorkingDir: "{app}"; Comment: "Vérifier l'état de LOGIS PRO AFRICA"; Tasks: startmenuicon
 Name: "{group}\Dossier des données utilisateur"; Filename: "{localappdata}\LogisProAfrica"; Tasks: startmenuicon

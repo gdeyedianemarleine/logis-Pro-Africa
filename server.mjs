@@ -604,7 +604,12 @@ function validate(kind,r,old,actor,role) {
 function paymentReplay(token, data) {
   if (!token) return null
   const previous = db.prepare('SELECT payload,paymentId FROM receipts WHERE token=?').get(token)
-  if (!previous) return null
+  if (!previous) {
+    // Le versement ventilé réserve sa clé dans idempotency_keys, le reçu simple dans receipts.
+    check(!db.prepare("SELECT 1 FROM idempotency_keys WHERE kind='payments' AND token=?").get(token),
+      'Clé déjà utilisée pour un versement ventilé.',409)
+    return null
+  }
   const row = fields('payments',0,data)
   check(previous.payload===JSON.stringify({...row,id:undefined}),'Clé déjà utilisée pour un autre encaissement.',409)
   return get('payments',previous.paymentId)
@@ -670,6 +675,7 @@ function arrears(data,key,user) {
     check(existing.payload===payload,'Cette clé a déjà servi à un autre versement.',409)
     return {replay:true,rows:JSON.parse(existing.recordId).map(id=>get('payments',id))}
   }
+  check(!db.prepare('SELECT 1 FROM receipts WHERE token=?').get(key),'Clé déjà utilisée pour un encaissement simple.',409)
   check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
   const lease=get('leases',leaseId)
   const today=new Date().toISOString().slice(0,10)
@@ -695,10 +701,17 @@ function arrears(data,key,user) {
     .run(key,payload,JSON.stringify(rows.map(row=>row.id)))
   return {rows}
 }
+// Deux sérialisations JSON d’un même constat peuvent ordonner différemment
+// les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
+function sortedFields(_,v){
+  return v&&typeof v==='object'&&!Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v
+}
 // Une empreinte suffit pour vérifier une nouvelle tentative, sans conserver
 // de deuxième copie des pièces et données personnelles dans la file des clés.
 function creationFingerprint(kind,payload) {
-  return kind==='properties'||kind==='contacts'||kind==='caseFiles'
+  if(kind==='inspections')payload=JSON.stringify(JSON.parse(payload),sortedFields)
+  return ['properties','contacts','caseFiles','visits','inspections'].includes(kind)
     ? 'sha256:'+createHash('sha256').update(payload).digest('hex')
     : payload
 }
@@ -849,6 +862,24 @@ function controlCase(row,old,data,actor,userId){
     row.metrics=result.metrics
   }else if(row.stage==='archived')row.metrics=old.metrics
   row.history=[...(old?.history||[]),{stage:row.stage,actor,stamp,revision:row.revision}]
+}
+// Dans la même transaction que mutate. Vérifier la clé AVANT la révision,
+// qui a déjà avancé si la première réponse s’est perdue en cours de transport.
+// Ordre de clés JSON indifférent, ordre des lignes et révision attendue conservés.
+function writeMutation(kind,id,data,key,actor,sameTransfer,role,userId){
+  if(key!=null)check(typeof key==='string'&&key.trim()&&key.length<=128,'Clé d’idempotence invalide.',400)
+  if(!key||!id||!data)return mutate(kind,id,data,key,actor,sameTransfer,role,userId)
+  const payload='update:v1:'+createHash('sha256').update(JSON.stringify([userId??actor,data],sortedFields)).digest('hex')
+  const previous=db.prepare('SELECT payload,recordId FROM idempotency_keys WHERE kind=? AND token=?').get(kind,key)
+  if(previous){
+    check(previous.recordId===String(id)&&previous.payload===payload,'Clé déjà utilisée pour une autre opération.',409)
+    // Ne jamais remplacer une modification plus récente par une ancienne copie.
+    return {row:get(kind,id),replay:true}
+  }
+  const result=mutate(kind,id,data,null,actor,sameTransfer,role,userId)
+  db.prepare('INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES(?,?,?,?)')
+    .run(kind,key,payload,String(result.row.id))
+  return result
 }
 function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   const old = id ? get(kind,id) : null
@@ -1230,7 +1261,7 @@ function validateWorkflow(kind,r,old,data) {
   const store = {db, syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     executeCase,
-    write:(...args)=>transaction(()=>mutate(...args)),
+    write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
     getScannerConfig, setScannerConfig, listScans, scanImages, addScan, deleteScan,
@@ -2101,8 +2132,16 @@ async function respond(req,res,localTerminal=false){
     res.once('close', () => peers.delete(res))
     return
   }
+  // Le formulaire garde la version vue à l’ouverture, y compris si les images
+  // ont été omises du tableau de bord. Aucun contenu privé dans le jeton.
+  const guarded=['contacts','properties','leases','mandates']
+  const versionOf=(resource,row)=>createHmac('sha256',process.env.VAULT_KEY)
+    .update(JSON.stringify(['record-v1',user.agencyId,resource,row])).digest('base64url')
   if (method === 'GET' && pathname === '/api/state') {
     const records=store.state()
+    if(cloud&&process.env.VAULT_KEY)records.editVersions=Object.fromEntries(guarded.map(resource=>[
+      resource,Object.fromEntries(records[resource].map(row=>[row.id,versionOf(resource,row)]))
+    ]))
     if(can('leases','read',user)&&can('payments','read',user))records.rentCalls=store.syncRentCalls()
     // Les agents voient le statut du reçu, sans accès au justificatif bancaire.
     projectCheckReturns(records)
@@ -2173,6 +2212,11 @@ async function respond(req,res,localTerminal=false){
     check(!Object.hasOwn(data,'idFrontImage') && !Object.hasOwn(data,'idBackImage'),'Modification des pièces interdite.',403)
   }
   if(data&&['payments','deposits','settlements','returns','expenses'].includes(kind))data.agent=user.name
+  if(id&&cloud&&guarded.includes(kind)&&data?.expectedVersion!==undefined){
+    check(process.env.VAULT_KEY&&data.expectedVersion===versionOf(kind,store.get(kind,id)),
+      'Un autre poste a modifié cette fiche. Conservez votre saisie, puis rouvrez la fiche pour comparer les changements.',409)
+    delete data.expectedVersion
+  }
   const result=store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})

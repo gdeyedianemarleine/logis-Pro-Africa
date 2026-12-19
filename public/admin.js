@@ -50,6 +50,7 @@
             <span>${key==='posts'?(workstations.length+activations.length):({users,agencies,events})[key].length}</span>
           </button>`).join('')}</div>
         <div class="adm-actions">
+          ${tab==='agencies'?action('pilot','Ouvrir le pilote','users'):''}
           ${tab==='posts'?action('newkey','Nouvelle clé','plus','btn primary'):action('agency','Nouvelle agence','building')+action('new','Nouvel utilisateur','plus','btn primary')}
         </div>
       </div>
@@ -163,6 +164,7 @@
         case 'next':offset+=limit;return display()
         case 'members':return saUsers(id)
         case 'toggle':return toggleAgency(byId.get(id))
+        case 'pilot':return pilot()
         case 'agency':return newAgency()
         case 'new':return userForm()
         case 'manage':return userForm(users.find(u=>u.id===id))
@@ -220,6 +222,106 @@
         }
       }
       return form
+    }
+
+    function pilot(){
+      const agencyName='PILOTE 312 · ESSAI FICTIF'
+      const limited=['delete','backup','exports']
+      const team=[
+        ['pilote312','Responsable essai','manager',[]],
+        ['pilote312.agent','Agent essai','agent',[...limited,'payments','cashboxes','deposits','expenses','lots']],
+        ['pilote312.caisse','Caisse essai','caisse',[...limited,'scanner','expenses']],
+        ['pilote312.foncier','Foncier essai','foncier',[...limited,'scanner']],
+        ['pilote312.lecture','Lecture essai','viewer',[...limited,'scanner','readOnly']]
+      ].map(([login,name,role,restrictions])=>({login,name,role,restrictions}))
+      const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort())
+      const matches=(u,spec,id)=>u?.active&&u.agencyId===id&&u.login===spec.login&&u.role===spec.role&&
+        u.name===spec.name&&Array.isArray(u.restrictions)&&same(u.restrictions,spec.restrictions)
+      function inspect(data){
+        const found=data.agencies.filter(a=>norm(a.name.trim().replace(/\s+/g,' '))===norm(agencyName))
+        const a=found[0]
+        if(found.length>1||a&&(!a.active||a.name!==agencyName||!Number.isSafeInteger(a.id)||a.id<=1))
+          throw Error('Agence ambiguë, principale ou suspendue. Vérifiez les agences avant de reprendre.')
+        const present=[]
+        for(const spec of team){
+          const rows=data.users.filter(u=>u.login.toLowerCase()===spec.login)
+          if(!rows.length)continue
+          if(!a||rows.length!==1||!matches(rows[0],spec,a.id))
+            throw Error('Conflit pour '+spec.login+'. Compte préservé. Vérifiez son agence, son statut et ses droits.')
+          present.push(spec.login)
+        }
+        if(a&&data.users.filter(u=>u.agencyId===a.id).length!==present.length)
+          throw Error('Cette agence contient d’autres utilisateurs. Aucune création supplémentaire.')
+        return {id:a?.id,present}
+      }
+      let expected
+      try{expected=inspect({agencies,users})}catch(error){toast(error.message,'error');return}
+      const count=team.length-expected.present.length
+      const form=formBox('Ouvrir le pilote',`
+        <strong>${agencyName}</strong>
+        <section data-pilot-stage>
+          <p>${expected.id?'Agence existante n° '+expected.id+'. Vérifiez qu’elle est réservée aux essais.':'Nouvelle agence isolée.'} Données fictives uniquement. Aucun paiement, abonnement ou poste activé.</p>
+          <ul>${team.map(s=>`<li><b>${s.login}</b> · ${roles[s.role]} · ${expected.present.includes(s.login)?'conservé':'à créer'}</li>`).join('')}</ul>
+          ${count?`<p class="adm-help">Travaillez seul, sans partage d’écran. Préparez votre coffre privé. Chaque accès sera affiché une seule fois. En cas d’arrêt, rouvrez cet assistant pour créer les comptes manquants.</p>
+          <label>Saisissez PILOTE pour confirmer<input name="confirmPilot" required pattern="PILOTE" autocomplete="off"></label>`:
+          '<p>Les comptes existants restent inchangés. Aucun secret ne sera réaffiché.</p>'}
+        </section>`,count?'Créer les comptes manquants':'Vérifier les comptes',advance)
+      const stage=form.querySelector('[data-pilot-stage]')
+      const next=form.querySelector('[type=submit]')
+      const cancel=form.querySelector('[data-adm=cancel]')
+      const dialog=form.closest('dialog')
+      const active=()=>root.isConnected&&form.isConnected&&dialog.open&&sessionUser?.role==='superadmin'
+      dialog.addEventListener('close',()=>{stage.replaceChildren();reload()},{once:true})
+      async function advance(){
+        if(!active())return
+        stage.textContent='Vérification des comptes en cours…'
+        dialog.scrollTop=0
+        next.disabled=true
+        cancel.textContent='Fermer'
+        try{
+          let current=inspect(await api('admin/overview'))
+          if(!active())return
+          if(current.id!==expected.id||!same(current.present,expected.present))
+            throw Error('La liste a changé. Fermez et rouvrez le pilote pour contrôler les comptes.')
+          if(!current.id){
+            const created=await send('agencies',{name:agencyName})
+            if(!active())return
+            if(created.name!==agencyName||!created.active||!Number.isSafeInteger(created.id)||created.id<=1)
+              throw Error('Création de l’agence non confirmée.')
+            current=inspect(await api('admin/overview'))
+            if(!active())return
+            if(current.id!==created.id||current.present.length)throw Error('Agence modifiée pendant la création.')
+          }
+          const spec=team.find(s=>!current.present.includes(s.login))
+          if(!spec){
+            stage.textContent='5 comptes actifs vérifiés dans l’agence n° '+current.id+'. Les droits correspondent aux profils du pilote.'
+            next.hidden=true
+            return
+          }
+          const password='Lp!7'+generate()
+          const {user,code}=await send('users',{...spec,agencyId:current.id,password})
+          if(!active())return
+          if(!matches(user,spec,current.id)||!user.mustChangePassword||!code)
+            throw Error('Création du compte non confirmée.')
+          current.present.push(spec.login)
+          expected=current
+          stage.innerHTML=`<div class="adm-form">
+            <strong>${current.present.length} / 5 · ${spec.login} · ${roles[spec.role]}</strong>
+            <p class="adm-help">Conservez ces accès dans votre coffre. Ils disparaîtront à la prochaine étape. Transmettez-les séparément.</p>
+            <label>Code personnel<input readonly autocomplete="off" data-pilot-code></label>
+            <label>Mot de passe initial<input readonly autocomplete="off" data-pilot-password></label>
+            <label class="adm-check"><input type="checkbox" required data-pilot-saved> J’ai conservé ces accès.</label>
+          </div>`
+          stage.querySelector('[data-pilot-code]').value=code
+          stage.querySelector('[data-pilot-password]').value=password
+          next.textContent=current.present.length===5?'Vérifier les comptes':'Créer le compte suivant'
+          next.disabled=false
+          cancel.textContent='Arrêter ici'
+        }catch(error){
+          stage.textContent='Création interrompue. Rouvrez le pilote pour vérifier les comptes. Si un accès a été perdu, renouvelez le mot de passe et le code dans Utilisateurs → Gérer.'
+          throw error
+        }
+      }
     }
 
     function newAgency(){
