@@ -239,6 +239,23 @@
       <div class="case-actions">${canWrite('caseFiles')&&!row?.execution?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
       </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
+    if(def.id==='clientVerification'){
+      const client=form.elements.linkedId,revision=form.elements.revision
+      revision.readOnly=true
+      const select=document.createElement('select')
+      select.name='packet'
+      form.elements.packet.replaceWith(select)
+      const refresh=()=>{
+        const contact=state.contacts.find(c=>c.id===Number(client.value))
+        if(!read)revision.value=contact?(contact.identityRevision||1):''
+        const saved=row?.details.packet??initial?.details?.packet
+        select.innerHTML='<option value="">Choisir un justificatif visé…</option>'+state.caseFiles
+          .filter(c=>c.caseType==='documentPacket'&&c.linkedId===contact?.id&&(c.stage==='approved'||(read&&c.id===saved)))
+          .map(c=>option(c.id,'N° '+c.id+' · '+c.details.reference+' · v'+c.details.version,saved)).join('')
+      }
+      refresh()
+      client.addEventListener('change',refresh)
+    }
     bindExecution(node,form,def,row)
     const get=(key,i)=>form.querySelectorAll('fieldset')[i].querySelector('[name="'+key+'"]').value
     const details=()=>Object.fromEntries(def.fields.map(([k])=>[k,get(k,0)]))
@@ -308,6 +325,10 @@
       }catch(e){msg.textContent=e.message}
       finally{delete form.dataset.busy}
     }
+  }
+  window.openClientControl=(clientId,id)=>{
+    const row=state.caseFiles?.find(c=>c.id===id&&c.linkedId===clientId&&['documentPacket','clientVerification'].includes(c.caseType))
+    if(row)editor(caseTools.find(row.caseType),row)
   }
   window.newCaseFile=(id,initial)=>{
     const def=caseTools.find(id)

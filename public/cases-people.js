@@ -35,6 +35,24 @@
     }})
   }
 
+  define(2,'clientVerification','Validation des pièces du client','contacts',[
+    ['revision','Version de la fiche','number'],
+    ['packet','N° du dossier administratif visé','number'],
+    ['category','Nature du justificatif',['Justificatif de domicile','Titre de propriété','Justificatif de revenus','Mandat','Autre justificatif administratif']],
+    ['original','Identité comparée à l’original',yesNo],
+    ['consistent','Concordance du justificatif avec le client',yesNo]
+  ],(d,{record,state,today},need)=>{
+    need(['Locataire','Propriétaire'].includes(record.role),'Choisissez un propriétaire ou un locataire.')
+    need(d.revision===(record.identityRevision||1),'Identité modifiée. Reprenez le contrôle depuis la fiche client.')
+    need(record.idType&&record.idNumber&&record.idFrontImage,'Type, numéro et recto de la pièce requis.')
+    need(/^passeport$/i.test(record.idType)||record.idBackImage,'Verso requis sauf pour le passeport.')
+    need(!record.idExpiry||record.idExpiry>=today,'Pièce expirée à renouveler.')
+    const packet=state.caseFiles?.find(c=>c.id===d.packet&&c.linkedId===record.id&&c.caseType==='documentPacket'&&c.stage==='approved'&&c.approvedBy)
+    need(packet,'Choisissez un justificatif visé et actif de ce client.')
+    need(d.original==='Oui'&&d.consistent==='Oui','Vérifiez les originaux et leur concordance.')
+    return {'Profil':record.role,'Pièce':record.idType,'Justificatif':packet?.details.reference||'À vérifier'}
+  })
+
   define(2,'clientProfile','Coordonnées et identité','contacts',[
     ['birthName','Nom de naissance','text',true],['usageName','Nom d’usage','text',true],
     ['home','Domicile','text',true],['postal','Boîte postale','text',true],['landmark','Repère d’accès','text',true],

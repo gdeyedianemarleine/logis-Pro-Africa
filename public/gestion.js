@@ -148,18 +148,51 @@
       ${soldArea?`<br>Surface vendue · ${surface(soldArea)} (${Math.round(100*soldArea/project.area)} % du lotissement) · Prix moyen au m² vendu · ${money(Math.round(soldValue/soldArea))}`:''}
     </div>`
   }
+  const profiles=[owner,tenant,'Prospect']
+  function clientDocuments(row,editable){
+    if(row.anonymizedAt||![owner,tenant].includes(row.role))return ''
+    const scan=allows('scanner')
+    const checks=state.caseFiles?.filter(f=>f.linkedId===row.id&&['documentPacket','clientVerification'].includes(f.caseType)&&f.stage!=='archived')||[]
+    const packets=checks.filter(f=>f.caseType==='documentPacket'&&f.stage==='approved')
+    const expired=row.idExpiry&&row.idExpiry<today()
+    const missing=[!row.idType&&'type',!row.idNumber&&'numéro',!row.idFrontImage&&'recto',
+      !/^passeport$/i.test(row.idType)&&!row.idBackImage&&'verso'].filter(Boolean)
+    const valid=!missing.length&&checks.some(f=>f.caseType==='clientVerification'&&f.stage==='approved'&&
+      f.details.revision===(row.identityRevision||1)&&packets.some(p=>p.id===f.details.packet))
+    const writer=state.caseFiles&&canWrite('caseFiles')&&scan
+    const stages={draft:'Brouillon',review:'Visa attendu',approved:'Visé'}
+    return `<section class="g-hint client-docs">
+      <strong>Justificatifs · ${esc(row.role)}</strong>
+      <p>Identité · ${!scan?'Accès réservé':expired?'Pièce expirée':missing.length?'À compléter ('+missing.join(', ')+')':'Pièce renseignée'}</p>
+      <p>Documents administratifs · ${!state.caseFiles?'Contrôle réservé aux responsables':packets.length?packets.length+' dossier(s) visé(s)':'Aucun dossier visé'}</p>
+      ${state.caseFiles?`<p>Validation interne · ${expired?'À renouveler':valid?'Dossier validé':'À contrôler'}</p>
+      <small>Enregistrez les documents dans le scanner, puis joignez leurs faces au dossier. Après le premier visa, comparez les pièces aux originaux et soumettez le contrôle à un autre responsable.</small>`:''}
+      <div class="g-actions">
+      ${scan&&editable?action('completeID','Compléter l’identité','edit'):''}
+      ${scan?action('scanAdmin','Scanner un justificatif','camera'):''}
+      ${writer?action('packet','Joindre un document','file'):''}
+      ${writer&&packets.length&&!expired&&!missing.length?action('verifyClient','Contrôler le dossier','shield'):''}
+      </div>
+      ${checks.map(f=>`<button type="button" class="btn" data-control="${f.id}">N° ${f.id} · ${f.caseType==='documentPacket'?esc(f.details.reference||'Document'):'Identité et justificatif'} · ${f.caseType==='clientVerification'&&f.stage!=='draft'&&(f.details.revision!==(row.identityRevision||1)||expired||!packets.some(p=>p.id===f.details.packet))?'À revoir':stages[f.stage]}</button>`).join('')}
+    </section>`
+  }
   let view={}
   function renderGestion(r) {
     if(view.r!==r) view={r,query:'',filter:'',offset:0}
     const {columns,filter,fields}=schemas[r], panel=document.getElementById('content')
+    const clients=r==='contacts'?[...state.contacts,...(allows('crm')?state.prospects||[]:[])
+      .filter(p=>p.stage!=='Converti').map(p=>({id:p.id,name:p.name,role:'Prospect',phone:p.phone,email:p.email,crmStage:p.stage}))]:null
     let options=getField(r,filter)?.options || [...new Set(state[r].map(x=>value(r,x,filter)))]
     if(r==='lots'&&state.lots.some(l=>l.status==='Inactif')&&!options.includes('Inactif'))options=[...options,'Inactif']
     if(!options.includes(view.filter)) view.filter=''
     panel.innerHTML=`<section class="g-panel">
+      ${r==='contacts'?`<div class="client-groups" role="group" aria-label="Profils clients">
+        ${['',...profiles].map(role=>`<button type="button" data-profile="${role}">${role?role+'s':'Tous'} <b>${clients.filter(x=>!role||x.role===role).length}</b></button>`).join('')}
+      </div>`:''}
       <div class="g-tools">
         <input type="search" aria-label="Rechercher" placeholder="Rechercher…" value="${esc(view.query)}">
-        <select aria-label="${label(r,filter)}"><option value="">${label(r,filter)} · Tous</option>
-        ${options.map(o=>`<option ${view.filter===o?'selected':''}>${esc(o)}</option>`).join('')}</select>
+        ${r==='contacts'?'':`<select aria-label="${label(r,filter)}"><option value="">${label(r,filter)} · Tous</option>
+        ${options.map(o=>`<option ${view.filter===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`}
         ${r==='lots'?`<select aria-label="Lotissement" data-project><option value="">Tous les lotissements</option>
           ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
         </select>`:''}
@@ -194,14 +227,23 @@
       for(const lot of state.lots)attributes.set(lot.id,logisLand.attributes(lot,byLot.get(lot.id),today()))
     }
     for(const select of [stock,block,frontage,use])if(select)select.onchange=()=>{view.offset=0;draw()}
+    if(r==='contacts')for(const b of panel.querySelectorAll('[data-profile]'))b.onclick=()=>{
+      view.filter=b.dataset.profile
+      view.offset=0
+      draw()
+    }
     let rows
     function draw() {
       const query=normalize(view.query.trim())
-      rows=state[r].filter(x=>(r!=='lots'||x.status!=='Inactif'||view.filter==='Inactif') &&
+      rows=(clients||state[r]).filter(x=>(r!=='lots'||x.status!=='Inactif'||view.filter==='Inactif') &&
         (!frontage||attributes.get(x.id)?.matches(frontage.value,use.value)) &&
         (!block?.value||x.blockCode===block.value) &&
         (!stock?.value || (x.status==='Disponible' && marketable(x)===(stock.value==='yes'))) && (!view.project || x.developmentId===view.project) && (!view.filter || value(r,x,filter)===view.filter) &&
         (!query || normalize(fields.map(f=>value(r,x,f.key)).join(' ')+' '+(attributes.get(x.id)?.former||'')).includes(query))).reverse()
+      if(r==='contacts'){
+        rows.sort((a,b)=>profiles.indexOf(a.role)-profiles.indexOf(b.role)||a.name.localeCompare(b.name,'fr'))
+        for(const b of panel.querySelectorAll('[data-profile]'))b.setAttribute('aria-pressed',String(b.dataset.profile===view.filter))
+      }
       if(r==='lots'){
         const total=rows.reduce((s,l)=>s+l.area,0)
         const priced=rows.filter(l=>l.price>0)
@@ -220,8 +262,8 @@
       const start=view.offset, end=Math.min(rows.length,start+limit)
       results.innerHTML=rows.length?`<div class="g-scroll"><table class="g-grid">
         <thead><tr>${columns.map(k=>`<th>${label(r,k)}</th>`).join('')}<th></th></tr></thead>
-        <tbody>${rows.slice(start,end).map(x=>`<tr data-id="${x.id}" tabindex="0">
-          ${columns.map(k=>`<td data-label="${label(r,k)}">${display(r,x,k)}</td>`).join('')}
+        <tbody>${rows.slice(start,end).map(x=>`<tr data-id="${x.id}" ${x.crmStage?'data-crm="1"':''} tabindex="0">
+          ${columns.map(k=>`<td data-label="${label(r,k)}">${display(r,x,k)}${k==='role'&&x.crmStage?' · CRM · '+esc(x.crmStage):''}</td>`).join('')}
           <td>${contract(r)?action('print','Document','print'):icon('chevron',16)}</td>
         </tr>`).join('')}</tbody></table></div>
         <div class="g-tail"><span>${start+1}–${end} sur ${rows.length}</span>
@@ -233,7 +275,7 @@
       }
     }
     panel.querySelector('input').oninput=e=>{view.query=e.target.value;view.offset=0;draw()}
-    panel.querySelector('select').onchange=e=>{view.filter=e.target.value;view.offset=0;draw()}
+    if(r!=='contacts')panel.querySelector('select').onchange=e=>{view.filter=e.target.value;view.offset=0;draw()}
     const customBtn=panel.querySelector('[data-action=customize]')
     if(customBtn) customBtn.onclick=()=>typeof window.openDocumentCustomizerModal==='function'&&window.openDocumentCustomizerModal('lease')
     if(canExport())panel.querySelector('[data-action=csv]').onclick=async()=>{
@@ -243,6 +285,10 @@
       }
       const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
       const table=[fields.map(f=>f.label),...rows.map(x=>fields.map(f=>f.type==='number'?x[f.key]??'':value(r,x,f.key)))]
+      if(r==='contacts'&&rows.some(x=>x.crmStage)){
+        table[0].push('Source','Étape CRM')
+        rows.forEach((x,i)=>table[i+1].push(x.crmStage?'CRM':'Clients',x.crmStage||''))
+      }
       if(r==='lots'){
         table[0].push('Vendable','Contrôles en attente')
         rows.forEach((lot,i)=>table[i+1].push(marketable(lot)?'Oui':'Non',lot.status==='Vendu'?'':issues(lot).join(' · ')))
@@ -255,6 +301,7 @@
     }
     results.onclick=e=>{
       const cmd=e.target.closest('button')?.dataset.action, row=e.target.closest('tr[data-id]')
+      if(row?.dataset.crm)return canWrite('prospects')?openProspectForm(+row.dataset.id):go('crm')
       if(row) return cmd==='print'?window.printContract(r,+row.dataset.id):showRecord(r,+row.dataset.id)
       if(['next','prev'].includes(cmd)){ view.offset+=cmd==='next'?15:-15;draw() }
     }
@@ -298,6 +345,7 @@
       ${row.ownerHistory?.map(h=>'<p>'+esc(h.effective)+' · Bailleur n° '+esc(h.from)+' → n° '+esc(h.to)+'</p>').join('')||''}
       ${project&&!state.transactionOnly?action('project','PROJET-'+project.linkedId+'-'+project.details.application+' · Dossier n° '+project.id,'file'):''}
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
+      ${r==='contacts'?clientDocuments(row,editable):''}
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
       ${r==='developments'?landSummary(row):''}
@@ -322,6 +370,18 @@
         ${r==='leases'?(canWrite()?action('visit','Visite','visit')+action('remind','Relancer','alert')+action('renew','Renouveler','refresh'):'')+action('notice','Avis échéance','file')+action('timeline','Dossier 360°','dashboard')+action('exit','Caution et départ','shield'):''}
         ${r==='leases'&&canWrite('payments')?action('collect','Encaisser','wallet','g-primary'):''}
       </div>`,780)
+    if(r==='contacts'){
+      for(const b of node.querySelectorAll('[data-control]'))b.onclick=()=>openClientControl(id,Number(b.dataset.control))
+      for(const [key,fn] of Object.entries({
+        completeID:()=>editRecord('contacts',id),
+        scanAdmin:()=>{closeModal();go('scanner')},
+        packet:()=>newCaseFile('documentPacket',{linkedId:id,details:{version:1}}),
+        verifyClient:()=>newCaseFile('clientVerification',{linkedId:id})
+      })){
+        const button=node.querySelector('[data-action="'+key+'"]')
+        if(button)button.onclick=fn
+      }
+    }
     node.querySelectorAll('[data-source]').forEach(b=>b.onclick=()=>b.dataset.source==='visits'?openVisit(+b.dataset.id):b.dataset.source==='deposits'?openDeposit(+b.dataset.id):b.dataset.source==='payments'?showReceipt(+b.dataset.id):showRecord(b.dataset.source,+b.dataset.id))
     const gallery=node.querySelector('[data-gallery]')
     if(gallery)gallery.querySelector('button').onclick=async()=>{
@@ -532,6 +592,7 @@
     const fields=schemas[r].fields.filter(f=>r!=='mandates'||f.key!=='propertyId')
     const tarifs=state.agency[0].tarifs
     let initial=id?find(r,id):{...tarifsFiche(r,tarifs),...defaults,start:defaults.start||today(),status:defaults.status||'Disponible'}
+    if(!id&&r==='contacts'&&view.r===r&&view.filter&&!initial.role)initial.role=view.filter
     if(!initial) return toast('Fiche introuvable','error')
     if(r==='lots' && ['Vendu','Inactif'].includes(initial.status) && id)return showRecord(r,id)
     if(r==='properties')initial={...(initial.type?layoutModel.normalize(initial):initial),unitCount:initial.unitCount||1}
@@ -844,5 +905,6 @@
       }
     }
   }
+  window.addGroupedClient=()=>openClientWizard({role:view.r==='contacts'?view.filter:''})
   Object.assign(window,{renderGestion,editRecord,showRecord})
 })()

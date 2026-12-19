@@ -974,6 +974,11 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(kind==='developments' && old && data.expectedRevision!==undefined)
       check(data.expectedRevision===(old.revision??0),'Le plan a changé. Rechargez le dossier avant de poursuivre.',409)
     if(kind==='lots'&&old?.parentLotId)for(const key of ['parentLotId','divisionFileId','divisionDate'])row[key]=old[key]
+    if(kind==='contacts'&&old){
+      const identityFields=['role','name','birthName','usageName','firstName','lastName','birthDate','birthPlace','nationality','gender','idType','idNumber','idExpiry','idFrontImage','idBackImage']
+      const changed=identityFields.some(key=>row[key]!==old[key])
+      if(changed||old.identityRevision)row.identityRevision=(old.identityRevision||1)+Number(changed)
+    }
     if(kind==='lots'||kind==='developments')row.revision=(old?.revision??0)+1
     if(kind==='developments')row.planRevision=(old?.planRevision??0)+Number(!old ||
       ['planVersion','ownerId','area','city','village','reference','regime','visa','roadArea','facilityArea','sourceRef'].some(k=>old[k]!==row[k]))

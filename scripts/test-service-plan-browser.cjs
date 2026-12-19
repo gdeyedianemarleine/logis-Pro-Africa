@@ -14,8 +14,7 @@ async function main(){
     page.setDefaultTimeout(6500)
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
-    await page.goto(url+'/inscription.html?plan=annuel&service=land')
-    assert.equal(await page.inputValue('#service'),'land')
+    for(const name of ["inscription","tarifs_saas"])assert.equal((await page.request.get(url+"/"+name+".html?plan=annuel&service=land")).status(),404)
     await page.goto(url+'/#dashboard')
     await page.click('#demoAgency')
     await page.waitForSelector('.dash-hero')

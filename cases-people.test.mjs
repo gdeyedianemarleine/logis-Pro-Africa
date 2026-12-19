@@ -326,3 +326,16 @@ test('EX095 · deux prix au m² sur une même base et uniquement pour le même a
  ctx.state.caseFiles[1].stage='review'
  invalid(check({basis:'Brute'}))
 })
+
+test('Validation client · justificatif actif du bon titulaire et identité complète',()=>{
+  const record={id:6,role:'Locataire',idType:'CNI',idNumber:'TEST',idFrontImage:'recto',idBackImage:'verso'}
+  const packet={id:7,linkedId:6,caseType:'documentPacket',stage:'approved',approvedBy:'Responsable',details:{reference:'DOC'}}
+  const verify=(client={},file={},fields={})=>run('clientVerification',{
+    revision:1,packet:7,original:'Oui',consistent:'Oui',category:'Justificatif de domicile',...fields
+  },{record:{...record,...client},state:{caseFiles:[{...packet,...file}]}})
+  valid(verify())
+  valid(verify({role:'Propriétaire',idType:'Passeport',idBackImage:''}))
+  for(const change of [{role:'Prospect'},{idExpiry:'2020-01-01'},{idBackImage:''},{idFrontImage:''},{identityRevision:2}])invalid(verify(change))
+  for(const change of [{linkedId:9},{stage:'review'},{stage:'archived'},{approvedBy:''}])invalid(verify({},change))
+  invalid(verify({},{},{consistent:'Non'}))
+})
