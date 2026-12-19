@@ -135,7 +135,7 @@ if ($sdkPath) {
     $env:ANDROID_HOME = $sdkPath
     $env:ANDROID_SDK_ROOT = $sdkPath
     Write-Ok "Android SDK detecte : $sdkPath"
-    if (-not (Test-Path (Join-Path $sdkPath 'platforms/android-35/android.jar'))) { $missing += "platforms;android-35" }
+    if (-not (Test-Path (Join-Path $sdkPath 'platforms/android-36/android.jar'))) { $missing += "platforms;android-36" }
     if (-not (Test-Path (Join-Path $sdkPath 'build-tools/35.0.0/aapt2.exe'))) { $missing += "build-tools;35.0.0" }
 } else {
     Write-Diag "Android SDK introuvable (ANDROID_HOME / ANDROID_SDK_ROOT non defini ou SDK incomplet)."

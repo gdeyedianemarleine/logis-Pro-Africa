@@ -20,7 +20,7 @@ Ce guide décrit l'installation des prérequis, la configuration de sécurité, 
 | --- | --- | --- |
 | **Node.js & npm** | Node.js >= 20 (Node 24 LTS utilisé par le projet) | `node -v` et `npm -v` |
 | **JDK (Java Development Kit)** | **JDK 21** (Eclipse Temurin / OpenJDK 21) | `java -version` |
-| **Android SDK** | API 35 (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`) | `sdkmanager --list` |
+| **Android SDK** | API 36 (`platforms;android-36`, `build-tools;35.0.0`, `platform-tools`) | `sdkmanager --list` |
 | **Gradle** | Wrapper Gradle 8.11.1 fourni avec le dépôt | `bash gradlew --version` |
 
 ### Variables d'environnement requises

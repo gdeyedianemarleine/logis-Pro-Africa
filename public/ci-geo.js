@@ -998,6 +998,12 @@
         longitude: Number(position.coords.longitude.toFixed(6)),
         accuracy: Math.round(position.coords.accuracy || 0)
       };
+      if (window.Capacitor?.isNativePlatform?.() && !window.confirm(
+        'Envoyer ces coordonnées à Nominatim (OpenStreetMap) pour rechercher une adresse ? Annuler conserve le relevé GPS sans transmettre la position à ce service.'
+      )) {
+        callback({ coordinates: coords });
+        return;
+      }
       let place = {};
       try {
         const res = await fetch(

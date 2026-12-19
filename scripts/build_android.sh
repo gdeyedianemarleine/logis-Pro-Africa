@@ -134,8 +134,8 @@ if SDK_PATH="$(resolve_android_sdk)"; then
   export ANDROID_HOME="${SDK_PATH}"
   export ANDROID_SDK_ROOT="${SDK_PATH}"
   log_ok "Android SDK detecte : ${SDK_PATH}"
-  if [[ ! -f "$SDK_PATH/platforms/android-35/android.jar" ]]; then
-    MISSING+=("platforms;android-35")
+  if [[ ! -f "$SDK_PATH/platforms/android-36/android.jar" ]]; then
+    MISSING+=("platforms;android-36")
   fi
   if [[ ! -x "$SDK_PATH/build-tools/35.0.0/aapt2" ]]; then
     MISSING+=("build-tools;35.0.0")
