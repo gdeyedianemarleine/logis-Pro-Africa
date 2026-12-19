@@ -215,6 +215,11 @@
       el('cfCopy').onclick=()=>edit({...row,id:null,status:statuses[0],evidence:'',notes:'',due:''})
     }catch(error){if(waiting.isConnected)box.textContent=error.message}
   }
+  // Ouvre un brouillon dans l’éditeur habituel. Aucune création avant sa validation.
+  window.prepareInternalTask=({title,due})=>{
+    if(!allows('conformite')||!canWrite('conformite')||!Array.isArray(state?.conformite))return
+    edit({title,due,scope:'Agence',category:'Autre',status:'À traiter',reminder:0})
+  }
   function edit(r={}){
     const form=modal(r.id?'Mettre à jour l’obligation':'Ajouter une obligation',`
       <form class="stack cf-form">
@@ -239,8 +244,10 @@
     f.status.onchange=sync
     sync()
     el('cfBack').onclick=()=>r.id?openConformite(r.id):closeModal()
+    const editorUser=sessionUser
     form.onsubmit=async e=>{
       e.preventDefault()
+      if(!form.isConnected||!el('dialog').open||sessionUser!==editorUser||!allows('conformite')||!canWrite('conformite'))return toast('Modification non autorisée.','error')
       const button=form.querySelector('[type=submit]')
       button.disabled=true
       try{

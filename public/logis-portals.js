@@ -600,6 +600,7 @@
             ${icon('user', 15)} Portail Locataire (LOGIS Tenant)
           </button>
         </div>
+        <button class="btn" type="button" data-onclick="openManual('portals')">Manuel des portails</button>
       </div>
       ${portalTab === 'owner' ? renderOwnerPortal() : renderTenantPortal()}
     `

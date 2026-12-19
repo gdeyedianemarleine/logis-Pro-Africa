@@ -480,9 +480,10 @@
         if(!allows('scanner')||!/^image\/(png|jpeg|webp)$/i.test(file.type))throw Error('Choisissez un cliché JPEG, PNG ou WebP.')
         if(file.size>20*1024*1024)throw Error('La photographie dépasse 20 Mo.')
         const vertex=selected
-        const {dataUrl}=await window.compressPhoto80(file,1280)
+        const compressed=await window.compressPhoto80(file,1280)
         if(!allows('scanner'))throw Error('Accès aux clichés indisponible.')
-        attachPhoto(next,vertex,dataUrl)
+        attachPhoto(next,vertex,compressed.dataUrl)
+        return ()=>toast(LogisCompression.summary(compressed))
       })
     }
     q('[data-selected]').onchange=e=>{selected=e.target.value;draw()}

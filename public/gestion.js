@@ -458,11 +458,13 @@
     const current={...initial}
     let attachments=initial.attachments||[]
     let revision=initial.attachmentRevision||0
+    let lastCompression=''
     const render=()=>{
       area.innerHTML=`<div class="g-actions">
         ${person?action('id_card','Scanner une pièce','camera'):
           action('photo','Photo du bien','camera')+action('document','Numériser un document','file')}
         </div>${person?'':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
+        ${lastCompression?`<small role="status">Dernier ajout · ${esc(lastCompression)}</small>`:''}
         <div class="g-list">${captureImages(person?identityFaces(current):propertyImages(attachments),true)}</div>`
     }
     const storeAttachments=()=>{
@@ -488,6 +490,7 @@
         return
       }
       if(key!==undefined){
+        lastCompression=''
         if(person){changes[key]=current[key]=null;render()}
         else {attachments.splice(Number(key),1);storeAttachments()}
         return
@@ -495,8 +498,9 @@
       if(!person && attachments.length>=4)return toast('Retirez une image avant d’en ajouter une autre.','error')
       openIdScannerModal({
         category,title:button.textContent.trim(),onCancel:restore,
-        onExtracted:(fields,front,back)=>{
+        onExtracted:(fields,front,back,compressionInfo)=>{
           restore()
+          lastCompression=compressionInfo||''
           if(!person){
             const image=front||fields.imageDataUrl
             if(!image)return toast('Aucune image reçue.','error')

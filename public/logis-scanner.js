@@ -34,63 +34,6 @@
     svg.style.cssText='display:block;width:100%;height:auto;max-width:100%;background:#fff'
   }
 
-  function compressPhoto80(file, maxDim = 1280) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onerror = () => reject(Error('Impossible de lire le fichier image.'))
-      reader.onload = () => {
-        const img = new Image()
-        img.onerror = () => reject(Error('Image invalide.'))
-        img.onload = () => {
-          const originalBytes = file.size || Math.round((reader.result.length * 3) / 4)
-          const targetBytes = Math.max(24 * 1024, Math.round(originalBytes * 0.20)) // Compression ~80 %
-          const dims = [maxDim, 1024, 820, 640]
-          const qualities = [0.58, 0.46, 0.36, 0.28]
-          let best = ''
-          for (const d of dims) {
-            const scale = Math.min(1, d / Math.max(img.naturalWidth, img.naturalHeight))
-            const c = document.createElement('canvas')
-            c.width = Math.max(1, Math.round(img.naturalWidth * scale))
-            c.height = Math.max(1, Math.round(img.naturalHeight * scale))
-            const ctx = c.getContext('2d')
-            ctx.fillStyle = '#ffffff'
-            ctx.fillRect(0, 0, c.width, c.height)
-            ctx.drawImage(img, 0, 0, c.width, c.height)
-            for (const q of qualities) {
-              const out = c.toDataURL('image/jpeg', q)
-              best = out
-              const outBytes = Math.round((out.length * 3) / 4)
-              if (outBytes <= targetBytes && outBytes <= 280 * 1024) {
-                const savedPercent = Math.max(0, Math.min(99, Math.round((1 - outBytes / Math.max(1, originalBytes)) * 100)))
-                return resolve({
-                  dataUrl: out,
-                  originalKb: Math.max(1, Math.round(originalBytes / 1024)),
-                  compressedKb: Math.max(1, Math.round(outBytes / 1024)),
-                  savedPercent
-                })
-              }
-            }
-          }
-          const finalBytes = Math.round((best.length * 3) / 4)
-          resolve({
-            dataUrl: best,
-            originalKb: Math.max(1, Math.round(originalBytes / 1024)),
-            compressedKb: Math.max(1, Math.round(finalBytes / 1024)),
-            savedPercent: Math.max(0, Math.min(99, Math.round((1 - finalBytes / Math.max(1, originalBytes)) * 100)))
-          })
-        }
-        img.src = reader.result
-      }
-      reader.readAsDataURL(file)
-    })
-  }
-  window.compressPhoto80 = compressPhoto80
-
-  async function compressImageFile(file) {
-    const res = await compressPhoto80(file)
-    return res.dataUrl
-  }
-
   function renderExtractedSummary(extracted, imageDataUrl) {
     const f = extracted?.fields || {}
     const labels = {
@@ -142,6 +85,7 @@
     let lastExtracted = null
     let lastImage = ''
     let lastBackImage = ''
+    let compressionInfo = ''
 
 
     function drawModal() {
@@ -184,7 +128,7 @@
             else delete fields[key]
           }
           closeModal()
-          if (typeof onExtracted === 'function') onExtracted(fields, lastImage, lastBackImage)
+          if (typeof onExtracted === 'function') onExtracted(fields, lastImage, lastBackImage, compressionInfo)
           else if (typeof openClientWizard === 'function') openClientWizard(fields)
         }
       }
@@ -192,6 +136,7 @@
       if (lastExtracted) {
         const result = box.querySelector('#scanModalResult')
         result.innerHTML = renderExtractedSummary(lastExtracted, lastImage)
+        if (compressionInfo) result.innerHTML += `<p role="status" data-compression-result>${esc(compressionInfo)}</p>`
         if (lastBackImage) result.innerHTML += `<img alt="Verso" src="${esc(lastBackImage)}" style="width:100%;max-height:180px;object-fit:contain">`
         if (identity) result.innerHTML += `<fieldset class="scan-check"><legend>Vérifiez la pièce avant de continuer</legend>
           ${Object.entries(LogisScan.labels).map(([key,label])=>`<label>${label}<input data-verify="${key}" type="${key==='birthDate'?'date':'text'}" maxlength="120" value="${esc(lastExtracted.fields[key]||'')}"></label>`).join('')}</fieldset>`
@@ -232,11 +177,18 @@
           const label = bodySlot.querySelector('#localScanLabel').value.trim()
           btn.disabled = true
           try {
-            if (navigator.onLine && !(await api('scanner/config').catch(err=>{ if(err.network)return {enabled:true}; throw err })).enabled) throw Error('Module scanner désactivé pour cette agence.')
+            const config = navigator.onLine ? await api('scanner/config').catch(err=>{ if(err.network)return {enabled:true}; throw err }) : {enabled:true}
+            if (!config.enabled) throw Error('Module scanner désactivé pour cette agence.')
+            if (files.some(file=>!/^image\/(png|jpe?g|webp|heic|heif)$/i.test(file.type))) throw Error('Choisissez une image JPEG, PNG ou WebP.')
             const pages = identity ? await LogisScan.recognize(files,progress) : []
             const extracted = identity ? LogisScan.extract(pages) : {fields:{},source:'Capture'}
-            const imageDataUrl = front ? (await compressPhoto80(front,1600)).dataUrl : ''
-            const backImageDataUrl = back ? (await compressPhoto80(back,1600)).dataUrl : ''
+            progress('Préparation de la copie locale…')
+            const maxBytes = Math.min(365*1024, (config.maxPhotoKb || 1500)*1024-32)
+            const prepare = file => LogisCompression.compress(file,{category,maxBytes})
+            const recto = front ? await prepare(front) : null
+            const verso = back ? await prepare(back) : null
+            const imageDataUrl = recto?.dataUrl || ''
+            const backImageDataUrl = verso?.dataUrl || ''
             if (!active(bodySlot)) return
             if (archive) {
               try {
@@ -250,6 +202,7 @@
             }
             if (!active(bodySlot)) return
             lastExtracted = extracted
+            compressionInfo = LogisCompression.summary(...[recto,verso].filter(Boolean))
             lastImage = imageDataUrl
             lastBackImage = backImageDataUrl
             drawModal()
@@ -288,7 +241,7 @@
     function restart(nextMode='mobile'){
       stopPolling()
       lastExtracted=null
-      lastImage=lastBackImage=''
+      lastImage=lastBackImage=compressionInfo=''
       mode=nextMode
       drawModal()
     }
@@ -410,8 +363,10 @@
           <button type="button" class="lp-tab ${scannerTab === 'config' ? 'active' : ''}" onclick="setScannerTab('config')">${icon('settings', 15)} Configuration Scanner & OCR</button>
         </div>
       </div>
+      <div id="scannerArchive"></div>
       <div id="scannerCenterSlot"><div class="lp-card"><small>Chargement…</small></div></div>
     `
+    if(scannerTab!=='config')LogisCompression.mountArchive(el('scannerArchive'))
     const slot = el('scannerCenterSlot')
     let cfg = null
     try { cfg = await api('scanner/config') } catch (err) {

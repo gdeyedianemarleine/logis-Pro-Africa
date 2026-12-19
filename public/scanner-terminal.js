@@ -15,12 +15,13 @@
   }
   const categories={id_card:['cni','permis','passeport','acte'],document:['document','acte'],photo:['photo']}
   const kind=()=>kinds[$('docKind').value]
-  let session=null,images=['',''],side=0,stream=null,version=0,expiry,reading=null
+  let session=null,images=['',''],side=0,stream=null,cameraRequest=0,version=0,expiry,reading=null
   function report(text,error=false){
     $('sendMsg').textContent=text
     $('sendMsg').classList.toggle('error',error)
   }
   function stop(){
+    cameraRequest++
     stream?.getTracks().forEach(t=>t.stop())
     stream=null
     $('video').srcObject=null
@@ -159,19 +160,26 @@
         'Poste inaccessible. Vérifiez le réseau et ouvrez le scanner sur le poste avant de réessayer.')
     }
   }
-  function capture(source){
+  function capture(source,originalBytes=0){
     const w=source.videoWidth||source.naturalWidth,h=source.videoHeight||source.naturalHeight
     if(!w||!h)throw Error()
     const canvas=document.createElement('canvas')
     const ctx=canvas.getContext('2d',{alpha:false})
-    const cap=Math.min(Number(session.config.maxPhotoKb)||1500,650)*1024
-    for(let scale=Math.min(1,1800/Math.max(w,h));scale>0.03;scale*=.75){
+    // Les fiches client et bien autorisent 500 000 caractères par face, base64 compris.
+    const cap=Math.min(Number(session.config.maxPhotoKb)||1500,365)*1024
+    const paper=session.category!=='photo'
+    const longest=Math.max(w,h)
+    const sizes=paper?[1800,1600,1440,1280]:[1800,1440,1152,960,720,540]
+    for(const dim of new Set(sizes.map(n=>Math.min(longest,n)))){
+      const scale=dim/longest
       canvas.width=Math.round(w*scale)
       canvas.height=Math.round(h*scale)
       ctx.fillStyle='#fff'
       ctx.fillRect(0,0,canvas.width,canvas.height)
       ctx.drawImage(source,0,0,canvas.width,canvas.height)
-      for(let q=Math.min(.95,Number(session.config.defaultDocumentQuality)||.85);q>=.45;q-=.12){
+      const floor=paper ? .78 : .6
+      const quality=Math.min(.95,Math.max(floor,Number(session.config.defaultDocumentQuality)||.85))
+      for(const q of new Set([quality,Math.max(floor,quality-.1),floor])){
         const jpeg=canvas.toDataURL('image/jpeg',q)
         if(jpeg.startsWith('data:image/jpeg;base64,')&&jpeg.length*.75<cap){
           images[side]=jpeg
@@ -180,6 +188,13 @@
           select(side)
           if(kind()[1]&&!images[1])report('Recto prêt. Choisissez Verso pour ajouter l’autre face.')
           if(!images[0])report('Ajoutez le recto pour transmettre cette pièce.')
+          if(originalBytes){
+            const data=jpeg.split(',')[1]
+            const bytes=data.length*.75-(data.endsWith('==')?2:data.endsWith('=')?1:0)
+            const gain=Math.round(100*(1-bytes/originalBytes))
+            const note=gain>0?'Gain de '+Math.min(gain,99)+' %':gain<0?'Copie plus volumineuse':'Taille comparable'
+            report([$('sendMsg').textContent,Math.ceil(originalBytes/1024)+' Ko → '+Math.ceil(bytes/1024)+' Ko · '+note].filter(Boolean).join(' '))
+          }
           return
         }
       }
@@ -247,8 +262,8 @@
     try{
       image.src=url
       await image.decode()
-      if(ticket===version)capture(image)
-    }catch{if(ticket===version)report('Image illisible. Essayez un fichier JPEG ou PNG.',true)}
+      if(ticket===version)capture(image,file.size)
+    }catch{if(ticket===version)report('Image illisible ou trop lourde. Recadrez la pièce ou essayez un fichier JPEG ou PNG.',true)}
     finally{URL.revokeObjectURL(url);if(session===current)busy(false)}
   }
   $('frontSide').onclick=()=>select(0)
@@ -259,21 +274,37 @@
     $('readText').textContent=$('docLabel').value=$('mrzInput').value=''
     select(0)
   }
-  $('nativeCamBtn').onclick=()=>$('fileInput').click()
-  $('galleryBtn').onclick=()=>$('galleryInput').click()
+  // Un appareil photo externe peut refuser l'ouverture si le WebView garde le capteur.
+  function choosePhoto(id){
+    if(!session||$('capture').disabled)return
+    select(side)
+    $(id).click()
+  }
+  $('nativeCamBtn').onclick=()=>choosePhoto('fileInput')
+  $('galleryBtn').onclick=()=>choosePhoto('galleryInput')
   $('liveCamBtn').onclick=async()=>{
     if(stream)return select(side)
-    const ticket=++version
+    const ticket=++cameraRequest
     try{
       const live=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920}}})
-      if(ticket!==version||!session||$('capture').disabled||document.hidden)return live.getTracks().forEach(t=>t.stop())
+      if(ticket!==cameraRequest||!session||$('capture').disabled||document.hidden)return live.getTracks().forEach(t=>t.stop())
+      const track=live.getVideoTracks()[0]
+      if(!track||track.readyState==='ended'){
+        live.getTracks().forEach(t=>t.stop())
+        throw Error()
+      }
       stream=live
+      track.addEventListener('ended',()=>{
+        if(stream!==live||!session)return
+        select(side)
+        report('Caméra interrompue. Relancez-la ou importez une photo.',true)
+      },{once:true})
       $('video').srcObject=live
       $('video').hidden=$('snapLiveBtn').hidden=false
       $('liveCamBtn').textContent='Fermer la caméra'
       $('camPlaceholder').hidden=$('previewImg').hidden=$('removeBtn').hidden=true
       $('sendBtn').disabled=$('readBtn').disabled=true
-    }catch{if(ticket===version)report('Caméra inaccessible. Autorisez la caméra ou importez une photo.',true)}
+    }catch{if(ticket===cameraRequest)report('Caméra inaccessible. Autorisez la caméra ou importez une photo.',true)}
   }
   $('snapLiveBtn').onclick=()=>{try{capture($('video'))}catch{report('Attendez que l’image soit nette puis réessayez.',true)}}
   $('readBtn').onclick=()=>process(false)
@@ -282,7 +313,10 @@
   $('changePairBtn').onclick=()=>native?pair():reset()
   addEventListener('pagehide',()=>reset())
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden&&stream)select(side)
+    if(document.hidden){
+      if(stream)select(side)
+      else cameraRequest++
+    }
     if(session&&Date.now()>=session.end)reset('Session expirée. Demandez un nouveau QR.')
   })
   function launch(){
