@@ -1,5 +1,6 @@
 # LOGIS PRO AFRICA — Rapport d’intégration du 19 décembre 2026
 
+> Bilan initial conservé. Voir [la recette complémentaire des 69 critères](recette-69.md) pour les résultats actuels.
 Base GitHub gdeyedianemarleine/logis-Pro-Africa, branche main, commit 3f1c4edc0080c800e68caca3b10297c0fc70df0b. Modifications sur branche locale integration-560. Aucun envoi sur GitHub et aucun déploiement. Le dossier out du dépôt contient des sorties anciennes, à ne pas lancer pour évaluer cette version. Utiliser la racine de l’archive.
 
 ## Lire le résultat
