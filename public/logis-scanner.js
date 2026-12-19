@@ -68,6 +68,7 @@
     const identity = category === 'id_card'
     if (!allows('scanner') || !(canWrite('contacts') || (!identity && (canWrite('inspections') || canWrite('properties'))))) return toast('Scanner non autorisé pour ce compte.', 'error')
     let finished = false
+    let ocrController
     const dialog = el('dialog')
     const cancel = () => {
       // A close event queued for the preceding form can arrive after showModal().
@@ -76,6 +77,7 @@
         return
       }
       stopPolling()
+      ocrController?.abort()
       if (!finished && onCancel) onCancel()
       finished = true
     }
@@ -86,6 +88,10 @@
     let lastImage = ''
     let lastBackImage = ''
     let compressionInfo = ''
+    let pendingFaces = [null,null]
+    let pendingLabel = ''
+    let pendingArchive = !onExtracted
+    let archived = false
 
 
     function drawModal() {
@@ -152,35 +158,83 @@
         if(lastExtracted)showPairingMessage(bodySlot,'Document reçu. Vérifiez le résultat avant de continuer.')
         else pairMobile(bodySlot)
       } else if (mode === 'local') {
-        const face = (id, label) => `<label>${label}<input type="file" accept="image/*" id="${id}"></label>`
+        if (archived) {
+          bodySlot.innerHTML = '<p role="status">Scan enregistré dans l’historique.</p><button type="button" class="btn">Nouvelle capture</button>'
+          bodySlot.querySelector('button').onclick=()=>restart('local')
+          return
+        }
+        const both = category !== 'photo'
+        const face = (id,label,index) => `<div class="stack" style="min-width:0;gap:6px">
+          <label>${label}<input type="file" accept="image/*" id="${id}" ${both&&!index?'multiple':''}></label>
+          <small style="overflow-wrap:anywhere" data-selected="${index}"></small>
+          <button type="button" class="btn" data-clear-face="${index}" hidden>Retirer ${both?(index?'le verso':'le recto'):'la photo'}</button>
+        </div>`
         bodySlot.innerHTML = `
           <div class="lp-card stack" style="gap:12px">
-            <p>${identity ? 'Cadrez la pièce à plat, sans reflet. La lecture se fait sur cet appareil. Ajoutez une ou deux faces.' : 'Choisissez une image nette ou prenez une photo.'}</p>
+            <p>${both ? 'Ajoutez une face à la fois ou sélectionnez deux images dans Recto. Vérifiez leur ordre avant de continuer.' : 'Choisissez une image nette ou prenez une photo.'}</p>
             <div class="scan-check">
-              ${face('localScanFront', identity ? 'Recto' : 'Image')}
-              ${identity ? face('localScanBack','Verso · zone MRZ') : ''}
+              ${face('localScanFront',both?'Recto':'Image',0)}
+              ${both ? face('localScanBack',identity?'Verso · zone MRZ':'Verso',1) : ''}
             </div>
-            <label>Libellé (facultatif)<input id="localScanLabel" maxlength="200"></label>
-            <label><input type="checkbox" style="width:auto" id="scanArchive" ${onExtracted?'':'checked'}> Ajouter à l’historique de l’agence</label>
-            <button type="button" class="btn primary" id="runLocalScanBtn">${identity?'Lire la pièce':'Préparer la photo'}</button>
+            ${both?'<button type="button" class="btn" id="localSwapFaces" hidden>Inverser les faces</button>':''}
+            <label>Libellé (facultatif)<input id="localScanLabel" maxlength="200" value="${esc(pendingLabel)}"></label>
+            <label><input type="checkbox" style="width:auto" id="scanArchive" ${pendingArchive?'checked':''}> Ajouter à l’historique de l’agence</label>
+            <button type="button" class="btn primary" id="runLocalScanBtn">${identity?'Lire la pièce':both?'Préparer le document':'Préparer la photo'}</button>
             <small role="status" id="scanProgress"></small>
           </div>`
-        bodySlot.querySelector('#runLocalScanBtn').onclick = async event => {
-          const btn = event.currentTarget
-          const front = bodySlot.querySelector('#localScanFront').files[0]
-          const back = bodySlot.querySelector('#localScanBack')?.files[0]
+        const progress = text => { bodySlot.querySelector('#scanProgress').textContent = text }
+        const swap = bodySlot.querySelector('#localSwapFaces')
+        function showFaces(changed=false){
+          for(const node of bodySlot.querySelectorAll('[data-selected]')){
+            const index=Number(node.dataset.selected)
+            node.textContent=pendingFaces[index]?.name||''
+            bodySlot.querySelector('[data-clear-face="'+index+'"]').hidden=!pendingFaces[index]
+          }
+          if(swap)swap.hidden=!pendingFaces.every(Boolean)
+          if(changed){
+            // Un nouveau cliché ne doit jamais être associé à l’ancienne extraction.
+            box.querySelector('#scanModalResult')?.replaceChildren()
+            applyBtn?.remove()
+            lastExtracted=null
+            lastImage=lastBackImage=compressionInfo=''
+            progress('Sélection modifiée. Relancez la préparation avant de valider.')
+          }
+        }
+        for(const [index,input] of [...bodySlot.querySelectorAll('input[type=file]')].entries()){
+          input.onchange=()=>{
+            const files=Array.from(input.files)
+            input.value=''
+            if(!files.length)return
+            if(files.length>(both&&!index?2:1))return progress('Trop d’images. Sélection précédente conservée.')
+            if(files.length===2)pendingFaces=files
+            else pendingFaces[index]=files[0]
+            showFaces(true)
+          }
+          bodySlot.querySelector('[data-clear-face="'+index+'"]').onclick=()=>{
+            pendingFaces[index]=null
+            showFaces(true)
+          }
+        }
+        if(swap)swap.onclick=()=>{pendingFaces.reverse();showFaces(true)}
+        showFaces()
+        bodySlot.querySelector('#runLocalScanBtn').onclick = async () => {
+          const [front,back] = pendingFaces
           const files = [front,back].filter(Boolean)
           if (!files.length) return toast('Choisissez au moins une image.', 'error')
           if (files.some(file=>file.size>20*1024*1024)) return toast('Limite de 20 Mo par image.', 'error')
-          const progress = text => { bodySlot.querySelector('#scanProgress').textContent = text }
-          const archive = bodySlot.querySelector('#scanArchive').checked
-          const label = bodySlot.querySelector('#localScanLabel').value.trim()
-          btn.disabled = true
+          const archive = pendingArchive = bodySlot.querySelector('#scanArchive').checked
+          const label = pendingLabel = bodySlot.querySelector('#localScanLabel').value.trim()
+          const controls = [...bodySlot.querySelectorAll('input,button')]
+          if(applyBtn)controls.push(applyBtn)
+          controls.forEach(control=>control.disabled=true)
           try {
             const config = navigator.onLine ? await api('scanner/config').catch(err=>{ if(err.network)return {enabled:true}; throw err }) : {enabled:true}
             if (!config.enabled) throw Error('Module scanner désactivé pour cette agence.')
             if (files.some(file=>!/^image\/(png|jpe?g|webp|heic|heif)$/i.test(file.type))) throw Error('Choisissez une image JPEG, PNG ou WebP.')
-            const pages = identity ? await LogisScan.recognize(files,progress) : []
+            if(!active(bodySlot))return
+            ocrController=new AbortController()
+            const pages = identity ? await LogisScan.recognize(files,progress,ocrController.signal) : []
+            if(!active(bodySlot))return
             const extracted = identity ? LogisScan.extract(pages) : {fields:{},source:'Capture'}
             progress('Préparation de la copie locale…')
             const maxBytes = Math.min(365*1024, (config.maxPhotoKb || 1500)*1024-32)
@@ -194,6 +248,9 @@
               try {
                 await api('scanner/extract',{method:'POST',headers:{'Content-Type':'application/json'},
                   body:JSON.stringify({category,label,imageDataUrl,backImageDataUrl,pages})})
+                if(!active(bodySlot))return
+                archived=true
+                pendingFaces=[null,null]
                 toast('Scan ajouté à l’historique.')
               } catch (err) {
                 if (!err.network) throw err
@@ -207,9 +264,11 @@
             lastBackImage = backImageDataUrl
             drawModal()
           } catch(err) {
-            progress(err.message)
-            toast(err.message,'error')
-          } finally { btn.disabled = false }
+            if(active(bodySlot)){
+              progress(err.message)
+              toast(err.message,'error')
+            }
+          } finally { controls.forEach(control=>control.disabled=false) }
         }
       } else if (mode === 'mrz') {
         bodySlot.innerHTML = `
@@ -239,9 +298,14 @@
     }
 
     function restart(nextMode='mobile'){
+      ocrController?.abort()
       stopPolling()
       lastExtracted=null
       lastImage=lastBackImage=compressionInfo=''
+      pendingFaces=[null,null]
+      pendingLabel=''
+      pendingArchive=!onExtracted
+      archived=false
       mode=nextMode
       drawModal()
     }

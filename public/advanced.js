@@ -151,6 +151,7 @@
       </form>`, 660)
 
     const form = box.querySelector('#adv-renew-form')
+    leaseOccupancy.bind(form,null,lease.tenantId)
     const f = form.elements
     const varBox = box.querySelector('#adv-renew-var')
     const errBox = form.querySelector('[role=alert]')

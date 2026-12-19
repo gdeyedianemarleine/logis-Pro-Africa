@@ -76,6 +76,11 @@ jobs:
           fi
           node scripts/generate_checksums.mjs dist/android --strict
 
+      - name: Contrôler les deux faces et les visas dans Android 15
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 12
+        run: bash scripts/check_android_clients.sh
+
       - name: Upload Android APK/AAB artifacts
         uses: actions/upload-artifact@v4
         with:

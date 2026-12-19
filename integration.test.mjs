@@ -1489,3 +1489,24 @@ test('Immeuble sous bail habitation · plafonds individuels identiques au contra
     assert.equal((await post('leases',lease)).status,201)
   }finally{app.close()}
 })
+
+test('Location · un seul bien par locataire, jour de sortie inclus, changement le lendemain',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const api=async(path,body,expected=201,method='POST')=>{
+      const result=await callApp(app,method,'/api/'+path,{cookie,body})
+      assert.equal(result.status,expected,path+' '+JSON.stringify(result.json?.error))
+      return result.json
+    }
+    const {id:tenantId}=await api('contacts',{name:'Essai mobilité',role:'Locataire',phone:'0700000099'})
+    const lease={tenantId,propertyId:1,rent:80000,deposit:0,advance:0,dueDay:5,start:'2001-01-01',end:'2001-12-31'}
+    const a=await api('leases',lease)
+    const next={...lease,propertyId:2,start:'2001-12-31',end:'2002-12-31'}
+    assert.match((await api('leases',next,422)).error,/Un seul bien/)
+    await api('leases',{...next,start:'2002-01-01'})
+    await api('leases/'+a.id,{end:'2002-01-01'},422,'PATCH')
+    await api('properties/1',{unitCount:2},409,'PATCH')
+  }finally{app.close()}
+})

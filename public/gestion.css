@@ -652,3 +652,24 @@
 .client-docs p{margin:0}
 .client-docs .btn{max-width:100%;white-space:normal;height:auto;overflow-wrap:anywhere}
 @media(max-width:780px){.client-groups{grid-template-columns:repeat(2,minmax(0,1fr));padding:.5rem}.client-groups button{font-size:.82rem}}
+
+/* Dossiers clients · mêmes filtres depuis le tableau de bord et la liste. */
+.client-alerts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;line-height:1.4;padding:12px 16px;background:var(--logis-surface,#fff);color:var(--logis-ink,#102e46)}
+.g-panel>.client-alerts{padding-top:0;border-bottom:1px solid var(--logis-border,#d8e4ec)}
+.client-alerts:has(strong){margin-bottom:16px;border-radius:14px;border:1px solid var(--logis-border,#d8e4ec)}
+.client-alerts strong{margin-inline-end:6px}
+.client-alerts button,.g-grid button[data-doc-status]{border-radius:10px;color:inherit;border:1px solid var(--logis-border,#d8e4ec);padding:8px 10px;font:inherit;cursor:pointer;white-space:normal;overflow-wrap:anywhere;background:var(--logis-surface-alt,#edf4fa)}
+.client-alerts b{display:inline-block;min-width:1.6em;background:#7996b728;border-radius:20px;padding:1px 5px}
+.g-grid button[data-doc-status]{display:block;text-align:left;margin-top:5px;font-size:12px;line-height:1.4;padding:5px 8px;max-width:250px}
+.client-alerts [data-doc-filter=expired],.g-grid [data-doc-status=expired]{background:#ffebe8;color:#942818;border-color:#fbcbc4}
+.client-alerts [data-doc-filter=soon],.g-grid [data-doc-status=soon]{background:#fff3ca;color:#77440d;border-color:#f2d291}
+.g-grid [data-doc-status=valid]{background:#dcf9eb;color:#095842}
+.client-alerts [aria-pressed=true]{background:var(--studio-accent,#07576b);color:white;border-color:transparent}
+.client-alerts button:hover,.g-grid button[data-doc-status]:hover{outline:2px solid var(--studio-accent,#07576b)}
+@media(max-width:780px){
+  .client-alerts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:6px}
+  .client-alerts strong,.client-alerts button:only-of-type{grid-column:1/-1}
+  .client-alerts button{min-height:44px;padding:6px;font-size:12px;align-self:stretch}
+  .g-grid td:has([data-doc-status]){flex-wrap:wrap}
+  .g-grid button[data-doc-status]{max-width:100%;width:100%;min-height:44px}
+}

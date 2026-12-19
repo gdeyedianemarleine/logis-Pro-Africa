@@ -352,6 +352,12 @@
         throw Error('Cette clé de reprise correspond déjà à une autre opération.')
       return previous
     }
+    if(item.kind==='leases'){
+      const {tenantId,propertyId,start,end}=item.data
+      if(matches.some(({status,data:l})=>['pending','error'].includes(status)&&
+        (l.tenantId===tenantId||l.propertyId===propertyId)&&l.start<=end&&l.end>=start))
+        throw Error('Un bail en attente couvre déjà cette période pour le locataire ou le bien. Vérifiez la synchronisation.')
+    }
     if(item.status==='intent')return matches.find(x=>x.status==='intent'&&x.recordId===item.recordId&&
       JSON.stringify(x.data)===JSON.stringify(item.data))
     if(matches.some(x=>['pending','error'].includes(x.status)&&

@@ -35,22 +35,80 @@
     }})
   }
 
+  const administrativeCategories=['Justificatif de domicile','Titre de propriété','Justificatif de revenus','Mandat','Autre justificatif administratif']
+  const approvedByReviewer=file=>file.stage==='approved'&&key(file.approvedBy)&&
+    ![file.author,file.preparedBy].some(person=>key(person)===key(file.approvedBy))
+  const sameRevision=(d,client)=>d?.revision===(client.identityRevision??1)
+  const confirmed=d=>d?.original==='Oui'&&d.consistent==='Oui'
+  const dayValid=s=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
+  // Les étiquettes MIME et le remplissage base64 ne distinguent pas deux faces.
+  const faceData=image=>String(image||'').trim().replace(/^data:[^,]*,/i,'').replace(/=+$/,'')
+  function currentPackets(files,today){
+    const versions=new Map()
+    for(const f of files){
+      if(f.caseType!=='documentPacket'||!['approved','archived'].includes(f.stage)||!f.approvedBy)continue
+      const ref=key(f.details?.reference).normalize('NFKC')
+      if(!ref)continue
+      const v=f.details.version??1
+      if(!Number.isSafeInteger(v)||v<1)continue
+      const previous=versions.get(ref)
+      if(!previous||v>previous.v)versions.set(ref,{v,file:f})
+      else if(v===previous.v)previous.file=null
+    }
+    // Une version archivée ne réactive jamais un ancien original.
+    return [...versions.values()].map(entry=>entry.file).filter(f=>{
+      if(!f||!approvedByReviewer(f))return false
+      const d=f.details
+      return (!(d.source==='Réception en ligne'||d.inspection)||d.inspection==='Contrôlé')&&
+        (!d.order||d.order==='Validé')&&(!d.ocrProposal||d.ocrConfirmed==='Oui')&&
+        (!d.signed||dayValid(d.signed)&&d.signed<=today)
+    })
+  }
+  function clientDocumentStatus(record,state,today,verification){
+    const eligible=['Locataire','Propriétaire'].includes(record.role)&&!record.anonymizedAt
+    const missing=[], errors=[]
+    if(!eligible)errors.push('Choisissez un propriétaire ou un locataire non anonymisé.')
+    const front=faceData(record.idFrontImage),back=faceData(record.idBackImage)
+    if(!key(record.idType))missing.push('type')
+    if(!key(record.idNumber))missing.push('numéro')
+    if(!front)missing.push('recto')
+    if(key(record.idType)!=='passeport'&&!back)missing.push('verso')
+    if(front&&front===back)missing.push('verso distinct')
+    if(missing.length)errors.push('Pièce à compléter · '+missing.join(', ')+'.')
+    const expired=!!record.idExpiry&&record.idExpiry<today
+    if(record.idExpiry&&!dayValid(record.idExpiry))errors.push('Date d’expiration invalide.')
+    else if(expired)errors.push('Pièce expirée à renouveler.')
+    const files=(state.caseFiles||[]).filter(f=>f.linkedId===record.id)
+    const packets=currentPackets(files,today)
+    const valid=!errors.length&&files.some(f=>f.caseType==='clientVerification'&&(!verification||f.id===verification.id)&&
+      approvedByReviewer(f)&&sameRevision(f.details,record)&&confirmed(f.details)&&
+      administrativeCategories.includes(f.details.category)&&packets.some(p=>p.id===f.details.packet))
+    return {eligible,missing,errors,expired,packets,valid}
+  }
+  globalThis.clientDocumentStatus=clientDocumentStatus
+
   define(2,'clientVerification','Validation des pièces du client','contacts',[
     ['revision','Version de la fiche','number'],
     ['packet','N° du dossier administratif visé','number'],
-    ['category','Nature du justificatif',['Justificatif de domicile','Titre de propriété','Justificatif de revenus','Mandat','Autre justificatif administratif']],
+    ['category','Nature du justificatif',administrativeCategories],
     ['original','Identité comparée à l’original',yesNo],
     ['consistent','Concordance du justificatif avec le client',yesNo]
-  ],(d,{record,state,today},need)=>{
-    need(['Locataire','Propriétaire'].includes(record.role),'Choisissez un propriétaire ou un locataire.')
-    need(d.revision===(record.identityRevision||1),'Identité modifiée. Reprenez le contrôle depuis la fiche client.')
-    need(record.idType&&record.idNumber&&record.idFrontImage,'Type, numéro et recto de la pièce requis.')
-    need(/^passeport$/i.test(record.idType)||record.idBackImage,'Verso requis sauf pour le passeport.')
-    need(!record.idExpiry||record.idExpiry>=today,'Pièce expirée à renouveler.')
-    const packet=state.caseFiles?.find(c=>c.id===d.packet&&c.linkedId===record.id&&c.caseType==='documentPacket'&&c.stage==='approved'&&c.approvedBy)
-    need(packet,'Choisissez un justificatif visé et actif de ce client.')
-    need(d.original==='Oui'&&d.consistent==='Oui','Vérifiez les originaux et leur concordance.')
-    return {'Profil':record.role,'Pièce':record.idType,'Justificatif':packet?.details.reference||'À vérifier'}
+  ],(d,{record,state,today,scanDigest},need)=>{
+    const status=clientDocumentStatus(record,state,today)
+    for(const message of status.errors)need(false,message)
+    need(sameRevision(d,record),'Identité modifiée. Reprenez le contrôle depuis la fiche client.')
+    const packet=status.packets.find(p=>p.id===d.packet)
+    need(packet,'Choisissez la dernière version visée et active d’un justificatif de ce client.')
+    if(packet&&scanDigest){
+      const pages=String(packet.details.pages||'').split(' ')
+      const hashes=String(packet.details.hashes||'').split(' ')
+      need(pages.length===hashes.length&&pages.every((p,i)=>/^[1-9]\d{0,14}[RV]$/.test(p)&&
+        scanDigest(Number(p.slice(0,-1)),p.endsWith('R')?'image':'backImage')===hashes[i]),
+        'Justificatif absent ou différent du document visé. Vérifiez les originaux.')
+    }
+    need(confirmed(d),'Vérifiez les originaux et leur concordance.')
+    return {'Profil':record.role,'Pièce':record.idType,'Expiration':record.idExpiry?date(record.idExpiry):'Non renseignée',
+      'Justificatif':packet?.details.reference||'À vérifier'}
   })
 
   define(2,'clientProfile','Coordonnées et identité','contacts',[
@@ -395,6 +453,11 @@
     return {'Entrée souhaitée':date(d.wanted),'Type de bail':d.company==='Oui'?'Entreprise':'Particulier',
       'Occupation':d.occupant!=null?'Occupant distinct du preneur':'Preneur seul déclaré'}
   }
+  function tenantBusy(ctx,details){
+    const {wanted,candidate}=details
+    const lease={tenantId:candidate,start:wanted,end:wanted}
+    return globalThis.leaseOccupancy?.conflict(ctx.state,lease)
+  }
   function availability(ctx,wanted){
     if(ctx.record.mergedInto)return 'Local déjà fusionné'
     const lease=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=wanted&&wanted<=l.end)
@@ -416,6 +479,7 @@
     if(d.holdUntil)need(d.decision==='Admise'&&d.holdUntil<=d.wanted,'La réservation doit concerner une admission et se terminer au plus tard à l’entrée.')
     if(d.decision==='Admise'){
       need(!conflict,'Logement indisponible. '+conflict)
+      need(!tenantBusy(ctx,d),'Le candidat a déjà un bail à la date d’entrée souhaitée.')
       need((d.holdUntil||d.wanted)>=ctx.today,'La réservation est déjà expirée.')
       const withdrawn=new Set(approved(ctx,'tenantWithdrawal').map(c=>c.details.file))
       const locked=approved(ctx,'tenantApplication').some(c=>!withdrawn.has(c.id)&&c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&(c.details.holdUntil||c.details.wanted)>=ctx.today)
@@ -608,6 +672,7 @@
     need(file&&!withdrawn,'Une admission visée et non retirée est requise.')
     if(file){
       need((file.details.holdUntil||file.details.wanted)>=ctx.today,'Réservation expirée. Réexaminer la disponibilité.')
+      need(!tenantBusy(ctx,file.details),'Le candidat a déjà un bail à la date d’entrée souhaitée.')
       need(!availability(ctx,file.details.wanted),'Le bien n’est plus disponible à l’entrée souhaitée.')
     }
     // Référence stable de préparation, aucun bail enregistré ou signé ici.

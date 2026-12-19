@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import './public/cases-core.js'
+import './public/lease-occupancy.js'
 import './public/case-identity.js'
 import match from './public/client-match.js'
-
 const {phone,dossiers,search,compare}=match
 const data={
   contacts:[

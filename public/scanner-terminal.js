@@ -32,6 +32,7 @@
     version++
     stop()
     clearTimeout(expiry)
+    session?.ocr?.abort()
     reading=null
     session=null
     side=0
@@ -90,12 +91,29 @@
     }
     return result.data
   }
+  const swap=document.createElement('button')
+  swap.type='button'
+  swap.id='swapFaces'
+  swap.hidden=true
+  swap.textContent='Inverser le recto et le verso'
+  $('faces').after(swap)
+  swap.onclick=()=>{
+    if(!session||!images.every(Boolean)||$('capture').disabled)return
+    images.reverse()
+    reading=null
+    $('readText').textContent=''
+    select(0)
+    report('Faces inversées. Vérifiez les images avant de transmettre.')
+  }
   function select(index){
     stop()
     side=index
     version++
     const both=kind()[1]
     $('faces').hidden=!both
+    swap.hidden=!both||!images.every(Boolean)
+    $('galleryInput').multiple=both
+    $('galleryBtn').textContent=both?'Importer 1 ou 2 images':'Importer une image'
     $('tips').textContent=kind()[2]
     for(const [i,id] of ['frontSide','backSide'].entries()){
       $(id).textContent=(i?'Verso':'Recto')+(images[i]?' ✓':'')
@@ -160,9 +178,9 @@
         'Poste inaccessible. Vérifiez le réseau et ouvrez le scanner sur le poste avant de réessayer.')
     }
   }
-  function capture(source,originalBytes=0){
+  function encodePhoto(source){
     const w=source.videoWidth||source.naturalWidth,h=source.videoHeight||source.naturalHeight
-    if(!w||!h)throw Error()
+    if(!w||!h||w*h>64000000)throw Error()
     const canvas=document.createElement('canvas')
     const ctx=canvas.getContext('2d',{alpha:false})
     // Les fiches client et bien autorisent 500 000 caractères par face, base64 compris.
@@ -181,25 +199,31 @@
       const quality=Math.min(.95,Math.max(floor,Number(session.config.defaultDocumentQuality)||.85))
       for(const q of new Set([quality,Math.max(floor,quality-.1),floor])){
         const jpeg=canvas.toDataURL('image/jpeg',q)
-        if(jpeg.startsWith('data:image/jpeg;base64,')&&jpeg.length*.75<cap){
-          images[side]=jpeg
-          reading=null
-          $('readText').textContent=$('mrzInput').value=''
-          select(side)
-          if(kind()[1]&&!images[1])report('Recto prêt. Choisissez Verso pour ajouter l’autre face.')
-          if(!images[0])report('Ajoutez le recto pour transmettre cette pièce.')
-          if(originalBytes){
-            const data=jpeg.split(',')[1]
-            const bytes=data.length*.75-(data.endsWith('==')?2:data.endsWith('=')?1:0)
-            const gain=Math.round(100*(1-bytes/originalBytes))
-            const note=gain>0?'Gain de '+Math.min(gain,99)+' %':gain<0?'Copie plus volumineuse':'Taille comparable'
-            report([$('sendMsg').textContent,Math.ceil(originalBytes/1024)+' Ko → '+Math.ceil(bytes/1024)+' Ko · '+note].filter(Boolean).join(' '))
-          }
-          return
-        }
+        if(jpeg.startsWith('data:image/jpeg;base64,')&&jpeg.length*.75<cap)return jpeg
       }
     }
     throw Error()
+  }
+  function acceptPhotos(photos,originalBytes=0){
+    if(photos.length===2){
+      images=photos
+      side=0
+    }else images[side]=photos[0]
+    reading=null
+    $('readText').textContent=$('mrzInput').value=''
+    select(side)
+    if(photos.length===2)report('Recto et verso importés. Vérifiez leur ordre avant de transmettre.')
+    else if(kind()[1]&&!images[1])report('Recto prêt. Choisissez Verso pour ajouter l’autre face.')
+    if(!images[0])report('Ajoutez le recto pour transmettre cette pièce.')
+    if(originalBytes){
+      const bytes=photos.reduce((sum,jpeg)=>{
+        const data=jpeg.split(',')[1]
+        return sum+data.length*.75-(data.endsWith('==')?2:data.endsWith('=')?1:0)
+      },0)
+      const gain=Math.round(100*(1-bytes/originalBytes))
+      const note=gain>0?'Gain de '+Math.min(gain,99)+' %':gain<0?'Copie plus volumineuse':'Taille comparable'
+      report([$('sendMsg').textContent,Math.ceil(originalBytes/1024)+' Ko → '+Math.ceil(bytes/1024)+' Ko · '+note].filter(Boolean).join(' '))
+    }
   }
   function busy(value){
     $('capture').disabled=value
@@ -214,7 +238,8 @@
     let uploading=false
     try{
       if((identity||!send)&&!reading){
-        const pages=await LogisScan.recognize(images.filter(Boolean),s=>{if(session===current)report(s)})
+        current.ocr=new AbortController()
+        const pages=await LogisScan.recognize(images.filter(Boolean),s=>{if(session===current)report(s)},current.ocr.signal)
         if(session!==current)return
         reading=pages
       }
@@ -250,21 +275,30 @@
     }
   }
   for(const id of ['fileInput','galleryInput'])$(id).onchange=async event=>{
-    const file=event.target.files[0]
+    const files=Array.from(event.target.files)
     event.target.value=''
-    if(!session||!file||$('capture').disabled)return
-    if(file.size>20*1024*1024||!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type))return report('Choisissez une photo de 20 Mo maximum, au format JPEG, PNG ou WebP.',true)
+    if(!session||!files.length||$('capture').disabled)return
+    if(files.length>(kind()[1]&&id==='galleryInput'?2:1))return report('Trop d’images. Vérifiez votre sélection.',true)
+    if(files.some(file=>!file.size||file.size>20*1024*1024||!/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.type)))return report('Choisissez des images de 20 Mo maximum au format JPEG, PNG ou WebP.',true)
     const ticket=++version
     const current=session
-    const image=new Image()
-    const url=URL.createObjectURL(file)
     busy(true)
     try{
-      image.src=url
-      await image.decode()
-      if(ticket===version)capture(image,file.size)
-    }catch{if(ticket===version)report('Image illisible ou trop lourde. Recadrez la pièce ou essayez un fichier JPEG ou PNG.',true)}
-    finally{URL.revokeObjectURL(url);if(session===current)busy(false)}
+      // Ne remplacer aucune des deux faces si la seconde ne peut pas être lue.
+      const photos=[]
+      for(const file of files){
+        const image=new Image()
+        const url=URL.createObjectURL(file)
+        try{
+          image.src=url
+          await image.decode()
+          if(ticket!==version||session!==current)return
+          photos.push(encodePhoto(image))
+        }finally{URL.revokeObjectURL(url)}
+      }
+      acceptPhotos(photos,files.reduce((sum,file)=>sum+file.size,0))
+    }catch{if(ticket===version)report('Image illisible ou trop lourde. Aucune face remplacée. Recadrez la pièce ou essayez un fichier JPEG ou PNG.',true)}
+    finally{if(session===current)busy(false)}
   }
   $('frontSide').onclick=()=>select(0)
   $('backSide').onclick=()=>select(1)
@@ -294,6 +328,7 @@
         throw Error()
       }
       stream=live
+      swap.hidden=true
       track.addEventListener('ended',()=>{
         if(stream!==live||!session)return
         select(side)
@@ -306,7 +341,7 @@
       $('sendBtn').disabled=$('readBtn').disabled=true
     }catch{if(ticket===cameraRequest)report('Caméra inaccessible. Autorisez la caméra ou importez une photo.',true)}
   }
-  $('snapLiveBtn').onclick=()=>{try{capture($('video'))}catch{report('Attendez que l’image soit nette puis réessayez.',true)}}
+  $('snapLiveBtn').onclick=()=>{try{acceptPhotos([encodePhoto($('video'))])}catch{report('Capture impossible. Attendez la mise au point ou recadrez la pièce pour réduire sa taille.',true)}}
   $('readBtn').onclick=()=>process(false)
   $('sendBtn').onclick=()=>process(true)
   $('pairBtn').onclick=()=>pair()

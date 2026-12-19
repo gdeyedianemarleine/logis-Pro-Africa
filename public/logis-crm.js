@@ -157,6 +157,49 @@
 
   const ROLES = ['Locataire', 'Propriétaire', 'Prospect']
 
+  const faces = ['idFrontImage','idBackImage']
+  const faceName = key => key==='idFrontImage' ? 'recto' : 'verso'
+  const validFace = value => typeof value==='string' && value.length<=500000 &&
+    /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+  function faceActions(record) {
+    return faces.map(key=>`<button type="button" class="btn" data-scan-face="${key}"
+      style="white-space:normal;min-height:44px">${record[key]?'Remplacer':'Ajouter'} le ${faceName(key)}</button>`).join('')
+  }
+
+  // En mode photo unique, même un téléphone qui envoie toujours le premier
+  // emplacement alimente la face choisie. Aucun champ texte n'est remplacé.
+  function captureChanges(record, fields, front, back, target) {
+    const updates={}
+    front=front||fields.idFrontImage
+    back=back||fields.idBackImage
+    if(target){
+      if(!faces.includes(target))return null
+      updates[target]=target==='idFrontImage'?front||back:back||front
+    }else{
+      if(front)updates.idFrontImage=front
+      if(back)updates.idBackImage=back
+    }
+    if(Object.values(updates).some(v=>!validFace(v))){
+      toast('Image absente, illisible ou trop volumineuse. Les copies précédentes sont conservées.','error')
+      return null
+    }
+    if(target)return updates
+    const norm=value=>String(value||'').normalize('NFKC').toUpperCase().replace(/[\s-]/g,'')
+    const changed=['idNumber','idType'].some(key=>norm(record[key])&&norm(fields[key])&&norm(record[key])!==norm(fields[key]))
+    if(changed&&(record.idFrontImage||record.idBackImage)){
+      const obsolete=faces.filter(key=>record[key]&&!updates[key])
+      if(obsolete.length){
+        const what=obsolete.length===2?'les deux anciennes images':'l’ancien '+faceName(obsolete[0])
+        if(!confirm('La pièce lue a un numéro ou un type différent. Retirer '+what+' de cette fiche et appliquer le nouveau scan ? Une annulation conserve la fiche précédente.'))return null
+        for(const key of obsolete)updates[key]=null
+      }
+      if(!fields.idExpiry&&!fields.expiryDate)updates.idExpiry=''
+      if(!fields.idNumber)updates.idNumber=''
+    }
+    return updates
+  }
+  window.logisIdentityFaces=Object.freeze({actions:faceActions,changes:captureChanges})
+
   function createEmptyWizard(prefill = {}) {
     return {
       step: 1,
@@ -186,8 +229,8 @@
       idNumber: prefill.idNumber || '',
       idExpiry: prefill.expiryDate || prefill.idExpiry || '',
       nationality: prefill.nationality || '',
-      idFrontImage: prefill.idFrontImage || '',
-      idBackImage: prefill.idBackImage || '',
+      idFrontImage: allows('scanner') && validFace(prefill.idFrontImage) ? prefill.idFrontImage : '',
+      idBackImage: allows('scanner') && validFace(prefill.idBackImage) ? prefill.idBackImage : '',
       // Step 5 (Garant / Compte reversement / Critères prospect)
       guarantorName: prefill.guarantorName || '',
       guarantorPhone: prefill.guarantorPhone || '',
@@ -271,8 +314,7 @@
     if (String(w.idExpiry || '').trim()) payload.idExpiry = String(w.idExpiry).trim().slice(0, 40)
     if (String(w.birthDate || '').trim()) payload.birthDate = String(w.birthDate).trim().slice(0, 40)
     if (String(w.nationality || '').trim()) payload.nationality = String(w.nationality).trim().slice(0, 80)
-    if (w.idFrontImage && String(w.idFrontImage).startsWith('data:image/')) payload.idFrontImage = w.idFrontImage
-    if (w.idBackImage && String(w.idBackImage).startsWith('data:image/')) payload.idBackImage = w.idBackImage
+    if(allows('scanner'))for(const key of faces)if(validFace(w[key]))payload[key]=w[key]
     return payload
   }
 
@@ -506,7 +548,7 @@
         <div class="lp-grid-2">
           <label>Type de pièce justificative
             <select name="idType">
-              ${ID_TYPES.map(t => `<option value="${t}" ${w.idType === t ? 'selected' : ''}>${t}</option>`).join('')}
+              ${[...new Set([...ID_TYPES,w.idType].filter(Boolean))].map(t => `<option value="${esc(t)}" ${w.idType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
             </select>
           </label>
           <label>Numéro de pièce
@@ -514,7 +556,9 @@
           </label>
         </div>
         <label>Date d’expiration<input type="date" name="idExpiry" value="${esc(w.idExpiry)}"></label>
-        <div class="lp-grid-2">${['idFrontImage','idBackImage'].map((key,i)=>
+        ${allows('scanner')?`<div class="lp-grid-2">${faceActions(w)}</div>
+          <small>La photo remplace uniquement la face choisie. Les informations saisies sont conservées.</small>`:''}
+        <div class="lp-grid-2">${faces.map((key,i)=>
           allows('scanner')&&/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w[key])?
             `<div><img src="${esc(w[key])}" alt="${i?'Verso':'Recto'}" style="width:100%;max-height:200px;object-fit:contain">
             <button type="button" class="btn" data-remove="${key}">Retirer le ${i?'verso':'recto'}</button></div>`:'').join('')}</div>
@@ -658,42 +702,39 @@
       }
     })
 
-    // Step 1 dynamic listeners (civilité label switch + real-time duplicate check)
-    if (w.step === 1) {
-      const scanBtn = form.querySelector('#wizScanIdBtn')
-      if (scanBtn && typeof openIdScannerModal === 'function') {
-        scanBtn.onclick = () => {
+    if (allows('scanner') && typeof openIdScannerModal==='function') {
+      for(const button of form.querySelectorAll('#wizScanIdBtn,[data-scan-face]')){
+        button.onclick=()=>{
           syncWizardInputsFromDom(form)
-          const savedState = { ...wiz }
+          const owner=sessionUser
+          const target=button.dataset.scanFace
+          const original=wiz
+          const saved={...wiz}
+          const active=()=>owner===sessionUser && original===wiz && canWrite('contacts')
+          const restore=()=>{if(active()){wiz=saved;renderWizardModal()}}
           openIdScannerModal({
-            category: 'id_card',
-            title: 'Scanner une carte d’identité — Pré-remplissage client',
-            onCancel:()=>{wiz=savedState;renderWizardModal()},
-            onExtracted: (fields, frontImg, backImg) => {
-              wiz = {
-                ...savedState,
-                civilite: fields.civilite || savedState.civilite,
-                lastName: fields.lastName || savedState.lastName,
-                firstName: fields.firstName || savedState.firstName,
-                birthDate: fields.birthDate || savedState.birthDate,
-                birthPlace: fields.birthPlace || savedState.birthPlace,
-                idType: fields.idType || savedState.idType,
-                idNumber: fields.idNumber || savedState.idNumber,
-                idExpiry: fields.expiryDate || fields.idExpiry || savedState.idExpiry,
-                nationality: fields.nationality || savedState.nationality,
-                idFrontImage: fields.idFrontImage || frontImg || savedState.idFrontImage,
-                idBackImage: fields.idBackImage || backImg || savedState.idBackImage,
-                address: fields.address || savedState.address,
-                profession: fields.profession || savedState.profession,
-                phone: fields.phone || savedState.phone,
-                email: fields.email || savedState.email
+            category:target?'document':'id_card',
+            title:target?button.textContent.trim():'Scanner une carte d’identité — Pré-remplissage client',
+            onCancel:restore,
+            onExtracted:(fields,front,back)=>{
+              if(!active())return
+              if(!allows('scanner'))return restore()
+              const changes=captureChanges(saved,fields,front,back,target)
+              if(!changes)return restore()
+              if(!target){
+                for(const key of ['civilite','lastName','firstName','birthDate','birthPlace','idType','idNumber','nationality','address','profession','phone','email'])
+                  if(fields[key])changes[key]=fields[key]
+                if(fields.expiryDate||fields.idExpiry)changes.idExpiry=fields.expiryDate||fields.idExpiry
               }
-              toast('Informations de la pièce d’identité (Recto/Verso) pré-remplies !')
+              wiz={...saved,...changes}
               renderWizardModal()
+              toast(target?'Photo du '+faceName(target)+' ajoutée.':'Vérifiez les informations lues avant de continuer.')
             }
           })
         }
       }
+    }
+    if (w.step === 1) {
       ;['role', 'civilite'].forEach(n => {
         const sel = form.querySelector(`[name="${n}"]`)
         if (sel) {
@@ -798,9 +839,30 @@
     }
   }
 
-  window.openClientWizard = (prefill = {}) => {
+  window.openClientWizard = async (prefill = {}) => {
     if (!canWrite('contacts')) return toast('Droits insuffisants pour créer un client.', 'error')
-    wiz = createEmptyWizard(prefill)
+    const owner=sessionUser
+    const next=createEmptyWizard(prefill)
+    // D'anciens scans archivés pouvaient dépasser le plafond d'une fiche
+    // contact. Préparer une copie, sans réécrire ni supprimer l'archive.
+    const large=faces.filter(key=>allows('scanner')&&prefill[key]&&!next[key])
+    if(large.length){
+      const marker=modal('Préparation des pièces','<p role="status">Adaptation des images au dossier client…</p>').firstElementChild
+      for(const key of large){
+        try{
+          const source=prefill[key]
+          const mime=/^data:(image\/(?:jpeg|jpg|png|webp));base64,/.exec(source)
+          if(!mime||source.length>6000000)throw Error('Image invalide.')
+          const bytes=Uint8Array.from(atob(source.slice(mime[0].length)),c=>c.charCodeAt(0))
+          const copy=await LogisCompression.compress(new Blob([bytes],{type:mime[1]}),{category:'id_card'})
+          next[key]=copy.dataUrl
+        }catch{
+          next.error+=' Le '+faceName(key)+' n’a pas pu être joint. Ajoutez une photo à l’étape 4.'
+        }
+        if(owner!==sessionUser||!marker.isConnected||!el('dialog').open||!allows('scanner')||!canWrite('contacts'))return
+      }
+    }
+    wiz=next
     renderWizardModal()
   }
 
