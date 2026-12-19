@@ -286,6 +286,155 @@
       const before=source.reduce((sum,l)=>sum+l.area,0),after=values.reduce((s,v)=>s+v,0)
       if(Math.abs(before-after)>1e-6)errors.push('Les superficies ne concordent pas.')
       return {errors,metrics:{'Lots sources':source.map(l=>l.number).join(', '),'Avant':area(before),'Après':area(after),'Écart':area(after-before)}}
+    }),
+    definition(9,'urbanDeposit','Dépôt urbain et retour de l’état foncier',plot,[
+      text('deposit','Numéro de dépôt'),date('filed','Déposé le'),
+      text('villageTitle','Intitulé original de l’attestation villageoise',true),
+      choice('supplement','Complément administratif','Non demandé','Rejeté','Déposé','Accepté'),
+      text('reason','Motif du rejet',true),date('requested','Demande d’état foncier'),
+      date('expected','Date attendue de retour'),date('received','Réponse reçue le',true),text('response','Référence du retour',true)
+    ],(d,ctx)=>{
+      const errors=[]
+      if(related(ctx,'urbanDeposit').some(c=>['approved','review'].includes(c.stage)&&fold(c.details.deposit)===fold(d.deposit)))
+        errors.push('Numéro de dépôt déjà inscrit au registre.')
+      if(d.filed>ctx.today||d.requested>ctx.today||d.expected<d.requested)errors.push('Vérifiez les dates de dépôt, demande et retour attendu.')
+      if(d.supplement==='Rejeté')errors.push('Demande rouverte. Corrigez la pièce rejetée avant de soumettre à nouveau.')
+      if(d.received){
+        if(d.received<d.requested||d.received>ctx.today||!d.response)errors.push('Le retour doit être daté et référencé.')
+      }else{
+        if(d.response)errors.push('Date de réponse manquante.')
+        if(ctx.nextDate!==d.expected)errors.push('Reportez la date attendue dans « Prochaine échéance » pour suivre cette tâche.')
+        errors.push('État foncier en attente. Conservez ce dossier en préparation.')
+      }
+      return {errors,metrics:{'Dépôt':d.deposit,'Attestation originale':d.villageTitle||'Non fournie',
+        'Demande':d.supplement==='Rejeté'?'Rouverte · '+(d.reason||'Motif à préciser'):d.supplement,
+        'Suivi':d.received?'Retour du '+d.received:(ctx.today>=d.expected?'Relancer dès le ':'Retour attendu le ')+d.expected}}
+    }),
+    definition(9,'urbanMutation','Signataires de la mutation',plot,[
+      text('sellers','N° des contacts cédants validés séparés par ;'),
+      text('buyers','N° des contacts acquéreurs validés séparés par ;'),
+      text('proof','Référence du contrôle des pouvoirs')
+    ],(d,ctx)=>{
+      const errors=[], seen=new Set()
+      const parties=s=>names(s).map(key=>{
+        const person=/^\d+$/.test(key)&&ctx.state.contacts?.find(c=>c.id===Number(key)&&!c.anonymizedAt)
+        if(!person){errors.push('Signataire introuvable · '+key);return 'À contrôler'}
+        if(seen.has(person.id))errors.push('Signataire en double · '+person.name)
+        seen.add(person.id)
+        return person.name+' (#'+person.id+')'
+      }).join(', ')
+      const sellers=parties(d.sellers), buyers=parties(d.buyers)
+      if(!buyers||!sellers)errors.push('Renseignez cédants et acquéreurs.')
+      if(ctx.record.clientId&&!names(d.buyers).some(n=>Number(n)===ctx.record.clientId))
+        errors.push('Le client du lot ne figure pas parmi les acquéreurs.')
+      return {errors,metrics:{'Cédants':sellers,'Acquéreurs':buyers,'Pouvoirs vérifiés selon':d.proof}}
+    }),
+    definition(12,'landTitles','Origine des emprises du lotissement',project,[
+      text('sources','Titre et emprise (m²) · TF001:3500; TF002:6500')
+    ],(d,ctx)=>{
+      const errors=[], titles=new Set(), origins=[]
+      let total=0
+      for(const entry of d.sources.split(';')){
+        const match=entry.trim().match(/^([^:]+):\s*(\d+(?:[.,]\d{1,2})?)$/)
+        if(!match||!fold(match[1])){errors.push('Titre ou surface illisible · '+entry);continue}
+        const key=fold(match[1]), cents=Math.round(Number(match[2].replace(',','.'))*100)
+        if(titles.has(key)||!(cents>0)||!Number.isSafeInteger(total+cents)){errors.push('Titre répété ou surface incorrecte · '+key);continue}
+        titles.add(key)
+        origins.push(match[1].trim()+' · '+area(cents/100))
+        total+=cents
+      }
+      if(total!==Math.round(ctx.record.area*100))errors.push('La somme des emprises ne correspond pas au lotissement.')
+      return {errors,metrics:{'Origines':origins.join(' / '),'Emprise totale':area(total/100),'Écart à la fiche':area(total/100-ctx.record.area)}}
+    }),
+    definition(12,'landFiling','Dépôt et conservation des décisions sur plan',project,[
+      text('phase','Tranche'),text('version','Version déposée'),text('reference','Référence du dépôt'),
+      date('filed','Date de dépôt'),choice('result','Décision constatée','Déposé','Rejeté','Accepté'),
+      date('decisionDate','Date de décision',true),text('decision','Pièce de décision',true),text('reason','Motif du rejet',true)
+    ],(d,ctx)=>{
+      const errors=[]
+      if(d.filed>ctx.today)errors.push('Date de dépôt future.')
+      const versions=(ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.caseType==='landFiling'&&c.linkedId===ctx.record.id&&
+        (c.stage==='approved'||c.approvedBy)&&fold(c.details.phase)===fold(d.phase)&&fold(c.details.version)===fold(d.version))
+      if(versions.some(c=>fold(c.details.reference)!==fold(d.reference)||c.details.filed!==d.filed||c.details.result!=='Déposé'||d.result==='Déposé'))
+        errors.push('Version déjà enregistrée. Conservez le dépôt initial pour la décision ou indiquez une nouvelle version.')
+      if(d.result!=='Rejeté'&&d.reason)errors.push('Un motif de rejet nécessite une décision de rejet.')
+      if(d.result==='Déposé'&&(d.decisionDate||d.decision))errors.push('Sélectionnez la décision reçue.')
+      if(d.result!=='Déposé'&&(!d.decision||!d.decisionDate||d.decisionDate<d.filed||d.decisionDate>ctx.today))
+        errors.push('Décision datée et référencée requise après dépôt.')
+      if(d.result==='Rejeté'&&!d.reason)errors.push('Précisez le motif du rejet.')
+      return {errors,metrics:{'Version déposée':d.phase+' · '+d.version,'Dépôt':d.reference+' · '+d.filed,'Décision':d.result,'Motif de rejet':d.result==='Rejeté'?d.reason||'À préciser':'Sans objet'}}
+    }),
+    definition(12,'landHandover','Procès-verbal de fin de tranche',project,[
+      text('phase','Tranche'),text('reference','Numéro du procès-verbal'),date('date','Constat du'),
+      text('participants','Participants au constat'),text('pending','Réserves non levées séparées par ;',true),
+      text('assigneeName','Responsable de la levée',true),date('deadline','Échéance de levée',true)
+    ],(d,ctx)=>{
+      const errors=[], pending=(d.pending||'').split(';').map(s=>s.trim()).filter(Boolean)
+      if(d.date>ctx.today)errors.push('Le constat doit être réalisé.')
+      if(pending.length&&(!d.assigneeName||!d.deadline||d.deadline<d.date))errors.push('Précisez un responsable et une échéance pour les réserves.')
+      return {errors,metrics:{'PV':d.reference+' · '+d.phase+' · '+d.date,'Présents':d.participants,
+        'Annexe des réserves':pending.map((s,i)=>(i+1)+'. '+s).join(' / ')||'Aucune déclarée',
+        'Suivi':pending.length?[d.assigneeName,d.deadline].filter(Boolean).join(' · '):'Sans réserve déclarée'}}
+    }),
+    definition(13,'lotReferences','Renumérotation et projet de division',plot,[
+      text('former','Ancienne référence'),choice('frontage','Type de façade','Simple façade','Double façade'),
+      choice('change','Opération','Renumérotation','Projet de division'),
+      text('children','Numéros et surfaces des enfants · 12 bis:200; 12 ter:300',true),
+      choice('commitment','Engagement en cours','Non','Oui')
+    ],(d,ctx)=>{
+      const errors=[], lot=ctx.record, children=new Set()
+      const stock=(ctx.state.lots||[]).filter(l=>l.developmentId===lot.developmentId&&fold(l.blockCode)===fold(lot.blockCode))
+      if(related(ctx,'lotReferences').some(c=>c.stage==='approved'&&fold(c.details.former)===fold(d.former)&&
+        stock.some(l=>l.id===c.linkedId&&l.id!==lot.id)))errors.push('Ancienne référence déjà associée dans cet îlot.')
+      if(lot.freeze||lot.status!=='Disponible'||d.commitment==='Oui')errors.push('Lot engagé ou gelé. Remaniement suspendu.')
+      if(d.change==='Projet de division'){
+        let sum=0
+        for(const entry of (d.children||'').split(';')){
+          const match=entry.trim().match(/^([^:]+):\s*(\d+(?:[.,]\d{1,2})?)$/)
+          const code=fold(match?.[1]),size=match&&Number(match[2].replace(',','.'))
+          if(!code||!(size>0)||children.has(code)||stock.some(l=>fold(l.number)===code)){
+            errors.push('Numéro indisponible ou surface incorrecte · '+entry)
+            continue
+          }
+          children.add(code)
+          sum+=Math.round(size*100)
+        }
+        if(children.size<2||sum!==Math.round(lot.area*100))errors.push('Au moins deux enfants couvrant exactement le parent sont requis.')
+      }else if(d.children||fold(d.former)===fold(lot.number))errors.push('Renseignez une ancienne référence distincte sans enfants.')
+      return {errors,metrics:{'Ancienne référence':d.former,'Lot actuel':[lot.blockCode,lot.number].filter(Boolean).join(' / '),
+        'Façade':d.frontage,'Enfants simulés':[...children].join(', ')||'Aucun','Parent simulé':!errors.length&&children.size?'Inactif après division · stock réel inchangé':'Inchangé'}}
+    }),
+    definition(23,'landDispute','Périmètre contesté et occupation',project,[
+      text('plan','Référence du plan'),num('survey','N° du contrôle de bornage visé',true),text('ids','Identifiants des lots recoupés séparés par ;'),
+      text('from','Borne de départ'),text('to','Borne d’arrivée'),choice('occupation','Occupation','Sans objet','Résolue','Non résolue'),
+      date('visit','Visite contradictoire proposée le',true)
+    ],(d,ctx)=>{
+      const errors=[], stock=lots(ctx), ids=names(d.ids), affected=[]
+      const seen=new Set()
+      for(const id of ids){
+        const lot=/^\d+$/.test(id)&&stock.find(l=>l.id===Number(id))
+        if(!lot||seen.has(lot.id)){errors.push('Lot hors périmètre, inconnu ou répété · '+id);continue}
+        seen.add(lot.id)
+        const label=[lot.blockCode,lot.number].filter(Boolean).join(' / ')
+        affected.push(label)
+        if(!lot.freeze)errors.push('Gel à poser sur la fiche du lot '+label+' avant le visa.')
+        if(lot.status!=='Disponible')errors.push('Engagement antérieur à examiner sur '+label+'.')
+      }
+      if(!ids.length)errors.push('Précisez les lots recoupés.')
+      if(fold(d.from)===fold(d.to))errors.push('Deux bornes distinctes sont requises.')
+      if(d.survey!=null){
+        const survey=related(ctx,'landSurvey').find(c=>c.id===d.survey&&c.linkedId===ctx.record.id&&c.stage==='approved')
+        if(!survey)errors.push('Bornage visé introuvable pour ce lotissement.')
+        else{
+          const markers=names(survey.details.points).map(row=>row.split(' ')[0])
+          const a=markers.indexOf(fold(d.from)),b=markers.indexOf(fold(d.to))
+          if(a<0||b<0||![1,markers.length-1].includes(Math.abs(a-b)))
+            errors.push('Ces bornes ne forment pas un côté du relevé visé.')
+        }
+      }
+      if(d.occupation==='Non résolue'&&(!d.visit||d.visit<ctx.today))errors.push('Planifiez une visite contradictoire à compter du '+ctx.today+'.')
+      return {errors,metrics:{'Limite contestée':d.plan+' · '+d.from+' → '+d.to,'Lots déclarés':affected.join(', '),
+        'Suivi occupation':d.occupation==='Non résolue'?'Visite contradictoire · '+(d.visit||'à proposer dès le '+ctx.today):d.occupation}}
     })
   )
 })()

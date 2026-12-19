@@ -238,7 +238,8 @@
     const towns=new Set(d.cities.split(',').map(key).filter(Boolean))
     need(towns.size,'Saisir au moins une commune.')
     const projects=new Set((ctx.state.developments||[]).filter(p=>towns.has(key(p.city))).map(p=>p.id))
-    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&l.area>=d.minimum&&l.price<=d.budget)
+    const frozen=new Set((ctx.state.caseFiles||[]).filter(c=>c.caseType==='ownerDispute'&&['review','approved'].includes(c.stage)).map(c=>c.linkedId))
+    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&!frozen.has(l.id)&&l.area>=d.minimum&&l.price<=d.budget)
     return {'Projet':d.purpose,'Lots à examiner':String(matches.length),
       'Présélection interne':d.paused==='Oui'?'En veille':matches.slice(0,10).map(l=>'#'+l.id).join(', ')||'Aucun lot'}
   })
@@ -248,11 +249,15 @@
     ['fees','Frais estimés (FCFA)','number'],['budget','Budget maximum (FCFA)','number'],
     ['declared','Apport annoncé (FCFA)','number'],['available','Apport mobilisable (FCFA)','number'],
     ['received','Apport effectivement reçu (FCFA)','number'],['limit','Plafond mensuel déclaré (FCFA)','number',true],
-    ['peak','Plus forte mensualité prévue (FCFA)','number',true]
+    ['peak','Plus forte mensualité prévue (FCFA)','number',true],
+    ['prior','N° du scénario de financement précédent','number',true]
   ],(d,ctx,need)=>{
+    const prior=approved(ctx,'buyerBudget').find(c=>c.id===d.prior&&c.linkedId===ctx.record.id&&c.details.project===d.project)
+    if(d.prior!=null)need(prior,'Choisir un scénario visé du même client et du même projet.')
     const cost=d.price+d.fees
     need((d.limit==null)===(d.peak==null),'Renseigner ensemble le plafond et la plus forte mensualité.')
-    return {'Coût complet':money(cost),'Dépassement du budget':money(Math.max(0,cost-d.budget)),
+    return {'Scénario précédent':prior?'#'+prior.id+' · '+money(prior.details.price+prior.details.fees):'Scénario initial',
+      'Coût complet':money(cost),'Dépassement du budget':money(Math.max(0,cost-d.budget)),
       'Apport annoncé':money(d.declared),'Apport reçu':money(d.received),
       'Financement nécessaire':money(Math.max(0,cost-d.available)),
       'Échéancier':d.limit==null?'Non étudié':d.peak>d.limit?'Dépassement à examiner de '+money(d.peak-d.limit):'Dans le plafond déclaré'}
@@ -314,7 +319,8 @@
     const conflict=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=d.wanted&&d.wanted<=l.end)
     if(d.decision==='Admise'){
       need(!conflict,'Le logement est déjà loué à la date d’entrée souhaitée.')
-      const locked=approved(ctx,'tenantApplication').some(c=>c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&c.details.wanted===d.wanted)
+      const withdrawn=new Set(approved(ctx,'tenantWithdrawal').map(c=>c.details.file))
+      const locked=approved(ctx,'tenantApplication').some(c=>!withdrawn.has(c.id)&&c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&c.details.wanted===d.wanted)
       need(!locked,'Une admission est déjà validée pour ce logement à cette date.')
     }
     return {'Preneur':contact(d.candidate)?.name||'À vérifier','Occupant non signataire':contact(d.occupant)?.name||'Non déclaré',
@@ -365,5 +371,152 @@
     const available=Math.max(0,Math.min(remaining,d.amount-allocated))
     need(d.called<=d.limit&&d.request<=available,'La demande dépasse le plafond disponible ou le solde de la dette.')
     return {'Plafond résiduel':money(remaining),'Déjà demandé sur cette dette':money(allocated),'Demande maximale':money(available)}
+  })
+
+  define(3,'ownerClaim','Droit revendiqué et examen','properties',[
+    ['person','N° client déclarant','number'],['right','Droit revendiqué',['Propriété','Indivision','Usufruit','Nue-propriété','Succession']],
+    ['proof','Référence de la déclaration','text'],['exam','Référence de l’examen interne','text',true]
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.person),'Déclarant introuvable.')
+    if(ctx.stage==='approved')need(d.exam,'Renseigner la référence de l’examen avant visa.')
+    return {'Déclarant':contact(d.person)?.name||'À identifier','Contrôle':d.exam?'Examiné en interne':'À vérifier'}
+  })
+
+  define(3,'ownerTransfer','Cession partielle et relevé historique','properties',[
+    ['seller','N° du cédant','number'],['recipient','N° du bénéficiaire','number'],
+    ['before','Part initiale du cédant (%)','decimal'],['transferred','Part cédée du bien (%)','decimal'],
+    ['effective','Prise d’effet','date'],['statement','Date de référence du relevé','date']
+  ],(d,ctx,need,contact)=>{
+    const a=contact(d.seller),b=contact(d.recipient)
+    need(a&&b&&a!==b,'Choisir deux clients distincts.')
+    need(d.before<=100&&d.transferred>0&&d.transferred<d.before,'La cession partielle doit rester inférieure à la part initiale.')
+    const share=d.statement<d.effective?0:d.transferred
+    return {'Cédant':(a?.name||'—')+' · '+(d.before-share).toLocaleString('fr-FR')+' %',
+      'Part transmise sur le relevé':share?(b?.name||'—')+' · '+share+' %':'Aucune à cette date'}
+  })
+
+  define(3,'ownerStatement','Destinataire du relevé','contacts',[
+    ['recipient','N° du destinataire','number'],['from','Début du pouvoir','date'],['end','Dernier jour autorisé','date'],
+    ['exit','Date de retrait du pouvoir','date',true],['delivery','Date prévue de remise','date']
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.recipient),'Destinataire introuvable.')
+    need(d.delivery>=d.from&&d.delivery<=d.end&&(!d.exit||d.delivery<d.exit),'Le destinataire ne dispose plus du pouvoir à la date de remise.')
+    return {'Destinataire':contact(d.recipient)?.name||'À vérifier','Remise prévue':date(d.delivery)}
+  })
+
+  define(3,'ownerDispute','Désaccord entre titulaires et gel du lot','lots',[
+    ['first','N° du premier titulaire','number'],['second','N° du second titulaire','number'],
+    ['reason','Objet du désaccord','text'],['reported','Date du signalement','date']
+  ],(d,ctx,need,contact)=>{
+    need(d.first!==d.second&&contact(d.first)&&contact(d.second),'Identifier les deux titulaires distincts.')
+    need(d.reported<=ctx.today,'La date du signalement est future.')
+    return {'Lot concerné':'#'+ctx.record.id,'Présélection':'Exclu pendant le contrôle'}
+  })
+
+  define(3,'ownerPortfolio','Patrimoine et parts au jour choisi','contacts',[
+    ['asOf','Date de référence','date']
+  ],(d,ctx)=>{
+    const shares=new Map()
+    const records=approved(ctx,'ownerShares').filter(c=>c.details.from<=d.asOf&&(!c.details.until||c.details.until>=d.asOf))
+      .sort((a,b)=>a.details.from.localeCompare(b.details.from)||a.id-b.id)
+    for(const c of records){
+      const fields=c.details.owners.split(';').map(part=>part.split(':')).find(parts=>Number(parts[0])===ctx.record.id)
+      shares.set(c.linkedId,fields?Number(fields[1].replace(',','.')):0)
+    }
+    const held=[...shares].filter(([,part])=>part>0)
+    return {'Biens avec répartition visée':String(held.length),'Quotes-parts':held.map(([id,share])=>'#'+id+' · '+share+' %').join(' ; ')||'Aucune part visée'}
+  })
+
+  define(3,'ownerOriginals','Bordereau de restitution des originaux','contacts',[
+    ['returned','Références rendues séparées par des virgules','text'],['listed','Références portées au bordereau séparées par des virgules','text'],
+    ['receipt','Référence du bordereau signé','text']
+  ],(d,ctx,need)=>{
+    const refs=s=>new Set(s.split(',').map(key).filter(Boolean))
+    const actual=refs(d.returned),listed=refs(d.listed)
+    need(actual.size&&actual.size===listed.size&&[...actual].every(v=>listed.has(v)),'Faire correspondre les pièces rendues et le bordereau signé.')
+    return {'Pièces restituées':String(actual.size),'Bordereau':d.receipt}
+  })
+
+  define(4,'mandateReferral','Convention et référence d’apport','mandates',[
+    ['agent','N° client apporteur','number'],['prospect','N° du prospect CRM','number'],
+    ['reference','Référence unique d’apport','text'],['contract','Convention','text']
+  ],(d,ctx,need,contact)=>{
+    need(contact(d.agent),'Apporteur introuvable.')
+    const prospect=ctx.state.prospects?.find(p=>p.id===d.prospect)
+    need(prospect,'Prospect CRM introuvable.')
+    need(!(ctx.state.caseFiles||[]).some(c=>c.id!==ctx.id&&c.caseType==='mandateReferral'&&c.stage!=='draft'&&key(c.details.reference)===key(d.reference)),'Cette référence d’apport a déjà été utilisée.')
+    return {'Prospect':prospect?.name||'À identifier','Convention':d.contract}
+  })
+
+  define(4,'mandateAmendment','Avenant, publicité et périodes closes','mandates',[
+    ['prior','Référence de l’avenant précédent','text'],['next','Nouvel avenant','text'],
+    ['previous','Ancien taux (%)','decimal'],['updated','Nouveau taux (%)','decimal'],
+    ['effective','Date d’effet du nouveau taux','date'],['closed','Dernière date clôturée','date',true],
+    ['listing','Diffusion de l’annonce',['Interne','Publique','Retirée']]
+  ],(d,{record,today},need)=>{
+    need(key(d.prior)!==key(d.next),'Indiquer deux références différentes.')
+    need(d.previous<=100&&d.updated<=100,'Vérifier les taux contractuels.')
+    need(!d.closed||d.effective>d.closed,'Le nouveau taux ne peut pas modifier une période clôturée.')
+    const expired=record.end<today
+    need(!expired||d.listing!=='Publique','Mandat expiré. Retirer la diffusion publique et conserver la fiche interne.')
+    return {'Écart en points':(d.updated-d.previous).toLocaleString('fr-FR'),'Diffusion':expired?'Retrait requis ou effectué':d.listing}
+  })
+
+  const applicants=ctx=>approved(ctx,'tenantApplication').filter(c=>c.linkedId===ctx.record.id)
+  define(6,'tenantComparison','Comparaison de deux candidatures','properties',[
+    ['first','N° de la première candidature visée','number'],['second','N° de la seconde candidature visée','number']
+  ],(d,ctx,need)=>{
+    const files=applicants(ctx)
+    const a=files.find(c=>c.id===d.first),b=files.find(c=>c.id===d.second)
+    need(a&&b&&a.details.candidate!==b.details.candidate,'Comparer deux candidats différents pour ce logement.')
+    const summary=c=>c?'Entrée le '+date(c.details.wanted)+' · '+(c.details.company==='Oui'?'Entreprise':'Particulier')+' · '+c.details.decision:'À préciser'
+    return {'Candidature A':summary(a),'Candidature B':summary(b)}
+  })
+
+  define(6,'tenantWithdrawal','Désistement et liste d’attente','properties',[
+    ['file','N° de la candidature retirée','number'],['withdrawn','Désistement le','date'],['reason','Référence du désistement','text']
+  ],(d,ctx,need)=>{
+    const files=applicants(ctx)
+    const former=files.find(c=>c.id===d.file)
+    const removed=new Set(approved(ctx,'tenantWithdrawal').filter(c=>c.linkedId===ctx.record.id).map(c=>c.details.file))
+    need(former&&['En étude','Admise'].includes(former.details.decision)&&!removed.has(d.file),'Vérifier la candidature retirée.')
+    need(d.withdrawn<=ctx.today,'La date de désistement est future.')
+    const next=files.filter(c=>c.details.decision==='En étude'&&c.details.candidate!==former?.details.candidate&&!removed.has(c.id)).sort((a,b)=>a.id-b.id)[0]
+    return {'Proposition sans signature':next?'Candidature n° '+next.id:'Liste d’attente vide'}
+  })
+
+  define(6,'tenantDraft','Préparation d’un projet de bail','properties',[
+    ['application','N° de la candidature admise','number']
+  ],(d,ctx,need)=>{
+    const file=applicants(ctx).find(c=>c.id===d.application&&c.details.decision==='Admise')
+    const withdrawn=approved(ctx,'tenantWithdrawal').some(c=>c.details.file===d.application)
+    need(file&&!withdrawn,'Une admission visée et non retirée est requise.')
+    // Référence stable de préparation, aucun bail enregistré ou signé ici.
+    return {'Référence du projet':file&&!withdrawn?'PROJET-'+ctx.record.id+'-'+file.id:'À vérifier',
+      'Entrée souhaitée':date(file?.details.wanted)}
+  })
+
+  define(6,'tenantReplacement','Historique de changement de colocataire','leases',[
+    ['former','N° du sortant','number'],['incoming','N° du remplaçant','number'],
+    ['effective','Date d’effet de l’avenant','date'],['asOf','Situation demandée au','date'],['reference','Référence de l’avenant','text']
+  ],(d,{record},need,contact)=>{
+    need(d.former!==d.incoming&&contact(d.former)&&contact(d.incoming),'Identifier deux colocataires distincts.')
+    need([d.asOf,d.effective].every(s=>s>=record.start&&s<=record.end),'Les dates doivent être couvertes par le bail.')
+    return {'Colocataire à la date choisie':contact(d.asOf<d.effective?d.former:d.incoming)?.name||'À vérifier'}
+  })
+
+  define(6,'tenantRetention','Clôture et durée de conservation','properties',[
+    ['file','N° de la candidature non retenue','number'],['policy','Référence de la politique applicable','text'],
+    ['closed','Clôturée le','date'],['days','Conservation en jours selon cette politique','number']
+  ],(d,ctx,need)=>{
+    const file=applicants(ctx).find(c=>c.id===d.file)
+    const withdrawn=approved(ctx,'tenantWithdrawal').some(c=>c.details.file===d.file)
+    need(file&&(withdrawn||['Refusée','Désistement'].includes(file.details.decision)),'La candidature doit être refusée ou retirée.')
+    need(d.closed<=ctx.today,'La date de clôture est future.')
+    const end=new Date(d.closed)
+    end.setUTCDate(end.getUTCDate()+d.days)
+    const valid=Number.isFinite(+end)&&end.getUTCFullYear()<=9999
+    need(valid,'Durée de conservation hors limite.')
+    return {'Politique':d.policy,'Réexamen sans suppression automatique':valid?date(end.toISOString().slice(0,10)):'À vérifier'}
   })
 })()

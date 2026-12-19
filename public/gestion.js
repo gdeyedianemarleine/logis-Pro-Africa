@@ -163,6 +163,7 @@
           ${state.developments.map(d=>`<option value="${d.id}" ${view.project===d.id?'selected':''}>${esc(d.name)} · ${esc(d.city)}</option>`).join('')}
         </select>`:''}
         ${r==='contacts'?action('match','Comparer des fiches','search'):''}
+        ${r==='lots'&&canWrite('lots')?action('importLots','Importer des lots','plus'):''}
         ${r==='lots'?'<select data-stock aria-label="Disponibilité commerciale"><option value="">Tout le stock</option><option value="yes">Vendables</option><option value="no">Libres sous contrôle</option></select><select data-block aria-label="Îlot"><option value="">Tous les îlots</option>'+[...new Set(state.lots.map(l=>l.blockCode).filter(Boolean))].sort().map(code=>`<option>${esc(code)}</option>`).join('')+'</select>':''}
         ${r==='leases'&&canDelete()?action('customize','Personnaliser contrat','settings'):''}
         ${canExport()?action('csv','Exporter', 'download','g-push'):''}
@@ -174,6 +175,8 @@
       projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
     }
     if(r==='contacts')panel.querySelector('[data-action=match]').onclick=()=>openClientMatch(view.query)
+    const upload=panel.querySelector('[data-action=importLots]')
+    if(upload)upload.onclick=()=>openLotImport()
     const stock=panel.querySelector('[data-stock]'), block=panel.querySelector('[data-block]')
     for(const select of [stock,block])if(select)select.onchange=()=>{view.offset=0;draw()}
     let rows

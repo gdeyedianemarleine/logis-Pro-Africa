@@ -520,7 +520,7 @@
           <div><strong>${esc(agency?.name || '')}</strong><small>${esc(agency?.address || '')}<br>${esc([agency?.phone, agency?.email].filter(Boolean).join(' · '))}${agency?.license ? '<br>Agrément ' + esc(agency.license) : ''}</small></div>
           <div>N° ${esc(p.receipt)}<small>${fmtDate(p.date)}</small></div>
         </header>
-        ${doc.header}<h2 style="color:${doc.color}">${esc(doc.title)}</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
+        ${doc.header}<h2 style="color:${doc.color}">${esc(doc.title)} · Duplicata</h2>${agency?.license === 'DÉMO' ? '<b>Spécimen · Démonstration</b>' : ''}<p>Loyer de ${esc(fmtMonth(p.month))}</p>
         <section>${fld('Locataire', tenant?.name || '—')}${fld('Propriétaire', owner?.name || '—')}
         ${fld('Bien loué', property?.name || '—')}${fld('Adresse', [property?.address, property?.city].filter(Boolean).join(', ') || '—')}</section>
         <div class="lr-total">${fld('Montant reçu', money(p.amount))}

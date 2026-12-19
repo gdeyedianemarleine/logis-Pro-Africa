@@ -1206,3 +1206,23 @@ test('Registre • 25 modules, schémas de saisie et enregistrement par agence',
     assert.deepEqual(after.lots,snapshot.lots)
   }finally{app.close()}
 })
+
+test('EX242 • import atomique, numéro de ligne et reprise du même fichier',async()=>{
+  const app=await application(':memory:')
+  try{
+    const login=await callApp(app,'POST','/api/auth/login',{body:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'}})
+    const cookie=extractCookie(login.headers)
+    const count=async()=>(await callApp(app,'GET','/api/lots',{cookie})).json.length
+    const before=await count()
+    const lot={developmentId:1,number:'ZZ-01',area:100,price:100000,status:'Disponible'}
+    const submit=number=>callApp(app,'POST','/api/lots/import',{cookie,body:{batchId:'test-lots-00000001',rows:[lot,{...lot,number}]}})
+    const failed=await submit('ZZ-01')
+    assert.equal(failed.status,422)
+    assert.match(failed.json.error,/Ligne 3/)
+    assert.equal(await count(),before)
+    assert.equal((await submit('ZZ-02')).status,201)
+    assert.equal((await submit('ZZ-02')).json.replay,true)
+    assert.equal((await submit('ZZ-03')).status,409)
+    assert.equal(await count(),before+2)
+  }finally{app.close()}
+})

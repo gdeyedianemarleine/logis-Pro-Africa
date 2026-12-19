@@ -588,7 +588,7 @@ function arrears(data,key,user) {
 // Une empreinte suffit pour vérifier une nouvelle tentative, sans conserver
 // de deuxième copie des pièces et données personnelles dans la file des clés.
 function creationFingerprint(kind,payload) {
-  return kind==='properties'||kind==='contacts'
+  return kind==='properties'||kind==='contacts'||kind==='caseFiles'
     ? 'sha256:'+createHash('sha256').update(payload).digest('hex')
     : payload
 }
@@ -622,6 +622,31 @@ function splitProperties(data,old,key,actor) {
   if(key && !old)db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('properties',?,?,?)")
     .run(key,creationFingerprint('properties',payload),String(first.id))
   return {row:first}
+}
+function importLots({rows,batchId},user){
+  check(Array.isArray(rows)&&rows.length>0&&rows.length<=200,'Import limité à 200 lignes.')
+  check(typeof batchId==='string'&&/^[a-z0-9-]{16,64}$/i.test(batchId),'Identifiant d’import invalide.')
+  const token='batch:'+batchId
+  const payload='sha256:'+createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+  const existing=db.prepare("SELECT payload FROM idempotency_keys WHERE kind='lots' AND token=?").get(token)
+  if(existing){
+    check(existing.payload===payload,'Cet import correspond à un autre fichier.',409)
+    return {count:rows.length,replay:true}
+  }
+  let first
+  rows.forEach((row,index)=>{
+    try{
+      check(row && typeof row==='object' && !Array.isArray(row) && row.status==='Disponible' && !row.clientId &&
+        row.developmentId===rows[0].developmentId,'Seuls les lots libres du même programme sont acceptés.')
+      const {row:lot}=mutate('lots',null,row,null,user.login,false,user.role,user.id)
+      first??=lot.id
+    }catch(e){
+      if(e.status)e.message='Ligne '+(index+2)+' · '+e.message
+      throw e
+    }
+  })
+  db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('lots',?,?,?)").run(token,payload,String(first))
+  return {count:rows.length}
 }
 function controlCase(row,old,data,actor,userId){
   const def=caseTools.find(row.caseType)
@@ -664,7 +689,7 @@ function controlCase(row,old,data,actor,userId){
   }
   if(row.stage==='review'||row.stage==='approved'){
     check(row.evidence,'Référence justificative obligatoire.')
-    const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage})
+    const result=caseTools.review(def,row.details,{state:state(),record,today:today(),id:row.id,stage:row.stage,nextDate:row.nextDate})
     check(!result.errors.length,result.errors.join(' · '))
     row.metrics=result.metrics
   }else if(row.stage==='archived')row.metrics=old.metrics
@@ -980,6 +1005,7 @@ function validateWorkflow(kind,r,old,data) {
   const store = {db, state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     write:(...args)=>transaction(()=>mutate(...args)),
+    importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
     getScannerConfig, setScannerConfig, listScans, scanImages, addScan, deleteScan,
     getEnterpriseConfig, setEnterpriseConfig, getEnterpriseLicense, setEnterpriseLicense,
@@ -1662,6 +1688,17 @@ async function respond(req,res){
       }
     }
     return json(records)
+  }
+  if(pathname==='/api/lots/import' && method==='POST'){
+    check(can('lots','write',user),'Import de lots interdit.',403)
+    const batch=await body(req,kind)
+    check(auth.session(req)?.id===user.id,'Session expirée.',401)
+    const result=store.importLots(batch,user)
+    if(!result.replay){
+      res.statusCode=201
+      broadcast(user.agencyId,{kind,method})
+    }
+    return json(result)
   }
   if(pathname==='/api/payments/fifo' && method==='POST'){
     check(can('payments','write',user),'Droits insuffisants.',403)

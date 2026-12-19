@@ -112,3 +112,55 @@ test('Les quantités et réserves négatives ne peuvent augmenter un disponible'
   assert.ok(run('principalFunds',{date,start:term,opening:0,reserve:-1,requested:90001,verified:'Oui',authorized:'Non'}).errors.length)
   assert.ok(run('jointShares',{amount:-1,shares:'1,1'}).errors.length)
 })
+
+const file=(caseType,details,linkedId=8)=>({id:14,caseType,details,linkedId,stage:'approved',approvedBy:'Direction'})
+const context=(record,...caseFiles)=>({record,state:{...state,caseFiles}})
+
+test('EX417, EX419, EX420 et EX439 • transferts, contrepassation et cumul, y compris après archivage',()=>{
+  assert.equal(amount(run('bankDeposit',{date,reference:'B',amount:50000}),'Produit'),0)
+  const lock=file('monthLock',{date})
+  const ctx=context(payment,lock)
+  const undo=run('reverseReceipt',{date:'2026-03-01'},ctx)
+  assert.deepEqual(undo.errors,[])
+  assert.equal(undo.metrics['Reçu conservé'],'R1 · 2026-02-01')
+  assert.ok(run('journalPair',{date,debit:1,credit:1,debitAccount:'1',creditAccount:'2'},ctx).errors.length)
+  const d={reference:'1',amount:10000,credit:15000,verified:'Oui'}
+  const prior={...file('refundCheck',d,1),stage:'archived'}
+  assert.ok(run('refundCheck',{...d,reference:'2'},context(payment,prior)).errors.length)
+  assert.deepEqual(run('refundCheck',{...d,reference:'2',amount:5000},context(payment,prior)).errors,[])
+})
+
+test('EX422, EX424, EX433–437 • auxiliaire par ID, biens, mapping et suivi ligne par ligne',()=>{
+  const d={date,start:term,opening:0,requested:0}
+  const aux=run('principalFunds',d,{state:{...state,payments:[{...payment,snapshot:{...payment.snapshot,property:{id:6,name:'Résidence'}}}]}})
+  assert.equal(amount(aux,'Bien nº 6 · Résidence'),100000)
+  assert.equal(amount(run('principalFunds',d,{record:{...record,id:9}}),'Disponible'),0)
+  assert.ok(run('ledgerMapping',{accounts:'a,b',targets:'521,'}).errors.length)
+  const line={verified:'Oui',amount:1000,batch:'A',statement:'R1',reference:'V1',result:'Exécuté'}
+  const ctx=context(record,file('bankBatchLine',line))
+  assert.ok(run('bankBatchLine',line,ctx).errors.length)
+  assert.ok(run('bankBatchLine',{...line,verified:'Non'}).errors.length)
+  assert.equal(run('bankBatchLine',{...line,reference:'V2',result:'Rejeté'},ctx).metrics.Ligne,'En attente')
+  assert.equal(run('bankBatchLine',line).metrics.Ligne,'Lettrée')
+})
+
+test('EX440, EX447, EX456 • marge du programme, relance soldée et clause tardive',()=>{
+  const lots=[{developmentId:8,status:'Vendu',price:150},{developmentId:8,status:'Réservé',price:80},{developmentId:7,status:'Vendu',price:500}]
+  const r=run('programMargin',{cost:100,remaining:30},{state:{lots}})
+  assert.equal(amount(r,'Marge brute'),50)
+  assert.equal(r.metrics['Lots non cédés'],'1')
+  const reminder=run('friendlyReminder',{term,scheduled:date},{record:{...lease,rent:100000}})
+  assert.equal(reminder.metrics.Relance,'Annulée, dette soldée')
+  assert.equal(run('settlementClause',{deadline:date}).metrics.État,'En retard')
+})
+
+test('EX457, EX459, EX460 • double opposition et réouverture sans modification de la fiche archivée',()=>{
+  const hold={proof:'P',reference:'O1',action:'Opposition'}
+  const a=file('evidenceHold',hold,10), b=file('evidenceHold',{...hold,reference:'O2'},10)
+  const release={...hold,action:'Mainlevée'}
+  assert.equal(run('evidenceHold',release,context(lease,a,b)).metrics.Pièce,'Gel maintenu')
+  assert.ok(run('evidenceHold',{...hold,action:'Purge'},context(lease,a,b,file('evidenceHold',release,10))).errors.length)
+  const original=Object.freeze({...file('hearingReview',{},10),stage:'archived',history:['draft','review','approved','archived']})
+  assert.equal(run('litigationReopen',{original:14},context(lease,original)).metrics['Étapes conservées'],'4')
+  assert.ok(run('litigationReopen',{original:14},context(record,original)).errors.length)
+})

@@ -138,3 +138,74 @@ test('Signalement de double vente • protection du lot jusqu’à clôture',()=
     assert.equal(logisOptionLock({id:2},[record],today).length,0)
   }
 })
+test('EX057, EX320 · quarantaine, désaccord entre titulaires et contrôle avant toute nouvelle option',()=>{
+  const lot={...lots[0],status:'Réservé',clientId:11}
+  invalid(/incohérent/,'optionReconciliation',{finding:'Concordance',reason:'A'},[],lot)
+  for(const type of ['ownerDispute','optionReconciliation']) {
+    const issue=file(type,{finding:'Incohérence'},1,'review')
+    assert.equal(logisOptionLock(lot,[issue],today).length,1)
+    assert.deepEqual(logisOptionLock(lot,[{...issue,stage:'archived'}],today),[])
+    invalid(/Désaccord|quarantaine/,'salesOption',option,[issue,policy])
+    invalid(/Désaccord|quarantaine/,'salesOffer',offer,[issue])
+  }
+})
+test('EX306, EX307 · premier inscrit à rang égal et une seule relance par date même après archivage',()=>{
+  const q=file('optionQueue',{buyer:12,rank:1})
+  q.history=[{stamp:'2026-03-31T18:10:01Z'}]
+  assert.equal(valid('optionQueue',{buyer:11,rank:1},[q])['Position au visa'],2)
+  const first=file('salesOption',option)
+  const reminder={source:first.id,date:today,channel:'Appel'}
+  valid('optionNotice',reminder,[first])
+  invalid(/déjà enregistrée/,'optionNotice',reminder,[first,{...file('optionNotice',reminder),stage:'archived',history:[{stage:'approved'}]}])
+})
+test('EX310–311 · ancien terme conservé, prolongation sur tous les lots et tarif au visa',()=>{
+  const held=file('salesOption',option)
+  const d={source:held.id,previous:option.expires,until:'2026-04-09',reason:'Accord écrit'}
+  const source=[held,policy]
+  assert.equal(valid('optionExtension',d,source)['Échéance précédente'],option.expires)
+  invalid(/date antérieure/,'optionExtension',{...d,previous:today},source)
+  assert.equal(logisOptionLock(lots[1],[...source,file('optionExtension',d)],d.until).length,1)
+  assert.equal(held.details.expires,option.expires)
+  const snapshot=valid('salesOption',option,[policy])
+  assert.match(snapshot['Conditions figées au visa'],/L1.*L2/)
+  assert.equal(amount(snapshot['Prix cumulé']),200000)
+})
+test('EX315, EX316, EX319 · substitution et conversion sans libération du verrou initial',()=>{
+  const held=file('salesOption',{...option,payer:12})
+  const d={source:held.id,operation:'Substitution',target:3,agreement:'Écrit'}
+  invalid(/verrouillé/,'optionChange',d,[held])
+  valid('optionChange',d,[held,file('salesOption',{...option,others:''},3)])
+  const change={...d,operation:'Bénéficiaire',newBuyer:12}
+  assert.equal(valid('optionChange',change,[held])['Payeur d’origine'],12)
+  valid('optionChange',{...d,operation:'Passage en vente'},[held,file('salesOffer',offer)])
+  assert.equal(logisOptionLock(lots[0],[held],today).length,1)
+})
+test('EX354, EX356, EX358 · préserver les termes payés et plafonner les remises cumulées',()=>{
+  const initial=file('salePlan',{...plan,first:'2026-05-31',paid:33333})
+  const target={...file('salePlan',{...initial.details,period:'Trimestriel'}),id:777}
+  const amendment={reference:'A1',initial:initial.id,target:target.id,signature:'S1'}
+  const result=valid('planAmendment',amendment,[initial,target])
+  assert.equal(result['Termes conservés'],1)
+  assert.equal(result['Anciens termes futurs écartés du scénario'],2)
+  invalid(/intangibles/,'planAmendment',amendment,[initial,{...target,details:{...target.details,first:'2026-06-01'}}])
+  const discount={reference:'R',plan:initial.id,amount:60000,reason:'Accord'}
+  assert.equal(amount(valid('saleDiscount',discount,[initial])['Solde théorique']),6667)
+  invalid(/supérieure/,'saleDiscount',{...discount,reference:'R2'},[initial,file('saleDiscount',discount)])
+  invalid(/remplacé/,'saleDiscount',discount,[initial,file('planAmendment',amendment)])
+})
+test('EX494 · vitesse distincte des annulations, actes dupliqués décomptés une seule fois',()=>{
+  const sold={...lots[0],status:'Vendu',clientId:11}
+  const deed=file('deedClosing',{buyer:11,act:'A1',signature:today})
+  const caseFiles=[deed,deed,file('salesCancellation',{date:today},2)]
+  const {metrics}=caseTools.review(caseTools.find('salesVelocity'),{start:'2026-03-03',end:today},
+    {record:project,state:{lots:[sold,lots[1]],caseFiles},today,id:888,stage:'review'})
+  assert.equal(metrics['Ventes confirmées avec acte'],1)
+  assert.equal(metrics['Demandes d’annulation visées'],1)
+  assert.equal(metrics['Lots vendus pour 30 jours'],'1,00')
+})
+test('Les contrôles sans option, contrat ou plan visé rendent une erreur exploitable',()=>{
+  invalid(/introuvable/,'optionNotice',{source:55,date:today,channel:'Appel'})
+  invalid(/introuvable/,'optionExtension',{source:55,previous:today,until:'2026-04-02',reason:'Test'})
+  invalid(/introuvable/,'optionChange',{source:55,operation:'Substitution',agreement:'Test'})
+  assert.deepEqual(review('saleDiscount',{reference:'S',plan:55,amount:5,reason:'Test'}).metrics,{})
+})

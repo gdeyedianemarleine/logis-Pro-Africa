@@ -159,3 +159,81 @@ test('EX112, EX117 · pièces restantes et deux admissions le même jour',()=>{
  invalid(run('tenantApplication',{...details,candidate:2},ctx))
  valid(run('tenantApplication',{...details,candidate:2},{...ctx,record:{...record,id:39}}))
 })
+
+const file=(id,caseType,details,linkedId=record.id)=>({id,caseType,details,linkedId,stage:'approved'})
+const context=(...caseFiles)=>({state:{...state,caseFiles}})
+
+test('EX041, EX053, EX055 · droits, historiques et retrait du pouvoir',()=>{
+ const claim={person:1,right:'Propriété',proof:'A'}
+ assert.equal(run('ownerClaim',claim,{stage:'review'}).metrics.Contrôle,'À vérifier')
+ invalid(run('ownerClaim',claim))
+ const transfer={seller:1,recipient:2,before:75,transferred:25,effective:'2026-03-20',statement:'2026-03-19'}
+ assert.match(run('ownerTransfer',transfer).metrics.Cédant,/75 %/)
+ assert.match(run('ownerTransfer',{...transfer,statement:transfer.effective}).metrics.Cédant,/50 %/)
+ const delivery={recipient:2,from:'2026-01-01',end:'2026-12-31',exit:'2026-03-20',delivery:'2026-03-19'}
+ valid(run('ownerStatement',delivery))
+ invalid(run('ownerStatement',{...delivery,delivery:delivery.exit}))
+})
+test('EX057 · le litige ne retire que le lot visé des suggestions',()=>{
+ const details={first:1,second:2,reported:'2026-02-01',reason:'Répartition contestée'}
+ valid(run('ownerDispute',details))
+ const ctx=context(file(5,'ownerDispute',details,11))
+ ctx.state.developments=[{id:1,city:'Grand-Lahou'}]
+ ctx.state.lots=state.lots.map(l=>({...l,developmentId:1,status:'Disponible',price:1000,area:400}))
+ const r=run('buyerSearch',{purpose:'Résidence',cities:'Grand-Lahou',minimum:300,budget:2000,paused:'Non'},ctx)
+ assert.equal(r.metrics['Présélection interne'],'#12')
+})
+test('EX059–060 · consolidation par bien et références restituées',()=>{
+ const ctx=context(file(1,'ownerShares',{from:'2026-01-01',owners:'1:50:A;2:50:B'}),file(2,'ownerShares',{from:'2026-04-01',owners:'1:60:A;2:40:B'}))
+ ctx.record={id:1}
+ const result=run('ownerPortfolio',{asOf:'2026-04-01'},ctx)
+ assert.equal(result.metrics['Biens avec répartition visée'],'1')
+ assert.equal(result.metrics['Quotes-parts'],'#38 · 60 %')
+ invalid(run('ownerOriginals',{returned:'A,B',listed:'A',receipt:'REF'}))
+ valid(run('ownerOriginals',{returned:'A,B',listed:'B,A',receipt:'REF'}))
+})
+test('EX071, EX076, EX078 · convention unique, publicité et périodes closes',()=>{
+ const details={agent:1,prospect:2,reference:'A-01',contract:'C'}
+ const ctx=context(file(10,'mandateReferral',details))
+ ctx.state.prospects=[{id:2,name:'Prospect'}]
+ invalid(run('mandateReferral',{...details,reference:'a-01'},ctx))
+ valid(run('mandateReferral',{...details,reference:'A-02'},ctx))
+ const change={prior:'A',next:'B',previous:8,updated:9,effective:'2026-02-01',closed:'2026-01-31',listing:'Publique'}
+ valid(run('mandateAmendment',change))
+ invalid(run('mandateAmendment',{...change,effective:change.closed}))
+ invalid(run('mandateAmendment',change,{today:'2027-01-01'}))
+})
+test('EX099 · référence au scénario initial et conservation de ses montants',()=>{
+ const original={project:'Résidence',price:9000000,fees:1000000,budget:11000000,declared:3000000,available:3000000,received:0}
+ const ctx=context(file(10,'buyerBudget',original))
+ const r=run('buyerBudget',{...original,price:8000000,prior:10},ctx)
+ valid(r)
+ assert.match(r.metrics['Scénario précédent'].replace(/\s/g,''),/#10·10000000FCFA/)
+ assert.equal(original.price,9000000)
+ invalid(run('buyerBudget',{...original,prior:99},ctx))
+})
+test('EX114, EX116, EX118, EX120 · comparaison expurgée, projet stable, désistement et rétention',()=>{
+ const a=file(10,'tenantApplication',{decision:'Admise',candidate:1,wanted:'2026-10-01',company:'Non',reason:'CONFIDENTIEL'})
+ const b=file(11,'tenantApplication',{decision:'En étude',candidate:2,wanted:'2026-10-01',company:'Oui'})
+ const ctx=context(a,b)
+ const comparison=run('tenantComparison',{first:10,second:11},ctx)
+ valid(comparison)
+ assert.ok(!JSON.stringify(comparison).includes('CONFIDENTIEL'))
+ const draft=()=>run('tenantDraft',{application:10},ctx)
+ valid(draft())
+ assert.equal(draft().metrics['Référence du projet'],'PROJET-38-10')
+ assert.deepEqual(draft(),draft())
+ const withdrawal={file:10,withdrawn:'2026-02-15',reason:'COURRIER'}
+ assert.equal(run('tenantWithdrawal',withdrawal,ctx).metrics['Proposition sans signature'],'Candidature n° 11')
+ const retention={file:10,policy:'P',days:30,closed:'2026-03-01'}
+ invalid(run('tenantRetention',retention,ctx))
+ ctx.state.caseFiles.push(file(12,'tenantWithdrawal',withdrawal))
+ invalid(draft())
+ assert.equal(run('tenantRetention',retention,ctx).metrics['Réexamen sans suppression automatique'],'31/03/2026')
+})
+test('EX119 · rattachement du colocataire à la bonne période',()=>{
+ const d={former:1,incoming:2,effective:'2026-03-01',asOf:'2026-02-28',reference:'AV1'}
+ const who=asOf=>run('tenantReplacement',{...d,asOf}).metrics['Colocataire à la date choisie']
+ assert.equal(who(d.asOf),'A')
+ assert.equal(who(d.effective),'B')
+})

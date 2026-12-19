@@ -13,7 +13,9 @@
   const reference = ['reference','Référence du dossier','text']
   const same = (a,b) => String(a)===String(b)
   const includesLot = (c,id) => same(c.linkedId,id) || list(c.details.others).includes(String(id))
-  const live = (c,today) => c.details.expires >= today || c.details.received>0 || c.details.kind==='Réservation'
+  const expiry = (c,files=[]) => files.reduce((date,x)=>x.stage==='approved' && x.caseType==='optionExtension' &&
+    same(x.details.source,c.id) && x.details.until>date ? x.details.until : date,c.details.expires)
+  const live = (c,today,files) => expiry(c,files)>=today || c.details.received>0 || c.details.kind==='Réservation'
   const approved = (ctx,type) => (ctx.state.caseFiles||[]).filter(c => c.stage==='approved' && c.caseType===type && !same(c.id,ctx.id))
   const approvedFor = (ctx,type) => approved(ctx,type).filter(c=>same(c.linkedId,ctx.record.id))
 
@@ -22,12 +24,16 @@
   globalThis.logisOptionLock = (lot,caseFiles,today) => {
     const errors=[]
     for (const c of caseFiles||[]) {
+      if(c.caseType==='ownerDispute' && same(c.linkedId,lot.id) && ['review','approved'].includes(c.stage))
+        errors.push('Désaccord entre titulaires à résoudre.')
       if(c.caseType==='saleConflict' && same(c.linkedId,lot.id) && ['review','approved'].includes(c.stage))
         errors.push('Incident de double vente à résoudre.')
+      if(c.caseType==='optionReconciliation' && same(c.linkedId,lot.id) && ['review','approved'].includes(c.stage)
+        && c.details.finding==='Incohérence') errors.push('Lot en quarantaine. Rapprochement du verrou requis.')
       if(c.stage!=='approved') continue
       const d=c.details
-      if(c.caseType==='salesOption' && includesLot(c,lot.id) && live(c,today)) {
-        if(d.expires<today && d.received>0 && d.kind==='Option')
+      if(c.caseType==='salesOption' && includesLot(c,lot.id) && live(c,today,caseFiles)) {
+        if(expiry(c,caseFiles)<today && d.received>0 && d.kind==='Option')
           errors.push('Option échue avec fonds reçus. Examen financier obligatoire.')
         else if(!same(d.buyer,lot.clientId)) errors.push('Ce lot est retenu pour un autre acquéreur.')
       }
@@ -40,7 +46,7 @@
   function define(module,id,title,link,fields,check) {
     cases.push({module,id,title,link,fields,evaluate(d,ctx){
       const errors=[]
-      const error = message => errors.push(message)
+      const error = message => { errors.push(message) }
       for(const [name,label,type] of fields) {
         if(type==='number' && d[name]!=null && (!Number.isSafeInteger(d[name]) || d[name]<0))
           error(label+' demande un entier positif ou nul.')
@@ -122,7 +128,8 @@
   define(16,'salesOption','Option ou réservation sur un ou plusieurs lots','lots',[
     reference,buyer,lotIds,['kind','Engagement',['Option','Réservation']],['expires','Dernier jour de validité','date'],
     funds,['payment','Référence du règlement confirmé','text',true],['signature','Référence de la réservation signée','text',true],
-    ['visa','Visa de dépassement du plafond','text',true]
+    ['visa','Visa de dépassement du plafond','text',true],
+    ['payer','N° du payeur si différent de l’acquéreur','number',true]
   ],(d,ctx,error)=>{
     const selected=lots(d,ctx,error)
     const project=ctx.state.developments?.find(p=>same(p.id,ctx.record.developmentId))
@@ -130,7 +137,7 @@
     if(!project) error('Programme introuvable.')
     if(!policy) error('Validez les conditions du programme avant de poser une option.')
     if(d.expires<ctx.today||days(ctx.today,d.expires)>policy?.duration) error('Échéance dépassée ou hors délai du programme.')
-    const others=approved(ctx,'salesOption').filter(c=>live(c,ctx.today))
+    const others=approved(ctx,'salesOption').filter(c=>live(c,ctx.today,ctx.state.caseFiles))
     const taken=new Set()
     for(const c of others) if(same(c.details.buyer,d.buyer)) {
       const linked=ctx.state.lots?.find(l=>same(l.id,c.linkedId))
@@ -144,15 +151,17 @@
         error('Lot '+lot.number+' gelé ou indisponible.')
       if(globalThis.logisLand) globalThis.logisLand.reasons(project,lot,ctx.state.mandates||[],ctx.today).forEach(error)
       if(others.some(c=>includesLot(c,lot.id))) error('Lot '+lot.number+' déjà retenu.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOffer','saleConflict'].includes(c.caseType)),ctx.today).forEach(error)
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOffer','saleConflict','ownerDispute','optionReconciliation'].includes(c.caseType)),ctx.today).forEach(error)
     }
     const total=selected.reduce((sum,l)=>sum+l.price,0)
     if(!Number.isSafeInteger(total*100)) error('Montant cumulé trop élevé.')
     const minimum=Math.ceil(total*(policy?.threshold??0)/100)
+    if(d.payer!=null&&!ctx.state.contacts.some(c=>same(c.id,d.payer))) error('Payeur introuvable.')
     if(d.received && !d.payment?.trim()) error('Justificatif de règlement requis.')
     if(d.received>total) error('Fonds reçus supérieurs au prix des lots.')
     if(d.kind==='Réservation' && (d.received<minimum || !d.signature?.trim())) error('Seuil de règlement et signature requis pour réserver.')
-    return {'Lots concernés':selected.length,'Prix cumulé':money(total),'Minimum de réservation':money(minimum),
+    return {'Conditions figées au visa':selected.map(l=>l.number+' · '+money(l.price)).join(' | '),
+      'Payeur d’origine':d.payer??d.buyer,'Lots concernés':selected.length,'Prix cumulé':money(total),'Minimum de réservation':money(minimum),
       'À demander, sans valeur de reçu':money(Math.max(0,minimum-d.received)),'Jours restants':days(ctx.today,d.expires)}
   })
 
@@ -187,7 +196,7 @@
       if(lot.status==='Vendu'||lot.freeze||lot.usageType!=='Commercialisable'||(lot.clientId&&!same(lot.clientId,d.buyer)))
         error('Lot indisponible pour cet acquéreur.')
       if(offers.some(c=>c.details.decision==='Acceptée')) error('Une offre a déjà été acceptée sur ce lot.')
-      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','saleConflict'].includes(c.caseType)),ctx.today).forEach(error)
+      globalThis.logisOptionLock({...lot,clientId:d.buyer},(ctx.state.caseFiles||[]).filter(c=>['salesOption','optionExtension','saleConflict','ownerDispute','optionReconciliation'].includes(c.caseType)),ctx.today).forEach(error)
     }
     return {'Net vendeur':money(d.price-d.fees),'Délai de règlement':d.delay+' jours',
       'Consentement':d.decision==='Acceptée'&&d.signature?'Signé':'Non signé'}
@@ -353,5 +362,139 @@
     }
     if(total>d.received) error('Les imputations dépassent le montant du reçu.')
     return {'Ventilation':labels.join(' | '),'Total imputé':money(total),'Crédit non affecté':money(Math.max(0,d.received-total))}
+  })
+
+  // Les contrôles complémentaires citent l’identifiant immuable de la fiche,
+  // jamais une référence commerciale réutilisable après archivage.
+  const sourceField=['source','N° de l’option visée','number']
+  const byId=(ctx,type,id)=>approved(ctx,type).find(c=>same(c.id,id))
+  function sourceOption(d,ctx,error) {
+    const option=byId(ctx,'salesOption',d.source)
+    if(!option||!includesLot(option,ctx.record.id)) return error('Option visée introuvable sur ce lot.')
+    return option
+  }
+  define(16,'optionQueue','Liste d’attente du lot','lots',[
+    buyer,['rank','Rang de priorité (1 en premier)','number']
+  ],(d,ctx,error)=>{
+    if(!d.rank) error('Rang positif obligatoire.')
+    const queue=approvedFor(ctx,'optionQueue')
+    if(queue.some(c=>c.details.buyer===d.buyer)) error('Ce client figure déjà dans la file.')
+    const entry=ctx.state.caseFiles?.find(c=>same(c.id,ctx.id))
+    queue.push({id:ctx.id??Number.MAX_SAFE_INTEGER,details:d,history:entry?.history})
+    const stamp=c=>c.history?.[0]?.stamp||'9999'
+    queue.sort((a,b)=>a.details.rank-b.details.rank||stamp(a).localeCompare(stamp(b))||a.id-b.id)
+    return {'Position au visa':queue.findIndex(c=>c.details===d)+1,'Priorité par n° client':queue.map(c=>c.details.buyer).join(' → ')}
+  })
+
+  define(16,'optionNotice','Relance avant échéance','lots',[
+    sourceField,['date','Jour de relance','date'],['channel','Canal',['Appel','Courriel','WhatsApp']]
+  ],(d,ctx,error)=>{
+    const opt=sourceOption(d,ctx,error)
+    if(!opt)return
+    const end=expiry(opt,ctx.state.caseFiles)
+    if(d.date<ctx.today||d.date>end) error('Relance à programmer entre aujourd’hui et l’échéance.')
+    if(ctx.state.caseFiles.some(c=>c.caseType==='optionNotice' && !same(c.id,ctx.id) &&
+      (c.stage==='approved'||c.history?.some(h=>h.stage==='approved')) && c.details.source===d.source && c.details.date===d.date))
+      error('Une relance est déjà enregistrée pour cette option à cette date.')
+    return {'À contacter':'Client n° '+opt.details.buyer,'Rappel à effectuer':d.channel+' · '+d.date,'Échéance':end}
+  })
+
+  define(16,'optionExtension','Prorogation motivée d’une option','lots',[
+    sourceField,['previous','Dernière échéance visée','date'],['until','Nouvelle échéance','date'],['reason','Justification','text']
+  ],(d,ctx,error)=>{
+    const opt=sourceOption(d,ctx,error)
+    if(!opt)return
+    const end=expiry(opt,ctx.state.caseFiles)
+    const policy=approved(ctx,'optionPolicy').find(c=>same(c.linkedId,ctx.record.developmentId))
+    if(opt.details.kind!=='Option'||end<ctx.today||d.previous!==end||d.until<=end) error('Option expirée, date antérieure incorrecte ou prorogation non positive.')
+    if(!policy||days(end,d.until)>policy.details.duration) error('Durée de prorogation hors politique du programme.')
+    return {'Échéance précédente':end,'Nouvelle échéance':d.until,'Justification':d.reason}
+  })
+
+  define(16,'optionChange','Accord de substitution ou passage en vente','lots',[
+    sourceField,['operation','Décision',['Substitution','Bénéficiaire','Passage en vente']],
+    ['agreement','Référence de l’accord écrit','text'],['target','N° du nouveau lot pour substitution','number',true],
+    ['newBuyer','N° du nouveau bénéficiaire','number',true]
+  ],(d,ctx,error)=>{
+    const opt=sourceOption(d,ctx,error)
+    if(!opt)return
+    const original=opt.details
+    if(!live(opt,ctx.today,ctx.state.caseFiles)||ctx.record.status==='Vendu') error('Engagement inactif ou vente déjà conclue.')
+    if(d.operation==='Substitution') {
+      const lock=approved(ctx,'salesOption').find(c=>includesLot(c,d.target)&&live(c,ctx.today,ctx.state.caseFiles)&&c.details.buyer===original.buyer)
+      if(!lock||includesLot(opt,d.target)) error('Un autre lot doit déjà être verrouillé au nom du client.')
+    } else if(d.operation==='Bénéficiaire') {
+      if(d.newBuyer===original.buyer||!ctx.state.contacts.some(c=>same(c.id,d.newBuyer))) error('Nouveau bénéficiaire invalide.')
+    } else if(!approvedFor(ctx,'salesOffer').some(c=>c.details.buyer===original.buyer&&c.details.decision==='Acceptée'))
+      error('Offre acceptée requise pour conserver la continuité du verrou.')
+    return {'Payeur d’origine':original.payer??original.buyer,'Règlement initial':original.payment||'Aucun',
+      'Décision':d.operation,'Effet':'Contrôle uniquement. Le verrou initial reste en place.'}
+  })
+
+  define(16,'optionReconciliation','Rapprochement du verrou et du registre','lots',[
+    ['finding','Constat',['Concordance','Incohérence']],['reason','Résultat du rapprochement','text']
+  ],(d,ctx,error)=>{
+    const locks=approved(ctx,'salesOption').filter(c=>includesLot(c,ctx.record.id)&&live(c,ctx.today,ctx.state.caseFiles))
+    const mismatch=locks.length>1||locks.some(c=>!ctx.state.contacts.some(x=>same(x.id,c.details.buyer))||
+      (ctx.record.clientId&&!same(c.details.buyer,ctx.record.clientId)))||(!locks.length&&ctx.record.status==='Réservé')
+    if(mismatch&&d.finding!=='Incohérence') error('Verrou absent, multiple ou incohérent. Signalez l’incohérence.')
+    return {'Verrous actifs':locks.length,'Mesure':d.finding==='Incohérence'?'Quarantaine dès la soumission':'Aucune nouvelle mesure'}
+  })
+
+  function paidTerms(plan,error) {
+    const dates=calendar(plan,error)
+    const balance=plan.price-plan.deposit
+    const regular=Math.floor((balance-(plan.extra||0))/plan.count)
+    let paid=plan.paid
+    return dates.map((date,i)=>{
+      const amount=i===plan.count-1?balance-regular*i:regular
+      const applied=Math.min(amount,paid)
+      paid-=applied
+      return {date,amount,applied}
+    })
+  }
+  define(18,'planAmendment','Avenant au calendrier de règlement','lots',[
+    reference,['initial','N° du plan visé en vigueur','number'],['target','N° du plan visé proposé','number'],
+    ['signature','Référence de l’avenant signé','text']
+  ],(d,ctx,error)=>{
+    const plans=approvedFor(ctx,'salePlan')
+    const initial=plans.find(c=>c.id===d.initial)?.details,target=plans.find(c=>c.id===d.target)?.details
+    if(!initial||!target||initial===target) return error('Choisissez deux plans distincts et visés sur le même lot.')
+    const others=approvedFor(ctx,'planAmendment')
+    if(others.some(c=>[d.target,d.initial].includes(c.details.initial)||c.details.target===d.target))
+      error('Un plan a déjà été remplacé ou la cible est déjà utilisée.')
+    if(['price','deposit','paid'].some(k=>initial[k]!==target[k])) error('Le prix, l’acompte et les paiements doivent être conservés.')
+    const original=paidTerms(initial,error),replacement=paidTerms(target,error)
+    const fixed=original.filter(t=>t.applied>0||t.date<=ctx.today)
+    if(fixed.some((t,i)=>t.date!==replacement[i]?.date||t.amount!==replacement[i]?.amount)||
+      replacement.slice(fixed.length).some(t=>t.date<=ctx.today))
+      error('Les termes déjà payés, même partiellement, ou échus sont intangibles.')
+    return {'Termes conservés':fixed.length,'Anciens termes futurs écartés du scénario':original.length-fixed.length,
+      'Calendrier proposé':replacement.map(t=>t.date+' · '+money(t.amount)).join(' | ')}
+  })
+
+  define(18,'saleDiscount','Écriture de contrôle d’une remise sur solde','lots',[
+    reference,['plan','N° du plan visé','number'],['amount','Remise (FCFA)','number'],['reason','Motif de la remise','text']
+  ],(d,ctx,error)=>{
+    const plan=approvedFor(ctx,'salePlan').find(c=>same(c.id,d.plan))?.details
+    if(!plan)return error('Plan visé introuvable sur ce lot.')
+    if(approvedFor(ctx,'planAmendment').some(c=>c.details.initial===d.plan))error('Ce plan est remplacé par un avenant.')
+    const previous=approvedFor(ctx,'saleDiscount').filter(c=>c.details.plan===d.plan).reduce((n,c)=>n+c.details.amount,0)
+    const balance=plan.price-plan.deposit-plan.paid-previous
+    if(!d.amount||d.amount>balance) error('Remise nulle ou supérieure au solde restant.')
+    return {'Remises déjà visées':money(previous),'Réduction distincte':money(d.amount),'Solde théorique':money(balance-d.amount)}
+  })
+
+  define(25,'salesVelocity','Vitesse d’écoulement du programme','developments',[
+    ['start','Du','date'],['end','Au','date']
+  ],(d,ctx,error)=>{
+    if(d.end<d.start||d.end>ctx.today)return error('Période de vente invalide.')
+    const stock=ctx.state.lots.filter(l=>same(l.developmentId,ctx.record.id))
+    const within=date=>date>=d.start&&date<=d.end
+    const sold=new Set(approved(ctx,'deedClosing').filter(c=>c.details.act&&within(c.details.signature)&&
+      stock.some(l=>same(l.id,c.linkedId)&&l.status==='Vendu'&&same(l.clientId,c.details.buyer))).map(c=>c.linkedId))
+    const cancelled=approved(ctx,'salesCancellation').filter(c=>within(c.details.date)&&stock.some(l=>same(l.id,c.linkedId)))
+    return {'Ventes confirmées avec acte':sold.size,'Demandes d’annulation visées':cancelled.length,
+      'Lots vendus pour 30 jours':(30*sold.size/(1+days(d.start,d.end))).toFixed(2).replace('.',',')}
   })
 })()

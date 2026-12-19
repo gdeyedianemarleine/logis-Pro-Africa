@@ -145,3 +145,74 @@ test('Le moteur commun relit les contrôles saisis et conserve les zéros des r�
     assert.doesNotThrow(()=>JSON.stringify(review))
   }
 })
+
+test('EX004/006/013/014 · équipes multiples, blocage des transferts et commissions',()=>{
+  const team={member:'A',sector:'Grand-Lahou',team:'Nord',date:'2025-01-01'}
+  const target={...team,team:'Sud',member:'B'}
+  const caseFiles=[file('sectorTeam',team)]
+  const ctx={state:{caseFiles}}
+  assert.equal(valid(run('sectorTeam',target,ctx))['Équipes à la date d’effet'],'NORD, SUD')
+  caseFiles.push(file('sectorTeam',target))
+  const transfer={portfolio:'001',date:today,sector:team.sector,team:'Sud',from:'A',to:'B',original:'A',earned:90,open:'101,102',closed:'100'}
+  const m=valid(run('portfolioTransfer',transfer,ctx))
+  assert.equal(m['Ouvertes à transférer'],'B · 101, 102')
+  assert.equal(m['Closes sans changement'],'100')
+  invalid(run('portfolioTransfer',{...transfer,closed:'101'},ctx))
+  caseFiles.push(file('brokerStatus',{member:'B',date:today,status:'Suspendu'}))
+  invalid(run('portfolioTransfer',transfer,ctx))
+  invalid(run('sectorTeam',{...target,team:'Est',date:today},ctx))
+  caseFiles.push(file('brokerStatus',{member:'B',date:'2026-01-02',status:'Actif'}))
+  valid(run('portfolioTransfer',{...transfer,date:'2026-01-02'},ctx))
+  caseFiles.push(file('portfolioTransfer',{...transfer,date:'2026-01-02'}))
+  const next={...transfer,from:'B',to:'A',team:'Nord',date:'2026-01-03'}
+  valid(run('portfolioTransfer',next,ctx))
+  invalid(run('portfolioTransfer',{...next,original:'B'},ctx))
+  invalid(run('portfolioTransfer',{...next,earned:0},ctx))
+})
+
+test('EX007/015 · la simulation respecte le registre et la fin de suppléance',()=>{
+  const d={holder:'A',substitute:'B',start:'2025-01-01',end:'2025-12-31',asOf:'2025-12-31',status:'Actif',action:'Consulter',scope:'Autre agence',right:'Lecture'}
+  assert.equal(valid(run('delegationCheck',d))['Validité aujourd’hui'],'Terminée')
+  assert.match(valid(run('delegationCheck',{...d,action:'Modifier'})).Simulation,/Lecture seule/)
+  const ctx={state:{caseFiles:[file('brokerStatus',{member:'B',date:d.start,status:'Suspendu'})]}}
+  assert.match(valid(run('delegationCheck',d,ctx)).Simulation,/suspendu/)
+})
+
+test('EX005/498 · fermeture et comparaison des seules journées communes au même secteur',()=>{
+  const caseFiles=[file('branchLicense',{entity:'Sud',unit:'Antenne',checked:today,closed:today})]
+  const ctx={state:{caseFiles}}
+  const entry={date:'2025-12-25',entity:'Sud',sector:'Port',amount:70}
+  valid(run('branchActivity',entry,ctx))
+  invalid(run('branchActivity',{...entry,date:today},ctx))
+  caseFiles.push({...file('branchActivity',entry),stage:'archived',approvedBy:'A'})
+  for(const entity of ['Nord','Sud']){
+    for(const delta of [{date:'2025-12-01'},{sector:'Route'}])caseFiles.push(file('branchActivity',{...entry,entity,...delta,amount:100}))
+  }
+  caseFiles.push(file('branchActivity',{...entry,entity:'Nord',amount:90}),file('branchActivity',{...entry,date:'2025-12-24'}))
+  const m=valid(run('branchComparison',{a:'Nord',b:'Sud',sector:'Port',start:'2025-12-24',end:'2025-12-31'},ctx))
+  assert.equal(m.A,'Nord · 90 FCFA')
+  assert.equal(m.B,'Sud · 70 FCFA')
+  assert.equal(m['Journées sans équivalent exclues'],'1')
+})
+
+test('EX485 · reprise limitée aux références non importées du même registre',()=>{
+  const d={registry:'Sud',batch:'1',rows:'00,01,02,1,1',done:'00'}
+  const ctx={state:{caseFiles:[file('migrationReplay',{registry:'Sud',done:'01'}),file('legacyOwner',{registry:'Sud',legacy:'02'}),file('legacyOwner',{registry:'Est',legacy:'1'})]}}
+  assert.equal(valid(run('migrationReplay',d,ctx))['À reprendre une seule fois'],'1')
+  invalid(run('migrationReplay',{...d,done:'03'},ctx))
+})
+
+test('EX487 · ouverture attestée de chaque pièce liée après restauration',()=>{
+  const d={snapshot:'1',documents:1,photos:0,opened:1}
+  const ctx={record:{id:7,attachments:[{category:'document',image:'data:image/png;base64,YWJj'}]}}
+  valid(run('restoreCheck',d,ctx))
+  invalid(run('restoreCheck',d))
+  invalid(run('restoreCheck',{...d,opened:0},ctx))
+  invalid(run('restoreCheck',{...d,photos:1},ctx))
+})
+
+test('EX490 · les deux versions sont conservées avec la proposition de fusion',()=>{
+  const d={local:'Est',remote:'Sud',choice:'Fusion'}
+  invalid(run('conflictReview',d))
+  assert.deepEqual(valid(run('conflictReview',{...d,merged:'Sud-Est'})),{Locale:'Est',Distante:'Sud','Valeur proposée':'Sud-Est'})
+})

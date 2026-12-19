@@ -9,6 +9,12 @@
   const result = (metrics,...errors) => ({metrics, errors:errors.filter(Boolean)})
   const others = (ctx,type) => (ctx.state.caseFiles || []).filter(f=>f.caseType===type && f.id!==ctx.id)
   const approved = (ctx,type) => others(ctx,type).filter(f=>f.stage==='approved')
+  // Un visa archivé reste une preuve pour les rapports historiques et les reprises.
+  const history = (ctx,type) => others(ctx,type).filter(f=>f.stage==='approved' || (f.stage==='archived' && f.approvedBy)).map(f=>f.details)
+  const latest = rows => rows.sort((a,b)=>b.date.localeCompare(a.date))[0]
+  function suspended(ctx,person,date) {
+    return latest(history(ctx,'brokerStatus').filter(r=>key(r.member)===key(person) && r.date<=date))?.status==='Suspendu'
+  }
   const yesNo = ['Non','Oui']
 
   // Le calcul reprend la règle du serveur : un loyer entier pour chaque mois couvert.
@@ -36,6 +42,49 @@
   }
 
   globalThis.logisCases.push(
+    {
+      id:'brokerStatus',module:1,title:'Suspension ou réactivation d’un intermédiaire',link:'agency',
+      fields:[['member','Matricule','text'],['status','Décision',['Suspendu','Actif']],['date','Date d’effet','date'],['reason','Motif','text']],
+      evaluate(d,ctx){
+        const duplicate=history(ctx,'brokerStatus').some(r=>key(r.member)===key(d.member)&&r.date===d.date)
+        return result({'Date d’effet': d.date,'Décision':d.status==='Suspendu'?'Bloquées':'Permises sous réserve du secteur'},
+          duplicate && 'Une décision existe déjà pour cet intermédiaire à cette date.')
+      }
+    },
+    {
+      id:'sectorTeam',module:1,title:'Équipes commerciales par secteur',link:'agency',
+      fields:[['sector','Secteur','text'],['team','Équipe','text'],['member','Matricule','text'],
+        ['date','Début d’affectation','date'],['end','Fin incluse','date',true]],
+      evaluate(d,ctx){
+        const rows=approved(ctx,'sectorTeam').map(f=>f.details).filter(r=>key(r.sector)===key(d.sector))
+        const teams=new Set([...rows,d].filter(r=>r.date<=d.date&&(!r.end||r.end>=d.date)&&!suspended(ctx,r.member,d.date)).map(r=>key(r.team)))
+        return result({'Équipes à la date d’effet':[...teams].sort().join(', ')||'Aucune'},
+          d.end && d.end<d.date && 'La fin doit suivre le début.',
+          suspended(ctx,d.member,d.date) && 'Intermédiaire suspendu à la date de cette affectation.',
+          rows.some(r=>key(r.team)===key(d.team)&&key(r.member)===key(d.member)&&(!r.end||r.end>=d.date)&&(!d.end||d.end>=r.date)) && 'Affectation déjà en vigueur sur cette période.')
+      }
+    },
+    {
+      id:'portfolioTransfer',module:1,title:'Transfert de portefeuille et commissions acquises',link:'agency',
+      fields:[['portfolio','Référence du portefeuille','text'],['date','Date de transfert','date'],
+        ['sector','Secteur','text'],['team','Équipe destinataire','text'],['from','Matricule sortant','text'],['to','Matricule entrant','text'],
+        ['original','Matricule du commercial d’origine','text'],['earned','Commissions déjà acquises (FCFA)','number'],
+        ['open','Tâches ouvertes, références séparées par virgules','text',true],['closed','Tâches closes, références séparées par virgules','text',true]],
+      evaluate(d,ctx){
+        const last=latest(history(ctx,'portfolioTransfer').filter(r=>key(r.portfolio)===key(d.portfolio)))
+        const member=approved(ctx,'sectorTeam').some(({details:r})=>key(r.member)===key(d.to)&&key(r.team)===key(d.team)&&key(r.sector)===key(d.sector)&&r.date<=d.date&&(!r.end||r.end>=d.date))
+        const open=parts(d.open),closed=parts(d.closed)
+        return result({'Ouvertes à transférer':open.length?d.to+' · '+open.join(', '):'Aucune',
+          'Closes sans changement':closed.join(', ')||'Aucune','Commissions conservées':d.original+' · '+money(d.earned)},
+          key(d.from)===key(d.to) && 'Choisissez un autre titulaire.',
+          !member && 'Le destinataire doit être affecté au secteur dans cette équipe.',
+          suspended(ctx,d.to,d.date) && 'Le destinataire est suspendu.',
+          new Set([...open,...closed]).size!==open.length+closed.length && 'Chaque tâche ne peut figurer qu’une fois.',
+          d.earned<0 && 'Commissions négatives interdites.',
+          last && (last.date>=d.date || key(last.to)!==key(d.from)) && 'Vérifiez le dernier titulaire et la chronologie du transfert.',
+          last && (key(last.original)!==key(d.original)||last.earned!==d.earned) && 'Le transfert doit conserver le commercial initial et ses commissions acquises.')
+      }
+    },
     {
       id:'branchLicense', module:1, title:'Agrément et série de dossiers par entité', link:'agency',
       fields:[
@@ -94,12 +143,13 @@
         ['right','Droit délégué',['Lecture','Lecture et modification']],
         ['action','Action simulée',['Consulter','Modifier']],['asOf','Date de simulation','date']
       ],
-      evaluate(d) {
+      evaluate(d,ctx) {
         const reasons=[]
-        if (d.status==='Suspendu') reasons.push('Intermédiaire suspendu')
+        if (d.status==='Suspendu' || suspended(ctx,d.substitute,d.asOf)) reasons.push('Intermédiaire suspendu')
         if (d.asOf<d.start || d.asOf>d.end) reasons.push('Hors période de délégation')
         if (d.action==='Modifier' && (d.scope==='Autre agence' || d.right==='Lecture')) reasons.push('Lecture seule')
-        return result({'Simulation':reasons.length?'Refus · '+reasons.join(' · '):'Compatible avec la délégation','Fin incluse':d.end},
+        return result({'Simulation':reasons.length?'Refus · '+reasons.join(' · '):'Compatible avec la délégation','Fin incluse':d.end,
+          'Validité aujourd’hui':ctx.today<d.start?'À venir':ctx.today>d.end?'Terminée':d.status==='Suspendu'||suspended(ctx,d.substitute,ctx.today)?'Suspendue':d.right},
           d.end<d.start && 'Période de délégation inversée.',
           key(d.holder)===key(d.substitute) && 'Désignez un suppléant distinct.',
           d.scope==='Autre agence' && d.right!=='Lecture' && 'La délégation interagences doit rester en lecture seule.')
@@ -214,6 +264,79 @@
           !valid && 'Saisissez les heures au format HH:MM.',
           d.date>ctx.today && 'La mesure doit déjà avoir été prise.',
           minutes<0 && 'La mesure ne peut pas précéder la détection.')
+      }
+    },
+    {
+      id:'branchActivity',module:25,title:'Relevé journalier par établissement',link:'agency',
+      fields:[['entity','Établissement','text'],['date','Journée','date'],['sector','Secteur','text'],
+        ['amount','Encaissements du jour (FCFA)','number'],['proof','Référence du journal','text']],
+      evaluate(d,ctx){
+        const branch=history(ctx,'branchLicense').filter(r=>key(r.entity)===key(d.entity)).sort((a,b)=>b.checked.localeCompare(a.checked))[0]
+        const duplicate=history(ctx,'branchActivity').some(r=>key(r.entity)===key(d.entity)&&r.date===d.date&&key(r.sector)===key(d.sector))
+        return result({'Établissement':branch?.unit||'Inconnu','Encaissements':money(d.amount)},
+          !branch && 'Validez la fiche de l’établissement.',
+          branch?.closed && branch.closed<=d.date && 'Établissement fermé à cette date.',
+          d.date>ctx.today && 'La journée doit être passée ou en cours.',
+          d.amount<0 && 'Montant négatif interdit.',duplicate && 'Un relevé existe déjà pour cette journée et ce secteur.')
+      }
+    },
+    {
+      id:'branchComparison',module:25,title:'Comparaison des encaissements à périmètre constant',link:'agency',
+      fields:[['a','Établissement A','text'],['b','Établissement B','text'],['sector','Secteur commun','text'],
+        ['start','Première journée','date'],['end','Dernière journée incluse','date']],
+      evaluate(d,ctx){
+        const rows=history(ctx,'branchActivity').filter(r=>r.date>=d.start&&r.date<=d.end&&key(r.sector)===key(d.sector))
+        const series=name=>new Map(rows.filter(r=>key(r.entity)===key(name)).map(r=>[r.date,r.amount]))
+        const a=series(d.a),b=series(d.b)
+        const common=[...a.keys()].filter(date=>b.has(date))
+        const sum=items=>common.reduce((s,date)=>s+BigInt(items.get(date)),0n)
+        const first=sum(a),second=sum(b)
+        return result({'Journées communes':String(common.length),'Journées sans équivalent exclues':String(a.size+b.size-2*common.length),
+          'A':d.a+' · '+money(first),'B':d.b+' · '+money(second),'Écart A − B':money(first-second)},
+          key(d.a)===key(d.b) && 'Choisissez deux établissements distincts.',d.end<d.start && 'Période inversée.',
+          !common.length && 'Aucun relevé commun sur cette période et ce secteur.')
+      }
+    },
+    {
+      id:'migrationReplay',module:25,title:'Plan de reprise après interruption',link:'agency',
+      fields:[['registry','Registre source','text'],['batch','Lot de reprise','text'],
+        ['rows','Identifiants à examiner, séparés par virgules','text'],['done','Déjà importés dans ce lot, séparés par virgules','text',true]],
+      evaluate(d,ctx){
+        const rows=parts(d.rows),done=parts(d.done)
+        const seen=new Set(history(ctx,'migrationReplay').filter(r=>key(r.registry)===key(d.registry)).flatMap(r=>parts(r.done)))
+        for(const r of history(ctx,'legacyOwner'))if(key(r.registry)===key(d.registry))seen.add(key(r.legacy))
+        done.forEach(ref=>seen.add(ref))
+        const pending=[...new Set(rows)].filter(ref=>!seen.has(ref))
+        return result({'À reprendre une seule fois':pending.join(', ')||'Aucune ligne','Lignes ignorées':String(rows.length-pending.length)},
+          !rows.length && 'Indiquez les identifiants du lot.',
+          done.some(ref=>!rows.includes(ref)) && 'Une ligne déclarée importée est absente du lot.')
+      }
+    },
+    {
+      id:'restoreCheck',module:25,title:'Contrôle après restauration d’un bien de test',link:'properties',
+      fields:[['snapshot','Référence de l’instantané','text'],['documents','Documents attendus','number'],['photos','Photos attendues','number'],
+        ['opened','Pièces rouvertes manuellement depuis le dossier restauré','number']],
+      evaluate(d,ctx){
+        const files=ctx.record.attachments||[]
+        const count=category=>files.filter(f=>f.category===category&&/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(f.image)).length
+        const docs=count('document'),photos=count('photo')
+        return result({'Bien':String(ctx.record.id),'Documents liés':String(docs),'Photos liées':String(photos),'Ouvertures attestées':String(d.opened)},
+          d.documents<0||d.photos<0||d.documents+d.photos<1?'Manifeste vide ou invalide.':'',
+          docs!==d.documents||photos!==d.photos||files.length!==docs+photos?'Les pièces liées ne correspondent pas au manifeste.':'',
+          d.opened<0||d.opened>files.length?'Nombre d’ouvertures impossible.':'',
+          ctx.stage==='approved'&&d.opened!==files.length&&'Vérifiez l’ouverture de toutes les pièces avant validation.')
+      }
+    },
+    {
+      id:'conflictReview',module:25,title:'Arbitrage d’une modification concurrente',link:'agency',
+      fields:[['reference','Dossier et champ concernés','text'],['local','Version locale','text'],['remote','Version distante','text'],
+        ['choice','Décision',['Locale','Distante','Fusion']],['merged','Valeur fusionnée','text',true],['reason','Motif','text']],
+      evaluate(d){
+        const chosen=d.choice==='Locale'?d.local:d.choice==='Distante'?d.remote:d.merged
+        return result({'Locale':d.local,'Distante':d.remote,'Valeur proposée':chosen||'À compléter'},
+          d.local===d.remote && 'Les versions sont identiques.',
+          d.choice==='Fusion'&&!d.merged&&'Saisissez la valeur fusionnée.',
+          d.choice!=='Fusion'&&d.merged&&'Retirez la fusion inutilisée.')
       }
     },
     {

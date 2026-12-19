@@ -28,6 +28,9 @@
     const metrics={'Échéance':start,'Ancienneté':age,'Reste dû':fcfa(balance),'Dont en attente de rapprochement':fcfa(sum(receipts)-sum(paid))}
     return {errors,metrics,balance,paid,proofs}
   }
+  const validated = (ctx,type) => (ctx.state.caseFiles||[]).filter(c=>c.id!==ctx.id&&c.caseType===type&&
+    (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy)))
+  const periodClosed = (ctx,day) => approved(ctx,'monthLock').some(c=>c.details.date.slice(0,7)===day.slice(0,7))
   const controls=[
     {
       id:'cashCount',module:21,title:'Billetage et écart de clôture',link:'agency',
@@ -81,8 +84,9 @@
     {
       id:'journalPair',module:22,title:'Équilibre d’une écriture simple',link:'agency',
       fields:[reference,date,['debitAccount','Compte débité','text'],['debit','Débit (FCFA)','number'],['creditAccount','Compte crédité','text'],['credit','Crédit (FCFA)','number']],
-      evaluate(d){
+      evaluate(d,ctx){
         const errors=[]
+        if(periodClosed(ctx,d.date))errors.push('Mois clôturé. Procédure de réouverture requise.')
         if(!d.debit||d.debit!==d.credit)errors.push('Le débit doit être positif et égal à sa contrepartie.')
         if(fold(d.debitAccount)===fold(d.creditAccount))errors.push('Choisissez deux comptes distincts.')
         return {errors,metrics:{'Écart débit − crédit':fcfa(d.debit-d.credit)}}
@@ -131,7 +135,14 @@
         if(available<0)errors.push('Solde négatif à revoir.')
         if(d.requested>available)errors.push('Le reversement excède le disponible.')
         if(d.requested&&d.verified!=='Oui')errors.push('Bénéficiaire à vérifier avant reversement.')
-        return {errors,metrics:{'Encaissements rapprochés':fcfa(amounts),'Fonds admissibles':fcfa(amounts-excluded),'Honoraires agence':fcfa(fees),
+        const buildings=new Map()
+        for(const p of receipts){
+          const prop=p.snapshot.property
+          const k=prop?'Bien nº '+prop.id+' · '+prop.name:'Bien à identifier'
+          buildings.set(k,(buildings.get(k)||0)+p.amount)
+        }
+        return {errors,metrics:{'Auxiliaire mandant':'Mandant nº '+owner.id,
+          ...Object.fromEntries([...buildings].map(([k,v])=>[k,fcfa(v)])),'Encaissements rapprochés':fcfa(amounts),'Fonds admissibles':fcfa(amounts-excluded),'Honoraires agence':fcfa(fees),
           'Dépenses retenues':fcfa(expense),'Réserve au crédit du mandant':fcfa(held+reserve-release),'Déjà reversé':fcfa(paid),
           'Disponible':fcfa(available),'Après projet de reversement':fcfa(available-d.requested)}}
       }
@@ -210,6 +221,145 @@
       }
     }
   ]
+  controls.push(
+    {
+      id:'bankDeposit',module:21,title:'Remise d’espèces en banque',link:'agency',
+      fields:[reference,date,['cashDesk','Guichet','text'],['bank','Compte bancaire','text'],['amount','Remise (FCFA)','number']],
+      evaluate(d,ctx){
+        const errors=[]
+        if(!d.amount||d.date>ctx.today)errors.push('Montant positif et date non future requis.')
+        if(validated(ctx,'bankDeposit').some(c=>fold(c.details.reference)===fold(d.reference)))errors.push('Bordereau déjà enregistré.')
+        return {errors,metrics:{'Sortie de caisse':fcfa(-d.amount),'Entrée en banque':fcfa(d.amount),'Produit':fcfa(0)}}
+      }
+    },
+    {
+      id:'reverseReceipt',module:21,title:'Contrepassation en période ouverte',link:'payments',
+      fields:[date,reference,['reason','Motif','text']],
+      evaluate(d,ctx){
+        const errors=[],p=ctx.record
+        if(!periodClosed(ctx,p.date)||periodClosed(ctx,d.date)||d.date<=p.date||d.date>ctx.today)errors.push('Le reçu doit relever d’un mois clôturé et la correction d’une période ouverte postérieure.')
+        if(validated(ctx,'reverseReceipt').some(c=>c.linkedId===p.id))errors.push('Contrepassation déjà instruite.')
+        return {errors,metrics:{'Reçu conservé':p.receipt+' · '+p.date,'Contrepassation proposée':fcfa(-p.amount)}}
+      }
+    },
+    {
+      id:'refundCheck',module:21,title:'Crédit remboursable par reçu',link:'payments',
+      fields:[reference,['channel','Canal',['Virement','Chèque','Espèces']],['verified','Canal vérifié',yesNo],['credit','Crédit remboursable total (FCFA)','number'],['amount','Demande (FCFA)','number']],
+      evaluate(d,ctx){
+        const errors=[],p=ctx.record
+        const prior=validated(ctx,'refundCheck').filter(c=>c.linkedId===p.id).map(c=>c.details)
+        const total=sum(prior)+d.amount
+        if(d.verified!=='Oui'||!matched(p,confirmations(ctx.state,ctx.today).get(p.id)))errors.push('Canal vérifié et reçu rapproché obligatoires.')
+        if(prior.some(r=>r.credit!==d.credit||fold(r.reference)===fold(d.reference)))errors.push('Crédit initial modifié ou référence déjà utilisée.')
+        if(!d.amount||d.credit>p.amount||total>d.credit)errors.push('Vérifiez le cumul et le crédit remboursable.')
+        return {errors,metrics:{'Cumul demandé':fcfa(total),'Crédit restant':fcfa(d.credit-total)}}
+      }
+    },
+    {
+      id:'monthLock',module:22,title:'Clôture mensuelle des écritures de contrôle',link:'agency',
+      fields:[date,reference],
+      evaluate(d,ctx){
+        const errors=[]
+        if(d.date.slice(0,7)>=ctx.today.slice(0,7)||periodClosed(ctx,d.date))errors.push('Ce mois est en cours, futur ou déjà clôturé.')
+        return {errors,metrics:{'Mois à clôturer':d.date.slice(0,7),'Réouverture':'Archiver la clôture visée avec la décision de réouverture.'}}
+      }
+    },
+    {
+      id:'ledgerMapping',module:22,title:'Correspondances SYSCOHADA avant export',link:'agency',
+      fields:[reference,['accounts','Comptes sources séparés par des virgules','text'],['targets','Comptes SYSCOHADA dans le même ordre','text']],
+      evaluate(d){
+        const sources=d.accounts.split(',').map(fold),targets=d.targets.split(',').map(fold)
+        const errors=[]
+        if(new Set(sources).size!==sources.length||sources.includes(''))errors.push('Un compte source unique par ligne est requis.')
+        if(sources.length!==targets.length||targets.some(t=>!/^[1-9]\d{1,11}$/.test(t)))errors.push('Toute ligne doit avoir un compte SYSCOHADA numérique.')
+        return {errors,metrics:{'Lignes':String(sources.length),'Contrôle avant export':errors.length?'Bloqué':'Correspondances complètes'}}
+      }
+    },
+    {
+      id:'bankBatchLine',module:22,title:'Virement du lot et lettrage par destinataire',link:'contacts',
+      fields:[['batch','Numéro de lot','text'],['statement','Référence du relevé mandant','text'],reference,['verified','Destinataire vérifié',yesNo],
+        ['amount','Montant de la ligne (FCFA)','number'],['result','État bancaire',['Préparé','Exécuté','Rejeté']]],
+      evaluate(d,ctx){
+        const errors=[]
+        if(d.verified!=='Oui'||!d.amount||ctx.record.role!=='Propriétaire')errors.push('Ligne écartée. Vérifiez le mandant et le montant.')
+        const prior=validated(ctx,'bankBatchLine').filter(c=>fold(c.details.reference)===fold(d.reference))
+        if(prior.some(c=>c.details.result!=='Préparé'||d.result==='Préparé'||c.linkedId!==ctx.record.id||
+          c.details.amount!==d.amount||fold(c.details.statement)!==fold(d.statement)||fold(c.details.batch)!==fold(d.batch)))errors.push('Virement déjà traité ou ligne initiale différente.')
+        return {errors,metrics:{'Lot':d.batch,'Ligne':errors.length?'Écartée':d.result==='Rejeté'?'En attente':d.result==='Exécuté'?'Lettrée':'À viser','Montant lettré':fcfa(!errors.length&&d.result==='Exécuté'?d.amount:0)}}
+      }
+    },
+    {
+      id:'programMargin',module:22,title:'Marge et stock du programme',link:'developments',
+      fields:[reference,['cost','Coût des lots cédés (FCFA)','number'],['remaining','Coût du stock restant (FCFA)','number']],
+      evaluate(d,ctx){
+        const lots=(ctx.state.lots||[]).filter(l=>l.developmentId===ctx.record.id)
+        const sold=lots.filter(l=>l.status==='Vendu')
+        const sales=sold.reduce((s,l)=>s+l.price,0)
+        const errors=[]
+        if((!sold.length&&d.cost)||(sold.length===lots.length&&d.remaining))errors.push('Vérifiez les coûts par rapport aux lots du programme.')
+        return {errors,metrics:{'Ventes':fcfa(sales),'Coût des lots cédés':fcfa(d.cost),'Marge brute':fcfa(sales-d.cost),
+          'Lots non cédés':String(lots.length-sold.length),'Stock restant au coût':fcfa(d.remaining)}}
+      }
+    },
+    {
+      id:'friendlyReminder',module:23,title:'Relance amiable à recontrôler avant envoi',link:'leases',
+      fields:[term,['scheduled','Date prévue','date'],optional('disputed','Montant contesté (FCFA)')],
+      evaluate(d,ctx){
+        const {errors,metrics,balance}=debt(ctx,{...d,date:ctx.today})
+        const target=Math.max(0,balance-(d.disputed||0))
+        const action=!balance?'Annulée, dette soldée':!target?'Suspendue, dette contestée':d.scheduled>ctx.today?'Programmée':'À vérifier avant envoi'
+        return {errors,metrics:{...metrics,'Montant à relancer':fcfa(target),'Relance':action}}
+      }
+    },
+    {
+      id:'legalCounsel',module:23,title:'Mandat du conseil et décision',link:'leases',
+      fields:[reference,['counsel','Conseil externe','text'],['mandate','Référence du mandat limité au dossier','text'],
+        ['scope','Portée de la décision','text'],['authority','Référence de l’habilitation du rédacteur','text']],
+      evaluate(d,ctx){
+        return {errors:[],metrics:{'Périmètre':'Bail nº '+ctx.record.id+' · dossier '+d.reference,'Accès externe':'Aucun accès créé','Décision':d.scope}}
+      }
+    },
+    {
+      id:'settlementClause',module:23,title:'Suivi d’une clause du protocole',link:'leases',
+      fields:[reference,['clause','Clause','text'],['deadline','Échéance','date'],['done','Exécution constatée','date',true]],
+      evaluate(d,ctx){
+        const errors=[]
+        if(d.done>ctx.today)errors.push('Une exécution future ne peut être constatée.')
+        const late=(d.done||ctx.today)>d.deadline
+        return {errors,metrics:{'Clause':d.clause,'État':d.done?(late?'Exécutée en retard':'Exécutée'):late?'En retard':'À suivre'}}
+      }
+    },
+    {
+      id:'evidenceHold',module:23,title:'Gel de preuve et contrôle avant purge',link:'leases',
+      fields:[['proof','Référence de la pièce','text'],reference,['action','Demande',['Opposition','Mainlevée','Purge']]],
+      evaluate(d,ctx){
+        const errors=[]
+        const past=validated(ctx,'evidenceHold').filter(c=>c.linkedId===ctx.record.id&&fold(c.details.proof)===fold(d.proof)).map(c=>c.details)
+        const holds=new Set(past.filter(x=>x.action==='Opposition').map(x=>fold(x.reference)))
+        for(const e of past)if(e.action==='Mainlevée')holds.delete(fold(e.reference))
+        const key=fold(d.reference)
+        if(d.action==='Opposition'){
+          if(past.some(x=>fold(x.reference)===key))errors.push('Référence déjà utilisée.')
+          holds.add(key)
+        }
+        if(d.action==='Mainlevée'&&!holds.delete(key))errors.push('Opposition active introuvable.')
+        if(d.action==='Purge'&&holds.size)errors.push('Purge interdite sous gel.')
+        return {errors,metrics:{'Oppositions restantes':String(holds.size),'Pièce':holds.size?'Gel maintenu':'Sans opposition recensée'}}
+      }
+    },
+    {
+      id:'litigationReopen',module:23,title:'Réouverture d’un dossier contentieux',link:'leases',
+      fields:[['original','Numéro de fiche archivée','number'],['reason','Motif de réouverture','text'],reference],
+      evaluate(d,ctx){
+        const errors=[]
+        const original=(ctx.state.caseFiles||[]).find(c=>c.id===d.original&&c.id!==ctx.id&&c.stage==='archived'&&c.approvedBy&&c.linkedId===ctx.record.id&&
+          controls.some(def=>def.module===23&&def.link==='leases'&&def.id===c.caseType))
+        if(!original)errors.push('Dossier contentieux visé et archivé introuvable pour ce bail.')
+        if(approved(ctx,'litigationReopen').some(c=>c.details.original===d.original))errors.push('Réouverture déjà visée.')
+        return {errors,metrics:{'Dossier initial':'Fiche nº '+d.original,'Étapes conservées':String(original?.history?.length||0)}}
+      }
+    }
+  )
   for(const control of controls){
     const evaluate=control.evaluate
     control.evaluate=(d,ctx)=>{

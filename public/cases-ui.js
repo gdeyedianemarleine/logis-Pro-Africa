@@ -58,6 +58,7 @@
       ${history.length?`<details><summary>Historique · ${history.length}</summary>${history.map(h=>`<p>${fmtDate(h.stamp.slice(0,10))} · ${esc(h.actor)} · ${stages[h.stage]}</p>`).join('')}</details>`:''}
       ${stage==='approved'?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
       ${row?.closure?'<p>Clôture · '+esc(row.closure)+'</p>':''}
+      ${row&&canExport()?'<button type="button" class="btn" data-print>Imprimer la fiche de contrôle</button>':''}
       <p role="alert"></p>
       <div class="case-actions">${canWrite('caseFiles')?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
       </form>`,810)
@@ -70,13 +71,40 @@
       if(!record)return out.textContent='Sélectionnez la fiche à contrôler.'
       try{
         const result=['approved','archived'].includes(stage)?{metrics:row.metrics,errors:[]}:
-          caseTools.review(def,details(),{record,id:row?.id,state,stage:stage==='review'?'approved':'review',today:today()})
+          caseTools.review(def,details(),{record,id:row?.id,state,nextDate:get('nextDate',1)||undefined,stage:stage==='review'?'approved':'review',today:today()})
         out.innerHTML=`<div class="case-stats">${metrics(result.metrics)}</div>`+
           (result.errors.length?'<ul>'+result.errors.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>':'')
       }catch(e){out.textContent=e.message}
     }
     update()
     form.oninput=update
+    const print=form.querySelector('[data-print]')
+    if(print)print.onclick=()=>{
+      const page=window.open('','_blank')
+      if(!page)return toast('Autorisez les fenêtres pour imprimer la fiche.','error')
+      const doc=page.document
+      const line=(tag,text)=>{
+        const element=doc.createElement(tag)
+        element.textContent=text
+        doc.body.append(element)
+      }
+      doc.title=def.title
+      doc.body.style.cssText='font:14px/1.45 system-ui;margin:28px;overflow-wrap:anywhere'
+      line('h1',def.title)
+      line('h2',state.agency[0].name+' · Dossier n° '+row.id)
+      line('p',stages[stage]+' · Données déclarées. Aucun titre ni acte officiel.')
+      line('p',title(state[def.link].find(r=>r.id===row.linkedId),def.link))
+      line('h3','Pièce ou copie de référence')
+      line('p',row.evidence||'Non fournie')
+      line('h3','Constats déclarés')
+      for(const [key,label] of def.fields)line('div',label+' · '+(row.details[key]??'Non renseigné'))
+      line('h3','Résultats enregistrés')
+      for(const [k,v] of Object.entries(row.metrics||{}))line('div',k+' · '+v)
+      line('h3','Observations et réserves')
+      line('p',row.note||'Non renseignées')
+      line('p','Visa interne · '+(row.approvedBy||'Non visé'))
+      page.print()
+    }
     const key=crypto.randomUUID()
     form.onsubmit=async event=>{
       event.preventDefault()
@@ -106,8 +134,20 @@
       <div class="case-actions"><input type="search" aria-label="Recherche de dossier" placeholder="Client, lot, référence, responsable…">
       <select data-module aria-label="Module"><option value="">Tous les modules</option>${Object.entries(modules).map(([k,v])=>option(k,v)).join('')}</select>
       <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
+      ${canExport()?'<button class="btn" data-stats>Exporter les totaux anonymes des 25 modules</button>':''}
       <div data-list></div></section>`
     const q=s=>root.querySelector(s)
+    if(q('[data-stats]'))q('[data-stats]').onclick=()=>{
+      const csv=[['Module',...Object.values(stages)],...Object.entries(modules).map(([id,label])=>[
+        label,...Object.keys(stages).map(stage=>rows.filter(r=>caseTools.find(r.caseType)?.module===Number(id)&&r.stage===stage).length)
+      ])].map(row=>row.join(';')).join('\r\n')
+      const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}))
+      const a=document.createElement('a')
+      a.download='totaux-controles-'+today()+'.csv'
+      a.href=url
+      a.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }
     if(q('[data-new]'))q('[data-new]').onclick=()=>editor(caseTools.find(q('[data-kind]').value))
     function draw(){
       const filter=q('[data-status]').value, mod=+q('[data-module]').value
@@ -117,7 +157,7 @@
         const d=caseTools.find(r.caseType)
         if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.evidence,r.assignee,'#'+r.id].join(' ').toLowerCase().includes(search))continue
+        if(![name,d.title,r.evidence,r.assignee,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
         cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stages[r.stage]}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'

@@ -110,3 +110,84 @@ test('EX259 · les statuts exclusifs couvrent uniquement l’îlot choisi',()=>{
   assert.equal(r.metrics.Vendu,'1')
   assert.equal(r.metrics.Réservé,'0')
 })
+
+test('EX166, EX170–171 et EX174 · dépôt unique, attestation originale, réouverture et suivi de l’état foncier',()=>{
+  const d={deposit:'0005',filed:'2025-12-12',villageTitle:'Attestation du chef de terre n° 0007',supplement:'Rejeté',
+    requested:'2026-01-01',expected:today,reason:'Plan incomplet'}
+  const open=run('urbanDeposit',d)
+  assert.equal(open.metrics['Attestation originale'],d.villageTitle)
+  assert.match(open.metrics.Demande,/Rouverte/)
+  assert.match(open.metrics.Suivi,/Relancer/)
+  assert.match(open.errors.join(),/Prochaine échéance/)
+  const done={...d,supplement:'Accepté',received:today,response:'État A'}
+  assert.deepEqual(run('urbanDeposit',done).errors,[])
+  const prior={caseType:'urbanDeposit',id:87,stage:'review',details:done}
+  assert.match(run('urbanDeposit',done,{state:{caseFiles:[prior]}}).errors.join(),/registre/)
+})
+test('EX177 · mutation, parties réellement présentes dans l’agence et client lié',()=>{
+  const d={sellers:'1;2',buyers:'3',proof:'Pouvoir P'}
+  const ctx={state:{contacts:[{id:1,name:'A'},{id:2,name:'B'},{id:3,name:'C'}]},record:{...lot,clientId:3}}
+  assert.equal(run('urbanMutation',d,ctx).metrics.Cédants,'A (#1), B (#2)')
+  assert.deepEqual(run('urbanMutation',d,ctx).errors,[])
+  assert.equal(run('urbanMutation',{...d,buyers:'2;90'},ctx).errors.length,3)
+})
+test('EX222 · emprises issues de plusieurs titres, précision au centième',()=>{
+  const valid=run('landTitles',{sources:'TF001:3500,01; TF002:6499.99'})
+  assert.deepEqual(valid.errors,[])
+  assert.match(valid.metrics.Origines,/TF001.*TF002/)
+  assert.match(run('landTitles',{sources:'TF001:5000;tf001:5000'}).errors[0],/répété/)
+  assert.match(run('landTitles',{sources:'TF001:9999.99'}).errors[0],/somme/)
+})
+test('EX233 et EX235 · préserver le dépôt et le refus, autoriser une nouvelle version',()=>{
+  const d={phase:'T1',version:'V1',reference:'REF',filed:'2026-01-02',result:'Déposé'}
+  const filed={id:4,linkedId:7,stage:'approved',caseType:'landFiling',details:d}
+  const ctx={state:{caseFiles:[filed]}}
+  const rejected={...d,result:'Rejeté',decisionDate:today,decision:'R1',reason:'Voirie'}
+  assert.deepEqual(run('landFiling',rejected,ctx).errors,[])
+  assert.equal(run('landFiling',rejected,ctx).metrics['Motif de rejet'],'Voirie')
+  assert.ok(run('landFiling',{...rejected,filed:today},ctx).errors.length)
+  ctx.state.caseFiles.push({...filed,id:5,stage:'archived',approvedBy:'Responsable',details:rejected})
+  assert.ok(run('landFiling',{...rejected,result:'Accepté'},ctx).errors.length)
+  assert.deepEqual(run('landFiling',{...d,version:'V2',reference:'REF-2'},ctx).errors,[])
+  assert.equal(filed.details.result,'Déposé')
+})
+test('EX240 · annexe numérotée et relance des réserves',()=>{
+  const d={phase:'Nord',reference:'PV-1',date:today,participants:'A;B',pending:'Plantations;Voirie'}
+  assert.ok(run('landHandover',d).errors.length)
+  const r=run('landHandover',{...d,assigneeName:'A',deadline:'2026-02-05'})
+  assert.deepEqual(r.errors,[])
+  assert.equal(r.metrics['Annexe des réserves'],'1. Plantations / 2. Voirie')
+})
+test('EX246 et EX251–252 · double façade et division simulée, parent et stock inchangés',()=>{
+  const d={former:'00001',frontage:'Double façade',change:'Projet de division',commitment:'Non',children:'2 bis:300;2 ter:200'}
+  const ctx={record:Object.freeze({...lot}),state:{lots:Object.freeze([lot])}}
+  const r=run('lotReferences',d,ctx)
+  assert.deepEqual(r.errors,[])
+  assert.equal(r.metrics['Ancienne référence'],'00001')
+  assert.equal(r.metrics.Façade,'Double façade')
+  assert.match(r.metrics['Parent simulé'],/Inactif/)
+  assert.equal(ctx.record.status,'Disponible')
+  assert.match(run('lotReferences',{...d,children:'002:200;2 ter:300'},ctx).errors[0],/indisponible/)
+  assert.ok(run('lotReferences',{...d,commitment:'Oui'},ctx).errors.length)
+})
+test('EX442–444 · litige, limite, gel à contrôler et proposition de visite',()=>{
+  const d={plan:'P',ids:'16',from:'B1',to:'B2',occupation:'Non résolue'}
+  const alert=run('landDispute',d)
+  assert.match(alert.metrics['Suivi occupation'],/Visite contradictoire/)
+  assert.match(alert.errors[0],/Gel à poser/)
+  assert.equal(lot.freeze,undefined)
+  const ctx={state:{lots:[{...lot,freeze:'Opposition'}]}}
+  const r=run('landDispute',{...d,visit:today},ctx)
+  assert.deepEqual(r.errors,[])
+  assert.equal(r.metrics['Limite contestée'],'P · B1 → B2')
+  assert.ok(run('landDispute',{...d,visit:today,to:'B1',ids:'16;98'},ctx).errors.length>=2)
+})
+test('EX443 · rattacher le segment à un relevé visé du même terrain, y compris le côté de fermeture',()=>{
+  const ctx={state:{lots:[{...lot,freeze:'Opposition'}],caseFiles:[
+    {caseType:'landSurvey',stage:'approved',id:21,linkedId:7,details:{points:'A 0 0;B 20 0;C 20 25;D 0 25'}}
+  ]}}
+  const d={plan:'Plan 1',survey:21,ids:'16',from:'A',to:'D',occupation:'Sans objet'}
+  assert.deepEqual(run('landDispute',d,ctx).errors,[])
+  assert.match(run('landDispute',{...d,to:'C'},ctx).errors[0],/côté/)
+  assert.match(run('landDispute',{...d,survey:29},ctx).errors[0],/introuvable/)
+})
