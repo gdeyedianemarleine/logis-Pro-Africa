@@ -78,7 +78,7 @@
     const lines = []
     for (const ym of months) {
       const scheduled = `${ym}-${String(lease.dueDay).padStart(2, '0')}`
-      const dueDate = scheduled < lease.start ? lease.start : scheduled
+      const dueDate = scheduled < lease.start ? lease.start : scheduled>lease.end?lease.end:scheduled
       if (dueDate > refDate) continue
       const paidAmt = paidForMonth(lease.id, ym)
       const balance = Math.max(0, lease.rent - paidAmt)
@@ -415,7 +415,7 @@
               const sum = pList.reduce((s, p) => s + p.amount, 0)
               const balance = Math.max(0, lease.rent - sum)
               const scheduled = `${ym}-${String(lease.dueDay).padStart(2, '0')}`
-              const dueDate = scheduled < lease.start ? lease.start : scheduled
+              const dueDate = scheduled < lease.start ? lease.start : scheduled>lease.end?lease.end:scheduled
               let cls = 'future', label = 'Futur'
               if (balance === 0) { cls = 'paid'; label = 'Soldé' }
               else if (ym > curYm) { cls = 'future'; label = 'Futur' }

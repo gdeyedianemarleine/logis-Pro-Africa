@@ -1,3 +1,4 @@
+import { ownerForTerm } from './owner-transfer.mjs'
 import { PAYMENT_METHODS, confirmedOwnerBalances, rejectedChecks } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
 
@@ -82,7 +83,7 @@ export function validateExpense(row, { get, list, check, actor, old }) {
 
   if (row.propertyId != null) {
     const property = get('properties', row.propertyId)
-    row.ownerId = property.ownerId
+    row.ownerId = ownerForTerm(property,row.date.slice(0,7),row.date)
   }
 
   if (row.leaseId != null) {
@@ -91,10 +92,11 @@ export function validateExpense(row, { get, list, check, actor, old }) {
       check(lease.propertyId === row.propertyId, 'Le bien ne correspond pas au bail sélectionné.')
     } else {
       row.propertyId = lease.propertyId
-      row.ownerId = get('properties', lease.propertyId).ownerId
+      row.ownerId = ownerForTerm(get('properties', lease.propertyId),row.date.slice(0,7),row.date)
     }
   }
 
+  if (row.imputer === 'Locataire') check(row.leaseId!=null,'Sélectionnez le bail du locataire à débiter.')
   if (row.imputer === 'Propriétaire') {
     check(row.propertyId != null || row.leaseId != null, 'Sélectionnez un bien ou un bail pour imputer la dépense au propriétaire.')
   }
@@ -512,17 +514,18 @@ export function buildAccountingReport(state, options = {}) {
     .map(o => ({ ...o, confirmedBalance:confirmed.get(o.ownerId)||0, netAvailable: o.collected - o.commissions - o.payouts - o.ownerExpenses }))
     .sort((a, b) => b.collected - a.collected || b.netAvailable - a.netAvailable || a.ownerName.localeCompare(b.ownerName))
 
-  // Aged Receivables at `today`
+  // Arrêté à la fin de la période, sans anticiper les échéances futures.
+  const asOf=to<today?to:today
   const paidByLeaseMonth = new Map()
   for (const p of state.payments || []) {
-    if (rejected.get(p.id)<=today) continue
-    if (typeof p.date === 'string' && p.date <= today && p.month) {
+    if (p.method==='Chèque' && rejected.get(p.id)<=asOf) continue
+    if (typeof p.date === 'string' && p.date <= asOf && p.month) {
       const k = `${p.leaseId}:${p.month}`
       paidByLeaseMonth.set(k, (paidByLeaseMonth.get(k) || 0) + p.amount)
     }
   }
 
-  const todayYm = today.slice(0, 7)
+  const todayYm = asOf.slice(0, 7)
   const receivableRows = []
   const receivableTotals = { b0_30: 0, b31_60: 0, b60plus: 0, total: 0 }
 
@@ -532,54 +535,34 @@ export function buildAccountingReport(state, options = {}) {
     const endYm = lease.end.slice(0, 7) < todayYm ? lease.end.slice(0, 7) : todayYm
     if (startYm > endYm) continue
 
-    let b0_30 = 0
-    let b31_60 = 0
-    let b60plus = 0
-    let maxDaysLate = 0
-    let unpaidMonths = 0
-    let oldestDue = null
-
+    const property=properties.get(lease.propertyId)
+    const tenant=contacts.get(lease.tenantId)
+    const byOwner=new Map()
     for (let ym = startYm; ym <= endYm; ym = nextMonth(ym)) {
       const rawDue = `${ym}-${String(lease.dueDay || 5).padStart(2, '0')}`
-      const dueDate = rawDue < lease.start ? lease.start : rawDue
-      if (dueDate >= today) continue
+      const dueDate = rawDue < lease.start ? lease.start : rawDue > lease.end ? lease.end : rawDue
+      if (dueDate >= asOf) continue
       const paid = paidByLeaseMonth.get(`${lease.id}:${ym}`) || 0
       const unpaid = Math.max(0, lease.rent - paid)
       if (!unpaid) continue
-
-      const daysLate = daysBetween(dueDate, today)
-      if (daysLate <= 0) continue
-      unpaidMonths += 1
-      if (daysLate > maxDaysLate) maxDaysLate = daysLate
-      if (!oldestDue || dueDate < oldestDue) oldestDue = dueDate
-      if (daysLate <= 30) b0_30 += unpaid
-      else if (daysLate <= 60) b31_60 += unpaid
-      else b60plus += unpaid
+      const daysLate = daysBetween(dueDate, asOf)
+      const bucket=daysLate<=30?'b0_30':daysLate<=60?'b31_60':'b60plus'
+      // Ne pas réattribuer un arriéré de l’ancien bailleur au nouveau titulaire.
+      const ownerId=property&&ownerForTerm(property,ym,asOf)
+      if(!byOwner.has(ownerId))byOwner.set(ownerId,{
+        leaseId:lease.id,tenantId:lease.tenantId,tenantName:tenant?.name||`Locataire #${lease.tenantId}`,
+        propertyId:lease.propertyId,propertyName:property?.name||`Bien #${lease.propertyId}`,
+        ownerId,ownerName:contacts.get(ownerId)?.name||'',
+        b0_30:0,b31_60:0,b60plus:0,total:0,maxDaysLate:daysLate,unpaidMonths:0,oldestDue:dueDate
+      })
+      const row=byOwner.get(ownerId)
+      row[bucket]+=unpaid
+      row.total+=unpaid
+      row.unpaidMonths++
+      receivableTotals[bucket]+=unpaid
+      receivableTotals.total+=unpaid
     }
-
-    const total = b0_30 + b31_60 + b60plus
-    if (!total) continue
-
-    const { property, tenant, owner } = leaseContext(lease.id)
-    receivableRows.push({
-      leaseId: lease.id,
-      tenantId: lease.tenantId,
-      tenantName: tenant?.name || `Locataire #${lease.tenantId}`,
-      propertyId: lease.propertyId,
-      propertyName: property?.name || `Bien #${lease.propertyId}`,
-      ownerName: owner?.name || '',
-      b0_30,
-      b31_60,
-      b60plus,
-      total,
-      maxDaysLate,
-      unpaidMonths,
-      oldestDue
-    })
-    receivableTotals.b0_30 += b0_30
-    receivableTotals.b31_60 += b31_60
-    receivableTotals.b60plus += b60plus
-    receivableTotals.total += total
+    receivableRows.push(...byOwner.values())
   }
   receivableRows.sort((a, b) => b.maxDaysLate - a.maxDaysLate || b.total - a.total)
 
@@ -600,6 +583,6 @@ export function buildAccountingReport(state, options = {}) {
     incomeStatement: { revenues, charges, totalRevenues, totalCharges, netResult, commissionRevenue, tvaEstimate },
     treasury: { channels: treasuryRows, totals: treasuryTotals, totalRejected },
     ownerBalances,
-    agedReceivables: { rows: receivableRows, totals: receivableTotals }
+    agedReceivables: { asOf, rows: receivableRows, totals: receivableTotals }
   }
 }

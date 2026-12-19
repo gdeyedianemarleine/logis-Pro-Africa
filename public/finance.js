@@ -1,12 +1,12 @@
 ;(()=>{
 const steps=['À rapprocher','Mandat absent','À reverser','Soldé']
 function summarize(p,match,transfers){
- const {owner,tenant,property,mandate}=p.snapshot
- const fee=mandate?Math.round(p.amount*mandate.commission/100):null
+ const {owner={},tenant={},property={},mandate}=p.snapshot||{}
+ const fee=Number.isFinite(mandate?.commission)&&mandate.commission>=0&&mandate.commission<=100?Math.round(p.amount*mandate.commission/100):null
  const net=fee==null?null:p.amount-fee
  const paid=transfers.reduce((sum,r)=>sum+r.amount,0)
  const balance=net==null?null:net-paid
- const status=!match?0:!mandate?1:balance?2:3
+ const status=!match?0:fee===null?1:balance>0?2:3
  return {p,owner,tenant,property,mandate,match,transfers,fee,net,paid,balance,status}
 }
 const amount=n=>n==null?'—':money(n)
@@ -59,10 +59,11 @@ window.openFinance=id=>{
  if(p?.rejectedAt)return toast('Chèque rejeté. Rapprochement et reversement bloqués.','error')
  if(!p)return toast('Reçu introuvable','error')
  const r=summarize(p,state.reconciliations.find(x=>x.paymentId===id),state.payouts.filter(x=>x.paymentId===id))
+ if(!r.owner.id)return toast('Bailleur absent du reçu. Vérifiez la pièce originale.','error')
  const recon=!r.match
  const detail=`<p><b>${esc(r.owner.name)} · ${esc(r.property.name)}</b><br>Locataire · ${esc(r.tenant.name)}</p>
  <p>Reçu ${esc(p.receipt)} · ${fmtDate(p.date)} · ${esc(p.method)} ${esc(p.reference)}<br>Encaissement par ${esc(p.agent)} · ${money(p.amount)}</p>
- <p>${r.mandate?`Mandat n° ${r.mandate.id} · Commission ${r.mandate.commission} % · ${money(r.fee)}<br>Net propriétaire · ${money(r.net)}`:'Aucun mandat sur le reçu. Reversement bloqué.'}</p>
+ <p>${r.fee!==null?`Mandat n° ${r.mandate.id} · Commission ${r.mandate.commission} % · ${money(r.fee)}<br>Net propriétaire · ${money(r.net)}`:'Aucun mandat sur le reçu. Reversement bloqué.'}</p>
  ${r.match?history('Rapprochement',r.match):'<p>Paiement non rapproché</p>'}
  ${r.transfers.map((x,i)=>history('Reversement n° '+x.id,x)).join('')}
  <p>Total reversé · ${money(r.paid)}<br><b>Reste sur ce reçu avant dépenses · ${amount(r.match?r.balance:null)}</b></p>`
@@ -84,7 +85,7 @@ window.openFinance=id=>{
    <button class="btn primary">${recon?'Confirmer le rapprochement':'Enregistrer le reversement'}</button>
   </form>`:''}</div>`,630)
  box.querySelector('#fin-owner-print').onclick=()=>window.printPayoutVoucher('owner:'+r.owner.id,p.date.slice(0,7))
- box.querySelector('#fin-print').onclick=()=>printSheet('Suivi '+p.receipt,`<h1>Suivi des reversements</h1><p>${esc(p.snapshot.agency.name)}</p>${detail}<footer>Ce relevé ne remplace pas les justificatifs de transfert.</footer>`)
+ box.querySelector('#fin-print').onclick=()=>printSheet('Suivi '+p.receipt,`<h1>Suivi des reversements</h1><p>${esc(p.snapshot.agency?.name)}</p>${detail}<footer>Ce relevé ne remplace pas les justificatifs de transfert.</footer>`)
  const form=box.querySelector('form')
  if(!form)return
  const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')

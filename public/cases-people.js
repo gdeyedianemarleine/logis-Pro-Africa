@@ -47,7 +47,7 @@
     const versions=new Map()
     for(const f of files){
       if(f.caseType!=='documentPacket'||!['approved','archived'].includes(f.stage)||!f.approvedBy)continue
-      const ref=key(f.details?.reference).normalize('NFKC')
+      const ref=String(f.details?.reference||'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase()
       if(!ref)continue
       const v=f.details.version??1
       if(!Number.isSafeInteger(v)||v<1)continue
@@ -460,11 +460,18 @@
   }
   function availability(ctx,wanted){
     if(ctx.record.mergedInto)return 'Local déjà fusionné'
+    if(ctx.record.unitCount>1)return 'Séparez la série en biens individuels avant de réserver.'
+    if(ctx.record.mergedFrom&&wanted<ctx.record.mergedAt)return 'Date antérieure à la fusion.'
     const lease=ctx.state.leases?.find(l=>l.propertyId===ctx.record.id&&l.start<=wanted&&wanted<=l.end)
     if(lease)return 'Bail en cours jusqu’au '+date(lease.end)
     const closure=approved(ctx,'chargeClosure').find(x=>x.linkedId===ctx.record.id&&x.details.start<=wanted&&wanted<=x.details.end)
     return closure?'Fermeture pour travaux jusqu’au '+date(closure.details.end):null
   }
+
+  // Archiver le justificatif d’un désistement visé n’annule pas le désistement.
+  const withdrawnApplications=ctx=>new Set((ctx.state.caseFiles||[]).filter(c=>
+    c.id!==ctx.id&&c.caseType==='tenantWithdrawal'&&c.linkedId===ctx.record.id&&
+    (c.stage==='approved'||(c.stage==='archived'&&c.approvedBy))).map(c=>c.details.file))
 
   define(6,'tenantApplication','Candidature et disponibilité du logement','properties',[
     ['candidate','N° client du candidat','number'],['occupant','N° du simple occupant','number',true],
@@ -481,7 +488,7 @@
       need(!conflict,'Logement indisponible. '+conflict)
       need(!tenantBusy(ctx,d),'Le candidat a déjà un bail à la date d’entrée souhaitée.')
       need((d.holdUntil||d.wanted)>=ctx.today,'La réservation est déjà expirée.')
-      const withdrawn=new Set(approved(ctx,'tenantWithdrawal').map(c=>c.details.file))
+      const withdrawn=withdrawnApplications(ctx)
       const locked=approved(ctx,'tenantApplication').some(c=>!withdrawn.has(c.id)&&c.linkedId===ctx.record.id&&c.details.decision==='Admise'&&(c.details.holdUntil||c.details.wanted)>=ctx.today)
       need(!locked,'Une réservation est encore active sur ce logement.')
     }
@@ -647,7 +654,9 @@
   ],(d,ctx,need)=>{
     const files=applicants(ctx)
     const a=files.find(c=>c.id===d.first),b=files.find(c=>c.id===d.second)
+    const withdrawn=withdrawnApplications(ctx)
     need(a&&b&&a.details.candidate!==b.details.candidate,'Comparer deux candidats différents pour ce logement.')
+    need(!withdrawn.has(d.first)&&!withdrawn.has(d.second),'Une candidature retirée ne peut plus être comparée.')
     const summary=c=>c?'Entrée le '+date(c.details.wanted)+' · '+(c.details.company==='Oui'?'Entreprise':'Particulier')+' · '+c.details.decision:'À préciser'
     return {'Candidature A':summary(a),'Candidature B':summary(b)}
   })
@@ -657,7 +666,7 @@
   ],(d,ctx,need)=>{
     const files=applicants(ctx)
     const former=files.find(c=>c.id===d.file)
-    const removed=new Set(approved(ctx,'tenantWithdrawal').filter(c=>c.linkedId===ctx.record.id).map(c=>c.details.file))
+    const removed=withdrawnApplications(ctx)
     need(former&&['En étude','Admise'].includes(former.details.decision)&&!removed.has(d.file),'Vérifier la candidature retirée.')
     need(d.withdrawn<=ctx.today,'La date de désistement est future.')
     const next=files.filter(c=>c.details.decision==='En étude'&&c.details.candidate!==former?.details.candidate&&!removed.has(c.id)).sort((a,b)=>a.id-b.id)[0]
@@ -668,7 +677,7 @@
     ['application','N° de la candidature admise','number']
   ],(d,ctx,need)=>{
     const file=applicants(ctx).find(c=>c.id===d.application&&c.details.decision==='Admise')
-    const withdrawn=approved(ctx,'tenantWithdrawal').some(c=>c.details.file===d.application)
+    const withdrawn=withdrawnApplications(ctx).has(d.application)
     need(file&&!withdrawn,'Une admission visée et non retirée est requise.')
     if(file){
       need((file.details.holdUntil||file.details.wanted)>=ctx.today,'Réservation expirée. Réexaminer la disponibilité.')
@@ -694,7 +703,7 @@
     ['closed','Clôturée le','date'],['days','Conservation en jours selon cette politique','number']
   ],(d,ctx,need)=>{
     const file=applicants(ctx).find(c=>c.id===d.file)
-    const withdrawn=approved(ctx,'tenantWithdrawal').some(c=>c.details.file===d.file)
+    const withdrawn=withdrawnApplications(ctx).has(d.file)
     need(file&&(withdrawn||['Refusée','Désistement'].includes(file.details.decision)),'La candidature doit être refusée ou retirée.')
     need(d.closed<=ctx.today,'La date de clôture est future.')
     const end=new Date(d.closed)

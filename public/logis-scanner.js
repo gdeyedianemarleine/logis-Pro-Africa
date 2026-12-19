@@ -26,6 +26,7 @@
 
   function renderQr(slot,text) {
     if(typeof text!=='string'||!text)throw Error('Le serveur n’a pas fourni de QR utilisable.')
+    if(typeof qrcode!=='function')throw Error('Le composant QR est indisponible. Fermez la fenêtre, actualisez le logiciel puis recommencez.')
     const code=qrcode(0,'M')
     code.addData(text,'Byte')
     code.make()
@@ -92,6 +93,7 @@
     let pendingLabel = ''
     let pendingArchive = !onExtracted
     let archived = false
+    let selectedNetwork = ''
 
 
     function drawModal() {
@@ -106,7 +108,7 @@
           <div id="scanModalResult"></div>
           <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px">
             <button type="button" class="btn" id="scanCancelBtn">Fermer</button>
-            ${lastExtracted && (identity || onExtracted) ? `<button type="button" class="btn primary" id="scanApplyBtn">${icon('check', 16)} ${!identity ? 'Joindre au dossier' : onExtracted ? 'Pré-remplir le formulaire' : 'Créer client (6 étapes)'}</button>` : ''}
+            ${lastExtracted && (identity || onExtracted && (lastImage || lastBackImage)) ? `<button type="button" class="btn primary" id="scanApplyBtn">${icon('check', 16)} ${!identity ? 'Joindre au dossier' : onExtracted ? 'Pré-remplir le formulaire' : 'Créer client (6 étapes)'}</button>` : ''}
           </div>
         </div>
       `, 660)
@@ -155,7 +157,10 @@
       const bodySlot = box.querySelector('#scanModalBody')
 
       if (mode === 'mobile') {
-        if(lastExtracted)showPairingMessage(bodySlot,'Document reçu. Vérifiez le résultat avant de continuer.')
+        if(lastExtracted)showPairingMessage(bodySlot,lastImage||lastBackImage
+          ?'Document reçu. Vérifiez le résultat avant de continuer.'
+          :identity?'L’agence ne conserve pas les images. Vérifiez les champs avant de continuer.':
+          'Aucune image conservée par l’agence. Aucune pièce à joindre. Vérifiez les réglages du scanner avec le responsable.')
         else pairMobile(bodySlot)
       } else if (mode === 'local') {
         if (archived) {
@@ -344,25 +349,37 @@
         const expiry=new Date(session.expiresAt).getTime()
         if(!session.token||!Number.isFinite(expiry))throw Error('Session invalide. Demandez un nouveau QR.')
         const networks=Array.isArray(session.localNetworks)?session.localNetworks.filter(n=>n?.qrText):[]
+        const selected=networks.find(n=>selectedNetwork&&n.label===selectedNetwork)||networks.find(n=>n.qrText===session.qrText)||networks[0]
         const instructions=session.localNetwork?
-          'Sur le même réseau Wi-Fi que ce PC, ouvrez l’application LOGIS sur Android et touchez « Scanner le QR du PC ». Aucune connexion au compte n’est nécessaire.':
-          'Scannez ce QR avec l’appareil photo de votre téléphone, puis ouvrez la page proposée.'
+          'Sur Android, connectez le Wi-Fi au réseau privé de ce PC. Dans l’APK LOGIS, touchez « Scanner le QR du PC ». Aucun compte à ouvrir sur le téléphone.':
+          'Sur le téléphone, ouvrez l’appareil photo et suivez le lien du QR. Gardez les deux appareils connectés à Internet.'
         slot.innerHTML=`<section class="lp-card" style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;text-align:center">
-          <h3 style="margin:0">Connecter le smartphone</h3>
+          <h3 style="margin:0">${session.localNetwork?'Ce poste · Android en réseau local':'Espace partagé · Scanner web'}</h3>
           <p style="margin:0">${instructions}</p>
           ${networks.length>1?`<label>Réseau du PC<select id="pairNetworks" style="max-width:100%;width:100%;min-width:0">
-            ${networks.map((n,i)=>`<option value="${i}" ${n.qrText===session.qrText?'selected':''}>${esc(n.label||'Réseau '+(i+1))}</option>`).join('')}
-          </select></label>`:''}
+            ${networks.map((n,i)=>`<option value="${i}" ${n===selected?'selected':''}>${esc(n.label||'Réseau '+(i+1))}</option>`).join('')}
+          </select></label>`:selected?.label?`<small style="overflow-wrap:anywhere">Réseau du PC · ${esc(selected.label)}</small>`:''}
           <div id="pairQr" role="img" aria-label="QR temporaire de connexion au scanner" style="width:100%;max-width:288px;justify-self:center;background:white"></div>
           <strong role="status" id="pairPollState">En attente du téléphone…</strong>
           <small>Expiration dans <b id="pairCountdown" role="timer"></b> · Réservez ce QR à votre téléphone.</small>
           <button class="btn" id="pairRenewBtn" type="button" style="justify-self:center">Nouveau QR</button>
+          <details style="text-align:left;overflow-wrap:anywhere"><summary>Le téléphone ne se connecte pas ?</summary>
+            <p>${session.localNetwork?
+              'Vérifiez que le PC et le téléphone utilisent le même sous-réseau privé, sans isolation des appareils. Le PC peut être relié par câble. Sélectionnez le réseau de l’agence si plusieurs sont proposés. Vérifiez les horloges et le pare-feu privé avec votre responsable. Si le QR affiche du texte, ouvrez l’APK Android.':
+              'Utilisez le navigateur du téléphone et vérifiez l’accès au service en ligne. Pour travailler sans Internet, utilisez le lanceur Windows avec Ce poste et l’APK Android.'}</p>
+            <p>Gardez cette fenêtre ouverte. Vérifiez le nom de l’agence avant l’envoi. Un nouveau QR annule le précédent.</p>
+          </details>
         </section>`
         const qr=slot.querySelector('#pairQr')
-        renderQr(qr,session.qrText)
+        renderQr(qr,selected?.qrText||session.qrText)
+        qr.scrollIntoView({block:'nearest'})
         const select=slot.querySelector('#pairNetworks')
         if(select)select.onchange=()=>{
-          try{renderQr(qr,networks[Number(select.value)].qrText)}
+          try{
+            const network=networks[Number(select.value)]
+            renderQr(qr,network.qrText)
+            selectedNetwork=network.label||''
+          }
           catch{fail('Ce réseau ne fournit pas de QR utilisable.')}
         }
         slot.querySelector('#pairRenewBtn').onclick=()=>restart()
@@ -389,7 +406,7 @@
               lastBackImage=response.result.backImageDataUrl||''
               lastImage=response.result.imageDataUrl||''
               lastExtracted=response.result.extracted||{fields:{},source:'mobile',confidence:0,warnings:[]}
-              toast('Document reçu depuis votre téléphone.')
+              toast(lastImage||lastBackImage?'Document reçu depuis votre téléphone.':'Scan reçu sans image conservée.')
               drawModal()
             }else if(['expired','cancelled'].includes(response.status))fail('QR expiré ou annulé.')
             else if(response.status==='processing'||response.paired){
@@ -407,7 +424,10 @@
         interval=setInterval(tick,500)
         tick()
       }catch(err){
-        fail(err.message||'Impossible de générer le QR. Vérifiez la connexion et réessayez.')
+        const hint=err.status===403?' Vérifiez les droits du compte et les deux options du terminal dans Configuration Scanner & OCR.':
+          err.status===409?' Branchez le PC au réseau privé de l’agence en Wi-Fi ou par câble, puis cliquez sur Nouveau QR.':
+          err.network?' Vérifiez que le lanceur Windows reste ouvert. Sur le site, vérifiez Internet.':''
+        fail((err.message||'Impossible de générer le QR. Vérifiez la connexion et réessayez.')+hint)
       }
     }
 
@@ -439,7 +459,16 @@
     }
 
     if (scannerTab === 'capture') {
+      const reason=!cfg.enabled?'Module Scanner & OCR désactivé.':
+        !cfg.allowMobileTerminal?'Terminal Smartphone désactivé.':
+        !canWrite('contacts')?'Votre profil ne permet pas la saisie des pièces clients.':''
       slot.innerHTML = `
+        <section class="lp-card stack" style="margin-bottom:16px;gap:10px;overflow-wrap:anywhere" data-qr-start>
+          <h3>Scanner une pièce d’identité avec le téléphone</h3>
+          ${reason?`<p role="status">${reason} Demandez au responsable de vérifier la configuration du scanner et vos droits.</p>`:
+          `<p>Affichez le QR sur cet ordinateur pour ouvrir un dossier de capture temporaire. Pour un client existant, lancez le scan depuis sa fiche.</p>
+          <button type="button" class="btn primary" style="white-space:normal;height:auto;min-height:46px" id="showTerminalQr" onclick="openIdScannerModal({category:'id_card',startMobile:true,title:'Scanner CNI / Passeport'})">${icon('phone',18)} Afficher le QR du PC</button>`}
+        </section>
         <div class="lp-kpis">
           <div class="lp-kpi accent"><span>Statut du module</span><strong>${cfg.enabled ? 'Actif' : 'Désactivé'}</strong><small>OCR local</small></div>
           <div class="lp-kpi"><span>Terminal Android / iOS</span><strong>${cfg.allowMobileTerminal ? 'Autorisé' : 'Bloqué'}</strong><small>Session valide ${cfg.sessionTtlMinutes} min</small></div>

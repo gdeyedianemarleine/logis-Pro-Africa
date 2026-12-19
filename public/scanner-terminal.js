@@ -134,6 +134,17 @@
     $('readBtn').disabled=!images[0]
     report('')
   }
+  // Ne jamais afficher les messages bruts du transport (URL privée et jeton possibles).
+  function connectionHelp(error,target){
+    if([403,404,409,410].includes(error.status))return 'Accès refusé ou QR expiré. Demandez un nouveau QR au poste.'
+    if(error.status===429)return 'Trop de tentatives. Attendez une minute avant de reprendre.'
+    if(!target.host)return 'Espace partagé inaccessible. Vérifiez Internet et scannez à nouveau le QR du site.'
+    if(error.message==='Certificat du poste non reconnu. Relisez le QR.')
+      return 'Certificat non reconnu. Vérifiez la date et l’heure des appareils, puis demandez un nouveau QR. Ne transmettez rien en cas de doute.'
+    if(error.message==='Connectez le téléphone au même réseau Wi-Fi que le poste.')
+      return 'Wi-Fi incompatible. Connectez le téléphone au réseau privé du PC et vérifiez le réseau sélectionné sur le poste.'
+    return 'Poste inaccessible. Gardez le scanner Windows ouvert. Vérifiez le réseau privé du PC, le Wi-Fi du téléphone et le pare-feu.'
+  }
   async function pair(url){
     reset()
     const ticket=version
@@ -148,7 +159,8 @@
         target=parseQR(result.text)
       }
     }catch{
-      if(ticket===version)reset('Lecture annulée ou QR incompatible. Utilisez le QR du scanner de votre poste.')
+      if(ticket===version)reset(url?'Lien du scanner invalide. Utilisez le QR affiché par votre agence.':
+        'Lecture annulée ou QR incompatible. Autorisez la caméra et visez le QR du scanner de votre poste.')
       return
     }
     try{
@@ -163,7 +175,8 @@
       $('docKind').replaceChildren(...categories[data.category].map(k=>new Option(kinds[k][0],k)))
       $('docKind').disabled=categories[data.category].length===1
       $('agencyTitle').textContent=data.agencyName||'Poste LOGIS PRO AFRICA'
-      $('sessionInfo').textContent=(target.host?'Réseau local · ':'Web · ')+'Session unique jusqu’à '+new Date(end).toLocaleTimeString('fr-FR')
+      const destination=target.host?'Ce poste · Réseau local · '+target.host:'Espace partagé · '+new URL(target.origin).hostname
+      $('sessionInfo').textContent=destination+' · Session unique jusqu’à '+new Date(end).toLocaleTimeString('fr-FR')
       $('pairCard').hidden=true
       $('statusPill').textContent='Connecté'
       $('changePairBtn').textContent='Changer'
@@ -174,8 +187,7 @@
       select(0)
       expiry=setTimeout(()=>reset('Session expirée. Demandez un nouveau QR au poste.'),end-Date.now())
     }catch(e){
-      if(ticket===version)reset([403,404,409,410].includes(e.status)?'Accès refusé ou QR expiré. Relancez la session sur le poste.':
-        'Poste inaccessible. Vérifiez le réseau et ouvrez le scanner sur le poste avant de réessayer.')
+      if(ticket===version)reset(connectionHelp(e||{},target))
     }
   }
   function encodePhoto(source){
@@ -269,7 +281,9 @@
     }catch(e){
       if(session!==current)return
       if([403,404,409,410].includes(e.status))return reset('Session close. Vérifiez la réception sur le poste avant tout nouvel essai.')
-      report(uploading?'Transmission non confirmée. Vérifiez le poste et la connexion avant de réessayer.':'Lecture impossible. Vérifiez l’éclairage et reprenez la photo.',true)
+      if(uploading&&e.status===413)return report('Photo trop volumineuse. Recadrez la pièce puis recommencez.',true)
+      if(uploading&&e.status===429)return report(connectionHelp(e,current.target),true)
+      report(uploading?'Transmission non confirmée. Vérifiez la réception sur le poste avant de réessayer.':'Lecture impossible. Vérifiez l’éclairage et reprenez la photo.',true)
     }finally{
       if(session===current)busy(false)
     }
@@ -360,8 +374,11 @@
     if(fragment||location.search)history.replaceState(null,'',location.pathname)
     if(fragment)return pair(url)
     if(native){
-      $('pairHelp').textContent='Utilisez le même réseau Wi-Fi pour le poste local. Visez le QR affiché sur son écran.'
+      $('pairHelp').textContent='Ce poste exige le Wi-Fi privé de l’agence. L’espace partagé nécessite Internet. Visez le QR affiché par le scanner.'
       pair()
+    }else if(window.Capacitor?.getPlatform?.()==='android'){
+      $('pairHelp').textContent='Installez une version de l’APK intégrant le lecteur QR.'
+      reset('Lecteur Android indisponible. Mettez à jour l’application ou utilisez le QR de l’espace partagé dans le navigateur.')
     }else reset()
   }
   addEventListener('hashchange',launch)

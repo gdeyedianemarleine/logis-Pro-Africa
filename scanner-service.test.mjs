@@ -291,3 +291,15 @@ test('Migration SQLite · révoque les anciennes sessions par PIN et préserve l
   assert.ok(createScannerSessionManager(db).resolveSession(fresh.token))
   assert.equal(db.prepare('SELECT label FROM scanner_scans WHERE id=1').get().label,'CNI')
 })
+
+test('QR · migration SQLite sans claimHash et envoi unique après mise à niveau',t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const first=createScannerSessionManager(db)
+  const {token}=first.createSession(principal)
+  db.exec('ALTER TABLE scanner_sessions DROP COLUMN claimHash')
+  const upgraded=createScannerSessionManager(db)
+  assert.equal(upgraded.resolveSession(token).status,'waiting')
+  assert.equal(upgraded.completeSession(token,{scanId:6}).result.scanId,6)
+  assert.equal(upgraded.completeSession(token,{scanId:7}),null)
+})

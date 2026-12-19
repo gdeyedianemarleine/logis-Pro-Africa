@@ -971,7 +971,7 @@
       const ownerExpenses = list('expenses').filter(e =>
         e.imputer === 'Propriétaire' &&
         e.date && e.date.startsWith(period) &&
-        (e.ownerId === owner.id || ownerPropIds.has(e.propertyId))
+        (e.ownerId != null ? e.ownerId === owner.id : ownerPropIds.has(e.propertyId))
       )
 
       const byPayment = new Map()
@@ -979,7 +979,9 @@
         if (!byPayment.has(po.paymentId)) byPayment.set(po.paymentId, [])
         byPayment.get(po.paymentId).push(po)
       }
+      const proofs = new Map(list('reconciliations').map(r=>[r.paymentId,r]))
       const linkedTransfers = []
+      let pendingNet = 0
       let grossTotal = 0
       let feeTotal = 0
       let paidOutTotal = 0
@@ -991,6 +993,11 @@
         const rate = Number(mandate?.commission || 0)
         const gross = Number(p.amount || 0)
         const fee = Math.round(gross * rate / 100)
+        const proof = proofs.get(p.id)
+        const matched = proof && proof.amount===p.amount && proof.date>=p.date &&
+          (proof.ownerId==null||proof.ownerId===owner.id) && (proof.method==null||proof.method===p.method)
+        const documented = Number.isFinite(mandate?.commission)&&rate>=0&&rate<=100
+        if(!matched||!documented)pendingNet += gross-fee
         const transfers = byPayment.get(p.id) || []
         for (const po of transfers) linkedTransfers.push({ po, p, prop })
         const paidOut = transfers.reduce((s, t) => s + Number(t.amount || 0), 0)
@@ -1010,7 +1017,7 @@
 
       const expTotal = ownerExpenses.reduce((s, e) => s + Number(e.amount || 0), 0)
       const netDistributable = grossTotal - feeTotal - expTotal
-      const balance = netDistributable - paidOutTotal
+      const balance = netDistributable - pendingNet - paidOutTotal
       const transferRows = linkedTransfers.map(({po, p, prop}) => `<tr>
         <td>${fmtDate(po.date)}</td><td>${esc(prop?.name || '—')}</td>
         <td>${esc(p.receipt || '#' + p.id)}</td><td>${esc(po.method)}</td>
@@ -1067,7 +1074,9 @@
           <span class="value">${money(paidOutTotal)}</span>
         </div>
         ${paidOutTotal ? `<div class="amount-words">Soit <strong>${esc(amountInWords(paidOutTotal))}</strong>.</div>` : ''}
-        <p><strong>${balance < 0 ? 'Solde débiteur du propriétaire' : 'Reste à reverser'} · ${money(Math.abs(balance))}</strong></p>
+        <p>Net exclu faute de rapprochement ou de mandat exploitable · ${money(pendingNet)}</p>
+        <p><strong>${balance < 0 ? 'Écart à vérifier' : 'Reste à reverser'} sur ces encaissements rapprochés · ${money(Math.abs(balance))}</strong></p>
+        <small>Le solde global du mandant tient aussi compte des autres périodes. Vérifiez le disponible avant tout versement.</small>
 
         <div class="sig-grid">
           <div class="sig-box"><strong>Visa Agence</strong>${esc(getAgency().agent || sessionUser?.name || '')}</div>
