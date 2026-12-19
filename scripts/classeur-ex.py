@@ -30,7 +30,7 @@ home.set_column('A:A',35)
 home.set_column('B:I',13)
 home.merge_range('A1:I1','LOGIS PRO AFRICA    /    Recette des 500 exigences historiques',navy)
 for i,s in enumerate([
- '500 parcours locaux sur données fictives. 429 dossiers avec visa et 71 parcours directs. Les six opérations exécutées sont comprises dans les 429.',
+ '500 parcours locaux sur données fictives. 429 dossiers avec visa et 71 parcours directs. Six procédures spécialisées sont comprises dans les 429.',
  'Un visa confirme le contrôle interne. Les colonnes G à J indiquent le traitement réellement testé et les preuves. Les limites à reprendre figurent dans la colonne M.',
  'Sélectionnez Ouvrir, puis filtrez par code ou priorité. Après essai en agence, renseignez les colonnes jaunes N à P sans identité, mot de passe ou document personnel.'
 ],1):
