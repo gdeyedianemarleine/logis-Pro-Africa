@@ -168,7 +168,7 @@
     host.innerHTML=`<div class="act-head"><div><small>${esc(roleTitle())} · ${moduleCodes(names.size)}</small>
       <h2>${serviceTitles[mode()]}</h2></div><button type="button" data-all>Toutes mes activités (${rows.length}) →</button></div>
       <form class="act-filters"><input type="search" aria-label="Chercher dans mes activités" placeholder="Rechercher une activité ou un code EX…"><button>Rechercher</button></form>
-      <div class="act-links">${window.logisApplications?.rows().length?'<button type="button" data-effects>Suivi après visa</button>':''}${geo?'<button type="button" data-register>Carte & registre cadastral</button>':''}
+      <div class="act-links">${window.logisApplications?.shortcut()||''}${geo?'<button type="button" data-register>Carte & registre cadastral</button>':''}
       ${favorites.map(k=>'<button type="button" data-group="'+k+'">'+esc(names.get(k))+'</button>').join('')}
       ${busy?'<button type="button" data-review>Visas attendus · '+busy+'</button>':''}</div>`
     host.querySelector('[data-all]').onclick=()=>browse()

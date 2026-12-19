@@ -1,7 +1,7 @@
 // Un résultat interne reste distinct d'un paiement, d'une signature ou d'une décision administrative.
 ;(()=>{
   const eligible=r=>r?.originEx&&r.stage==='approved'&&!r.execution&&!['EX013','EX014','EX138','EX179','EX252','EX373'].includes(r.originEx)
-  const labels={lots:'Lot',contacts:'Contact',properties:'Bien',tickets:'Intervention',phone:'Téléphone',email:'Courriel',address:'Adresse',status:'Statut',freeze:'Gel',clientId:'Client',propertyId:'Bien',notes:'Notes',bedrooms:'Chambres',toilets:'Toilettes'}
+  const labels={lots:'Lot',contacts:'Contact',properties:'Bien',tickets:'Intervention',landmark:'Repère',postalAddress:'Adresse postale',phone:'Téléphone',email:'Courriel',address:'Adresse',status:'Statut',freeze:'Gel',clientId:'Client',propertyId:'Bien',notes:'Notes',bedrooms:'Chambres',toilets:'Toilettes'}
   const values=obj=>'<dl>'+Object.entries(obj).map(([k,v])=>'<dt>'+esc(labels[k]||k)+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>'
   function report({result,changes,actor,closed,at}){
     return '<h3>'+esc(result.title)+'</h3><p>'+esc(result.summary)+'</p>'+values(result.values)+
@@ -118,19 +118,36 @@
     const codes=new Set(logisActivities.catalogue().map(e=>e.id))
     return (state.caseFiles||[]).filter(r=>codes.has(r.originEx)&&(r.application||eligible(r)))
   }
+  const due=r=>r.application?.result.due||r.nextDate||''
+  function phase(r,today){
+    if(!r.application)return 'À traiter'
+    if(r.application.closed||r.stage==='archived')return 'Clôturé'
+    return due(r)&&due(r)<today?'En retard':due(r)===today?'Aujourd’hui':'En suivi'
+  }
+  function shortcut(){
+    const records=rows()
+    if(!records.length)return ''
+    const day=new Date().toISOString().slice(0,10)
+    const active=records.map(r=>phase(r,day)).filter(p=>p!=='Clôturé')
+    const late=active.filter(p=>p==='En retard').length
+    return '<button type="button" data-effects>Suivi après visa · '+active.length+' en cours'+(late?' · '+late+' en retard':'')+'</button>'
+  }
   function open(){
-    const panel=modal('Traitements après visa','<section class="app-effect stack"><input type="search" aria-label="Rechercher un traitement" placeholder="Code, dossier, résultat…"><select aria-label="État du traitement"><option value="">Tous les dossiers</option><option>À traiter</option><option>En suivi</option><option>En retard</option><option>Clôturé</option></select><button class="btn" data-ics>Ajouter les échéances à mon agenda (.ics)</button><button class="btn" data-csv>Exporter la sélection CSV</button><div role="status"></div><div class="act-list"></div></section>',740)
+    const panel=modal('Traitements après visa','<section class="app-effect stack"><input type="search" aria-label="Rechercher un traitement" placeholder="Code, dossier, responsable, résultat…"><select aria-label="État du traitement"><option value="">Tous les dossiers</option><option>À traiter</option><option>En suivi</option><option>Aujourd’hui</option><option>En retard</option><option>Clôturé</option></select><button class="btn" data-ics>Ajouter les échéances à mon agenda (.ics)</button><button class="btn" data-csv>Exporter la sélection CSV</button><div role="status"></div><div class="act-list"></div></section>',740)
     const text=panel.querySelector('input'),select=panel.querySelector('select'),list=panel.querySelector('.act-list')
     const status=panel.querySelector('[role=status]')
     let lines=[]
     function refresh(){
       const today=new Date().toISOString().slice(0,10)
+      const order=['En retard','Aujourd’hui','À traiter','En suivi','Clôturé']
       lines=rows().map(r=>{
-        const a=r.application,due=a?.result.due||r.nextDate||''
-        return [r.id,r.originEx,a?.result.title||caseTools.find(r.caseType).title,!a?'À traiter':a.closed||r.stage==='archived'?'Clôturé':due&&due<today?'En retard':'En suivi',due,a?.result.summary||'',a?.closed?.note||r.closure||'']
+        const a=r.application
+        return [r.id,r.originEx,a?.result.title||caseTools.find(r.caseType).title,phase(r,today),due(r),
+          r.assignee||a?.actor||r.preparedBy,a?.result.summary||'',a?.closed?.note||r.closure||'']
       }).filter(l=>(!select.value||select.value===l[3])&&l.join(' ').toLowerCase().includes(text.value.toLowerCase()))
+        .sort((a,b)=>order.indexOf(a[3])-order.indexOf(b[3])||(a[4]||'9999').localeCompare(b[4]||'9999')||b[0]-a[0])
       status.textContent=lines.length+' dossier(s)'
-      list.innerHTML=lines.map(l=>'<button class="btn" data-open="'+Number(l[0])+'">'+esc(l.slice(0,5).join(' · '))+'</button>').join('')
+      list.innerHTML=lines.map(l=>'<button class="btn" data-open="'+Number(l[0])+'">'+esc(l.slice(0,6).filter(Boolean).join(' · '))+'</button>').join('')
     }
     list.onclick=e=>{if(e.target.dataset.open)openExistingCase(Number(e.target.dataset.open))}
     text.oninput=select.onchange=refresh
@@ -145,11 +162,11 @@
             const calendar=logisFollowupCalendar.make(rows().filter(r=>ids.has(r.id)),user.agencyId)
             if(!calendar)throw Error('Aucune échéance ouverte dans cette sélection.')
             download('echeances.ics','text/calendar',calendar)
-          }else csv('suivi-visas',[['Dossier','Activité','Objet','État','Échéance','Résultat','Décision'],...lines])
+          }else csv('suivi-visas',[['Dossier','Activité','Objet','État','Échéance','Responsable ou opérateur','Résultat','Décision'],...lines])
         }catch(err){status.textContent=err.message}
       }
     }
     refresh()
   }
-  window.logisApplications={bind,rows,open}
+  window.logisApplications={bind,rows,open,shortcut}
 })()
