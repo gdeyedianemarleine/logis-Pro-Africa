@@ -108,7 +108,8 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg === '--shared') opts.shared = true
+    if (arg === '--agency-online') opts.agencyOnline = true
+    else if (arg === '--shared') opts.shared = true
     else if (arg === '--headless' || arg === '--no-browser') opts.headless = true
     else if (arg === '--help' || arg === '-h') opts.help = true
     else if (arg === '--port' && argv[i + 1]) {
@@ -506,6 +507,7 @@ Options:
   --shared            Utilise %PROGRAMDATA%\\LogisProAfrica (mode poste partagé)
   --data-dir <path>   Dossier de données personnalisé (hors Program Files)
   --port <number>     Port local préféré sur 127.0.0.1 (défaut: 5173)
+  --agency-online     Ouvre la base commune Vercel dans une fenêtre dédiée
   --headless          Démarre sans ouvrir Edge/Chrome (tests automatisés)
   --exit-after <ms>   Arrêt automatique propre après N ms (tests)
   -h, --help          Affiche cette aide
@@ -525,6 +527,19 @@ export async function main() {
     process.exit(1)
   }
 
+  // L'espace d'agence utilise directement le serveur commun. Ne jamais envoyer
+  // la base, la file hors ligne ni les identifiants du poste local au site.
+  if (opts.agencyOnline) {
+    const online = 'https://gestlocatif.vercel.app/'
+    if (opts.headless) {
+      console.log('Espace partagé : ' + online)
+      return
+    }
+    const profile = join(resolveDataRoot({ shared: false, dataDir: '' }), 'config', 'agency-online')
+    mkdirSync(profile, { recursive: true })
+    launchBrowserWindow(online, profile, console)
+    return
+  }
   const dataRoot = resolveDataRoot({ shared: opts.shared, dataDir: opts.dataDir })
   const dirs = ensureDataLayout(dataRoot)
   const log = createLogger(join(dirs.logs, 'desktop.log'))
@@ -600,6 +615,8 @@ export async function main() {
     appHandle = await application(dbPath, false, createDesktopInstaller(APP_ROOT, dirs, shutdown), true)
 
     httpServer = createServer((req, res) => {
+      // Identifie le lanceur local sans exposer de chemin, d’identité ni de données métier.
+      if (req.method === 'GET' && req.url === '/api/health') res.setHeader('X-Logis-Desktop', '1')
       appHandle.respond(req, res).catch((err) => {
         if (res.headersSent) return res.end()
         const status = err.status || (err.code === 'ENOENT' ? 404 : 500)

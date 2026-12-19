@@ -436,3 +436,48 @@ body:not(.locked) > #login { display: none; }
   #signIn { padding: 18px 0; }
   .ob-stepper, .ob-checklist { grid-template-columns: 1fr; }
 }
+
+/* Le choix local reste accessible même lorsque le raccourci web a été mémorisé. */
+.desktopChoice {
+  width: min(100%, 420px);
+  margin: auto auto 0;
+  padding-top: 22px;
+}
+.desktopChoice + #signIn { margin-top: 0; padding-top: 18px; }
+.desktopChoice:has(.desktopSpace:not([hidden])) { margin-bottom: auto; padding-bottom: 22px; }
+.desktopChoice [role="group"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  background: #edf2f7;
+  border-radius: 14px;
+}
+.desktopChoice [data-space] {
+  border: 0;
+  border-radius: 11px;
+  padding: 11px 5px;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.desktopChoice [aria-pressed="true"] { background: #065f46; color: white; }
+.desktopSpace { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.desktopSpace[hidden], .desktopChoice + #signIn[hidden] { display: none !important; }
+.desktopChoice .desktopSpace { padding: 22px 0 8px; }
+.desktopSpace strong { font-size: 20px; }
+.desktopSpace p, .desktopSpace small { margin: 0; line-height: 1.55; }
+.desktopSpace .btn, .desktopShortcut { white-space: normal; height: auto; text-align: center; justify-content: center; }
+.desktopSpace .btn { min-height: 46px; text-decoration: none; }
+.desktopShortcut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  padding: 10px;
+  color: inherit;
+  cursor: pointer;
+}

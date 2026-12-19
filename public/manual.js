@@ -85,7 +85,7 @@
     box.setAttribute('aria-labelledby','lpManualTitle')
     box.innerHTML=`
       <div class="lm-head">
-        <div class="lm-line"><div><small>LOGIS PRO AFRICA · 3.0.12 · ${roleTitle()}</small><h2 id="lpManualTitle">Manuel de prise en main</h2></div>
+        <div class="lm-line"><div><small>LOGIS PRO AFRICA · 3.0.13 · ${roleTitle()}</small><h2 id="lpManualTitle">Manuel de prise en main</h2></div>
         <button type="button" data-close aria-label="Fermer le manuel">✕</button></div>
         <div class="lm-filter"><input type="search" aria-label="Rechercher dans le manuel" placeholder="Rechercher dans le manuel…">
         <select aria-label="Thème du manuel"><option value="">Tous les thèmes</option>${themes.map(t=>`<option value="${t.i}">${t.name}</option>`).join('')}</select></div>
@@ -115,7 +115,7 @@
         if(!cards.length)return ''
         count+=cards.length
         return `<section class="lm-chapter">
-          <div class="lm-label">LOGIS PRO AFRICA · Manuel 3.0.12 · ${String(i+1).padStart(2,'0')}</div>
+          <div class="lm-label">LOGIS PRO AFRICA · Manuel 3.0.13 · ${String(i+1).padStart(2,'0')}</div>
           <h3>${name}</h3><p>${desc}</p>
           ${cards.map(([key,title,text,write])=>`<article>
           <div class="lm-label">${nav[key][0]}${write&&!canWrite(write)?' · Consultation':''}</div>

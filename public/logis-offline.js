@@ -34,7 +34,7 @@
     if(owner!==scope())return false
     try{
       const saved=JSON.parse(sessionStorage.getItem(SESSION_KEY))
-      if(!saved)return true
+      if(!saved)return !localStorage.getItem(CURRENT_ACCOUNT)||localStorage.getItem(CURRENT_ACCOUNT)===owner
       return saved.scope===owner && saved.expiresAt>Date.now() && localStorage.getItem(CURRENT_ACCOUNT)===owner
     }catch{return typeof sessionStorage==='undefined'}
   }
@@ -47,8 +47,9 @@
 
   function forgetSession() {
     try {
+      const owner=currentUser()?scope():JSON.parse(sessionStorage.getItem(SESSION_KEY))?.scope
       sessionStorage.removeItem(SESSION_KEY)
-      localStorage.removeItem(CURRENT_ACCOUNT)
+      if(localStorage.getItem(CURRENT_ACCOUNT)===owner)localStorage.removeItem(CURRENT_ACCOUNT)
     } catch {}
   }
 
@@ -284,6 +285,8 @@
     if (!target || typeof target !== 'object') {
       throw new Error('Aucun état applicatif disponible à mettre en cache.')
     }
+    if(target.documentSettings?.agencyId!=null && target.documentSettings.agencyId!==currentUser()?.agencyId)
+      throw Error('Copie d’une autre agence refusée.')
     const savedAt = new Date().toISOString()
     const record = {
       key: scope(),
@@ -301,7 +304,7 @@
       return { savedAt, storage: 'memory' }
     }
 
-    const tx = db.transaction(STORE_SNAPSHOTS, 'readwrite')
+    const tx = writable(db,STORE_SNAPSHOTS)
     await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(record))
     return { savedAt, storage: 'indexeddb' }
   }
@@ -332,23 +335,59 @@
     return rows.filter(item => item.scope === owner && (typeof canWrite!=='function'||canWrite(item.kind))).map(safeClone).sort((a, b) => b.id - a.id)
   }
 
+  // La recherche et l'ajout doivent partager la transaction. Un autre onglet
+  // peut avoir inscrit la même clé entre la saisie et l'ouverture de la base.
+  function prepareWrite(item, rows) {
+    if (!stillActive(item.scope)) throw Error('Session modifiée.')
+    if(item.id!=null){
+      const current=rows.find(x=>x.id===item.id && x.scope===item.scope)
+      if(!current || (current.localRevision||0)!==(item.localRevision||0))
+        throw Error('Opération modifiée dans un autre onglet. Actualisez le journal.')
+      return null
+    }
+    const matches=rows.filter(x=>x.scope===item.scope && x.kind===item.kind)
+    const previous=item.idempotencyKey && matches.find(x=>x.idempotencyKey===item.idempotencyKey)
+    if(previous){
+      if(JSON.stringify(previous.data)!==JSON.stringify(item.data)||(previous.recordId||null)!==item.recordId)
+        throw Error('Cette clé de reprise correspond déjà à une autre opération.')
+      return previous
+    }
+    if(item.status==='intent')return matches.find(x=>x.status==='intent'&&x.recordId===item.recordId&&
+      JSON.stringify(x.data)===JSON.stringify(item.data))
+    if(matches.some(x=>['pending','error'].includes(x.status)&&
+      (item.recordId && item.recordId===x.recordId ||
+        item.kind==='inspections'&&x.data.leaseId===item.data.leaseId&&x.data.type===item.data.type)))
+      throw Error('Une version attend déjà dans le centre de synchronisation.')
+    return null
+  }
+
   async function putOutboxItem(item) {
     const db = await openDB()
+    const next={...item,localRevision:(item.localRevision||0)+1}
     if (!db) {
-      if (item.id == null) {
-        item.id = memoryStore.nextId++
-        memoryStore.outbox.push(safeClone(item))
-      } else {
-        const idx = memoryStore.outbox.findIndex(x => x.id === item.id)
-        if (idx >= 0) memoryStore.outbox[idx] = safeClone(item)
-        else memoryStore.outbox.push(safeClone(item))
-      }
-      return item
+      if(typeof document!=='undefined')throw Error('Stockage persistant indisponible.')
+      const previous=prepareWrite(item,memoryStore.outbox)
+      if(previous)return safeClone(previous)
+      if(next.id==null)next.id=memoryStore.nextId++
+      const idx=memoryStore.outbox.findIndex(x=>x.id===next.id)
+      if(idx>=0)memoryStore.outbox[idx]=safeClone(next)
+      else memoryStore.outbox.push(safeClone(next))
+      return next
     }
     const tx = writable(db,STORE_OUTBOX)
-    const id = await committed(tx, tx.objectStore(STORE_OUTBOX).put(item))
-    item.id = id
-    return item
+    const store=tx.objectStore(STORE_OUTBOX)
+    const read=item.id==null?store.getAll():store.get(item.id)
+    return new Promise((resolve,reject)=>{
+      let existing,write,reason
+      read.onsuccess=()=>{
+        try {
+          existing=prepareWrite(item,item.id==null?read.result:read.result?[read.result]:[])
+          if(!existing)write=store.put(next)
+        }catch(err){reason=err;tx.abort()}
+      }
+      tx.onabort=()=>reject(reason||tx.error||Error('Écriture locale annulée.'))
+      tx.oncomplete=()=>resolve(existing||{...next,id:write.result})
+    })
   }
 
   async function deleteOutboxItem(id) {
@@ -435,6 +474,8 @@
   }
 
   // En cas de réponse perdue, le POST rejoué garde sa clé. Un PUT garde sa révision.
+  const storageConflict=err=>err?.status===409&&/Modification simultanée|État indisponible/i.test(err.message)
+
   async function submitField(kind,data,id,label) {
     if(typeof canWrite==='function'&&!canWrite(kind))throw Error('Droits insuffisants.')
     if(!['visits','inspections'].includes(kind)||restricted(kind,data))throw Error('Validation en ligne obligatoire.')
@@ -447,8 +488,8 @@
     if(isOnline()){
       try{return await save(kind,data,id,token)}
       catch(err){
-        if(owner!==scope() || (!err.network && ![408,429,502,503,504].includes(err.status) && !(id && err.status===409)))throw err
-        if(id && err.status===409){
+        if(owner!==scope() || (!err.network && ![408,429,500,502,503,504].includes(err.status) && !storageConflict(err) && !(id && err.status===409)))throw err
+        if(id && err.status===409 && !storageConflict(err)){
           await enqueue(kind,data,label,token,id,err)
           return null
         }
@@ -460,6 +501,7 @@
 
   async function enqueue(kind, data, label, idempotencyKey = null, recordId = null, conflict = null) {
     const owner=scope()
+    if(typeof document!=='undefined'&&!currentUser())throw Error('Connexion requise.')
     if(restricted(kind,data))throw Error('Validation en ligne obligatoire.')
     if(recordId && (!['visits','inspections'].includes(kind)||!Number.isSafeInteger(data.revision)))throw Error('Révision requise.')
     if (!kind || typeof kind !== 'string') {
@@ -477,15 +519,6 @@
     }
     if(!stillActive(owner))throw Error('Session modifiée.')
     const preparedData = markProvisionalData(kind, data, Boolean(idempotencyKey))
-    if(idempotencyKey){
-      const previous=(await listOutbox()).find(i=>i.kind===kind && i.idempotencyKey===idempotencyKey)
-      if(!stillActive(owner))throw Error('Session modifiée.')
-      if(previous){
-        if(JSON.stringify(previous.data)!==JSON.stringify(preparedData)||(previous.recordId||null)!==recordId)
-          throw Error('Cette clé de reprise correspond déjà à une autre opération.')
-        return previous
-      }
-    }
     const cleanLabel = String(label || (kind === 'payments' ? 'Encaissement espèces' : kind === 'tickets' ? 'Ticket de maintenance' : kind)).trim()
     const provisionalLabel = cleanLabel.includes('Provisoire') ? cleanLabel : `${cleanLabel} (Provisoire)`
 
@@ -506,6 +539,7 @@
     }
 
     const saved = await putOutboxItem(item)
+    if (!stillActive(owner)) throw Error('Session modifiée.')
     if (isOnline()) scheduleSync()
     if(conflict)notify('Modification concurrente. Comparez les deux versions dans le centre de synchronisation.', 'error')
     else notify(`Opération mise en file hors-ligne : ${provisionalLabel}`)
@@ -513,8 +547,66 @@
     return saved
   }
 
+  // Un PUT validé juste avant une coupure ne doit pas devenir un faux
+  // conflit. La révision suivante et tous les champs doivent correspondre.
+  function matchesRevision(item,remote){
+    if(remote?.id!==item.recordId || remote.revision!==item.data.revision+1)return false
+    const fields=item.kind==='visits'
+      ? ['propertyId','clientId','leaseId','date','time','duration','type','status','agent','notes']
+      : ['leaseId','type','date','agent','notes','water','electricity','keys','status','items']
+    const normalize=v=>typeof v==='string'?v.trim()||null:v??null
+    function same(a,b){
+      if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>same(v,b[i]))
+      if(a&&typeof a==='object'&&b&&typeof b==='object'){
+        return [...new Set([...Object.keys(a),...Object.keys(b)])].every(k=>same(a[k],b[k]))
+      }
+      return normalize(a)===normalize(b)
+    }
+    return fields.every(k=>same(item.data[k],remote[k]))
+  }
+
+  async function transmit(item){
+    try {
+      const result=await save(item.kind,item.data,item.recordId||null,item.idempotencyKey)
+      if(!Number.isSafeInteger(result?.id)||result.id<=0||(item.recordId&&result.id!==item.recordId))
+        throw Error('Confirmation du serveur manquante.')
+      return result
+    } catch(err){
+      if(!item.recordId||err.status!==409||!/^Cette fiche a changé/.test(err.message)||typeof api!=='function'||
+         !['visits','inspections'].includes(item.kind)||!stillActive(item.scope))throw err
+      const remote=await api(item.kind+'/'+item.recordId,{cache:'no-store'})
+      if(!stillActive(item.scope)||!matchesRevision(item,remote))throw err
+      return remote
+    }
+  }
+
+  // Reprendre aussi les changements des autres postes même si la file
+  // locale est vide. Ne pas écraser une écriture ou un changement de compte.
+  let pullPending=false
+  async function pullState(owner){
+    if(!stillActive(owner)||!isOnline()||typeof api!=='function'||typeof state==='undefined'||!state||
+       typeof onPlatform==='function'&&onPlatform()||typeof writing!=='undefined'&&writing)return
+    const before=state,user=currentUser()
+    const epoch=typeof mutationEpoch==='undefined'?0:mutationEpoch
+    const changedWhileReading=()=>!stillActive(owner)||currentUser()!==user||before!==state||
+      typeof writing!=='undefined'&&writing||typeof mutationEpoch!=='undefined'&&epoch!==mutationEpoch
+    const next=await api('state?photos=0',{cache:'no-store',signal:window.AbortSignal?.timeout?.(15000)})
+    if(changedWhileReading())return
+    if(!Array.isArray(next?.agency)||!next.agency.length||!Array.isArray(next.contacts)||
+       next.documentSettings?.agencyId!=null&&next.documentSettings.agencyId!==user?.agencyId)
+      throw Error('Copie distante incomplète ou agence différente.')
+    const changed=JSON.stringify(next)!==JSON.stringify(before)
+    await cacheState(next)
+    if(changedWhileReading())return
+    pullPending=false
+    if(!changed)return
+    state=next
+    if(typeof refreshView==='function')refreshView()
+  }
+
   async function syncOutbox(options = {}) {
     const silentIfEmpty = Boolean(options.silentIfEmpty)
+    if(options.pull)pullPending=true
     if (syncing) {
       if (!silentIfEmpty) notify('Synchronisation déjà en cours…')
       return { synced: 0, errors: 0, busy: true }
@@ -534,8 +626,20 @@
       const owner=scope()
       const run=()=>stillActive(owner)?flushPending(silentIfEmpty):{synced:0,errors:0,total:0}
       // Sérialiser les onglets. Le serveur conserve également la clé en cas de coupure.
-      return await (typeof navigator!=='undefined'&&navigator.locks?.request
-        ? navigator.locks.request('logis-outbox',run) : run())
+      const result=await (typeof navigator!=='undefined'&&navigator.locks?.request
+        ? navigator.locks.request('logis-outbox:'+owner,run) : run())
+      // Sur les clients distants app.js gère déjà le sondage par révision.
+      const polled=typeof pollMode!=='undefined'&&pollMode||window.LOGIS_API_BASE||
+        typeof localStorage!=='undefined'&&localStorage.getItem('logis_api_base')
+      if(polled&&!options.pull)pullPending=false
+      else if(result.synced)pullPending=true
+      if(pullPending && !result.errors) {
+        try{await pullState(owner)}
+        catch(err){
+          if(!err.network&&stillActive(owner))notify('Actualisation différée. '+err.message,'error')
+        }
+      }
+      return result
     } finally {
       syncing = false
       refreshSyncCenterIfOpen()
@@ -566,8 +670,7 @@
       if(typeof canWrite==='function'&&!canWrite(item.kind))continue
       try {
         if(restricted(item.kind,item.data)||item.method==='LOCAL')throw Object.assign(Error('Validation en ligne obligatoire.'),{status:403})
-        const saved = await save(item.kind, item.data, item.recordId || null, item.idempotencyKey || null)
-        if(['visits','inspections'].includes(item.kind)&&!saved?.id)throw Error('Confirmation manquante.')
+        const saved = await transmit(item)
         if(!stillActive(item.scope))break
         if (item.kind === 'payments' && (!saved?.receipt || !saved.id)) {
           throw new Error('Confirmation du reçu manquante.')
@@ -583,9 +686,10 @@
           latestSyncedPayment = saved
         }
       } catch (err) {
+        if(!stillActive(item.scope))break
         const retryable = Boolean(item.idempotencyKey) &&
           (!Number.isInteger(err?.status) || [401, 408, 429].includes(err.status) || err.status >= 500 ||
-             (err.status === 409 && /Modification simultanée|État indisponible/i.test(err.message)))
+             storageConflict(err))
         item.conflict=Boolean(!retryable && item.recordId && err.status===409 && ['visits','inspections'].includes(item.kind))
         item.status = retryable ? 'pending' : 'error'
         item.firstFailureAt ||= new Date().toISOString()
@@ -1279,6 +1383,7 @@
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', () => {
+      pullPending=true
       updateNetPill()
       refreshSyncCenterIfOpen()
       autoSync()
@@ -1293,6 +1398,7 @@
     }
 
     window.addEventListener('offline', () => {
+      pullPending=true
       updateNetPill()
       notify('Connexion interrompue : passage en mode local LOGIS Cloud.', 'error')
       refreshSyncCenterIfOpen()

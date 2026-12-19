@@ -94,7 +94,10 @@ function cacheCurrentState(){
  })
 }
 window.cacheLogisState=cacheCurrentState
+const sharedRevisions=new WeakMap()
+let mutationEpoch=0
 async function api(path,options){
+ if(options?.method&&options.method!=='GET')mutationEpoch++
  const headers=new Headers(options?.headers)
  if(sessionUser)headers.set('X-User-Id',sessionUser.id)
  const base=(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
@@ -103,12 +106,18 @@ async function api(path,options){
  catch(err){throw Object.assign(Error('Connexion au serveur interrompue.',{cause:err}),{network:true})}
  if(r.headers.get('X-ImmoVia-Sync')==='poll')pollMode=true
  if(r.status===401&&sessionUser)endSession()
+ if(path==='state?photos=0'&&r.status===204&&headers.has('X-Logis-Revision'))return null
  let data={}
  try{data=await r.json()}catch{}
  if(!r.ok){
  const err=Error(data.error||('Erreur serveur ('+r.status+')'))
  err.status=r.status
  throw err
+ }
+ if(path==='state?photos=0'){
+   if(!Array.isArray(data?.agency)||!Array.isArray(data?.contacts))throw Error('Réponse de synchronisation incomplète.')
+   const revision=r.headers.get('X-Logis-Revision')
+   if(revision)sharedRevisions.set(data,revision)
  }
  return data
 }
@@ -379,19 +388,56 @@ async function start(){
  if(!onPlatform())window.logisOffline?.syncOutbox?.({silentIfEmpty:true})?.catch(err=>toast('Synchronisation automatique impossible : '+err.message,'error'))
  window.onhashchange=navigate
  if(pollMode||window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')){
-   let busy=false
-   const timer=setInterval(async()=>{
-     if(busy||writing||document.hidden||!sessionUser)return
+   // Un seul transfert à la fois. Ne jamais réappliquer une ancienne vue après
+   // une écriture, une nouvelle connexion ou le remplacement du cache local.
+   const owner=sessionUser
+   let busy=false,closed=false,timer,delay=4000
+   const changes=new WeakSet()
+   const edited=e=>changes.add(e.target)
+   const editing=()=>el('dialog').open||[...document.querySelectorAll('#content input,#content textarea,#content select,#content [contenteditable]')]
+     .some(field=>field===document.activeElement||changes.has(field))
+   const schedule=ms=>{clearTimeout(timer);if(!closed)timer=setTimeout(pull,ms)}
+   async function pull(){
+     if(closed||busy||sessionUser!==owner)return
+     if(document.hidden||navigator.onLine===false||writing)return schedule(4000)
      busy=true
+     const before=state,epoch=mutationEpoch
      try{
-       if(onPlatform()){const {user}=await api('auth/me');if(user?.id!==sessionUser?.id)endSession();return}
-       const next=await api('state?photos=0')
-       if(!writing&&!onPlatform()&&JSON.stringify(next)!==JSON.stringify(state)){
-         state=next;cacheCurrentState();refreshView();toast('Données actualisées')
+       const signal=window.AbortSignal?.timeout?.(15000)
+       if(onPlatform()){
+         const {user}=await api('auth/me',{signal})
+         if(!closed&&user?.id!==owner.id)endSession()
+         delay=30000
+         return
        }
-     }catch{}finally{busy=false}
-   },60000)
-   sessionStream={close:()=>clearInterval(timer)}
+       const token=sharedRevisions.get(before)
+       const headers=token?{'X-Logis-Revision':token}:{}
+       const next=await api('state?photos=0',{headers,signal,cache:'no-store'})
+       delay=4000
+       if(!next||closed||sessionUser!==owner||onPlatform()||writing||before!==state||epoch!==mutationEpoch)return
+       if(JSON.stringify(next)===JSON.stringify(before)){
+         if(sharedRevisions.has(next))sharedRevisions.set(before,sharedRevisions.get(next))
+         return
+       }
+       if(editing())return
+       state=next
+       cacheCurrentState()
+       refreshView()
+       toast('Données actualisées')
+     }catch{delay=Math.min(delay*2,60000)}
+     finally{busy=false;schedule(delay)}
+   }
+   const wake=()=>{if(!document.hidden&&!busy){delay=4000;schedule(100)}}
+   const events=[[window,'online'],[window,'focus'],[window,'pageshow'],[window,'hashchange'],[document,'visibilitychange'],[el('dialog'),'close']]
+   for(const [target,name] of events)target.addEventListener(name,wake)
+   for(const name of ['input','change'])document.addEventListener(name,edited,true)
+   schedule(delay)
+   sessionStream={close:()=>{
+     closed=true
+     clearTimeout(timer)
+     for(const [target,name] of events)target.removeEventListener(name,wake)
+     for(const name of ['input','change'])document.removeEventListener(name,edited,true)
+   }}
    return
  }
  const stream=sessionStream=new EventSource('/api/events')

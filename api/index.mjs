@@ -1,5 +1,5 @@
 import {get,put,head,BlobNotFoundError,BlobPreconditionFailedError} from '@vercel/blob'
-import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto'
+import {createHash,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto'
 import {mkdtemp,readFile,writeFile,readdir,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -24,6 +24,18 @@ function open(bytes,key){
  if(!files['agency.sqlite.auth.sqlite']||!files['agency.sqlite']||Object.keys(files).some(n=>!filename.test(n)))throw Error('Invalid archive')
  return files
 }
+// Indicateur privé de changement. Aucune fiche, aucun cookie ni ETag global
+// dans la réponse ou le cache. Une instance froide refait le contrôle complet.
+const checks=new Map()
+function sessionKey(req){
+ return createHash('sha256').update(JSON.stringify([req.headers.cookie,req.headers['x-user-id']])).digest('hex')
+}
+function rememberCheck(req,res,etag){
+ const token=randomBytes(24).toString('hex')
+ if(checks.size>=1024)checks.delete(checks.keys().next().value)
+ checks.set(token,{session:sessionKey(req),etag,until:Date.now()+30000})
+ res.setHeader('X-Logis-Revision',token)
+}
 export async function dispatch(req,res,storage={get,put,head}){
  res.setHeader('Content-Type','application/json; charset=utf-8')
  res.setHeader('Cache-Control','private, no-store')
@@ -44,6 +56,14 @@ export async function dispatch(req,res,storage={get,put,head}){
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  let dir,app
  try{
+  const compact=req.method==='GET'&&url.pathname==='/api/state'&&url.searchParams.get('photos')==='0'&&req.headers.cookie&&req.headers['x-user-id']
+  const check=compact&&checks.get(req.headers['x-logis-revision'])
+  if(check&&storage.head&&check.until>Date.now()&&check.session===sessionKey(req)){
+   // Même si le jeton est rejoué, ce chemin ne peut renvoyer aucune donnée.
+   try{
+    if((await storage.head(path))?.etag===check.etag){res.statusCode=204;return res.end()}
+   }catch{/* En cas de doute, vérifier la session et relire le contenu. */}
+  }
   let prior
   if(persist&&storage.head){
    try{prior=await storage.head(path)}
@@ -54,6 +74,7 @@ export async function dispatch(req,res,storage={get,put,head}){
   catch(e){if(!(e instanceof BlobNotFoundError)&&e?.name!=='BlobNotFoundError')throw e}
   if(prior&&!saved)return fail(409,'État indisponible. Réessayez.')
   if(saved&&!saved.blob?.etag)throw Error('Missing ETag')
+  if(prior&&prior.etag!==saved.blob.etag)return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
   if(!saved&&req.method==='GET'&&url.pathname==='/api/auth/me')return res.end(JSON.stringify({user:null,demo:false}))
   if(!saved&&!['/api/auth/login','/api/contact','/api/signup','/api/webhook/paystack'].includes(url.pathname))return fail(401,'Authentification requise.')
   dir=await mkdtemp(join(tmpdir(),'immovia-'))
@@ -83,6 +104,7 @@ export async function dispatch(req,res,storage={get,put,head}){
    }
    await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:(prior?.etag||saved.blob.etag).replace(/^"|"$/g,'')}:{})})
   }
+  if(compact&&saved&&response.statusCode===200)rememberCheck(req,res,saved.blob.etag)
   for(const [k,v] of headers)res.setHeader(k,v)
   res.statusCode=response.statusCode
   res.end(payload)
