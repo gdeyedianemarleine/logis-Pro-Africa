@@ -1,12 +1,43 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
+import { attachGeoVault, hasGeoVault, planGeoVaultRestore, verifyGeoVault } from './geo-vault.mjs'
 import { createRentCalls } from './rent-calls.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
 
 const rentColumns=['leaseId','month','dueDate','generatedOn','propertyId','tenantId','rent','amount','mandateId','caseId']
+// Les originaux référencés par empreinte restent dans le coffre de l'agence.
+function geoRows(db){
+  return db.prepare('SELECT payload FROM geo_register ORDER BY seq').all().map(r=>JSON.parse(r.payload))
+}
+function witnessGeo(events,lots){
+  const stock=new Map(lots.map(l=>[l.id,l.area]))
+  const shapes=new Map(),links=[]
+  check(Array.isArray(events),'Historique géographique illisible.')
+  for(const [i,e] of events.entries()){
+    check(e?.id===i+1&&stock.has(e.lotId)&&['refs','checks','map','topo','files','decision'].includes(e.kind)&&
+      isPlainObject(e.data)&&Number.isSafeInteger(e.userId),'Événement géographique ou lot incohérent.')
+    if(e.kind==='map'){
+      const c=e.data.contour
+      check(Array.isArray(c)&&c.length>=3&&c.length<=200&&c.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)),'Contour invalide.')
+      shapes.set(e.lotId,[e.lotId,stock.get(e.lotId),sha256Hex(JSON.stringify(c))])
+    }
+    if(e.kind==='files'){
+      for(const id of e.data.lotIds||[]){
+        check(stock.has(id),'Lot absent du registre des pièces.')
+        links.push([id,e.id])
+      }
+    }
+  }
+  return {events:events.length,contours:shapes.size,links:links.length,witness:sha256Hex(JSON.stringify([[...shapes.values()],links,events]))}
+}
+function attachGeo(db,data){
+  if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
+  const events=geoRows(db)
+  if(events.length)data.geo560={events,control:witnessGeo(events,data.records.lots||[])}
+}
 function attachRentCalls(db,data){
   if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rent_calls'").get())
     data.rentCalls=db.prepare('SELECT '+rentColumns.join(',')+' FROM rent_calls ORDER BY leaseId,month').all()
@@ -77,7 +108,9 @@ export function sealEncrypted(envelope, passphrase) {
   const salt = randomBytes(16)
   const key = scryptSync(passphrase, salt, 32, SCRYPT_OPTS)
   const iv = randomBytes(12)
-  const compressed = gzipSync(Buffer.from(JSON.stringify(envelope), 'utf8'))
+  const source = Buffer.from(JSON.stringify(envelope), 'utf8')
+  check(source.length <= MAX_DECOMPRESSED_BYTES, 'La taille de la sauvegarde dépasse la capacité de restauration de 64 Mio.', 413)
+  const compressed = gzipSync(source)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
   const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()])
   const tag = cipher.getAuthTag()
@@ -144,6 +177,7 @@ function computeDataCounts(data, allowedKinds) {
   counts.conformite = conformiteIds.size
   counts.receipts = Array.isArray(data.receipts) ? data.receipts.length : 0
   counts.rentCalls = data.rentCalls?.length ?? 0
+  if(data.geoVault?.length)counts.geoVault=data.geoVault.length
   return counts
 }
 
@@ -189,6 +223,7 @@ export function verifySnapshot(input, passphrase, allowedKinds = DEFAULT_KINDS) 
   }
 
   validateRentCalls(envelope.data)
+  verifyGeoVault(envelope.data,envelope.agencyId)
 
   if (counters !== undefined) {
     check(isPlainObject(counters), 'Compteurs invalides dans la sauvegarde.')
@@ -406,6 +441,8 @@ export function exportAgencyBackup(store, agencyMeta = {}, { actor, encryptPassp
   const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
   if(db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='stock_events'").get())
     data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+  attachGeo(db??store.db,data)
+  attachGeoVault(db??store.db,data,agencyId)
   attachRentCalls(db??store.db,data)
   if(db)attachFaces(db,data)
   const counts = computeDataCounts(data, allowedKinds)
@@ -574,6 +611,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     counts.receipts = hasTable('receipts')
       ? db.prepare('SELECT COUNT(*) AS n FROM receipts').get().n
       : 0
+    if(hasGeoVault(db))counts.geoVault=db.prepare('SELECT COUNT(*) AS n FROM geo_vault').get().n
     counts.rentCalls=hasTable('rent_calls')?db.prepare('SELECT COUNT(*) AS n FROM rent_calls').get().n:0
     return counts
   }
@@ -611,6 +649,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
     const data = { records, counters, receipts, idempotencyKeys, conformite, audit }
     if(hasTable('stock_events'))data.stockEvents=db.prepare('SELECT stamp,lot,snapshot FROM stock_events ORDER BY seq').all()
+    attachGeo(db,data)
+    attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
@@ -651,6 +691,14 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       const pair=globalThis.leaseOccupancy.overlap(leases,key)
       if(pair)fail('Restauration impossible. Baux n° '+pair[0].id+' et n° '+pair[1].id+' simultanés pour le même '+label+'.')
     }
+    const archive=envelope.data.geo560
+    const currentGeo=hasTable('geo_register')?geoRows(db):[]
+    const incoming=archive?.events??[]
+    const control=witnessGeo(incoming,envelope.data.records.lots||[])
+    if(archive)check(hasTable('geo_register')&&JSON.stringify(control)===JSON.stringify(archive.control),'Contrôle géographique de la sauvegarde divergent.')
+    check(currentGeo.every((e,i)=>JSON.stringify(e)===JSON.stringify(incoming[i])),
+      'La restauration écraserait des contrôles cadastraux. Utilisez un espace isolé pour examiner cette archive.',409)
+    const restoreVault=planGeoVaultRestore(db,envelope.data,agencyId)
     const scans=checkLinkedScans(db,envelope.data)
     const currentCounts = readCurrentCounts()
     const backupCounts = computeDataCounts(envelope.data, allowedKinds)
@@ -659,6 +707,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       return {
         ok: true,
         mode: 'dry-run',
+        ...(archive?{geo560:control}:{}),
         agencyId: envelope.agencyId ?? null,
         agencyName: envelope.agencyName || 'Agence',
         exportedAt: envelope.exportedAt || null,
@@ -756,6 +805,13 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
             insert.run(stamp,lot.id,JSON.stringify({number,blockCode,developmentId,price,status,area,freeze,usageType}))
           }
         }
+      }
+      restoreVault()
+      if(archive){
+        const append=db.prepare('INSERT INTO geo_register(seq,lot,payload) VALUES(?,?,?)')
+        for(const e of incoming.slice(currentGeo.length))append.run(e.id,e.lotId,JSON.stringify(e))
+        const restored=db.prepare("SELECT data FROM records WHERE kind='lots'").all().map(r=>JSON.parse(r.data))
+        check(JSON.stringify(witnessGeo(geoRows(db),restored))===JSON.stringify(control),'Restauration des contours, surfaces ou pièces incomplète.')
       }
       db.prepare('INSERT INTO audit(action, kind, id, actor) VALUES(?,?,?,?)')
         .run('restore', 'agency', String(agencyId), actor || 'Système')

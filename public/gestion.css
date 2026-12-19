@@ -673,3 +673,11 @@
   .g-grid td:has([data-doc-status]){flex-wrap:wrap}
   .g-grid button[data-doc-status]{max-width:100%;width:100%;min-height:44px}
 }
+
+.app-effect {margin-block:1rem; overflow-wrap:anywhere; min-width:0}
+.app-effect .btn {white-space:normal; height:auto; min-height:44px; max-width:100%; text-align:left}
+.app-effect dl {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.5rem 1rem}
+.app-effect dt {font-weight:600}
+.app-effect dd {margin:0}
+.app-effect :is(input,select) {width:100%;min-width:0;box-sizing:border-box}
+@media(max-width:520px){.app-effect dl{display:block}.app-effect dd{margin-bottom:.7rem}}

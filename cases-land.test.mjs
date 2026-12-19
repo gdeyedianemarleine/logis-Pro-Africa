@@ -353,3 +353,24 @@ test('EX183, EX189, EX190, EX191, EX192, EX193 et EX200 · seule la dernière ve
   assert.match(packet.metrics['Droits revendiqués sans arbitrage'],/Assa.*Aya/)
   assert.doesNotMatch(JSON.stringify(packet.metrics),/PROVISOIRE|ACD-1|PV-1/)
 })
+
+test('EX241, EX252 et EX259 · conserver les codes retirés et les codes enfants réservés sans gonfler les surfaces',()=>{
+  const stock=[{...lot,number:'10'},{...lot,id:18,status:'Inactif',number:'1',area:10000}]
+  const children={caseType:'lotReferences',linkedId:16,id:20,stage:'approved',
+    details:{change:'Projet de division',children:'2:250; A-3:250'}}
+  const d={prefix:'A',first:1,count:1,size:300,price:1500000}
+  const check=files=>run('lotSeries',d,{state:{lots:stock,caseFiles:files}})
+  const result=check([children])
+  assert.deepEqual(result.errors,[])
+  assert.equal(result.metrics['Codes simulés sans création'],'A-4')
+  assert.equal(result.metrics['Stock de l’îlot'],'1')
+  assert.equal(result.metrics['Surface restante'].replace(/\s/g,''),'9200m²')
+  assert.equal(check([{...children,stage:'archived'}]).metrics['Codes simulés sans création'],'A-2')
+  assert.equal(check([{...children,linkedId:900}]).metrics['Codes simulés sans création'],'A-2')
+})
+test('EX229 et EX230 · refuser un déficit masqué par arrondi et une valorisation hors plage exacte',()=>{
+  const data={roads:2000,equipment:1000,green:1000,planned:5500,rate:15000}
+  assert.match(run('landBalance',{...data,planned:5500.001}).errors.join(),/centième/)
+  assert.match(run('landBalance',{...data,rate:Number.MAX_SAFE_INTEGER}).errors.join(),/plafond/)
+  assert.deepEqual(run('landBalance',{...data,roads:2000.01,planned:5499.99}).errors,[])
+})

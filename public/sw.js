@@ -17,7 +17,7 @@ async function installShell(){
   const index=await resource('/index.html')
   const html=await index.clone().text()
   // Tous les scripts, y compris les modules de plans et services ajoutés dans index.html.
-  const paths=new Set(['/scanner.html','/scanner-terminal.js','/saas-branding.json','/saas-logo.png','/Regular.woff','/Semibold.woff','/Bold.woff',
+  const paths=new Set(['/geo-pdf/pdf.min.mjs','/geo-pdf/pdf.worker.min.mjs','/scanner.html','/scanner-terminal.js','/saas-branding.json','/saas-logo.png','/Regular.woff','/Semibold.woff','/Bold.woff',
     '/logo.png','/icon192.png','/icon512.png','/maskable.svg','/abidjan.webp','/tower.svg',
     '/ocr/tesseract.min.js','/ocr/worker.min.js','/ocr/fra.traineddata','/ocr/tesseract-core-lstm.wasm.js','/ocr/tesseract-core-simd-lstm.wasm.js'])
   for(const [,path] of html.matchAll(/(?:src|href)=["'](\/[\w./-]+)["']/g)){

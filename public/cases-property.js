@@ -241,7 +241,10 @@
     if(limited&&d.advance>cap) fail('L’avance dépasse le plafond de deux mois.')
     if(limited&&d.deposit>cap) fail('Le dépôt dépasse le plafond de deux mois.')
     if(committed(c,'leaseEntryPolicy').some(({details:x})=>clean(x.version)!==clean(d.version)||x.profile!==d.profile)) fail('La version validée à l’entrée doit être conservée.')
-    return {'Version applicable':d.version,'Plafond par poste':limited?money(cap):'Selon le contrat professionnel',
+    const paid=sum((c.state.deposits||[]).filter(r=>same(r.leaseId,c.record.id)),r=>r.amount)
+    return {'Avance prévue au bail':money(c.record.advance||0),'Dépôt prévu au bail':money(c.record.deposit||0),
+      'Dépôt encaissé':money(paid),'Reste à encaisser sur le dépôt':money(Math.max(0,(c.record.deposit||0)-paid)),
+      'Version applicable':d.version,'Plafond par poste':limited?money(cap):'Selon le contrat professionnel',
       'Avance et dépôt':money(d.advance+d.deposit)}
   })
   // EX365
@@ -256,7 +259,8 @@
   // EX366–369. Un seul calcul par terme, sans mouvement de caisse.
   lease('leaseTermCheck','Terme, prorata et franchise',[
     date('period','Premier jour du mois'),num('occupied','Jours facturables'),pick('basis','Base de calcul','30 jours','Jours calendaires'),
-    pick('waived','Franchise de loyer','Non','Oui'),num('charges','Charges maintenues (F CFA)'),num('prepaid','Avance imputée au loyer (F CFA)')
+    pick('waived','Franchise de loyer','Non','Oui'),num('charges','Charges maintenues (F CFA)'),num('prepaid','Avance imputée hors reçus déjà saisis (F CFA)'),
+    txt('advanceReceipts','Nº des reçus d’avance de ce terme, séparés par des virgules',true)
   ],(d,c,fail)=>{
     const month=d.period.slice(0,7)
     if(!d.period.endsWith('-01')||month<c.record.start.slice(0,7)||month>c.record.end.slice(0,7)) fail('Sélectionnez le premier jour d’un mois couvert par le bail.')
@@ -283,11 +287,26 @@
         rent=Math.round(weighted/calendar)
       }
     }
-    const already=sum(committed(c,'leaseTermCheck'),x=>x.details.prepaid)
-    if(d.prepaid>rent||d.prepaid+already>(c.record.advance||0)) fail('Avance supérieure au loyer ou au solde disponible.')
-    const paid=sum((c.state.payments||[]).filter(p=>!p.rejectedAt&&same(p.leaseId,c.record.id)&&p.month===month),p=>p.amount)
+    const payments=(c.state.payments||[]).filter(p=>!p.rejectedAt&&same(p.leaseId,c.record.id))
+    const forMonth=payments.filter(p=>p.month===month)
+    const paid=sum(forMonth,p=>p.amount)
+    // Une avance déjà encaissée consomme le plafond contractuel, mais le reçu
+    // est déjà dans le total payé. Seule l'imputation hors reçu est déduite en plus.
+    const refs=x=>x.advanceReceipts?x.advanceReceipts.split(',').map(clean):[]
+    const requested=refs(d)
+    const selected=forMonth.filter(p=>p.receipt&&requested.includes(clean(p.receipt)))
+    if(new Set(requested).size!==requested.length||requested.some(ref=>!ref||selected.filter(p=>clean(p.receipt)===ref).length!==1))
+      fail('Chaque reçu d’avance doit être unique, valide et associé à ce bail et à ce mois.')
+    const recorded=sum(selected,p=>p.amount)
+    const prior=committed(c,'leaseTermCheck')
+    const assigned=new Set(prior.flatMap(x=>refs(x.details)))
+    const already=sum(prior,x=>x.details.prepaid)+sum(payments.filter(p=>p.receipt&&assigned.has(clean(p.receipt))),p=>p.amount)
+    const applied=d.prepaid+recorded
+    if(applied>rent||applied+already>(c.record.advance||0)) fail('Avance supérieure au loyer ou au solde disponible.')
+    if(d.prepaid&&d.prepaid+paid>rent+d.charges) fail('Avance hors reçus supérieure au reste dû. Vérifiez les encaissements déjà enregistrés.')
     const balance=rent-d.prepaid+d.charges-paid
     return {'Terme':'BAIL-'+c.record.id+'-'+month,'Échéance':due,'Loyer proratisé':money(rent),'Charges dues':money(d.charges),'Encaissements connus':money(paid),
+      'Dont reçus d’avance':money(recorded),'Avance hors reçus':money(d.prepaid),'Avance contractuelle non affectée':money(Math.max(0,(c.record.advance||0)-already-applied)),
       'Solde à appeler':money(Math.max(balance,0)),'Excédent':money(Math.max(-balance,0))}
   })
   // EX370

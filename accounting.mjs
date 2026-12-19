@@ -1,5 +1,5 @@
 import { ownerForTerm } from './owner-transfer.mjs'
-import { PAYMENT_METHODS, confirmedOwnerBalances, rejectedChecks } from './finance.mjs'
+import { PAYMENT_METHODS, confirmedOwnerBalances, rejectedChecks, postedExpense } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
 
 export const expenseSchema = Object.freeze({
@@ -406,7 +406,7 @@ export function buildAccountingReport(state, options = {}) {
   // 5. Expenses (DE)
   let totalExpenses = 0
   for (const ex of state.expenses || []) {
-    if (!inRange(ex.date)) continue
+    if (!postedExpense(ex) || !inRange(ex.date)) continue
     totalExpenses += ex.amount
     const property = ex.propertyId ? properties.get(ex.propertyId) : null
     const lease = ex.leaseId ? leases.get(ex.leaseId) : null

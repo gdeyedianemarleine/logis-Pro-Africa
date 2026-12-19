@@ -9,7 +9,7 @@ async function compile(){
   const files=(await readdir(source,{recursive:true})).sort()
   const hashes={}
   for(const name of files){
-    if(name==='sw.js'||!/[.](?:js|css|html|woff2?|traineddata|webmanifest|png|svg|json|webp)$/.test(name))continue
+    if(name==='sw.js'||!/[.](?:m?js|css|html|woff2?|traineddata|webmanifest|png|svg|json|webp)$/.test(name))continue
     const bytes=await readFile(new URL(name,source))
     hashes['/'+name]=createHash('sha256').update(bytes).digest('hex')
   }

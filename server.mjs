@@ -1,4 +1,9 @@
+import './public/ex-domain.js'
+import {salesSource} from './effects-sales.mjs'
+import {applyCase,applicationHandler,digest} from './case-applications.mjs'
+import {createGeoVault,hasGeoVault} from './geo-vault.mjs'
 import './public/property-layout.js'
+import {register} from './geo-register.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -8,6 +13,8 @@ import {applyLandTransfer} from './land-transfer.mjs'
 import {applyPurge,purgeTarget,guardScanDelete} from './document-purge.mjs'
 import './public/land-rules.js'
 import './public/cases-core.js'
+import './public/ex-catalog.js'
+const exTypes=new Map(globalThis.logisExCatalog.filter(e=>e.caseType).map(e=>[e.id,e.caseType]))
 import './public/document-packet.js'
 import './public/cases-agency.js'
 import './public/cases-people.js'
@@ -54,7 +61,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
+  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -138,7 +145,7 @@ async function serveFile(req,res,path) {
   res.setHeader('ETag',tag)
   res.setHeader('Vary','Accept-Encoding')
   if(req.headers['if-none-match']===tag){res.statusCode=304;return res.end()}
-  if(data.length>1024 && /\.(js|css|html|svg|json|vtt)$/.test(file) &&
+  if(data.length>1024 && /\.(m?js|css|html|svg|json|vtt)$/.test(file) &&
      /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
     let entry=compressedAssets.get(tag)
     if(!entry){
@@ -161,7 +168,7 @@ const workflow = {
   returns:'leaseId date method reference agent'
 }
 const schema = {
-  caseFiles:'caseType linkedId stage details evidence? nextDate? assignee? note? reviewSector?',
+  caseFiles:'caseType linkedId stage details evidence? nextDate? assignee? note? reviewSector? originEx?',
   contacts:'name role phone email? address? postalAddress? landmark? birthName? usageName? identity? firstName? lastName? birthPlace? idType? idNumber? idExpiry? birthDate? nationality? gender? idFrontImage? idBackImage?',
   properties:'name type address city rooms salons? bedrooms? kitchens? bathrooms? terraces? frontYards? backYards? garages? gardens? pools? toilets? unitCount? latitude? longitude? area? rent ownerId attachments?',
   leases:'propertyId tenantId start end rent deposit advance dueDay notes? sourceDraftId?',
@@ -351,6 +358,7 @@ const selectAll = db.prepare('SELECT data FROM records WHERE kind=? ORDER BY row
 const selectById = db.prepare('SELECT data FROM records WHERE kind=? AND id=?')
 const save = db.prepare('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data')
 const list = kind => selectAll.all(kind).map(r => JSON.parse(r.data))
+const geo=register(db,list)
 function get(kind, id) {
   const result = selectById.get(kind,String(id))
   check(result, 'Enregistrement introuvable.', 404)
@@ -576,6 +584,7 @@ function validate(kind,r,old,actor,role) {
     if(r.status!=='Disponible' && old?.status!==r.status) {
       if(old)check(['developmentId','blockCode','number','area','usageType','freeze','idufci','phaseCode','cadastralRef'].every(k=>old[k]===r[k]),
         'Enregistrez les modifications du lot avant la transaction.',409)
+      if(old)geo.guard([old.id])
       const issues=logisLand.reasons(project,r,list('mandates'),today())
       issues.push(...logisOptionLock(r,list('caseFiles'),today()))
       check(!issues.length,issues.join(' · '),409)
@@ -796,11 +805,18 @@ function operationFingerprint(file){
 function controlCase(row,old,data,actor,userId){
   const def=caseTools.find(row.caseType)
   check(def,'Contrôle inconnu.')
+  if(old)check(old.originEx===row.originEx,'Le code activité initial doit être conservé.',409)
+  if(row.originEx)check(exTypes.get(row.originEx)===row.caseType,'Cette activité ne correspond pas au contrôle.')
   const record=get(def.link,row.linkedId)
   if(row.reviewSector)check(typeof row.reviewSector==='string'&&row.reviewSector.length<=80,'Secteur limité à 80 caractères.')
   const transitions={draft:['draft','review','archived'],review:['draft','approved','archived'],approved:['archived'],archived:[]}
   check(old?transitions[old.stage].includes(row.stage):['draft','review'].includes(row.stage),'Transition non autorisée.',409)
   if(old){
+    if(old.application){
+      check(old.application.closed,'Clôturez le suivi avant archivage.',409)
+      row.application=old.application
+    }
+    if(old.sourceAtVisa)row.sourceAtVisa=old.sourceAtVisa
     check(!old.execution,'Opération exécutée. La trace du visa est définitive.',409)
     if(['originalLoan','originalVault'].includes(old.caseType)&&old.authorId!==userId){
       check(!data.details?.locker,'Casier réservé au dépositaire.',403)
@@ -824,6 +840,7 @@ function controlCase(row,old,data,actor,userId){
     if(row.stage==='approved'){
       check(userId && userId!==old.authorId && userId!==old.preparedId && actor!==old.preparedBy && actor!==old.author,'Le visa exige un autre responsable.',403)
       row.approvedBy=actor
+      if(applicationHandler(row.originEx))row.sourceAtVisa=digest(row.caseType==='salesOption'?salesSource(row,get,list):record)
     }else if(old.approvedBy)row.approvedBy=old.approvedBy
   }
   if(row.stage==='archived' && old.stage==='approved'){
@@ -844,6 +861,7 @@ function controlCase(row,old,data,actor,userId){
   if(row.stage==='review'||row.stage==='approved'){
     check(row.evidence,'Référence justificative obligatoire.')
     const context=state()
+    if(row.caseType==='salesPriceDrop')context.withdrawals=geo.withdrawals()
     projectCheckReturns(context)
     if(row.caseType==='checkDeposit'&&row.details.result==='Rejeté'){
       for(const kind of ['reconciliations','payouts'])check(!context[kind].some(r=>r.paymentId===row.linkedId),
@@ -912,6 +930,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       ['number','area','price','developmentId','blockCode','usageType'].some(k=>Object.hasOwn(data,k)&&data[k]!==old[k]))){
       check(!logisOptionLock(old,list('caseFiles'),today()).length,'Engagement en cours sur ce lot.',409)
     }
+    check(data || !geo.linked(old.id),'Lot rattaché au registre cadastral.',409)
     check(data || !old.freeze,'Un gel doit être levé avant suppression.',409)
     check(data || old.status!=='Réservé','Libérez la réservation avant de supprimer le lot.',409)
     if(data?.expectedRevision!==undefined)
@@ -956,6 +975,16 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     }
     if(kind==='caseFiles'){
       controlCase(row,old,data,actor,userId)
+      if(['review','approved'].includes(row.stage)){
+        const ids=value=>globalThis.prospectSales.list(value).map(Number)
+        if(['salesOption','salesTour'].includes(row.caseType))geo.guard([Number(row.linkedId),...ids(row.details.others)])
+        if(row.caseType==='salesSelection')geo.guard(ids(row.details.lots))
+        if(['salesListing','salesOffer','deedClosing','salesPriceDrop'].includes(row.caseType))geo.guard([Number(row.linkedId)])
+        if(['optionExtension','optionChange','optionNotice'].includes(row.caseType)){
+          const parent=get('caseFiles',row.details.source)
+          geo.guard([Number(parent.linkedId),...ids(parent.details.others),...(row.details.operation==='Substitution'?[Number(row.details.target)]:[])])
+        }
+      }
       if(row.caseType==='salesSelection'&&row.stage==='archived'){
         db.prepare("DELETE FROM client_links WHERE json_extract(summary,'$.selectionId')=? OR label=?")
           .run(row.id,'Sélection · dossier n° '+row.id)
@@ -1214,6 +1243,7 @@ function validateWorkflow(kind,r,old,data) {
       if(kind==='lots')recordLot(row,false)
       db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update',?,?,?)").run(kind,row.id,actor)
     }
+    if(['lotReferences','landTransfer'].includes(file.caseType))geo.guard([file.linkedId])
     const result=run(file,{db,get,list,check,actor,userId:user.id,role:user.role,today:today(),mutate,update,deleteScan})
     if(file.caseType==='retentionReview')db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('delete','scanner_scans',?,?)").run(result.id,actor)
     file.execution={at:new Date().toISOString(),actor,result}
@@ -1269,9 +1299,23 @@ function validateWorkflow(kind,r,old,data) {
   })
   const syncRentCalls=createRentCalls(db)
   syncRentCalls()
-  const store = {db, syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
+  const store = {db, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     executeCase,
+    applyCase:(id,data,user)=>transaction(()=>applyCase(id,data,user,{
+      db,get,list,check,save,agencyId,mutate,writable:kind=>can(kind,'write',user),
+      valid:file=>exTypes.get(file.originEx)===file.caseType,
+      context:()=>{
+        const records=state()
+        records.withdrawals=geo.withdrawals()
+        projectCheckReturns(records)
+        return {state:records,get,list,check,today:today(),agencyId,geoGuard:ids=>geo.guard(ids),
+          geoBlocked:ids=>geo.blocked(ids),scanDigest:(id,face)=>{
+            const data=scanImages(id)?.[face]
+            return data&&createHash('sha256').update(Buffer.from(data.split(',')[1],'base64')).digest('hex')
+          }}
+      }
+    })),
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
@@ -1420,6 +1464,7 @@ async function respond(req,res,localTerminal=false){
       const files=owner.list('caseFiles')
       const stock=new Map(owner.list('lots').map(r=>[r.id,r]))
       const valid=files.some(f=>f.id===selectionId&&f.caseType==='salesSelection'&&f.stage==='approved'&&f.linkedId===report.contact)
+        &&!owner.geo.blocked(selectedLots.map(l=>l.id)).size
         &&selectedLots.every(({id,price})=>stock.get(id)?.price===price&&globalThis.prospectSales.available(stock.get(id),{caseFiles:files},day(Date.now())))
       if(!valid){
         owner.db.prepare('DELETE FROM client_links WHERE id=?').run(report.id)
@@ -1649,6 +1694,38 @@ async function respond(req,res,localTerminal=false){
 
   const store=storeFor(user)
 
+  if(kind==='geo-vault'){
+    check(!rest.length&&((method==='GET'&&!id)||method==='POST'),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(auth.service(user.agencyId)!=='rental'&&can('caseFiles','write',current),'Coffre réservé à la direction habilitée.',403)
+    res.setHeader('Cache-Control','private, no-store')
+    const vault=createGeoVault(store.db,store.list,{cloud})
+    if(!data)return json(vault.list(current))
+    if(id){
+      check(/^[1-9]\d*$/.test(id)&&Number.isSafeInteger(Number(id)),'Pièce introuvable.',404)
+      return json(vault.read(Number(id),current))
+    }
+    const result=vault.save(data,current)
+    if(!result.replay)broadcast(user.agencyId,{kind:'lots',method})
+    return json(result)
+  }
+  if(kind==='geo560'&&!id){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    const terrain=current.role==='foncier'&&current.restrictions.every(r=>['readOnly','lots','exports','delete','backup'].includes(r))
+    const writable=can('caseFiles','write',current)||(terrain&&can('lots','write',current))
+    check(auth.service(user.agencyId)!=='rental'&&(terrain||can('caseFiles','read',current)),'Registre réservé aux responsables fonciers habilités.',403)
+    if(input)check(writable&&(!terrain||['map','topo'].includes(input.kind)||(input.kind==='decision'&&input.data?.action==='resolve')),'Opération non autorisée sur le registre.',403)
+    res.setHeader('Cache-Control','private, no-store')
+    if(!input)return json({...store.geo.read({id:user.id,role:current.role,restrictions:current.restrictions}),writable})
+    const result=store.geoWrite(input,current)
+    broadcast(user.agencyId,{kind:'lots',method})
+    return json(result)
+  }
   if(kind==='agency-service'&&method==='POST'&&!id){
     const data=await body(req,kind)
     const current=auth.session(req)
@@ -1657,12 +1734,22 @@ async function respond(req,res,localTerminal=false){
     broadcast(user.agencyId,{kind:'agency',method})
     return json(result)
   }
-  if(kind==='case-executions'&&method==='POST'&&id&&!rest.length){
+  if(['case-executions','case-applications'].includes(kind)&&method==='POST'&&id&&!rest.length){
     const data=await body(req,kind)
     const current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId&&can('caseFiles','write',current),'Responsable habilité requis.',403)
-    const result=store.executeCase(id,data,current)
-    if(!result.replay)broadcast(user.agencyId,{kind:'caseFiles',id,method})
+    if(kind==='case-applications'){
+      const file=store.get('caseFiles',id)
+      const activity=globalThis.logisExCatalog.find(e=>e.id===file.originEx&&e.caseType===file.caseType)
+      check(activity,'Activité non identifiée.',409)
+      const service=auth.service(user.agencyId)
+      const domain=globalThis.logisExDomain(activity,caseTools.find(file.caseType).link)
+      const transaction=service==='land'||store.list('caseFiles').some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
+        c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
+      check(!(domain==='land'&&service==='rental'||domain==='rental'&&transaction),'Traitement hors du service activé.',403)
+    }
+    const result=kind==='case-applications'?store.applyCase(id,data,current):store.executeCase(id,data,current)
+    if(!result.replay&&!result.preview)broadcast(user.agencyId,{kind:'caseFiles',id,method})
     return json(result)
   }
   if(kind==='export-check'&&method==='POST'&&!id){
@@ -1724,6 +1811,7 @@ async function respond(req,res,localTerminal=false){
       metadata.selectionId=source
       metadata.selectedLots=[]
       const cases={caseFiles:store.list('caseFiles')}
+      store.geo.guard(globalThis.prospectSales.list(file.details.lots).map(Number))
       for(const id of globalThis.prospectSales.list(file.details.lots)){
         const lot=store.get('lots',Number(id))
         check(globalThis.prospectSales.available(lot,cases,day(Date.now())),'Sélection à actualiser.',409)
@@ -2042,6 +2130,7 @@ async function respond(req,res,localTerminal=false){
   }
 
   if(kind==='backup'){
+    check(!user.restrictions?.length||(!hasGeoVault(store.db)&&id!=='restore'),'Coffre réservé à la direction habilitée.',403)
     check(can('backup','read',user),'Sauvegarde réservée aux responsables.',403)
     check(!user.restrictions?.includes('readOnly'),'Sauvegarde intégrale réservée à la direction habilitée.',403)
     // Une sauvegarde complète inclut les casiers et doit conserver sa somme de contrôle.
@@ -2156,6 +2245,8 @@ async function respond(req,res,localTerminal=false){
     if(can('leases','read',user)&&can('payments','read',user))records.rentCalls=store.syncRentCalls()
     // Les agents voient le statut du reçu, sans accès au justificatif bancaire.
     projectCheckReturns(records)
+    const heldByGeo=store.geo.blocked()
+    for(const lot of records.lots)if(heldByGeo.has(lot.id)){lot.held=true;lot.geoHold=true}
     for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
       lot.held=true
     records.service=auth.service(user.agencyId)
@@ -2164,6 +2255,10 @@ async function respond(req,res,localTerminal=false){
     records.transactionOnly=records.service==='land'||records.caseFiles.some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
       c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
     if(!can('caseFiles','read',user))delete records.caseFiles
+    else {
+      const withdrawals=store.geo.withdrawals()
+      if(withdrawals.length)records.withdrawals=withdrawals
+    }
     // Transmettre les modèles du seul espace connecté, y compris pour l’impression hors ligne.
     const {documentTemplates,branding}=store.getEnterpriseConfig()
     records.documentSettings={agencyId:user.agencyId,documentTemplates,branding}

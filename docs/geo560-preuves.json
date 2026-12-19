@@ -1,0 +1,362 @@
+{
+  "GEO001": {
+    "statut": "Testé",
+    "reserve": "Rapprochement textuel sans décision sur les limites.",
+    "parcours": "Registre cadastral → lot → Références. Rechercher 007 et comparer les trois graphies sans sélection automatique.",
+    "module": "refs"
+  },
+  "GEO002": {
+    "statut": "Testé",
+    "reserve": "Les périodes explicites sont celles déclarées par l’agence.",
+    "parcours": "Registre cadastral → lot → Références. Ouvrir Historique des désignations et rechercher un ancien numéro pour retrouver son plan et sa période.",
+    "module": "refs"
+  },
+  "GEO003": {
+    "statut": "Testé",
+    "reserve": "Une approbation absente est signalée sans inférence depuis le visa interne.",
+    "parcours": "Registre cadastral → lot → Références. Comparer localités et références d’approbation de programmes de même nom.",
+    "module": "refs"
+  },
+  "GEO004": {
+    "statut": "Testé",
+    "reserve": "Chromium 360 px, sauvegarde refusée simulée pour vérifier la conservation de la saisie.",
+    "parcours": "Registre cadastral → lot → Références. Modifier la tranche puis annuler et confirmer successivement le changement.",
+    "module": "refs"
+  },
+  "GEO005": {
+    "statut": "Testé",
+    "reserve": "Justification sur pièce à vérifier par le responsable.",
+    "parcours": "Registre cadastral → lot → Références. Comparer Îlot inconnu et Absence prévue au plan, puis documenter cette dernière.",
+    "module": "refs"
+  },
+  "GEO006": {
+    "statut": "Testé",
+    "reserve": "Les rattachements sont documentaires et ne déduisent pas de superficie.",
+    "parcours": "Registre cadastral → lot → Références. Relier deux parcelles distinctes avec deux motifs puis relire les liens enregistrés.",
+    "module": "refs"
+  },
+  "GEO007": {
+    "statut": "Testé",
+    "reserve": "Aucune authentification externe du titre.",
+    "parcours": "Registre cadastral → lot → Références. Consigner un titre mère puis un titre individuel distinct et vérifier leurs portées.",
+    "module": "refs"
+  },
+  "GEO008": {
+    "statut": "Testé",
+    "reserve": "Correspondance exacte des codes, sans découpage administratif national intégré.",
+    "parcours": "Registre cadastral → lot → Références. Rechercher une parcelle par section et numéro, puis préciser son ressort.",
+    "module": "refs"
+  },
+  "GEO009": {
+    "statut": "Testé",
+    "reserve": "Examen interne sur justificatif. Le rapprochement de deux lots distincts reste à instruire.",
+    "parcours": "Registre cadastral → lot → Références. Déclarer deux IDUFCI, examiner l’anomalie avec un autre responsable puis vérifier la réouverture après nouvelle déclaration.",
+    "module": "refs"
+  },
+  "GEO010": {
+    "statut": "Testé",
+    "reserve": "Filiation documentaire, jusqu’à vingt parents par fusion. Aucun changement du stock.",
+    "parcours": "Registre cadastral → lot → Références. Consulter les parents issus d’une division puis documenter une fusion et retrouver tous les ancêtres.",
+    "module": "refs"
+  },
+  "GEO011": {
+    "statut": "Testé",
+    "reserve": "Presse-papiers simulé. Contrôler les libellés saisis avant copie.",
+    "parcours": "Registre cadastral → lot → Droits & services. Copier les références et vérifier les zéros initiaux ainsi que l’absence des champs client.",
+    "module": "checks"
+  },
+  "GEO012": {
+    "statut": "Testé",
+    "reserve": "Relance interne sans interrogation automatique.",
+    "parcours": "Registre cadastral → lot → Droits & services. Consigner la consultation, choisir Portail indisponible et dater la relance.",
+    "module": "checks"
+  },
+  "GEO013": {
+    "statut": "Testé",
+    "reserve": "Critères reportés par le responsable.",
+    "parcours": "Registre cadastral → lot → Droits & services. Choisir non trouvé à cette date puis relire les critères dans l’historique.",
+    "module": "checks"
+  },
+  "GEO014": {
+    "statut": "Testé",
+    "reserve": "Douze candidats par consultation.",
+    "parcours": "Registre cadastral → lot → Droits & services. Ajouter deux candidats puis motiver chaque décision avant enregistrement.",
+    "module": "checks"
+  },
+  "GEO015": {
+    "statut": "Testé",
+    "reserve": "Comparaison littérale des références déclarées.",
+    "parcours": "Registre cadastral → lot → Droits & services. Comparer le lot 007 et les îlots 04 et 05 dans le tableau des candidats.",
+    "module": "checks"
+  },
+  "GEO016": {
+    "statut": "Testé",
+    "reserve": "La portée des originaux doit être constatée hors application.",
+    "parcours": "Registre cadastral → lot → Droits & services. Consigner une capture concordante et vérifier que les droits restent ouverts.",
+    "module": "checks"
+  },
+  "GEO017": {
+    "statut": "Testé",
+    "reserve": "Dépôt manuel auprès de la Conservation.",
+    "parcours": "Registre cadastral → lot → Droits & services. Préparer une demande, renseigner le service, le titre et le pouvoir puis consigner le dépôt.",
+    "module": "checks"
+  },
+  "GEO018": {
+    "statut": "Testé",
+    "reserve": "Portée déclarée par un responsable.",
+    "parcours": "Registre cadastral → lot → Droits & services. Consigner une réponse mère et vérifier que le contrôle individuel reste ouvert.",
+    "module": "checks"
+  },
+  "GEO019": {
+    "statut": "Testé",
+    "reserve": "Le test porte sur le blocage retourné au registre. La preuve reste à examiner.",
+    "parcours": "Registre cadastral → lot → Droits & services. Consigner une inscription, consulter la tâche juridique puis examiner sa levée avec un autre compte.",
+    "module": "checks"
+  },
+  "GEO020": {
+    "statut": "Testé",
+    "reserve": "Date simulée. Contrôle recalculé à la lecture et à la décision.",
+    "parcours": "Registre cadastral → lot → Droits & services. Fixer la revue, actualiser à la date prévue puis consigner une nouvelle demande et sa réponse.",
+    "module": "checks"
+  },
+  "GEO021": {
+    "statut": "Testé",
+    "reserve": "Distance locale indicative en mètres. Rayon limité à 100 km.",
+    "parcours": "Carte & GPS · Déclarer la position puis choisir Dans le rayon, 2 km et Rechercher.",
+    "module": "map"
+  },
+  "GEO022": {
+    "statut": "Testé",
+    "reserve": "Un anneau simple sans trou. Intersection comprenant le contact.",
+    "parcours": "Carte & GPS · Dessiner la zone puis comparer intersection et inclusion complète.",
+    "module": "map"
+  },
+  "GEO023": {
+    "statut": "Testé",
+    "reserve": "Tolérance de quatre pixels pour les clics. Confirmer manuellement.",
+    "parcours": "Carte & GPS · Identifier les lots puis cliquer sur un bord partagé.",
+    "module": "map"
+  },
+  "GEO024": {
+    "statut": "Testé",
+    "reserve": "Contours de lots actifs connus uniquement.",
+    "parcours": "Carte & GPS · Choisir Voisins du lot sélectionné.",
+    "module": "map"
+  },
+  "GEO025": {
+    "statut": "Testé",
+    "reserve": "Aucun routage. Distances directes locales uniquement.",
+    "parcours": "Carte & GPS · Consulter la distance directe croissante dans les résultats.",
+    "module": "map"
+  },
+  "GEO026": {
+    "statut": "Testé",
+    "reserve": "Cap indicatif vers le portail déclaré, aucune vérification de voirie.",
+    "parcours": "Carte & GPS · Tracer le lot, placer le portail et vérifier le cap et la distance.",
+    "module": "map"
+  },
+  "GEO027": {
+    "statut": "Testé",
+    "reserve": "Fonds locaux non persistés. Session de chargement horodatée, droits déclaratifs.",
+    "parcours": "Carte & GPS · Charger deux fonds GeoJSON avec fournisseur et droits puis activer les deux calques.",
+    "module": "map"
+  },
+  "GEO028": {
+    "statut": "Testé",
+    "reserve": "Deux fonds GeoJSON locaux. Vérification complémentaire dans le test Chromium GEO030.",
+    "parcours": "Carte & GPS · Basculer entre Fond A seul et Fond B seul.",
+    "module": "map"
+  },
+  "GEO029": {
+    "statut": "Testé",
+    "reserve": "HTML statique local non chiffré, jusqu’à 100 fiches. Pas de synchronisation ultérieure.",
+    "parcours": "Carte & GPS · Cocher les résultats autorisés et télécharger la tournée hors ligne.",
+    "module": "map"
+  },
+  "GEO030": {
+    "statut": "Testé",
+    "reserve": "Chromium à 360 px, sans essai sur GPS matériel.",
+    "parcours": "Carte & GPS · Refuser la localisation, saisir les coordonnées et déclarer la position.",
+    "module": "map"
+  },
+  "GEO031": {
+    "statut": "Testé",
+    "reserve": "Méthode déclarée par campagne, sans authentification de l’instrument.",
+    "parcours": "Registre cadastral → lot → Topographie → Méthode, technicien et source du levé",
+    "module": "topo"
+  },
+  "GEO032": {
+    "statut": "Testé",
+    "reserve": "CSV simple en mètres ou pieds internationaux, grille projetée préalable.",
+    "parcours": "Registre cadastral → lot → Topographie → Importer les bornes puis confirmer la conversion",
+    "module": "topo"
+  },
+  "GEO033": {
+    "statut": "Testé",
+    "reserve": "Calage affine de points saisis, sans numérisation automatique du raster.",
+    "parcours": "Registre cadastral → lot → Topographie → Plan scanné, appuis et témoins puis profil des écarts",
+    "module": "topo"
+  },
+  "GEO034": {
+    "statut": "Testé",
+    "reserve": "Cent premières paires détaillées sans déplacement des bornes.",
+    "parcours": "Registre cadastral → lot → Topographie → Seuil de proximité puis liste des paires",
+    "module": "topo"
+  },
+  "GEO035": {
+    "statut": "Testé",
+    "reserve": "Distance plane au retour fourni, sans compensation de cheminement.",
+    "parcours": "Registre cadastral → lot → Topographie → Retour brut au départ puis erreur de fermeture",
+    "module": "topo"
+  },
+  "GEO036": {
+    "statut": "Testé",
+    "reserve": "Correspondance des bornes par code, sans appariement automatique.",
+    "parcours": "Registre cadastral → lot → Topographie → Levé et plan avec mêmes codes puis profil par segment",
+    "module": "topo"
+  },
+  "GEO037": {
+    "statut": "Testé",
+    "reserve": "Anneaux intérieurs disjoints uniquement.",
+    "parcours": "Registre cadastral → lot → Topographie → Trous à exclure puis surface nette",
+    "module": "topo"
+  },
+  "GEO038": {
+    "statut": "Testé",
+    "reserve": "Mesure plane, sans qualification des servitudes.",
+    "parcours": "Registre cadastral → lot → Topographie → Emprises réservées puis surface utile",
+    "module": "topo"
+  },
+  "GEO039": {
+    "statut": "Testé",
+    "reserve": "Contact ponctuel compris, sans preuve de droit de passage.",
+    "parcours": "Registre cadastral → lot → Topographie → Voies cartographiées puis contrôle de desserte",
+    "module": "topo"
+  },
+  "GEO040": {
+    "statut": "Testé",
+    "reserve": "Dernières versions accessibles dans l’agence, WGS84 ou grilles métriques comparables uniquement.",
+    "parcours": "Registre cadastral → lot → Topographie → Deux programmes puis contrôle des conflits",
+    "module": "topo"
+  },
+  "GEO041": {
+    "statut": "Testé",
+    "reserve": "ZIP simple ou paquet décompressé. En-têtes et déclaration EPSG limitée.",
+    "parcours": "Registre cadastral → Pièces & imports → Sélectionner SHP, SHX, DBF avec ou sans PRJ → Simuler",
+    "module": "files"
+  },
+  "GEO042": {
+    "statut": "Testé",
+    "reserve": "Couches polygonales d’un catalogue standard autorisées explicitement par le responsable. Pas d’import des géométries.",
+    "parcours": "Registre cadastral → Pièces & imports → Choisir un GeoPackage → Simuler → cocher les couches",
+    "module": "files"
+  },
+  "GEO043": {
+    "statut": "Testé",
+    "reserve": "CSV/TSV simples, 10 000 lignes maximum.",
+    "parcours": "Registre cadastral → Pièces & imports → Choisir le tableau → préciser les colonnes → Simuler",
+    "module": "files"
+  },
+  "GEO044": {
+    "statut": "Testé",
+    "reserve": "Inventaire textuel indicatif, sans KMZ.",
+    "parcours": "Registre cadastral → Pièces & imports → Choisir le KML → Simuler → lire le compte de références isolées",
+    "module": "files"
+  },
+  "GEO045": {
+    "statut": "Testé",
+    "reserve": "LWPOLYLINE plane. EPSG 4326, 32629 ou 32630. Pas de DWG natif.",
+    "parcours": "Registre cadastral → Pièces & imports → qualifier un DXF → choisir une polyligne fermée et son système de coordonnées → vérifier le contour du lot existant",
+    "module": "files"
+  },
+  "GEO046": {
+    "statut": "Testé",
+    "reserve": "OCR local sur PNG/JPEG. Autres pages transcrites manuellement.",
+    "parcours": "Registre cadastral → Pièces & imports → Dossier → Consigner une référence OCR → sélectionner pièce, page et zone → relire → enregistrer",
+    "module": "files"
+  },
+  "GEO047": {
+    "statut": "Testé",
+    "reserve": "2 900 000 octets par fichier, avec quota par agence. Les anciens manifestes ne contiennent pas les originaux.",
+    "parcours": "Registre cadastral → Pièces & imports → Déposer un original → cocher plusieurs lots → Déposer au coffre → relire depuis chaque lot",
+    "module": "files"
+  },
+  "GEO048": {
+    "statut": "Testé",
+    "reserve": "La file concerne les fichiers déposés volontairement au coffre.",
+    "parcours": "Registre cadastral → Pièces & imports → Déposer au coffre sans sélectionner de lot → Originaux sans lot → Rattacher au lot courant",
+    "module": "files"
+  },
+  "GEO049": {
+    "statut": "Testé",
+    "reserve": "Masquage manuel. PDF de 12 pages maximum, vérifier visuellement les zones avant toute diffusion.",
+    "parcours": "Registre cadastral → Pièces & imports → choisir un PDF, PNG ou JPEG → masquer les zones sensibles → vérifier chaque page → télécharger la copie",
+    "module": "files"
+  },
+  "GEO050": {
+    "statut": "Testé",
+    "reserve": "Noms distincts, jusqu’à 100 pièces. Confiance du manifeste à vérifier séparément.",
+    "parcours": "Registre cadastral → Pièces & imports → Sélectionner les pièces → Vérifier un dossier exporté → joindre le manifeste → Contrôler",
+    "module": "files"
+  },
+  "GEO051": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Options groupées et réservations",
+    "reserve": "Refus vérifié dans le service de garde et contrôle des engagements sur la base de l’agence. Aucun verrou interagences pour des bases indépendantes."
+  },
+  "GEO052": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Opposition et levée",
+    "reserve": "La filiation connue est parcourue. La portée administrative de la mainlevée nécessite une vérification humaine."
+  },
+  "GEO053": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Conserver un état du plan",
+    "reserve": "Comparaison par identifiant stable, empreinte du tracé, surface et désignation. Une réorientation des sommets peut être signalée comme modification."
+  },
+  "GEO054": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Division du lot",
+    "reserve": "L’imputation principale ou secondaire en cours de revue ou visée suspend la division. Aucune réaffectation automatique. Régularisation financière à instruire séparément."
+  },
+  "GEO055": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Viser en interne",
+    "reserve": "Contrôle à deux personnes et version vérifiés. La révision couvre le registre de l’agence, donc des changements indépendants peuvent imposer un rechargement."
+  },
+  "GEO056": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Geler un lot litigieux → vérifier la diffusion interne → suivre les demandes et confirmations pour chaque annonce",
+    "reserve": "Les confirmations des diffuseurs externes sont déclarées par le responsable. Aucun retrait externe automatique."
+  },
+  "GEO057": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Tracer hors ligne → rétablir la connexion après un relevé concurrent → comparer les versions et motiver le choix",
+    "reserve": "Reprise avec application ouverte et session valide, navigateur compatible avec le stockage chiffré. Mesures indicatives."
+  },
+  "GEO058": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Indicateurs de couverture",
+    "reserve": "Calcul sur les lots actifs de l’agence. Seuls les contours avec visa interne valide comptent comme visés."
+  },
+  "GEO059": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Indicateurs de demandes",
+    "reserve": "Jours calendaires des demandes datées saisies dans l’agence. Aucun délai des portails tiers collecté automatiquement."
+  },
+  "GEO060": {
+    "module": "register",
+    "statut": "Testé",
+    "parcours": "Registre cadastral → Sauvegarde et restauration",
+    "reserve": "Restauration vérifiée sur bases isolées avec empreintes et liens des manifestes. Les octets des originaux SIG externes ne sont pas dans ce registre."
+  }
+}

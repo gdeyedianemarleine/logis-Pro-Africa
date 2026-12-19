@@ -51,8 +51,11 @@ export async function dispatch(req,res,storage={get,put,head}){
  }
  if(!url.pathname.startsWith('/api/')||url.pathname==='/api/events')return fail(404,'Route inconnue.')
  if(req.method==='GET'&&url.pathname==='/api/health')return res.end(JSON.stringify({ok:true,status:'healthy',mode:'production'}))
- // Le cron authentifié matérialise aussi les appels de loyer du jour.
- const persist=req.method!=='GET'||url.pathname==='/api/cron/backup'
+ // Même normalisation que le routeur Node, y compris les réécritures Vercel.
+ const pathname=url.pathname.replace(/\/+$/,'')
+ const caseRequest=req.method==='POST'&&/^\/api\/case-applications\/[^/]+$/.test(pathname)
+ const scanRead=req.method==='GET'&&/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)
+ const persist=req.method!=='GET'||pathname==='/api/cron/backup'
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  let dir,app
  try{
@@ -64,8 +67,11 @@ export async function dispatch(req,res,storage={get,put,head}){
     if((await storage.head(path))?.etag===check.etag){res.statusCode=204;return res.end()}
    }catch{/* En cas de doute, vérifier la session et relire le contenu. */}
   }
+  // Une indication d’aperçu ne dispense que de HEAD. Le résultat du serveur
+  // décide de la sauvegarde et toute écriture garde sa condition If-Match.
+  const body=req.body
   let prior
-  if(persist&&storage.head){
+  if(persist&&storage.head&&!(caseRequest&&body?.action==='preview')){
    try{prior=await storage.head(path)}
    catch(e){if(!(e instanceof BlobNotFoundError))throw e}
   }
@@ -84,19 +90,28 @@ export async function dispatch(req,res,storage={get,put,head}){
   }
   app=await application(join(dir,'agency.sqlite'),true)
   const headers=new Map()
-  let payload
+  let payload,denialLogged=false
   const response={statusCode:200,setHeader:(k,v)=>headers.set(k,v),end:v=>{payload=v}}
-  const body=req.body
   const input=body===undefined?req:Readable.from([Buffer.from(Buffer.isBuffer(body)||typeof body==='string'?body:JSON.stringify(body))])
   const request={headers:req.headers,method:req.method,url:url.pathname+url.search,socket:req.socket,[Symbol.asyncIterator]:()=>input[Symbol.asyncIterator]()}
   try{await app.respond(request,response)}
   catch(e){
    if(!e.status)throw e
    response.statusCode=e.status
+   // Seuls ces refus sont journalisés avant de lever l’erreur. Ne pas
+   // enregistrer un échec générique ou une requête sans session.
+   denialLogged=e.status===403&&(
+    (e.message==='Export interdit pour ce compte.'&&
+     (pathname==='/api/export-check'||pathname.startsWith('/api/rgpd/')))||
+    (e.message==='Partage réservé à la direction habilitée.'&&/^\/api\/client-links(?:\/[^/]+)?$/.test(pathname)))
    payload=JSON.stringify({error:e.message})
   }
   app.close();app=null
-  if(persist && (response.statusCode<400||url.pathname.startsWith('/api/auth/'))){
+  const success=response.statusCode<400
+  const preview=caseRequest&&success&&!!JSON.parse(payload).preview
+  // La lecture d’une pièce doit être tracée avant de transmettre l’image.
+  // Pour les GET, l’ETag du téléchargement suffit au PUT conditionnel.
+  if(denialLogged||((persist||scanRead)&&success&&!preview)||(persist&&pathname.startsWith('/api/auth/'))){
    const files={}
    for(const name of await readdir(dir)){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')
@@ -110,7 +125,7 @@ export async function dispatch(req,res,storage={get,put,head}){
   res.end(payload)
  }catch(e){
   if(e instanceof BlobPreconditionFailedError)return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
-  console.error('ImmoVia storage',e.name,e.code||'',String(e.message||'').slice(0,180))
+  console.error('ImmoVia storage',e.name,e.code||'')
   fail(e.status===413?413:503,e.status===413?e.message:'Service indisponible. Vérifiez l’historique avant de réessayer.')
  }finally{
   app?.close()

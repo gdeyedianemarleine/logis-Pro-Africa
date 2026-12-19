@@ -72,7 +72,8 @@
   const issues = l => {
     const project=find('developments',l.developmentId)
     const list=logisLand.reasons(project,l,state.mandates,today())
-    if(l.held){
+    if(l.geoHold)list.push('Contrôle cadastral en attente ou opposition')
+    if(l.held&&!l.geoHold){
       const reasons=globalThis.logisOptionLock?.(l,state.caseFiles,today())??logisLand.holds(l,state.caseFiles,today())
       list.push(...(reasons.length?reasons:['Engagement ou contrôle de commercialisation en cours']))
     }
@@ -255,6 +256,7 @@
         </select>`:''}
         ${r==='lots'&&state.caseFiles?'<select data-frontage aria-label="Façade"><option value="">Toutes les façades</option><option value="Simple">Simple façade</option><option value="Double">Double façade</option></select><select data-use aria-label="Usage recherché"><option value="">Tous les usages</option><option>Commercial</option><option>Résidentiel</option></select>':''}
         ${r==='contacts'?action('match','Comparer des fiches','search'):''}
+        ${r==='lots'&&(state.caseFiles||(typeof sessionUser!=='undefined'&&sessionUser?.role==='foncier'&&!deniedForAccount('scanner')))&&state.service!=='rental'?action('geo560','Registre cadastral','search'):''}
         ${r==='lots'?action('historyLots','Stock à date','calendar'):''}
         ${r==='lots'&&canWrite('lots')?action('importLots','Importer des lots','plus'):''}
         ${r==='lots'?'<select data-stock aria-label="Disponibilité commerciale"><option value="">Tout le stock</option><option value="yes">Vendables</option><option value="no">Libres sous contrôle</option></select><select data-block aria-label="Îlot"><option value="">Tous les îlots</option>'+[...new Set(state.lots.map(l=>l.blockCode).filter(Boolean))].sort().map(code=>`<option>${esc(code)}</option>`).join('')+'</select>':''}
@@ -268,6 +270,8 @@
       projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
     }
     if(r==='contacts')panel.querySelector('[data-action=match]').onclick=()=>openClientMatch(view.query)
+    const registerButton=r==='lots'&&panel.querySelector('[data-action=geo560]')
+    if(registerButton)registerButton.onclick=()=>window.openGeo560(view.project)
     if(r==='lots')panel.querySelector('[data-action=historyLots]').onclick=()=>openStockHistory()
     const upload=panel.querySelector('[data-action=importLots]')
     if(upload)upload.onclick=()=>openLotImport()
