@@ -70,7 +70,7 @@ async function readScan(data,category,cfg) {
 }
 
 const types = {
-  '.gz':'application/gzip',
+  '.traineddata':'application/octet-stream',
   '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.mjs':'text/javascript',
   '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg',
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',

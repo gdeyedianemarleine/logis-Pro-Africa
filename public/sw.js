@@ -1,12 +1,12 @@
 // Cache static shell for offline PWA & Capacitor usage. Never cache /api/* responses.
-const CACHE_NAME = 'logis-pro-shell-v6'
+const CACHE_NAME = 'logis-pro-shell-v7'
 async function installShell() {
   const cache = await caches.open(CACHE_NAME)
   const index = await fetch('/index.html', { cache: 'reload' })
   if (!index.ok) throw new Error('Interface indisponible')
   const html = await index.clone().text()
   // La première visite n’est pas encore contrôlée par le service worker.
-  const assets = new Set(['/ocr/tesseract.min.js','/ocr/worker.min.js','/ocr/fra.traineddata.gz','/ocr/tesseract-core-lstm.wasm.js','/ocr/tesseract-core-simd-lstm.wasm.js','/scanner.html', '/saas-branding.json', '/Regular.woff', '/Semibold.woff', '/Bold.woff', '/icon512.png', '/logo.png', '/abidjan.webp'])
+  const assets = new Set(['/ocr/tesseract.min.js','/ocr/worker.min.js','/ocr/fra.traineddata','/ocr/tesseract-core-lstm.wasm.js','/ocr/tesseract-core-simd-lstm.wasm.js','/scanner.html', '/saas-branding.json', '/Regular.woff', '/Semibold.woff', '/Bold.woff', '/icon512.png', '/logo.png', '/abidjan.webp'])
   for (const [, path] of html.matchAll(/(?:src|href)=["'](\/[\w.-]+)["']/g)) assets.add(path)
   await cache.addAll([...assets].map(path => new Request(path, { cache: 'reload' })))
   await cache.put('/index.html', index)

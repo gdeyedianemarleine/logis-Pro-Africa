@@ -91,7 +91,7 @@ export async function extractWithTesseract(imageDataUrl) {
   const worker = await createWorker('fra', 1, {
     logger: () => {},
     langPath: fileURLToPath(new URL('./public/ocr', import.meta.url)),
-    cacheMethod: 'none'
+    gzip: false, cacheMethod: 'none'
   })
   try {
     const { data } = await worker.recognize(buffer)

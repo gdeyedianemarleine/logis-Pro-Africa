@@ -8,7 +8,7 @@ const source = fileURLToPath(new URL('../public/', import.meta.url))
 export function verifyAssets(target, { mobile = false } = {}) {
   const files = readdirSync(source, { recursive: true, withFileTypes: true })
     .filter(item => item.isFile()).map(item => join(item.parentPath, item.name).slice(source.length))
-  for (const required of ['index.html','identity-parser.js','scan-engine.js',join('ocr','fra.traineddata.gz'),
+  for (const required of ['index.html','identity-parser.js','scan-engine.js',join('ocr','fra.traineddata'),
     join('ocr','worker.min.js'),join('ocr','tesseract-core-lstm.wasm.js'),join('ocr','tesseract-core-simd-lstm.wasm.js')]) {
     if (!files.includes(required)) throw Error('Ressource source absente : ' + required)
   }

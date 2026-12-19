@@ -16,7 +16,7 @@
     const read = async () => {
       progress('Préparation du lecteur local…')
       worker = await Tesseract.createWorker('fra', 1, {
-        workerBlobURL:false, workerPath:base+'worker.min.js',
+        gzip:false, workerBlobURL:false, workerPath:base+'worker.min.js',
         corePath:base+'tesseract-core-'+(simd?'simd-':'')+'lstm.wasm.js',
         langPath:base.slice(0,-1), cacheMethod:'none'
       })
