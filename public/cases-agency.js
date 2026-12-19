@@ -272,15 +272,20 @@
       fields:[
         ['category','Catégorie de données','text'],['purpose','Finalité du traitement','text'],
         ['since','Début de conservation','date'],['duration','Durée proposée en jours','number'],
-        ['hold','Conservation obligatoire ou litige',yesNo],['action','Décision',['Conserver','Proposer la purge']],
-        ['visa','Référence du visa de purge','text',true]
+        ['hold','Conservation obligatoire ou litige',yesNo],['action','Décision',['Conserver','Proposer la purge','Purger un scan']],
+        ['visa','Référence du visa de purge','text',true],
+        ['targetScan','N° de scan à supprimer','number',true],['targetDigest','Empreinte SHA-256 de la cible','text',true]
       ],
       evaluate(d,ctx) {
         const valid=Number.isSafeInteger(d.duration) && d.duration>0 && d.duration<=days(d.since,'9999-12-31')
         const deadline=valid?shift(d.since,d.duration):''
-        const purge=d.action==='Proposer la purge'
+        const targeted=d.action==='Purger un scan'
+        const purge=targeted||d.action==='Proposer la purge'
         const suspended=d.hold==='Oui'||approved(ctx,'retentionReview').some(c=>key(c.details.category)===key(d.category)&&c.details.hold==='Oui')
-        return result({'Échéance':deadline||'Durée à préciser','Purge':suspended||!valid||deadline>ctx.today?'Exclue':purge&&d.visa&&ctx.stage==='approved'?'Éligibilité visée · aucune suppression':'Visa requis','Conservation':suspended?'Obligatoire':deadline && deadline<=ctx.today?'À réexaminer':'En cours'},
+        return result({'Échéance':deadline||'Durée à préciser','Purge':suspended||!valid||deadline>ctx.today?'Exclue':purge&&d.visa&&ctx.stage==='approved'?(targeted?'Exécution séparée après visa':'Éligibilité visée · aucune suppression'):'Visa requis','Conservation':suspended?'Obligatoire':deadline && deadline<=ctx.today?'À réexaminer':'En cours'},
+          targeted&&(!(d.targetScan>0)||!Number.isSafeInteger(d.targetScan)||!/^[0-9a-f]{64}$/.test(d.targetDigest||'')||!['document','photo','id_card'].includes(d.category))&&'Vérifiez le scan pour renseigner sa date et son empreinte.',
+          !targeted&&(d.targetScan||d.targetDigest)&&'Sélectionnez la décision Purger un scan pour désigner une pièce.',
+          targeted&&ctx.state.caseFiles?.some(f=>f.id!==ctx.id&&f.caseType==='retentionReview'&&f.details.targetScan===d.targetScan&&['approved','review'].includes(f.stage)&&!f.execution)&&'Une demande de purge existe déjà pour ce scan.',
           !valid && 'Indiquez une durée de conservation valide en jours.',
           d.since>ctx.today && 'Le début de conservation ne peut pas être futur.',
           purge && suspended && 'Cette catégorie reste soumise à conservation obligatoire.',
@@ -516,3 +521,61 @@
     }
   )
 })()
+
+// La consultation prépare une cible. La suppression nécessite un visa puis une action distincte.
+globalThis.mountPurgeTarget=(form,row,read)=>{
+  const field=name=>form.elements.namedItem(name)
+  const action=field('action'),scan=field('targetScan'),digest=field('targetDigest')
+  const since=field('since'),category=field('category')
+  const panel=document.createElement('section')
+  panel.className='stack'
+  panel.innerHTML='<small>Le numéro figure dans l’historique du scanner. Cette décision cible une seule fiche du scanner de l’agence, ses deux faces et son texte extrait. Le visa ne supprime rien. Les sauvegardes antérieures restent intactes.</small><button type="button" class="btn">Vérifier le scan</button><span role="status"></span>'
+  const button=panel.querySelector('button'),status=panel.querySelector('span')
+  form.querySelector('fieldset').after(panel)
+  digest.readOnly=true
+  let generation=0
+  function refresh(){
+    const targeted=action.value==='Purger un scan'
+    for(const node of [panel,scan.parentElement,digest.parentElement])node.style.display=targeted?'':'none'
+    since.readOnly=category.readOnly=targeted
+    button.hidden=read
+  }
+  function invalidate(){
+    generation++
+    button.disabled=false
+    status.textContent=''
+    digest.value=''
+    since.value=category.value=''
+  }
+  refresh()
+  if(read)return
+  scan.addEventListener('input',invalidate)
+  let previous=action.value
+  action.addEventListener('input',()=>{
+    if(previous==='Purger un scan'||action.value==='Purger un scan'){scan.value='';invalidate()}
+    previous=action.value
+    refresh()
+  })
+  button.onclick=async()=>{
+    invalidate()
+    const id=Number(scan.value),ticket=generation
+    if(!Number.isSafeInteger(id)||id<=0)return status.textContent='Indiquez le numéro du scan.'
+    button.disabled=true
+    status.textContent='Contrôle en cours…'
+    try{
+      const target=await api('scanner/purge-target/'+id)
+      if(ticket!==generation||!form.isConnected)return
+      if(target.id!==id)throw Error('Cible différente du scan demandé.')
+      digest.value=target.digest
+      category.value=target.category
+      since.value=target.since
+      status.textContent='Scan n° '+id+' · '+target.category+' · enregistré le '+target.since+'. Vérifiez la durée de conservation applicable.'
+    }catch(error){if(ticket===generation)status.textContent=error.message}
+    finally{
+      if(ticket===generation){
+        button.disabled=false
+        digest.dispatchEvent(new Event('input',{bubbles:true}))
+      }
+    }
+  }
+}

@@ -56,3 +56,14 @@ test('EX243 · contrôle du poids de la requête UTF-8 avant envoi',()=>{
   const rows=Array.from({length:200},(_,i)=>'A;'+i+';1;100;;;'+ 'é'.repeat(400))
   assert.throws(()=>inspect(rows.join('\n')),/128 Ko/)
 })
+
+test('EX242, EX243, EX483 · valeurs juxtaposées et centimes de FCFA ne sont pas convertis silencieusement',()=>{
+  const result=inspect('A;0001;2 0;1800;;;\nA;0002;10;1 23 456;;;\nA;0003;10;9007199254740990,25;;;\nA;0004;2 000,05;35 000,00;;;')
+  assert.equal(result.rows.length,0)
+  assert.match(result.entries[0].errors.join(),/Surface/)
+  assert.match(result.entries[1].errors.join(),/Prix/)
+  assert.match(result.entries[2].errors.join(),/Prix/)
+  assert.deepEqual(result.entries[3].errors,['Emprise disponible dépassée'])
+  assert.equal(result.entries[3].row.price,35000)
+  assert.equal(result.entries[3].row.number,'0004')
+})

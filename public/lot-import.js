@@ -162,9 +162,11 @@
         }
         if(value.length>500){errors.push(names[k][0]+' trop long');continue}
         if(k==='area'||k==='price'){
+          // Autoriser les séparateurs de milliers sans joindre deux valeurs saisies par erreur.
+          const grouping=/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[,.]\d{1,2})?$/.test(value)
           const decimal=value.replace(/[ \u00a0\u202f]/g,'').replace(',','.')
           const n=Number(decimal)
-          if(!/^\d+(?:\.\d{1,2})?$/.test(decimal)||n>Number.MAX_SAFE_INTEGER||
+          if(!grouping||n>Number.MAX_SAFE_INTEGER||(k==='price'&&/\.[0-9]*[1-9]/.test(decimal))||
             (k==='area'?n<=0||!Number.isSafeInteger(Math.round(n*100)):!Number.isSafeInteger(n))){
             errors.push(k==='area'?'Surface positive attendue, deux décimales maximum':'Prix entier positif ou nul attendu')
           }else row[k]=n

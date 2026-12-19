@@ -315,7 +315,7 @@
             <small>${duesRows.length} bail${duesRows.length > 1 ? 'aux' : ''} actif${duesRows.length > 1 ? 's' : ''} · ${paidCount} soldé${paidCount > 1 ? 's' : ''}</small>
           </div>
           <div class="lp-kpi">
-            <span>Total encaissé (${rate}%)</span>
+            <span>Total encaissé (${expected>0?rate+'%':'Non applicable'})</span>
             <strong>${money(collected)}</strong>
             <div class="lp-bar-track lp-kpi-bar"><div class="lp-bar-fill" style="width:${rate}%"></div></div>
           </div>

@@ -509,24 +509,50 @@
     const share=Math.floor(d.amount/ids.length)+(ids.indexOf(c.record.id)<d.amount%ids.length?1:0)
     return {'Biens desservis':String(ids.length),'Quote-part à parts égales':money(share)}
   })
-  // EX138. Rapprochement sans transfert des anciens baux.
-  building('unitMerge','Projet de fusion de deux locaux',[
-    num('second','N° du second local'),txt('target','Référence de la future porte'),date('effective','Date de fusion'),txt('visa','Autorisation de fusion')
+  // EX138. Le visa prépare la fusion. L’exécution recontrôle les deux portes sans déplacer les baux.
+  building('unitMerge','Fusion de deux locaux',[
+    num('second','N° du second local'),txt('target','Nom de la nouvelle porte'),date('effective','Date de fusion'),txt('visa','Autorisation de fusion'),
+    ['type','Type du nouveau bien si différent',['Appartement','Villa','Studio','Chambre salon','Chambre','Commerce','Maison','Immeuble'],true],
+    num('rent','Nouveau loyer en F CFA (par défaut, somme des loyers)',true)
   ],(d,c,fail)=>{
     const properties=c.state.properties||[]
-    const other=properties.find(x=>same(x.id,d.second))
-    if(!other||same(c.record.id,d.second)){fail('Choisissez un second local distinct.');return {}}
-    if(!same(other.ownerId,c.record.ownerId))fail('Les propriétaires doivent correspondre.')
-    const ids=[c.record.id,other.id]
+    const first=c.record,other=properties.find(x=>same(x.id,d.second))
+    if(!other||same(first.id,d.second)){fail('Choisissez un second local distinct.');return {}}
+    const sources=[first,other]
+    if(sources.some(p=>p.mergedInto))fail('Une ancienne porte a déjà été fusionnée.')
+    if(sources.some(p=>(p.unitCount??1)!==1))fail('Individualisez chaque porte avant la fusion.')
+    if(sources.some(p=>p.mergedAt&&p.mergedAt>=d.effective))fail('La date doit suivre la précédente fusion.')
+    if(!same(other.ownerId,first.ownerId))fail('Les propriétaires doivent correspondre.')
+    if(clean(first.city)!==clean(other.city)&&first.city&&other.city)fail('Les communes doivent correspondre.')
+    const ids=sources.map(p=>p.id)
+    const onSource=id=>ids.some(i=>same(id,i))
     const addresses=cases(c,'unitAddress',true).filter(x=>x.stage==='approved')
     const [a,b]=ids.map(id=>addresses.find(x=>same(id,x.linkedId))?.details)
-    if(a&&b&&(clean(a.site)!==clean(b.site)||clean(a.building)!==clean(b.building)))fail('Les deux locaux doivent appartenir au même bâtiment et au même site.')
+    if(a&&b){
+      if(clean(a.site)!==clean(b.site)||clean(a.building)!==clean(b.building))fail('Les deux locaux doivent appartenir au même bâtiment et au même site.')
+    }else if(first.address&&other.address&&clean(first.address)!==clean(other.address)){
+      fail('Adresses différentes. Faites valider les fiches de bâtiment et de porte avant la fusion.')
+    }
+    if(first.type&&other.type&&first.type!==other.type&&!d.type)fail('Précisez le type du nouveau bien.')
     if(properties.some(x=>clean(x.name)===clean(d.target)))fail('La nouvelle référence doit être distincte.')
-    if(cases(c,'unitMerge',true).some(r=>ids.some(id=>same(id,r.linkedId)||same(id,r.details.second))||clean(d.target)===clean(r.details.target)))fail('Une fusion est déjà prévue pour ces locaux ou cette référence.')
-    const leases=(c.state.leases||[]).filter(x=>ids.some(id=>same(id,x.propertyId)))
+    if(cases(c,'unitMerge',true).some(r=>onSource(r.linkedId)||onSource(r.details.second)||clean(d.target)===clean(r.details.target)))fail('Une fusion est déjà prévue pour ces locaux ou cette référence.')
+    const leases=(c.state.leases||[]).filter(x=>onSource(x.propertyId))
     if(leases.some(l=>!l.end||l.end>=d.effective))fail('Un bail couvre ou dépasse la date de fusion.')
-    const area=Number(c.record.area)+Number(other.area)
-    return {'Nouvelle porte proposée':d.target,'Surface cumulée':Number.isFinite(area)&&area>0?qty(area)+' m²':'À vérifier','Locaux sources':ids.join(' + '),'Baux conservés':leases.map(l=>'Bail '+l.id+' sur local '+l.propertyId).join(', ')||'Aucun'}
+    if((c.state.mandates||[]).some(m=>onSource(m.propertyId)&&m.scope!=='owner_all'&&(!m.end||m.end>=d.effective)))fail('Un mandat propre à une porte couvre ou dépasse la date de fusion.')
+    if((c.state.visits||[]).some(v=>onSource(v.propertyId)&&v.status==='Planifiée'&&v.date>=d.effective))fail('Replanifiez les visites des anciennes portes.')
+    if(cases(c,'chargeClosure',true).some(r=>onSource(r.linkedId)&&r.stage==='approved'&&r.details.end>=d.effective))fail('Des travaux approuvés couvrent ou dépassent la date de fusion.')
+    const withdrawn=new Set(cases(c,'tenantWithdrawal',true).filter(r=>r.stage==='approved').map(r=>r.details.file))
+    if(cases(c,'tenantApplication',true).some(r=>onSource(r.linkedId)&&r.stage==='approved'&&!withdrawn.has(r.id)&&r.details.decision==='Admise'&&
+      (r.details.holdUntil||r.details.wanted)>=c.today&&r.details.wanted>=d.effective))fail('Une candidature admise réserve encore une ancienne porte.')
+    const area=Number(first.area)+Number(other.area)
+    const rent=d.rent??(first.rent+other.rent)
+    if(d.rent!=null||first.rent!=null&&other.rent!=null){
+      if(!Number.isSafeInteger(rent)||rent<=0)fail('Précisez un nouveau loyer positif valide.')
+    }
+    return {'Nouvelle porte proposée':d.target,'Type retenu':d.type||first.type||'À vérifier',
+      'Loyer retenu':Number.isSafeInteger(rent)?money(rent):'À vérifier',
+      'Surface cumulée':Number.isFinite(area)&&area>0?qty(area)+' m²':'À vérifier','Locaux sources':ids.join(' + '),
+      'Baux conservés':leases.map(l=>'Bail '+l.id+' sur local '+l.propertyId).join(', ')||'Aucun'}
   })
 
   // EX268. Une fermeture approuvée remplace le dernier itinéraire connu.
@@ -552,13 +578,17 @@
 
   // EX373. Les quittances conservent l’identité capturée lors de l’encaissement.
   lease('leaseLandlordChange','Changement de bailleur',[
-    num('owner','N° du nouveau propriétaire'),date('effective','Date d’effet'),txt('deed','Référence de l’acte')
+    num('owner','N° du nouveau propriétaire'),date('effective','Date d’effet'),txt('deed','Référence de l’acte'),
+    num('previous','N° du bailleur actuel à vérifier',true)
   ],(d,c,fail)=>{
     const property=(c.state.properties||[]).find(p=>same(p.id,c.record.propertyId))
     const previousChanges=approved(c,'leaseLandlordChange').sort((a,b)=>b.effective.localeCompare(a.effective))
     if(previousChanges.some(x=>clean(x.deed)===clean(d.deed)))fail('Cet acte a déjà été enregistré sur le bail.')
     const prior=previousChanges[0]
-    const previous=prior?.owner??property?.ownerId
+    const previous=property?.ownerId??prior?.owner
+    if(d.previous!=null&&!same(d.previous,previous))fail('Le propriétaire actuel ne correspond pas au cédant.')
+    if(property?.ownerHistory?.at(-1)?.effective>=d.effective)fail('La date doit suivre la dernière mutation du bien.')
+    if(c.stage==='approved'&&d.effective>c.today)fail('Attendez la date d’effet avant de viser le changement.')
     if(!previous||same(previous,d.owner)||!(c.state.contacts||[]).some(x=>same(x.id,d.owner)&&x.role==='Propriétaire'))fail('Indiquez un propriétaire distinct et connu.')
     if(d.effective<c.record.start||d.effective>c.record.end||prior&&prior.effective>=d.effective)fail('Vérifiez la date d’effet dans la chronologie du bail.')
     const history=new Map(),transition=new Map()
@@ -569,7 +599,8 @@
       bucket.set(key,(bucket.get(key)||0)+p.amount)
     }
     const byOwner=table=>Array.from(table,([id,n])=>'N° '+id+' · '+money(n)).join(' ; ')||'Aucun encaissement'
-    return {'Bailleur précédent':String(previous??'Inconnu'),'Nouveau bailleur proposé':d.owner+' à compter du '+d.effective,
+    return {'Bien concerné':String(property?.id??'Inconnu'),'Bailleur précédent':String(previous??'Inconnu'),
+      'Portée':'Changement complet pour ce bien. Les mandats restent attachés à leurs titulaires.','Nouveau bailleur proposé':d.owner+' à compter du '+d.effective,
       'Loyers des mois antérieurs par bailleur':byOwner(history),'Mois de mutation selon les reçus':byOwner(transition),
       'Prorata de mutation':d.effective.endsWith('-01')?'Début du mois':'Selon la convention à vérifier, aucune réattribution des reçus'}
   })

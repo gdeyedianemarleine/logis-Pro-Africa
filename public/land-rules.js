@@ -11,7 +11,7 @@
       issues.push('Mandat global actif autorisant la transaction requis')
     if (!lot.usageType || lot.usageType !== 'Commercialisable') issues.push('Affectation non commercialisable ou à préciser')
     if (lot.freeze) issues.push('Gel technique ou juridique en cours')
-    if (lot.price <= 0) issues.push('Prix positif requis')
+    if (!Number.isSafeInteger(lot.price) || lot.price <= 0) issues.push('Prix positif requis')
     return issues
   }
   function balance(project, lots) {

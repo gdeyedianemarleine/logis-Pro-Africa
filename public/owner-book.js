@@ -70,10 +70,12 @@
           }
         }
         const rest = Math.max(0,lease.rent-receipts.reduce((s,r)=>s+r.payment.amount,0))
-        // Une échéance future n'est pas un impayé. Le solde non réglé
-        // reste affecté au bailleur du dernier reçu du mois, sinon au bien.
+        // Dès qu’une mutation est documentée, la période du terme prévaut
+        // pour le solde. Les ventilations encaissées restent celles des reçus.
         const last = receipts.reduce((a,b)=>!a || a.payment.id<b.payment.id ? b : a,null)
-        const balanceOwner = group(last?.owner || contacts.get(prop?.ownerId))
+        const next = prop?.ownerHistory?.find(h=>month<h.effective.slice(0,7)||today<h.effective)
+        const holder = contacts.get(next?.from??prop?.ownerId)
+        const balanceOwner = group(prop?.ownerHistory?.length?holder:(last?.owner||holder))
         if (!amounts.has(balanceOwner)) amounts.set(balanceOwner,0)
         for (const [row,collected] of amounts) {
           const balance = row===balanceOwner ? rest : 0
