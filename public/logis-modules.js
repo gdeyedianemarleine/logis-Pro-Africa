@@ -64,11 +64,12 @@
       bar.innerHTML = ''
       return
     }
+    const land = state.transactionOnly || window.logisNavigation?.domain?.()==='land'
     const items = [
       ['dashboard', 'Accueil', 'dashboard'],
       ['properties', 'Biens', 'building'],
-      state.transactionOnly ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
-      state.transactionOnly ? ['crm', 'Prospects', 'users'] : ['logis-ai', 'LOGIS AI', 'spark'],
+      land ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
+      land ? ['crm', 'Prospects', 'users'] : ['logis-ai', 'LOGIS AI', 'spark'],
       ['__menu', 'Menu', 'menu']
     ]
     bar.innerHTML = items.map(([k, label, ic]) => {

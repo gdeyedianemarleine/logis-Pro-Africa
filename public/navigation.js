@@ -30,7 +30,8 @@
     for(const [k,n] of Object.entries(src.counts||{})){
       if(validKey(k)&&Number.isSafeInteger(n)&&n>0)counts[k]=n
     }
-    return {palette:typeof src.palette==='string'&&Object.hasOwn(palettes,src.palette)?src.palette:'lagune',
+    return {domain:['rental','land'].includes(src.domain)?src.domain:null,
+      palette:typeof src.palette==='string'&&Object.hasOwn(palettes,src.palette)?src.palette:'lagune',
       compact:src.compact===true,reduced:src.reduced===true,pins:list(src.pins,validKey).slice(0,limit),counts,auto:src.auto!==false,
       closed:list(src.closed,s=>typeof s==='string'&&s.length<80)}
   }
@@ -55,8 +56,9 @@
     return Object.entries(tools).map(([key,[label,symbol]])=>
       `<button type="button" data-nav-tool="${key}" aria-label="${label}" title="${label}">${glyph(symbol)}<span>${label}</span></button>`).join('')
   }
-  function items(){
-    const {prefs,catalog}=current
+  function items(side=false){
+    const {prefs}=current
+    const catalog=side?new Map([...current.catalog].filter(([,item])=>!item.domain||item.domain===current.domain)):current.catalog
     return rank(prefs,catalog).map(key=>{
       const item=catalog.get(key)
       const pinned=prefs.pins.includes(key)
@@ -91,7 +93,7 @@
     return section
   }
   function refresh(){
-    document.querySelectorAll('[data-nav-links]').forEach(node=>node.innerHTML=items())
+    document.querySelectorAll('[data-nav-links]').forEach(node=>node.innerHTML=items(!!node.closest('#side')))
   }
   // Recherche locale des écrans affichés au compte courant, sans données client.
   const words=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean)
@@ -159,6 +161,49 @@
     e.preventDefault()
     launcher()
   })
+  function domainMenu(menu,groups,user){
+    const choices=[...new Set(groups.filter(g=>g.isConnected).map(g=>g.dataset.domain).filter(Boolean))]
+    if(!choices.length)return
+    const ctx=current
+    const active=groups.find(g=>g.querySelector('.selected'))?.dataset.domain
+    const preferred=active||ctx.prefs.domain||(user.role==='foncier'?'land':'rental')
+    const bar=document.createElement('div')
+    if(choices.length>1){
+      bar.className='np-domains'
+      bar.setAttribute('role','group')
+      bar.setAttribute('aria-label','Menu de gestion')
+      bar.innerHTML=choices.map(key=>{
+        const [title,name,symbol]=key==='land'?['Gestion foncière','Foncier','map']:['Gestion locative','Locatif','home']
+        return `<button type="button" data-menu-domain="${key}" aria-label="${title}" title="${title}">${glyph(symbol)}<span>${name}</span></button>`
+      }).join('')
+      menu.prepend(bar)
+    }
+    function select(domain){
+      ctx.domain=domain
+      for(const group of groups)group.hidden=!!group.dataset.domain&&group.dataset.domain!==domain
+      for(const btn of bar.children)btn.setAttribute('aria-pressed',String(btn.dataset.menuDomain===domain))
+    }
+    select(choices.includes(preferred)?preferred:choices[0])
+    if(active&&choices.length>1&&active!==ctx.prefs.domain){
+      ctx.prefs.domain=active
+      save()
+    }
+    for(const btn of bar.children)btn.onclick=()=>{
+      if(ctx!==current)return
+      select(btn.dataset.menuDomain)
+      menu.scrollTop=0
+      ctx.prefs.domain=ctx.domain
+      save()
+      refresh()
+      window.renderBottomNav?.()
+    }
+    for(const button of menu.querySelectorAll('[data-nav-geo]'))button.onclick=()=>{
+      const tab=button.dataset.navGeo
+      if(current!==ctx||ctx.domain!=='land'||!window.canOpenGeo560?.(tab))return
+      document.body.classList.remove('openNav')
+      window.openGeo560(null,{tab})
+    }
+  }
   function mount({user,platform,routes,allowed}){
     const menu=document.querySelector('#side nav')
     document.querySelector('[data-platform-shortcuts]')?.remove()
@@ -175,6 +220,7 @@
       if(element.tagName==='H4'){
         const label=element.textContent.trim()
         section=group(label,!prefs.closed.includes(label))
+        if(element.dataset.domain)section.dataset.domain=element.dataset.domain
         groups.push(section)
         element.replaceWith(section)
         continue
@@ -182,7 +228,7 @@
       if(section)section.append(element)
       const key=element.dataset.route||element.dataset.onclick?.match(/^go\('([A-Za-z0-9-]+)'\)$/)?.[1]
       if(key&&Object.hasOwn(routes,key)&&allowed(key)){
-        const item={label:routes[key][0],symbol:routes[key][1],group:section?.dataset.navSection||'Accueil'}
+        const item={label:routes[key][0],symbol:routes[key][1],domain:section?.dataset.domain,group:section?.dataset.navSection||'Accueil'}
         modules.set(key,item)
         if(key!=='dashboard'&&key!=='platform')catalog.set(key,item)
       }
@@ -191,11 +237,12 @@
       if(block.children.length===1)block.remove()
       else if(block.querySelector('.selected'))block.open=true
     }
+    if(!platform)domainMenu(menu,groups,user)
     const quick=group('Mes raccourcis',!prefs.closed.includes('Mes raccourcis'))
-    quick.insertAdjacentHTML('beforeend',`<div class="np-links" data-nav-links>${items()}</div>
+    quick.insertAdjacentHTML('beforeend',`<div class="np-links" data-nav-links>${items(true)}</div>
       <button type="button" aria-label="Personnaliser mes raccourcis" data-customize-nav>${icon('settings',15)}<span>Personnaliser</span></button>`)
-    menu.insertBefore(quick,menu.querySelector('.np-group'))
-    menu.insertAdjacentHTML('afterbegin',`<div class="np-tools">${toolButtons()}</div>`)
+    menu.insertBefore(quick,menu.querySelector('.np-group:not([data-domain])'))
+    menu.insertAdjacentHTML(platform?'afterbegin':'beforeend',`<div class="np-tools">${toolButtons()}</div>`)
     if(document.querySelector('#side .sideFoot [data-route="settings"]')&&allowed('settings')){
       modules.set('settings',{label:routes.settings[0],symbol:routes.settings[1],group:'Agence'})
     }
@@ -279,7 +326,7 @@
     }
     draw()
   }
-  globalThis.logisNavigation={mount,visit,dashboard,rank,read,scope}
+  globalThis.logisNavigation={mount,visit,dashboard,rank,read,scope,domain:()=>current?.domain}
   if(typeof document!=='undefined')document.addEventListener('click',event=>{
     const button=event.target.closest('button[data-shortcut],button[data-customize-nav],button[data-nav-tool]')
     if(!current||!button||!button.closest('#side,.np-board'))return
