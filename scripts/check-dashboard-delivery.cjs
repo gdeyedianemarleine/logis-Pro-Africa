@@ -71,6 +71,28 @@ module.exports=async(browser,localURL)=>{
   const env=process.env
   if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_EVENT_NAME!=='push'||!['refs/heads/main','refs/heads/develop'].includes(env.GITHUB_REF)||
     env.GITHUB_REPOSITORY?.toLowerCase()!=='gdeyedianemarleine/logis-pro-africa')return
+  if(env.GITHUB_REF==='refs/heads/develop'){
+    // Lecture des seuls fichiers publics. Aucun envoi de données de connexion.
+    for(const host of ['gestlocatif.vercel.app','logis-pro-africa.vercel.app']){
+      const options={redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)}
+      try{
+        const root=await fetch('https://'+host+'/',options)
+        const html=await root.text()
+        const count=files.filter(file=>html.includes('/'+file)).length
+        console.log('::notice::'+host+' accueil '+root.status+' empreinte '+hash(html).slice(0,12)+' ressources '+count+'/12')
+        if(!root.ok||!html.includes('/app.js'))continue
+        for(const file of ['app.js','index.html','land-dashboard.js','ex-catalog.js','sw.js']){
+          const response=await fetch('https://'+host+'/'+file,options)
+          const bytes=Buffer.from(await response.arrayBuffer())
+          const same=hash(readFileSync(join(__dirname,'../public',file)))===hash(bytes)
+          console.log('::notice::'+host+' '+file+' HTTP '+response.status+' empreinte '+hash(bytes).slice(0,12)+' identique='+same)
+        }
+        if(count===files.length&&host!=='gestlocatif.vercel.app'){
+          await verify(browser,localURL,'https://'+host)
+        }
+      }catch(error){console.log('::warning::Diagnostic '+host+' incomplet '+error.name)}
+    }
+  }
   console.log('::notice::Début du contrôle de livraison du tableau sur gestlocatif.vercel.app')
   for(let i=0;i<3;i++){
     try{return await verify(browser,localURL)}
