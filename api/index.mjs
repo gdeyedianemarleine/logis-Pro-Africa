@@ -34,6 +34,15 @@ function revision(value){
  if(!tag||tag==='*'||/^W\//i.test(tag)||/["\s,]/.test(tag))throw Error('Invalid ETag')
  return tag
 }
+// Un intermédiaire HTTP peut servir W/"…" ou répéter le même en-tête.
+// L'indicateur HTTP seul ne doit jamais autoriser une écriture.
+function httpRevision(value){
+ if(typeof value!=='string'||!value)return null
+ try{
+  const tags=value.split(',').map(v=>revision(v.trim().replace(/^W\/(?=")/i,'')))
+  return tags.every(v=>v===tags[0])?tags[0]:null
+ }catch{return null}
+}
 const checks=new Map()
 function sessionKey(req){
  return createHash('sha256').update(JSON.stringify([req.headers.cookie,req.headers['x-user-id']])).digest('hex')
@@ -92,8 +101,12 @@ export async function dispatch(req,res,storage={get,put,head}){
   try{saved=await storage.get(path,{access:'private',useCache:false})}
   catch(e){if(!(e instanceof BlobNotFoundError)&&e?.name!=='BlobNotFoundError')throw e}
   if(prior&&!saved)return fail(409,'État indisponible. Réessayez.')
-  const etag=saved&&revision(saved.blob?.etag)
-  if(prior&&revision(prior.etag)!==etag){
+  // La lecture anonyme et les consultations ne nécessitent pas de verrou.
+  // Un ETag non utilisable interdit le PUT et le raccourci 204, pas la lecture.
+  const rawTag=saved?.blob?.etag
+  const etag=httpRevision(rawTag)
+  const strong=etag&&(rawTag===etag||rawTag==='"'+etag+'"')
+  if(prior&&etag&&revision(prior.etag)!==etag){
    await saved.stream?.cancel?.()
    if(attempt<attempts)continue
    return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
@@ -129,6 +142,18 @@ export async function dispatch(req,res,storage={get,put,head}){
   // La lecture d’une pièce doit être tracée avant de transmettre l’image.
   // Pour les GET, l’ETag du téléchargement suffit au PUT conditionnel.
   if(denialLogged||((persist||scanRead)&&success&&!preview)||(persist&&pathname.startsWith('/api/auth/'))){
+   if(saved){
+    if(!etag)throw Error('Invalid ETag')
+    if(!strong){
+     // Ne jamais promouvoir un validateur faible en If-Match. Vérifier la
+     // version forte directement dans les métadonnées privées de Blob.
+     const metadata=await storage.head(path)
+     if(revision(metadata?.etag)!==etag){
+      if(attempt<attempts)continue
+      return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
+     }
+    }
+   }
    const files={}
    for(const name of await readdir(dir)){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')
@@ -136,7 +161,7 @@ export async function dispatch(req,res,storage={get,put,head}){
    }
    await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:etag}:{})})
   }
-  if(compact&&saved&&response.statusCode===200)rememberCheck(req,res,etag)
+  if(compact&&strong&&response.statusCode===200)rememberCheck(req,res,etag)
   for(const [k,v] of headers)res.setHeader(k,v)
   res.statusCode=response.statusCode
   return res.end(payload)
