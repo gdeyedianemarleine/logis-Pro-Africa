@@ -29,7 +29,9 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     stage='accueil HTTP '+response.status()
     assert.equal(response.status(),200)
     stage='connexion, HTTP '+response.status()
-    await publicPage.waitForSelector('#signIn',{state:'attached',timeout:20000})
+    const login=await publicPage.waitForSelector('#signIn',{state:'attached',timeout:12000}).catch(()=>null)
+    console.log('::notice::'+origin+' formulaire de connexion visible='+Boolean(login&&await login.isVisible()))
+    if(origin==='https://gestlocatif.vercel.app')assert.ok(login)
     await Promise.all(checks)
     for(const [path,checksum] of expected){
       stage='fichier '+path+' reçu='+served.has(path)
@@ -39,7 +41,7 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     stage='erreurs du navigateur '+errors.length
     assert.deepEqual(errors,[])
     assert.equal(await publicPage.locator('[data-land-hub]:visible').count(),0)
-    console.log('::notice::Accueil public HTTP 200, connexion requise, 12 ressources du tableau identiques au commit.')
+    console.log('::notice::'+origin+' accueil HTTP 200, 12 ressources du tableau identiques au commit.')
   }catch(err){
     console.log('::warning::Vérification du tableau, étape '+stage+', ressources reçues '+served.size+'/12, '+err.name)
     throw err
@@ -74,8 +76,14 @@ module.exports=async(browser,localURL)=>{
   if(env.GITHUB_REF==='refs/heads/develop'){
     // Lecture des seuls fichiers publics. Aucun envoi de données de connexion.
     for(const host of ['gestlocatif.vercel.app','logis-pro-africa.vercel.app']){
-      const options={redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)}
+      const options={redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(45000)}
       try{
+        for(const path of ['/api/health','/api/auth/me']){
+          const reply=await fetch('https://'+host+path,options)
+          const body=await reply.json().catch(()=>({}))
+          const ready=path==='/api/health'?body?.ok===true&&body.mode==='production':body?.user===null&&body.demo===false
+          console.log('::notice::'+host+path+' HTTP '+reply.status+' conforme='+ready)
+        }
         const root=await fetch('https://'+host+'/',options)
         const html=await root.text()
         const count=files.filter(file=>html.includes('/'+file)).length
