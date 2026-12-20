@@ -63,8 +63,9 @@ test('Connexion Vercel · conflit persistant borné sans cookie ni session trans
 })
 test('Connexion Vercel · une révision invalide interdit tout enregistrement',async t=>{
  const {call,storage,stats}=await fixture(t)
- for(const etag of ['""','*','W/"rev-1"']){
-  storage.get=async()=>({blob:{etag}})
+ const get=storage.get
+ for(const etag of ['""','*','"x", "y"']){
+  storage.get=async()=>({...await get(),blob:{etag}})
   const res=await call()
   assert.equal(res.statusCode,503)
   assert.equal(res.headers['set-cookie'],undefined)
@@ -78,4 +79,28 @@ test('Vercel · une écriture métier refusée ne se rejoue pas',async t=>{
  const res=await call('/api/contacts',{name:'Essai unique',phone:'0700112233',role:'Locataire'},cookie)
  assert.equal(res.statusCode,409)
  assert.equal(puts,1)
+})
+test('Vercel · la consultation reste disponible sans validateur fort et ne modifie rien',async t=>{
+ const {call,storage,stats}=await fixture(t)
+ const get=storage.get
+ for(const etag of ['W/"rev-1"','"rev-1", "rev-1"','inutilisable pour écrire']){
+  storage.get=async()=>({...await get(),blob:{etag}})
+  const res=await call('/api/auth/me',null)
+  assert.equal(res.statusCode,200)
+  assert.equal(res.data.user,null)
+ }
+ assert.equal(stats.puts,1)
+})
+test('Vercel · contrôle indépendant des métadonnées pour un GET faible',async t=>{
+ const {call,storage,stats}=await fixture(t)
+ const get=storage.get
+ storage.get=async()=>{
+  const saved=await get()
+  return {...saved,blob:{etag:'W/'+saved.blob.etag}}
+ }
+ assert.equal((await call()).statusCode,200)
+ let heads=0
+ storage.head=async()=>({etag:++heads%2?'rev-2':'rev-3'})
+ assert.equal((await call()).statusCode,409)
+ assert.equal(stats.puts,2)
 })
