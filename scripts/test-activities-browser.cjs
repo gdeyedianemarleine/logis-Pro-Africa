@@ -20,6 +20,7 @@ async function main(){
     await page.click('[data-activities] [data-all]')
     const count=await page.locator('[data-ex]').count()
     assert.equal(count,500)
+    assert.equal(await page.locator('[data-geo-activity]').count(),60)
     assert.equal(await page.evaluate(()=>document.querySelector('#dialog').scrollWidth<=document.querySelector('#dialog').clientWidth+2),true)
     const result=await page.evaluate(async()=>{
       const matrix=[]
@@ -29,7 +30,16 @@ async function main(){
           state={...state,service,transactionOnly:service==='land',caseFiles:['manager','superadmin'].includes(role)?state.caseFiles:undefined}
           sessionUser={...sessionUser,role}
           const rows=logisActivities.catalogue()
-          matrix.push({service,role,ids:rows.map(r=>r.id),cases:rows.filter(r=>r.caseType).length})
+          const all=logisActivities.dashboardEntries()
+          const codes=new Set(all.map(e=>e.id))
+          if(codes.size!==all.length)throw Error('Doublon '+service+' '+role)
+          if(service==='rental'&&all.some(x=>x.geo||x.draftOnly))throw Error('Accès foncier en locatif')
+          if(service!=='rental'){
+            for(const e of logisLandDashboard.catalogue()){
+              if(!!logisLandDashboard.access(e)!==codes.has(e.id))throw Error('Écart '+role+' '+service+' '+e.id)
+            }
+          }
+          matrix.push({service,role,accessible:[...codes],ids:rows.map(r=>r.id),cases:rows.filter(r=>r.caseType).length})
           ;[state,sessionUser]=original
         }
       }

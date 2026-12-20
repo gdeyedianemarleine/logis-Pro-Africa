@@ -31,19 +31,19 @@ const initial=s=>esc(s.trim().split(/\s+/).slice(0,2).map(i=>i[0]).join('').toUp
 let state,page,month=today().slice(0,7),writing=0
 const nav={
 ...fieldPages,
-platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme ImmoVia'],
+platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
 agencies:['Agences','building','','Gérez les agences et leur accès à la plateforme.'],
-admin:['Utilisateurs','users','','Gérez les comptes et les accès à ImmoVia.'],
+admin:['Utilisateurs','users','','Gérez les comptes et les accès à LOGIS PRO AFRICA.'],
 security:['Journal de sécurité','shield','','Connexions et opérations administratives récentes.'],
 subscriptions:['Abonnements','wallet','','Gérez les formules, tarifs et échéances de chaque agence.'],
 posts:['Postes & clés','key','','Générez des clés d’activation à vie par poste et suivez les adresses MAC.'],
-'saas-plans':['Plans SaaS','wallet','','Consultez les formules et tarifs SaaS ImmoVia.'],
+'saas-plans':['Plans SaaS','wallet','','Consultez les formules et tarifs SaaS LOGIS PRO AFRICA.'],
 finance:['Rapprochements','bank','','Contrôlez les reçus et reversements.'],
 accounting:['Comptabilité','pie','Enregistrer une dépense','Journal SYSCOHADA, dépenses, balance et résultat.'],
 conformite:['Conformité','shield','','Obligations, justificatifs, RGPD et échéances.'],
 backup:['Sauvegardes','download','','Sauvegardes chiffrées, restauration et importation CSV.'],
 audit:['Journal d’activité','history','','Consultez les opérations enregistrées dans votre agence.'],
-dashboard:['Tableau de bord','dashboard','','Vue d’ensemble de votre activité locative'],
+dashboard:['Tableau de bord','dashboard','','Vue d’ensemble des activités de votre agence'],
 properties:['Biens immobiliers','building','Ajouter un bien','Gérez vos biens et leurs caractéristiques.'],
 contacts:['Clients','users','Ajouter un client','Retrouvez vos locataires, propriétaires et prospects.'],
 leases:['Contrats de bail','file','Nouveau bail','Suivez les locations et préparez vos contrats.'],
@@ -244,10 +244,11 @@ function render(){
    history.replaceState(null,'','#dashboard')
  }
  const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
+ const managementTitle=state.transactionOnly?'Gestion foncière':state.service==='rental'?'Gestion locative':'Locatif et foncier'
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>${globalThis.servicePlans?.find(state.service)?.title||'Agence immobilière'}</small></span>${icon('chevron',15)}</button>
- <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${state.transactionOnly?'Transactions':'Gestion locative'}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
+ <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${managementTitle}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
  <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
  ${!state.transactionOnly||canFinance()?'<h4>Finances & Rapports</h4>':''}${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>${state.service==='rental'?'Outils':'Foncier & Outils'}</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
@@ -263,7 +264,7 @@ function render(){
  const subtitle=(state.transactionOnly&&({contacts:'Retrouvez les acquéreurs, propriétaires et prospects.',crm:'Suivez les demandes, affaires et visites commerciales.'})[page])||defaultSubtitle
  const btnResource=page==='proprietaires'?'contacts':page==='dues'||page==='dashboard'?'payments':page==='patrimoine-pro'?'properties':page==='crm'?'prospects':page==='maintenance'?'tickets':page==='recovery'?'recoveries':page==='cashbox'?'cashboxes':page==='accounting'?'expenses':page
  document.title=title+' · LOGIS PRO AFRICA'
- el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name):subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
+ el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name)+' · '+managementTitle:subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
  ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
  ${!['caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`

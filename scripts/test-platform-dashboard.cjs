@@ -1,0 +1,44 @@
+// Accès de l’administrateur à sa propre agence, sans changer d’abonnement.
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright')
+const {spawn}=require('node:child_process')
+const {once}=require('node:events')
+async function run(){
+  const server=spawn(process.execPath,['server.mjs'],{
+    cwd:require('node:path').resolve(__dirname,'..'),stdio:['ignore','pipe','inherit'],
+    env:{...process.env,HOST:'127.0.0.1',PORT:'0',DB_PATH:':memory:',NODE_ENV:'test'}
+  })
+  let browser
+  try{
+    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(45000)})
+    const url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+    const errors=[]
+    for(const width of [320,1366]){
+      const p=await browser.newPage({viewport:{width,height:830},serviceWorkers:'block'})
+      p.on('pageerror',e=>errors.push(e.message))
+      await p.goto(url)
+      await p.click('#demoButton')
+      await p.waitForSelector('.saKpis')
+      const open=p.locator('#heading [data-agency-dashboard]')
+      assert.equal(await open.innerText(),'Espace agence')
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
+      assert.equal(await p.locator('#side [data-nav-section="Gestion immobilière"]').count(),1)
+      await open.click()
+      await p.waitForSelector('[data-land-hub] [data-land-all]')
+      assert.equal(new URL(p.url()).hash,'#dashboard')
+      for(const [service,label] of [['both','Locatif et foncier'],['land','Gestion foncière'],['rental','Gestion locative']]){
+        // Projection des libellés, sans écriture sur le serveur de test.
+        await p.evaluate(k=>{state.service=k;state.transactionOnly=k==='land';render()},service)
+        assert.ok((await p.innerText('#heading')).includes(label))
+        assert.equal(await p.locator('#side [data-nav-section="'+label+'"]').count(),1)
+        assert.equal(await p.locator('[data-land-hub]:visible').count(),service==='rental'?0:1)
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
+      }
+      console.log(width+' px · Accès Espace agence et trois libellés de service vérifiés.')
+      await p.close()
+    }
+    assert.deepEqual(errors,[])
+  }finally{await browser?.close();server.kill()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

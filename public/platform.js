@@ -25,13 +25,13 @@ function frame(){
  el('side').innerHTML=`<button class="brand" data-onclick="go('platform')"><img src="/mark.svg" width="37" alt="">LOGIS PRO <span>AFRICA</span></button>
  <div class="saMode">${icon('admin',18)} Super Admin</div>
  <nav><h4>Plateforme</h4>${link('platform','Vue d’ensemble')}${link('agencies')}${link('admin','Utilisateurs')}${link('subscriptions')}${link('saas-plans','Plans SaaS')}${link('posts','Postes & clés')}
- <h4>Suivi</h4>${link('security')}<h4>Gestion locative</h4>${link('dashboard','Espace agence')}</nav>
+ <h4>Suivi</h4>${link('security')}<h4>Gestion immobilière</h4>${link('dashboard','Espace agence')}</nav>
  <div class="sideFoot"><button class="navItem" data-onclick="profile()">${icon('account',19)} Mon compte</button><button class="navItem" data-onclick="signOut()">${icon('off',19)} Déconnexion</button></div>`
  el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" data-onclick="toggleMenu()">${icon('menu',22)}</button><button class="searchBar" data-onclick="saSearch()">${icon('search',19)}<span>Rechercher une agence, un compte…</span><kbd>Ctrl K</kbd></button>
  <button class="icon-btn bell" title="Échéances" data-onclick="saList('urgent')">${icon('bell',21)}</button>
  <button class="profile" aria-label="Mon compte" data-onclick="profile()"><b>${initial(sessionUser.name)}</b><span>${esc(sessionUser.name)}<small>Super Admin</small></span>${icon('chevron',16)}</button>`
  const [text,,,sub]=nav[page]
- el('heading').innerHTML=`<div><h1>${text}</h1><p>${sub}</p></div><div class="actions">${page==='platform'?`<button class="btn" data-onclick="renderPlatform()" title="Actualiser les indicateurs">${icon('refresh',16)} Actualiser</button><button class="btn primary" data-onclick="saNew()">${icon('plus',18)} Nouvelle agence</button>`:page==='subscriptions'?'<button class="btn" data-onclick="renderPlatform()">Actualiser</button>':''}</div>`
+ el('heading').innerHTML=`<div><h1>${text}</h1><p>${sub}</p></div><div class="actions">${page==='platform'?`<button type="button" class="btn" data-agency-dashboard data-onclick="go('dashboard')">${icon('dashboard',17)} Espace agence</button><button class="btn" data-onclick="renderPlatform()" title="Actualiser les indicateurs">${icon('refresh',16)} Actualiser</button><button class="btn primary" data-onclick="saNew()">${icon('plus',18)} Nouvelle agence</button>`:page==='subscriptions'?'<button class="btn" data-onclick="renderPlatform()">Actualiser</button>':''}</div>`
  document.title=text+' · LOGIS PRO AFRICA'
  el('content').innerHTML=attrToData('<p role="status">Chargement…</p>')
  el('side').querySelector('nav').scrollTop=navTop

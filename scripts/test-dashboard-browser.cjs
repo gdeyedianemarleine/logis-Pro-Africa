@@ -116,6 +116,7 @@ async function main(){
     assert.equal(await available.innerText(),'0')
     assert.deepEqual(errors,[])
     console.log('Guide, périodes, recherche, détail, export, largeur et configuration validés.')
+    await require('./check-dashboard-delivery.cjs')(browser,url)
   }finally{
     server.kill()
     await browser?.close()

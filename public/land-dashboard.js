@@ -166,5 +166,5 @@
       }catch(error){toast(error.message,'error')}
     }
   }
-  window.logisLandDashboard={mount,catalogue}
+  window.logisLandDashboard={mount,catalogue,access,openTool}
 })()

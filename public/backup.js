@@ -18,7 +18,8 @@
     settlements: 'Décomptes',
     returns: 'Règlements de sortie',
     conformite: 'Conformité',
-    receipts: 'Quittances'
+    receipts: 'Quittances',
+    geoVault: 'Pièces du registre cadastral'
   }
 
   const CSV_TEMPLATES = {
@@ -192,6 +193,19 @@
     return { headers: headers.filter(Boolean), rows }
   }
 
+  function renderGeoControl(control) {
+    if (!control) return '<p class="bk-muted" data-geo-empty>Cette archive ne contient pas de registre géographique à contrôler.</p>'
+    return `<section class="bk-meta" data-geo-control aria-label="Contrôle géographique de la sauvegarde">
+      <div class="bk-meta-wide"><strong>GEO060 · Contrôle géographique de la sauvegarde</strong>
+        <p class="bk-muted">Le serveur a vérifié les tracés, les surfaces des lots tracés et les liens documentaires de cette archive. Ce contrôle interne ne vaut pas validation cadastrale.</p>
+      </div>
+      <div><small>Événements enregistrés</small><strong data-geo-events>${esc(control.events)}</strong></div>
+      <div><small>Lots avec contour</small><strong data-geo-contours>${esc(control.contours)}</strong></div>
+      <div><small>Liens entre lots et pièces</small><strong data-geo-links>${esc(control.links)}</strong></div>
+      <div class="bk-meta-wide"><small>Empreinte géographique SHA-256</small><code class="bk-hash">${esc(control.witness)}</code></div>
+    </section>`
+  }
+
   function renderComparisonHtml(dryRun) {
     const current = dryRun.currentCounts || {}
     const backup = dryRun.backupCounts || {}
@@ -216,6 +230,7 @@
         <div><small>Date d’export</small><strong>${esc(formatDateTime(dryRun.exportedAt))}</strong></div>
         <div class="bk-meta-wide"><small>Empreinte SHA-256</small><code class="bk-hash">${esc(dryRun.checksum || '—')}</code></div>
       </div>
+      ${renderGeoControl(dryRun.geo560)}
       <div class="tableWrap">
         <table class="bk-table">
           <thead><tr><th>Entité</th><th>Actuel</th><th>Sauvegarde</th><th>Écart</th></tr></thead>

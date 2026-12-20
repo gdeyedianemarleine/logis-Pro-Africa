@@ -59,6 +59,19 @@ async function run(){
       assert.equal(result.hasCases,role==='manager')
       assert.ok(result.ids.length>0 && result.width<=2,role+' '+result.width)
       assert.equal(result.ids.includes('EX001'),role==='manager')
+      if(role==='foncier'){
+        assert.ok(result.ids.includes('EX161'))
+        assert.equal(await account.locator('[data-geo-activity=GEO060]').count(),0)
+        await account.fill('.act-browser input','ex 161')
+        await account.click('[data-ex=EX161]')
+        await account.waitForSelector('.case-form button[value=draft]')
+        assert.equal(await account.locator('.case-form button[value=review]').count(),0)
+        await account.keyboard.press('Escape')
+        await account.fill('[data-activities] form input','geo 21')
+        await account.click('[data-activities] form button')
+        await account.click('[data-geo-activity=GEO021]')
+        await account.waitForSelector('.geo560 [data-lot]')
+      }
       if(role==='manager'){
         const open=async()=>{
           await account.fill('.act-browser input','EX001')
