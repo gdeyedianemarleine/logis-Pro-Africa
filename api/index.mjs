@@ -26,6 +26,14 @@ function open(bytes,key){
 }
 // Indicateur privé de changement. Aucune fiche, aucun cookie ni ETag global
 // dans la réponse ou le cache. Une instance froide refait le contrôle complet.
+// HEAD fournit une valeur JSON, GET un en-tête HTTP parfois entre guillemets.
+// Un If-Match vide ou générique désactiverait la protection contre les écrasements.
+function revision(value){
+ if(typeof value!=='string')throw Error('Missing ETag')
+ const tag=value.replace(/^"([^"]+)"$/,'$1')
+ if(!tag||tag==='*'||/^W\//i.test(tag)||/["\s,]/.test(tag))throw Error('Invalid ETag')
+ return tag
+}
 const checks=new Map()
 function sessionKey(req){
  return createHash('sha256').update(JSON.stringify([req.headers.cookie,req.headers['x-user-id']])).digest('hex')
@@ -57,6 +65,11 @@ export async function dispatch(req,res,storage={get,put,head}){
  const scanRead=req.method==='GET'&&/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)
  const persist=req.method!=='GET'||pathname==='/api/cron/backup'
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
+ // Seule la connexion peut être recalculée sur une archive plus récente.
+ // Chaque tentative abandonne sa base temporaire et ses cookies avant la suivante.
+ const attempts=req.method==='POST'&&pathname==='/api/auth/login'&&req.body!==undefined?3:1
+ for(let attempt=1;attempt<=attempts;attempt++){
+ if(attempt>1)await new Promise(resolve=>setTimeout(resolve,attempt*50+Math.random()*100))
  let dir,app
  try{
   const compact=req.method==='GET'&&url.pathname==='/api/state'&&url.searchParams.get('photos')==='0'&&req.headers.cookie&&req.headers['x-user-id']
@@ -64,7 +77,7 @@ export async function dispatch(req,res,storage={get,put,head}){
   if(check&&storage.head&&check.until>Date.now()&&check.session===sessionKey(req)){
    // Même si le jeton est rejoué, ce chemin ne peut renvoyer aucune donnée.
    try{
-    if((await storage.head(path))?.etag===check.etag){res.statusCode=204;return res.end()}
+    if(revision((await storage.head(path))?.etag)===check.etag){res.statusCode=204;return res.end()}
    }catch{/* En cas de doute, vérifier la session et relire le contenu. */}
   }
   // Une indication d’aperçu ne dispense que de HEAD. Le résultat du serveur
@@ -79,8 +92,12 @@ export async function dispatch(req,res,storage={get,put,head}){
   try{saved=await storage.get(path,{access:'private',useCache:false})}
   catch(e){if(!(e instanceof BlobNotFoundError)&&e?.name!=='BlobNotFoundError')throw e}
   if(prior&&!saved)return fail(409,'État indisponible. Réessayez.')
-  if(saved&&!saved.blob?.etag)throw Error('Missing ETag')
-  if(prior&&prior.etag!==saved.blob.etag)return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
+  const etag=saved&&revision(saved.blob?.etag)
+  if(prior&&revision(prior.etag)!==etag){
+   await saved.stream?.cancel?.()
+   if(attempt<attempts)continue
+   return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
+  }
   if(!saved&&req.method==='GET'&&url.pathname==='/api/auth/me')return res.end(JSON.stringify({user:null,demo:false}))
   if(!saved&&!['/api/auth/login','/api/contact','/api/signup','/api/webhook/paystack'].includes(url.pathname))return fail(401,'Authentification requise.')
   dir=await mkdtemp(join(tmpdir(),'immovia-'))
@@ -117,19 +134,21 @@ export async function dispatch(req,res,storage={get,put,head}){
     if(!filename.test(name))throw Error('SQLite checkpoint incomplete')
     files[name]=(await readFile(join(dir,name))).toString('base64')
    }
-   await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:(prior?.etag||saved.blob.etag).replace(/^"|"$/g,'')}:{})})
+   await storage.put(path,seal(files,key),{access:'private',addRandomSuffix:false,allowOverwrite:!!saved,...(saved?{ifMatch:etag}:{})})
   }
-  if(compact&&saved&&response.statusCode===200)rememberCheck(req,res,saved.blob.etag)
+  if(compact&&saved&&response.statusCode===200)rememberCheck(req,res,etag)
   for(const [k,v] of headers)res.setHeader(k,v)
   res.statusCode=response.statusCode
-  res.end(payload)
+  return res.end(payload)
  }catch(e){
+  if(e instanceof BlobPreconditionFailedError&&attempt<attempts)continue
   if(e instanceof BlobPreconditionFailedError)return fail(409,'Modification simultanée. Actualisez avant de réessayer.')
   console.error('ImmoVia storage',e.name,e.code||'')
-  fail(e.status===413?413:503,e.status===413?e.message:'Service indisponible. Vérifiez l’historique avant de réessayer.')
+  return fail(e.status===413?413:503,e.status===413?e.message:'Service indisponible. Vérifiez l’historique avant de réessayer.')
  }finally{
   app?.close()
   if(dir)await rm(dir,{recursive:true,force:true})
+ }
  }
 }
 export default async function handler(req,res){return dispatch(req,res)}
