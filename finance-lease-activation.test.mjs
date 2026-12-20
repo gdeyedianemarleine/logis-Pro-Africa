@@ -5,7 +5,7 @@ import {once} from 'node:events'
 import {application} from './server.mjs'
 import {guard} from './automation-finance.mjs'
 
-test('EX380 · un plan partiel conserve son reliquat au décompte et au règlement unique',async t=>{
+async function agency(t){
   const app=await application(':memory:')
   const server=createServer((req,res)=>app.respond(req,res).catch(error=>{
     res.writeHead(error.status||500).end(JSON.stringify({error:error.message}))
@@ -28,6 +28,11 @@ test('EX380 · un plan partiel conserve son reliquat au décompte et au règleme
     }
   }
   const admin=await session('admin','ImmoVia!2026','IMMO-DEMO-2026')
+  return {admin,session}
+}
+
+test('EX380 · un plan partiel conserve son reliquat au décompte et au règlement unique',async t=>{
+  const {admin,session}=await agency(t)
   const manager=await session('agence','EssaiAgence!2026','AGENCE-DEMO-2026')
   const date=new Date().toISOString().slice(0,10)
   const draft=await admin('caseFiles',{caseType:'leaseRefundPlan',originEx:'EX380',linkedId:1,stage:'review',
@@ -54,4 +59,34 @@ test('EX374 · les anciennes autorisations avec fin copiée ne bloquent pas le b
   const ctx={state:{caseFiles:[authorization]},check(ok,msg){assert.ok(ok,msg)}}
   guard('leases',{...previous,end:'2026-12-31'},previous,ctx)
   assert.equal(authorization.application.automation.entries[0].fin,previous.end)
+})
+
+
+test('EX401, EX415, EX418 · clôture du principal, rejeu, déplacement et suppression de dépenses',async t=>{
+  const {admin}=await agency(t)
+  const date='2001-04-12',next='2001-04-13'
+  const lease=await admin('leases',{start:'2001-04-01',end:'2001-05-31',tenantId:1,propertyId:1,
+    rent:100000,deposit:0,advance:0,dueDay:8})
+  const session=await admin('cashboxes',{date,desk:'principal',openingBalance:5000,status:'Ouverte'})
+  const receipt={date,month:'2001-04',method:'Espèces',amount:25000,leaseId:lease.id}
+  const paid=await admin('payments',receipt,201,'POST','cloture-a')
+  const expense={date,amount:1000,imputer:'Agence',method:'Espèces',category:'Autre',vendor:'Papeterie',reference:'EX418-A'}
+  const posted=await admin('expenses',expense)
+  const closed=await admin('cashboxes/'+session.id,{status:'Clôturée',countedBalance:29000},200,'PATCH')
+  assert.equal(closed.variance,0)
+  assert.equal((await admin('payments',receipt,200,'POST','cloture-a')).receipt,paid.receipt)
+  const blocked=async(path,data,method,token)=>assert.match((await admin(path,data,409,method,token)).error,/clôturé/)
+  await blocked('payments',receipt,'POST','cloture-b')
+  await blocked('expenses',{...expense,reference:'EX418-B'},'POST')
+  await blocked('expenses/'+posted.id,{amount:750},'PATCH')
+  await blocked('expenses/'+posted.id,{date:next},'PATCH')
+  await blocked('expenses/'+posted.id,undefined,'DELETE')
+  const shifted=await admin('expenses',{...expense,date:next,reference:'EX418-C'})
+  await blocked('expenses/'+shifted.id,{date},'PATCH')
+  await admin('expenses/'+shifted.id,undefined,200,'DELETE')
+  await admin('cashboxes',{date,desk:'Sud',openingBalance:0,status:'Ouverte'})
+  assert.equal((await admin('payments',receipt,201,'POST','cloture-c')).cashDesk,'Sud')
+  const state=await admin('state?photos=0',undefined,200,'GET')
+  assert.deepEqual(state.cashboxes.find(b=>b.id===closed.id),closed)
+  assert.deepEqual(state.expenses.filter(e=>e.date===date),[posted])
 })

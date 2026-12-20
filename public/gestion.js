@@ -83,7 +83,7 @@
   const marketable = l => l.status==='Disponible' && !issues(l).length
   const computed = {term:'Statut',occupancy:'Occupation',landlord:owner,lots:'Lots',available:'Vendables'}
   const find = (r,id) => state[r].find(x=>x.id===id)
-  const title = (r,row) => row.name || (r==='lots' ? 'Lot '+row.number : schemas[r].title+' n° '+row.id)
+  const title = (r,row) => row.name || (r==='lots' ? 'Lot '+row.number+(row.blockCode?' · Îlot '+row.blockCode:'')+' · '+row.status+' · n° '+row.id : schemas[r].title+' n° '+row.id)
   const active = x => x.start<=today() && today()<=x.end
   const getField = (r,k) => schemas[r].fields.find(f=>f.key===k)
   const label = (r,k) => computed[k] || ({price:'Prix',rent:'Loyer',commission:'Commission'})[k] || getField(r,k).label
@@ -233,6 +233,45 @@
     </section>`
   }
   let view={}
+  function openProjectLots(id){
+    if(!allows('lots')||!find('developments',id))return toast('Lotissement inaccessible.','error')
+    view={r:'lots',query:'',filter:'',project:id,offset:0}
+    go('lots')
+  }
+  window.openProjectLots=openProjectLots
+  const canDivide=row=>row.status==='Disponible'&&!row.freeze&&!row.held&&!row.geoHold&&row.usageType&&row.usageType!=='Compensation'
+  function landEntries(r){
+    const entries=canWrite('caseFiles')&&state.caseFiles?window.logisActivities.catalogue():
+      (window.logisExCatalog||[]).filter(e=>window.prepareLandDraft&&window.logisLandDraft?.(sessionUser,state.service,e,r))
+    return entries.filter(e=>e.module>=9&&e.module<=17&&e.caseType&&caseTools.find(e.caseType)?.link===r)
+  }
+  function landControls(r,id,row){
+    if(!window.logisActivities||state.service==='rental')return ''
+    const available=landEntries(r)
+    if(!available.length)return ''
+    const writer=canWrite('caseFiles')&&state.caseFiles
+    const eligible=r==='lots'&&marketable(row)
+    const policy=eligible&&(!writer||state.caseFiles.some(c=>c.caseType==='optionPolicy'&&c.linkedId===row.developmentId&&c.stage==='approved'))
+    const groups=new Map()
+    for(const e of available){
+      if(r==='lots'){
+        if(row.status==='Inactif'||e.id==='EX252'&&!canDivide(row))continue
+        if(row.status==='Vendu'&&['salesTour','salesOption','optionQueue','salesOffer','salesPriceDrop'].includes(e.caseType))continue
+        if(e.caseType==='salesOption'&&!policy)continue
+      }
+      if(!groups.has(e.group))groups.set(e.group,[])
+      groups.get(e.group).push(e)
+    }
+    const related=(writer||[]).filter(c=>c.linkedId===id&&c.stage!=='archived'&&available.some(e=>e.caseType===c.caseType))
+    return '<div class="stack" data-land-actions>'+
+      (groups.size?'<label>Préparer une opération sur cette fiche<select data-land-operation style="width:100%;min-width:0"><option value="">Choisir une opération…</option>'+
+        [...groups].map(([label,items])=>'<optgroup label="'+esc(label)+'">'+items.map(e=>'<option value="'+e.id+'">'+esc(e.title)+' · '+e.id+'</option>').join('')+'</optgroup>').join('')+
+        '</select></label><button type="button" class="g-btn" data-prepare-land disabled>'+(writer?'Préparer le dossier':'Préparer un brouillon foncier')+'</button>':'')+
+      (eligible&&!policy?
+        '<button type="button" class="g-btn" data-option-policy>Définir les conditions du lotissement avant une option</button>':'')+
+      (related.length?'<details class="g-related"><summary>Dossiers en cours et visés ('+related.length+')</summary>'+
+        related.map(c=>'<button type="button" class="g-link" data-land-file="'+c.id+'">'+esc(caseTools.find(c.caseType).title)+' · n° '+c.id+' · '+({draft:'Brouillon',review:'En revue',approved:'Visé'})[c.stage]+'</button>').join('')+'</details>':'')+'</div>'
+  }
   function renderGestion(r) {
     if(view.r!==r) view={r,query:'',filter:'',offset:0}
     const {columns,filter,fields}=schemas[r], panel=document.getElementById('content')
@@ -256,7 +295,8 @@
         </select>`:''}
         ${r==='lots'&&state.caseFiles?'<select data-frontage aria-label="Façade"><option value="">Toutes les façades</option><option value="Simple">Simple façade</option><option value="Double">Double façade</option></select><select data-use aria-label="Usage recherché"><option value="">Tous les usages</option><option>Commercial</option><option>Résidentiel</option></select>':''}
         ${r==='contacts'?action('match','Comparer des fiches','search'):''}
-        ${r==='lots'&&(state.caseFiles||(typeof sessionUser!=='undefined'&&sessionUser?.role==='foncier'&&!deniedForAccount('scanner')))&&state.service!=='rental'?action('geo560','Registre cadastral','search'):''}
+        ${r==='lots'&&globalThis.canOpenGeo560?.()?action('geo560','Registre cadastral','search'):''}
+        ${r==='lots'&&allows('developments')?action('openProject','Fiche du lotissement','map'):''}
         ${r==='lots'?action('historyLots','Stock à date','calendar'):''}
         ${r==='lots'&&canWrite('lots')?action('importLots','Importer des lots','plus'):''}
         ${r==='lots'?'<select data-stock aria-label="Disponibilité commerciale"><option value="">Tout le stock</option><option value="yes">Vendables</option><option value="no">Libres sous contrôle</option></select><select data-block aria-label="Îlot"><option value="">Tous les îlots</option>'+[...new Set(state.lots.map(l=>l.blockCode).filter(Boolean))].sort().map(code=>`<option>${esc(code)}</option>`).join('')+'</select>':''}
@@ -266,15 +306,25 @@
     const results=panel.querySelector('.g-results')
     const projectFilter=panel.querySelector('[data-project]')
     if(projectFilter) {
+      const back=panel.querySelector('[data-action=openProject]')
+      const scope=()=>{
+        if(back)back.hidden=!view.project
+        const blockSelect=panel.querySelector('[data-block]')
+        const blocks=new Set(state.lots.filter(l=>l.developmentId===view.project).map(l=>l.blockCode))
+        for(const option of blockSelect.options)option.hidden=!!(option.value&&view.project&&!blocks.has(option.value))
+        if(blockSelect.selectedOptions[0]?.hidden){blockSelect.value='';view.block=''}
+      }
+      if(back)back.onclick=()=>showRecord('developments',view.project)
       view.project=Number(projectFilter.value)
-      projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;draw()}
+      scope()
+      projectFilter.onchange=()=>{view.project=Number(projectFilter.value);view.offset=0;scope();draw()}
     }
     if(r==='contacts')panel.querySelector('[data-action=match]').onclick=()=>openClientMatch(view.query)
     const registerButton=r==='lots'&&panel.querySelector('[data-action=geo560]')
     if(registerButton)registerButton.onclick=()=>window.openGeo560(view.project)
-    if(r==='lots')panel.querySelector('[data-action=historyLots]').onclick=()=>openStockHistory()
+    if(r==='lots')panel.querySelector('[data-action=historyLots]').onclick=()=>openStockHistory(view.project)
     const upload=panel.querySelector('[data-action=importLots]')
-    if(upload)upload.onclick=()=>openLotImport()
+    if(upload)upload.onclick=()=>openLotImport(view.project)
     const stock=panel.querySelector('[data-stock]'), block=panel.querySelector('[data-block]')
     const frontage=panel.querySelector('[data-frontage]'),use=panel.querySelector('[data-use]')
     const attributes=new Map()
@@ -287,7 +337,11 @@
       }
       for(const lot of state.lots)attributes.set(lot.id,logisLand.attributes(lot,byLot.get(lot.id),today()))
     }
-    for(const select of [stock,block,frontage,use])if(select)select.onchange=()=>{view.offset=0;draw()}
+    for(const [key,select] of Object.entries({stock,block,frontage,use}))if(select){
+      if([...select.options].some(o=>!o.hidden&&o.value===view[key]))select.value=view[key]
+      else view[key]=''
+      select.onchange=()=>{view[key]=select.value;view.offset=0;draw()}
+    }
     if(r==='contacts')for(const b of panel.querySelectorAll('[data-profile]'))b.onclick=()=>{
       view.filter=b.dataset.profile
       view.offset=0
@@ -421,6 +475,8 @@
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
       ${r==='developments'?landSummary(row):''}
+      ${r==='developments'&&allows('lots')?action('projectLots','Voir les lots de ce lotissement','lots'):''}
+      ${r==='lots'||r==='developments'?landControls(r,id,row):''}
       ${r==='lots'&&!sold&&!inactive?'<p class="g-hint">'+(issues(row).map(esc).join(' · ')||'Contrôles de commercialisation satisfaits')+'</p>':''}
       ${sold?'<p class="g-hint">Vente définitive enregistrée</p>':''}
       ${related.length?`<div class="g-related"><strong>Fiches associées</strong>${related.join('')}</div>`:''}
@@ -430,9 +486,10 @@
         ${removable?action('delete','Supprimer','trash','g-danger'):''}
         ${r==='contacts'&&canDelete()?(canExport()?action('rgpd-export','Export RGPD','download'):'')+(canDelete('contacts')?action('rgpd-anon','Anonymiser','shield'):''):''}
         ${contract(r)?action('print','Document','print'):''}
-        ${r==='lots'&&row.status==='Disponible'&&!row.freeze&&!row.held&&row.usageType&&row.usageType!=='Compensation'&&state.caseFiles&&canWrite('caseFiles')?action('divide','Préparer la division','plus'):''}
+        ${r==='lots'&&canDivide(row)&&state.caseFiles&&canWrite('caseFiles')?action('divide','Préparer la division','plus'):''}
         ${r==='lots'&&canExport()?action('qr','Fiche avec QR','print'):''}
-        ${r==='developments'&&canWrite('developments')?action('survey','Plan et bornage','map'):''}
+        ${['lots','developments'].includes(r)&&globalThis.canOpenGeo560?.()?action('registry','Registre cadastral','search')+action('registryMap','Carte et GPS','map'):''}
+        ${r==='developments'&&state.service!=='rental'&&canWrite('developments')?action('survey','Plan et bornage','map'):''}
         ${r==='developments'&&state.caseFiles?action('works','Avancement technique','file'):''}
         ${r==='properties'&&state.tickets?action('maintenanceBook','Carnet d’entretien','file'):''}
         ${r==='contacts'&&state.caseFiles&&canWrite('caseFiles')&&canExport()?action('share','Partage privé','shield'):''}
@@ -462,8 +519,37 @@
         gallery.innerHTML=captureImages(propertyImages(full.attachments||[]))||'Aucune pièce disponible.'
       }catch(err){toast(err.message,'error')}
     }
+    const projectLots=node.querySelector('[data-action=projectLots]')
+    if(projectLots)projectLots.onclick=()=>openProjectLots(id)
+    const operation=node.querySelector('[data-land-operation]')
+    if(operation){
+      const prepare=node.querySelector('[data-prepare-land]')
+      operation.onchange=()=>{prepare.disabled=!operation.value}
+      prepare.onclick=()=>{
+        const entry=landEntries(r).find(e=>e.id===operation.value)
+        if(!entry||caseTools.find(entry.caseType)?.link!==r)return toast('Opération inaccessible.','error')
+        const defaults={
+          EX252:{former:row.number,change:'Projet de division'},
+          EX295:{status:'Absence'},EX297:{status:'Prévue'},
+          EX312:{kind:'Réservation'},EX314:{kind:'Réservation'},
+          EX315:{operation:'Substitution'},EX316:{operation:'Bénéficiaire'},EX319:{operation:'Passage en vente'},
+          EX317:{initiator:'Client'},EX318:{initiator:'Agence'},
+          EX329:{result:'En attente'},EX330:{result:'Levée'},EX331:{result:'Défaillante'}
+        }
+        const initial={originEx:entry.id,linkedId:id,details:defaults[entry.id]}
+        if(window.logisLandDraft?.(sessionUser,state.service,entry,r))return prepareLandDraft(entry,initial)
+        newCaseFile(entry.caseType,initial)
+      }
+    }
+    const policy=node.querySelector('[data-option-policy]')
+    if(policy)policy.onclick=()=>newCaseFile('optionPolicy',{linkedId:row.developmentId})
+    for(const b of node.querySelectorAll('[data-land-file]'))b.onclick=()=>openExistingCase(Number(b.dataset.landFile))
+    for(const name of ['registry','registryMap']){
+      const button=node.querySelector('[data-action='+name+']')
+      if(button)button.onclick=()=>openGeo560(r==='lots'?row.developmentId:id,{lotId:r==='lots'?id:null,tab:name==='registryMap'?'map':undefined})
+    }
     const divide=node.querySelector('[data-action=divide]')
-    if(divide)divide.onclick=()=>newCaseFile('lotReferences',{linkedId:id,details:{former:row.number,change:'Projet de division'}})
+    if(divide)divide.onclick=()=>newCaseFile('lotReferences',{originEx:'EX252',linkedId:id,details:{former:row.number,change:'Projet de division'}})
     const source=node.querySelector('[data-action=project]')
     if(source)source.onclick=()=>openLeaseSource(project.id)
     const newLot=node.querySelector('[data-action=newLot]')
@@ -541,6 +627,12 @@
   function bindLot(form,initial,id) {
     const {developmentId,area,price,status,clientId,reference}=form.elements
     const hint=form.querySelector('[data-lot-hint]')
+    const reserved=initial.status==='Réservé'&&id
+    if(reserved||initial.freeze&&id){
+      const locked=['developmentId','number','area','phaseCode','blockCode','idufci','cadastralRef']
+      if(reserved)locked.push('price','usageType')
+      for(const field of locked)form.elements[field].disabled=true
+    }
     const submit=form.querySelector('[type=submit]')
     const update=()=>{
       const project=find('developments',Number(developmentId.value))
@@ -551,7 +643,11 @@
       price.min=selling?1:0
       submit.textContent=selling?'Confirmer la vente définitive':'Enregistrer'
       const details=[]
+      if(reserved)details.push('Le prix et les références du lot sont verrouillés tant que la réservation est active.')
+      if(initial.freeze&&id)details.push('Le gel doit être levé et enregistré avant toute modification de l’emprise.')
       if(id&&clientId.required&&status.value!==initial.status){
+        if(initial.geoHold)details.push('Contrôle cadastral en attente ou opposition.')
+        if(reserved&&initial.reservedPlanRevision!==(project?.planRevision??0))details.push('Plan modifié, réservation à réexaminer.')
         const buyer=Number(clientId.value)||null
         const locks=globalThis.logisOptionLock?.({...initial,clientId:buyer},state.caseFiles,today())||[]
         if(locks.length)details.push(...locks)
@@ -687,6 +783,7 @@
     const fields=schemas[r].fields.filter(f=>r!=='mandates'||f.key!=='propertyId')
     const tarifs=state.agency[0].tarifs
     let initial=id?find(r,id):{...tarifsFiche(r,tarifs),...defaults,start:defaults.start||today(),status:defaults.status||'Disponible'}
+    if(!id&&r==='lots'&&!initial.developmentId&&view.r==='lots'&&view.project)initial.developmentId=view.project
     if(!id&&r==='contacts'&&view.r===r&&view.filter&&!initial.role)initial.role=view.filter
     if(!initial) return toast('Fiche introuvable','error')
     if(r==='lots' && ['Vendu','Inactif'].includes(initial.status) && id)return showRecord(r,id)

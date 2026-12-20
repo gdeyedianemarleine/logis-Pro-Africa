@@ -201,7 +201,7 @@
   globalThis.logisLotImport=Object.freeze({csv,read,preview,template})
 
   if(typeof window==='undefined')return
-  window.openLotImport=()=>{
+  window.openLotImport=(projectId)=>{
     if(!state.developments.length)return toast('Créez un lotissement avant d’importer des lots.','error')
     const panel=modal('Importer des lots',`
       <div class="stack" data-lot-import style="overflow-wrap:anywhere;min-width:0">
@@ -222,6 +222,7 @@
       </div>`,900)
     const box=panel.querySelector('[data-lot-import]')
     const get=key=>box.querySelector('[data-'+key+']')
+    if(projectId&&state.developments.some(p=>p.id===projectId))get('project').value=String(projectId)
     let pending=false,request=0,result,batchId,page=0
     const pageSize=8
     get('template').onclick=()=>{

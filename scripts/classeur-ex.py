@@ -10,6 +10,7 @@ with (folder/'Recette-500.csv').open(encoding='utf-8-sig',newline='') as f:
 assert len(data)==500 and all(len(row)==16 and row[0]==f'EX{i:03}' for i,row in enumerate(data,1))
 automation=(folder/'Automatisations-411.csv').exists()
 controlled=(folder/'Effets-369.csv').exists()
+land=(folder/"Tableau-foncier.csv").exists()
 updated=automation or any(r[5]=='Résultat au dossier' for r in data)
 book=xlsxwriter.Workbook(folder/'Recette-500.xlsx',{'strings_to_formulas':False,'strings_to_urls':False})
 home=book.add_worksheet('Vue agence')
@@ -38,6 +39,8 @@ for i,s in enumerate([
 ],1):
     if controlled and i==1:
         s='369 activités reprises sur les 411 avec registre. Les essais comparent une opération avec activation et avec visa seul. Les 89 autres résultats historiques sont conservés.'
+    if land and i==1:
+        s='500 contrôles locaux sur données fictives. 411 comparaisons avec et sans activation, 18 opérations liées et 71 parcours directs. Voir Tableau foncier pour les accès selon le profil.'
     home.merge_range(i,0,i,8,s,rows[i%2])
     home.set_row(i,32)
 home.write_row(5,0,['Module','P1','P2','Registres 411' if automation else 'Résultat interne','Fiche modifiée ou opération','Directs','Validés en agence','À corriger','Détail'] if updated else ['Module','P1','P2','Visas seuls','Effets testés après visa','Directs','Validés en agence','À corriger','Détail'],teal)
@@ -123,4 +126,27 @@ if controlled:
         home.write(i,0,value,rows[i%2])
         home.write_formula(i,1,f"=COUNTIF('Effets 369'!F3:F371,\"{value}\")",nums[i%2],sum(r[5]==value for r in effects))
         home.set_row(i,26)
+if land:
+    with (folder/'Tableau-foncier.csv').open(encoding='utf-8-sig',newline='') as f:
+        headings,*access=csv.reader(f,delimiter=';')
+    assert len(access)==312 and all(len(r)==9 for r in access)
+    page=book.add_worksheet('Tableau foncier')
+    page.hide_gridlines(2)
+    page.freeze_panes(2,1)
+    page.set_landscape()
+    page.fit_to_pages(1,0)
+    page.set_row(0,40)
+    page.merge_range('A1:H1','Gestion foncière · disponibilité par profil et par service',navy)
+    page.write_url('I1',"internal:'Vue agence'!A1",link,'Retour au bilan')
+    page.set_row(1,44)
+    page.write_row(1,0,headings,teal)
+    page.autofilter(1,0,len(access)+1,8)
+    for j,width in enumerate([12,26,48,21,21,21,21,21,27]):
+        page.set_column(j,j,width)
+    for i,row in enumerate(access,2):
+        page.set_row(i,58)
+        for j,value in enumerate(row):
+            page.write(i,j,value,gold if value=='Accès réservé' else rows[i%2])
+    home.write_url('A36',"internal:'Tableau foncier'!A1",link,'312 entrées foncières')
+    home.set_row(35,26)
 book.close()

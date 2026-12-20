@@ -11,7 +11,7 @@ const book=(register,entries)=>({register,entries})
 const active=f=>f.stage==='approved'&&f.application?.automation
 const byTime=(a,b)=>a.application.at.localeCompare(b.application.at)||a.id-b.id
 const control=(files,type,id)=>files.filter(f=>active(f)&&f.caseType===type&&f.linkedId===id).sort(byTime)
-const financial=new Set(['payments','payouts','expenses','deposits','returns','reconciliations'])
+const financial=new Set(['payments','payouts','expenses','deposits','returns','reconciliations','settlements'])
 const account=method=>method==='Espèces'?'571000':['Virement','Chèque'].includes(method)?'521100':'Trésorerie historique'
 const debit=(label,compte,amount)=>row(label,amount,{compte,debit:amount,credit:0})
 const credit=(label,compte,amount)=>row(label,amount,{compte,debit:0,credit:amount})
@@ -269,7 +269,7 @@ function downstream(kind,r,old,{state,check}){
 }
 
 export function guard(kind,r,old,ctx){
-  if(!financial.has(kind)&&!['leases','caseFiles','cashboxes','settlements'].includes(kind))return
+  if(!financial.has(kind)&&!['leases','caseFiles','cashboxes'].includes(kind))return
   const {check,state}=ctx
   const files=state.caseFiles
   if(!files?.length)return
@@ -337,6 +337,45 @@ export function guard(kind,r,old,ctx){
       }
     }
   }
+}
+
+// Les ventilations de reçus et le capital déclaré au calendrier peuvent
+// désigner les mêmes versements. Les rapprocher sans jamais les additionner.
+function soldLots(sold,{state,today,check}){
+  const byLot=new Map(sold.map(l=>[l.id,{files:[],assigned:0,otherBuyer:0,client:l.clientId}]))
+  for(const c of state.caseFiles){
+    if(!['salePlan','planAmendment','saleDiscount','saleAllocation'].includes(c.caseType))continue
+    if(c.stage!=='approved'&&!(c.stage==='archived'&&(c.approvedBy||c.history?.some(h=>h.stage==='approved'))))continue
+    if(c.caseType!=='saleAllocation'){
+      byLot.get(c.linkedId)?.files.push(c)
+      continue
+    }
+    const d=c.details
+    const split=globalThis.prospectSales.list(d.split).map(x=>x.split(':').map(Number))
+    for(const [id,amount] of [[c.linkedId,d.amount],...split]){
+      const bucket=byLot.get(id)
+      if(!bucket)continue
+      const k=d.buyer===bucket.client?'assigned':'otherBuyer'
+      bucket[k]+=amount
+      check(Number.isSafeInteger(bucket[k])&&amount>0,'Imputation de vente à contrôler pour le lot nº '+id+'.',409)
+    }
+  }
+  return sold.map(l=>{
+    const {files,assigned,otherBuyer}=byLot.get(l.id)
+    const plans=files.filter(c=>c.caseType==='salePlan').map(c=>({file:c,
+      status:globalThis.prospectSales.planStatus(c,{caseFiles:files},today)})).filter(x=>x.status)
+    const info={lot:l.id,nature:'Prix de cession déclaré',reçusImputés:assigned,autreAcquéreurÀVérifier:otherBuyer}
+    if(plans.length!==1)info.plan=plans.length?'Plusieurs plans à rapprocher':'Sans échéancier en vigueur'
+    else{
+      const {file,status}=plans[0],d=file.details
+      const principal=d.price-status.reduction-status.outstanding
+      Object.assign(info,{plan:d.reference,prixConvenu:d.price,écartPrix:l.price-d.price,acompte:d.deposit,
+        capitalVerséAvecAcompte:principal,fraisHorsCapital:d.fees,remises:status.reduction,
+        capitalRestant:status.outstanding,exigible:status.due,créditHorsCapital:status.credit,
+        écartCapitalEtReçus:principal-assigned})
+    }
+    return row('Lot '+l.number,l.price,info)
+  })
 }
 
 export function automate(file,ctx,result){
@@ -556,14 +595,15 @@ export function automate(file,ctx,result){
     }
     case 'monthLock':{
       const month=d.date.slice(0,7)
-      const lines=[...financial].map(k=>[k,state[k].filter(x=>x.date?.startsWith(month))])
-      const labels={payments:'Loyers',payouts:'Reversements',reconciliations:'Rapprochements',deposits:'Dépôts',expenses:'Dépenses',returns:'Règlements de sortie'}
-      return book('Inventaire du mois verrouillé '+month,lines.map(([kind,items])=>row(labels[kind],sum(items),{pièces:items.length,mois:month,registre:kind})))
+      const lines=[...financial].map(k=>[k,(state[k]||[]).filter(x=>x.date?.startsWith(month))])
+      const labels={payments:'Loyers',payouts:'Reversements',reconciliations:'Rapprochements',deposits:'Dépôts',expenses:'Dépenses',returns:'Règlements de sortie',settlements:'Retenues sur dépôt hors trésorerie'}
+      return book('Inventaire du mois verrouillé '+month,lines.map(([kind,items])=>row(labels[kind],kind==='settlements'?sum(items,x=>x.retained||0):sum(items),{pièces:items.length,mois:month,registre:kind})))
     }
     case 'programMargin':{
       const sold=state.lots.filter(l=>l.developmentId===id&&l.status==='Vendu').sort((a,b)=>a.id-b.id)
       const total=sum(sold,l=>l.price)
-      const entries=sold.map(l=>row('Lot '+l.number,l.price,{lot:l.id,nature:'Prix de cession déclaré'}))
+      check(Number.isSafeInteger(total)&&Number.isSafeInteger(d.cost+d.remaining),'Montants du programme hors plage de calcul.',409)
+      const entries=soldLots(sold,ctx)
       entries.push(row('Coût des lots cédés',-d.cost,{marge:total-d.cost}),row('Stock non cédé',d.remaining,{nature:'Hors marge'}))
       return book('Formation de la marge par programme',entries)
     }

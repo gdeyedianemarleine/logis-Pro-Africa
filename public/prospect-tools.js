@@ -217,26 +217,70 @@
       const title=r=>kind===10?name(r.id)+' · #'+r.id:[0,8].includes(kind)?'Lot '+r.number+' · #'+r.id:'#'+r.id+' · '+(r.details.reference||'Lot #'+r.linkedId)+' · '+([2,5,6].includes(kind)?name(r.linkedId):[7,9].includes(kind)?'Lot #'+r.linkedId:r.details.date||r.details.channel)
       root.innerHTML=`<select aria-label="Dossier ou lot">${rows.map((r,i)=>'<option value="'+i+'">'+esc(title(r))+'</option>').join('')||'<option>Aucun dossier disponible</option>'}</select><div class="stack" role="status"></div>`
       const pick=root.querySelector('select'),out=root.querySelector('[role=status]')
+      const navigation=document.createElement('div')
+      out.after(navigation)
       const button=(label,fn,target=root)=>{
         const b=document.createElement('button')
         b.className='btn'
         b.textContent=label
         b.onclick=fn
         target.append(b)
+        return b
       }
       if(canWrite('caseFiles')&&globalThis.newCaseFile){
         const links=[['salesListing'],[],['salesSelection'],['salesTour','salesObservation'],['salesPriceDrop','buyerSearch','clientCommunication'],['salesOpportunity','salesMessage','salesResponse','salesOutcome'],
           ['salesOpportunity'],['salesOption','optionNotice','optionExtension','salesCancellation'],
           ['salesOffer','deedClosing'],['salePlan','planAmendment','saleDiscount'],['saleAllocation']]
-        for(const id of links[kind])button('+ '+caseTools.find(id).title,()=>newCaseFile(id))
+        // Reprendre la sélection au clic, y compris après un changement de dossier.
+        const origins={salesListing:'EX289',salesSelection:'EX285',salesTour:'EX291',salesObservation:'EX296',
+          salesPriceDrop:'EX299',salesOpportunity:'EX283',salesMessage:'EX282',salesResponse:'EX284',salesOutcome:'EX300',
+          salesOption:'EX302',optionNotice:'EX307',optionExtension:'EX310',salesOffer:'EX321',deedClosing:'EX335',
+          salePlan:'EX342',planAmendment:'EX354',saleDiscount:'EX358',saleAllocation:'EX349'}
+        for(const id of links[kind]){
+          const def=caseTools.find(id)
+          button('+ '+def.title,()=>{
+            if(!canWrite('caseFiles')||!state.caseFiles)return
+            const row=rows[pick.selectedIndex]
+            const details={},initial={details,originEx:origins[id]}
+            if(row){
+              const d=row.details
+              if([0,8].includes(kind))initial.linkedId=row.id
+              else if(kind===10)details.buyer=row.id
+              else if(caseTools.find(row.caseType)?.link===def.link)initial.linkedId=row.linkedId
+              if(kind===3&&id==='salesObservation'&&d.status==='Effectuée')details.tour=d.reference
+              if(kind===4&&id==='salesPriceDrop')details.listing=d.listing
+              if(kind===5&&outcome(row,state.caseFiles)==='En cours'){
+                if(id==='salesMessage'||id==='salesResponse')details.opportunity=d.reference
+                if(id==='salesOutcome')details.source=row.id
+              }
+              if(kind===7){
+                if(id==='optionNotice'||id==='optionExtension')details.source=row.id
+                if(id==='optionExtension')details.previous=expiry(row,files)
+                if(id==='salesCancellation')details.option=d.reference
+              }
+              if(kind===8&&id==='deedClosing'){
+                const accepted=files.find(c=>c.caseType==='salesOffer'&&c.linkedId===row.id&&c.details.decision==='Acceptée')
+                if(accepted)details.buyer=details.promisedBuyer=accepted.details.buyer
+              }
+              if(kind===9&&id==='saleDiscount')details.plan=row.id
+              if(kind===9&&id==='planAmendment')details.initial=row.id
+            }
+            clearInterval(watch)
+            newCaseFile(id,initial)
+          }).dataset.salesCase=id
+        }
       }
       const line=text=>{const p=document.createElement('div');p.textContent=text;out.append(p)}
       function update(){
         clearInterval(watch)
         out.replaceChildren()
+        navigation.replaceChildren()
         const row=rows[pick.selectedIndex]
         if(!row)return
         const d=row.details
+        const lotId=[0,8].includes(kind)?row.id:[3,4,7,9].includes(kind)?row.linkedId:null
+        if(lotId&&allows('lots')&&state.lots.some(l=>l.id===lotId))
+          button('Ouvrir la fiche du lot n° '+lotId,()=>{clearInterval(watch);showRecord('lots',lotId)},navigation).dataset.salesLot=lotId
         if(kind===0){
           const current=listing(row,state,today())
           if(!current)return render()

@@ -953,6 +953,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       for (const k of kinds) if (schema[k].includes(fk))
         check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
     }
+    if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
     if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
@@ -2300,6 +2301,31 @@ async function respond(req,res,localTerminal=false){
       }
     }
     return json(records)
+  }
+  if(pathname==='/api/land-drafts'&&method==='POST'){
+    const input=await body(req,'caseFiles')
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    const e=globalThis.logisExCatalog.find(x=>x.id===input.originEx&&x.caseType===input.caseType)
+    const link=e?.caseType&&caseTools.find(e.caseType)?.link
+    check(globalThis.logisLandDraft(current,auth.service(user.agencyId),e,link)&&can(link,'write',current),
+      'Préparation foncière non autorisée.',403)
+    check(input.stage==='draft'&&Object.keys(input).every(k=>['originEx','caseType','stage','linkedId','details','evidence','note','nextDate'].includes(k)),
+      'Seul un nouveau brouillon est autorisé.',403)
+    const key=req.headers['idempotency-key']
+    check(typeof key==='string'&&/^[a-zA-Z0-9-]{8,80}$/.test(key),'Identifiant de transmission requis.')
+    check(typeof input.evidence==='string'&&input.evidence.trim()&&input.details&&typeof input.details==='object'&&!Array.isArray(input.details),
+      'Indiquez la référence du justificatif et les données relevées.')
+    const def=caseTools.find(e.caseType)
+    let details
+    try{details=caseTools.parse(def,input.details,false).data}catch(error){check(false,error.message)}
+    check(Object.keys(details).length,'Renseignez au moins une donnée du contrôle.')
+    const result=store.write('caseFiles',null,{...input,details},'terrain:'+current.id+':'+key,current.login,false,current.role,current.id)
+    if(!result.replay){
+      res.statusCode=201
+      broadcast(user.agencyId,{kind:'caseFiles',method})
+    }
+    return json({id:result.row.id,originEx:e.id,replay:!!result.replay})
   }
   if(pathname==='/api/lots/import' && method==='POST'){
     check(can('lots','write',user),'Import de lots interdit.',403)

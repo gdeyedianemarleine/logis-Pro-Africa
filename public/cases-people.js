@@ -344,8 +344,14 @@
     const towns=new Set(d.cities.split(',').map(key).filter(Boolean))
     need(towns.size,'Saisir au moins une commune.')
     const projects=new Set((ctx.state.developments||[]).filter(p=>towns.has(key(p.city))).map(p=>p.id))
-    const frozen=new Set((ctx.state.caseFiles||[]).filter(c=>c.caseType==='ownerDispute'&&['review','approved'].includes(c.stage)).map(c=>c.linkedId))
-    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&l.status==='Disponible'&&!l.freeze&&!l.held&&(!l.usageType||l.usageType==='Commercialisable')&&!frozen.has(l.id)&&l.area>=d.minimum&&l.price<=d.budget)
+    const files=ctx.state.caseFiles||[]
+    const frozen=new Set(files.filter(c=>c.caseType==='ownerDispute'&&['review','approved'].includes(c.stage)).map(c=>c.linkedId))
+    const refused=new Set(approved(ctx,'buyerParcel').filter(c=>c.details.buyer===ctx.record.id&&c.details.decision==='Refusée').map(c=>c.linkedId))
+    const saleable=l=>globalThis.prospectSales?.available(l,ctx.state,ctx.today)??
+      (l.status==='Disponible'&&!l.freeze&&!l.held&&!l.geoHold&&(!l.usageType||l.usageType==='Commercialisable'))
+    const matches=d.paused==='Oui'?[]:(ctx.state.lots||[]).filter(l=>projects.has(l.developmentId)&&
+      !frozen.has(l.id)&&!refused.has(l.id)&&l.area>0&&l.area>=d.minimum&&l.price>0&&l.price<=d.budget&&saleable(l))
+      .sort((a,b)=>a.price/a.area-b.price/b.area||a.id-b.id)
     return {'Projet':d.purpose,'Critère spécifique':d.purpose==='Résidence'?(d.residentialNeed||'Proximité à préciser'):(d.targetYield==null?'Rendement à préciser':d.targetYield+' %'),'Lots à examiner':String(matches.length),
       'Présélection interne':d.paused==='Oui'?'En veille':matches.slice(0,10).map(l=>'#'+l.id).join(', ')||'Aucun lot'}
   })

@@ -31,14 +31,23 @@ export const deskKey = value => deskName(value).toLocaleUpperCase('fr')
 
 // Affectation exclusivement côté serveur. Les écritures antérieures sans guichet
 // restent affectées au principal et ne sont jamais comptées à plusieurs guichets.
-export function assignCashDesk(row, old, {list, actor, userId}) {
-  if(old && old.date===row.date){
+export function assignCashDesk(row,old,{list,check,actor,userId}) {
+  const sessions=list('cashboxes')
+  // Un changement de date ou une suppression retire aussi la pièce du jour
+  // d’origine. Le vérifier avant toute réaffectation, même après changement de caisse.
+  const writable=entry=>check(!sessions.some(b=>b.status==='Clôturée'&&b.date===entry.date&&
+    deskKey(b.desk)===deskKey(entry.cashDesk)),
+    'Guichet '+deskName(entry.cashDesk)+' clôturé le '+entry.date+'. Écriture verrouillée.',409)
+  if(old)writable(old)
+  if(!row)return
+  if(old&&old.date===row.date){
     row.cashDesk=old.cashDesk||'Principal'
     return
   }
-  const active=list('cashboxes').filter(b=>b.status==='Ouverte'&&b.date===row.date&&
+  const active=sessions.filter(b=>b.status==='Ouverte'&&b.date===row.date&&
     (b.cashierId!=null ? b.cashierId===userId : b.openedBy===actor))
   row.cashDesk=active.at(-1)?.desk||'Principal'
+  writable(row)
 }
 
 export function validateLogis(kind, row, old, { get, list, check, actor, userId }) {

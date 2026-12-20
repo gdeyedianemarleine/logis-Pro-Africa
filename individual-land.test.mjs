@@ -73,11 +73,11 @@ async function approve(caseType,linkedId,details){
   return manager('PATCH','caseFiles/'+row.id,{expectedRevision:row.revision,stage:'approved'})
 }
 function ui(name,data){
-  const nodes={},root={querySelector:key=>nodes[key]??={value:''}}
+  const nodes={},root={querySelector:key=>nodes[key]??={value:'',options:[],selectedOptions:[]}}
   let blob
   const ctx={window:{},document:{getElementById:()=>root,createElement:()=>({click(){}})},URL:{createObjectURL:b=>{blob=b}},Blob,
     el:()=>root,esc:String,money:String,fmtDate:String,icon:String,normalize:v=>v.toLowerCase(),setTimeout(){},
-    canWrite:()=>false,canExport:()=>true,state:data,today:()=>today,logisLand,caseTools,logisCases,propertyLayout}
+    allows:()=>true,canWrite:()=>false,canExport:()=>true,state:data,today:()=>today,logisLand,caseTools,logisCases,propertyLayout}
   runInNewContext(readFileSync(new URL('./public/'+name+'.js',import.meta.url),'utf8'),ctx)
   return {nodes,window:ctx.window,download:async()=>{await nodes['[data-action=csv]'].onclick();return blob.text()}}
 }

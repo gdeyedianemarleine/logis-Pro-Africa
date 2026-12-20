@@ -300,8 +300,11 @@
   Object.assign(globalThis.surveyTools,{assignGeometry,changes,parseMetric,addMetric,sides,confirmZone,gpsFix,attachPhoto,toggleMissing})
   if(typeof window==='undefined')return
   window.openSurvey=async projectRecord=>{
-    if(!sessionUser||!canWrite('developments'))return toast('Accès réservé aux gestionnaires du lotissement.','error')
+    if(!sessionUser||state.service==='rental'||!canWrite('developments'))return toast('Accès réservé aux gestionnaires du lotissement.','error')
     const user=sessionUser
+    const surveyEx=globalThis.logisExCatalog?.find(e=>e.id==='EX217')
+    const prepareDraft=()=>surveyEx&&window.prepareLandDraft&&globalThis.logisLandDraft?.(sessionUser,state.service,surveyEx,'developments')
+    const canReview=()=>sessionUser===user&&Boolean(state.caseFiles&&canWrite('caseFiles')||prepareDraft())
     const base=window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||''
     const account=JSON.stringify([base.replace(/\/+$/,''),user.agencyId,user.id,user.login])
     const key=JSON.stringify([...JSON.parse(account),projectRecord.id])
@@ -369,7 +372,7 @@
       </div>
       <details><summary>Côtés et surfaces par contour</summary><div data-lengths></div></details>
       <p>Ce plan reste indicatif. Seul un dossier de bornage accompagné du visa professionnel peut être soumis à la direction.</p>
-      ${state.caseFiles && canWrite('caseFiles')?button('visa','Préparer le contrôle de bornage'):''}
+      ${canReview()?button('visa','Préparer le contrôle de bornage'):''}
       <div data-history></div>
       <details><summary>Sources et rapport d’importation</summary><div data-report></div></details>
       <div class="survey-tools">${button('back','Retour au lotissement')}${button('clear','Effacer cette carte locale')}</div>
@@ -501,7 +504,7 @@
           return ()=>{q('[data-coordinates]').value='';q('[data-target]').value='plots';zoom=1}
         })
         case 'visa':{
-          if(!state.caseFiles||!canWrite('caseFiles'))return
+          if(!canReview())return
           const index=Number(selected.split('-')[0])
           const ring=data.crs?data.rings[index]:view?.rings[index]
           if(!ring)return issue('Ajoutez un contour avant de préparer le contrôle.')
@@ -511,15 +514,12 @@
             return code+' '+xy.join(' ')
           }).join('; ')
           if(points.length>500)return issue('Ce contour dépasse les 500 caractères de la fiche de contrôle. Faites contrôler le plan complet séparément.')
-          window.newCaseFile('landSurvey')
-          const f=document.querySelector('.case-form')?.elements
-          if(f){
-            f.linkedId.value=projectRecord.id
-            f.crs.value=data.crs||'Projection locale indicative (m), origine WGS84 '+pointText(view.origin)
-            f.points.value=points
-            f.source.value='Capture mobile'
-            f.linkedId.dispatchEvent(new Event('input',{bubbles:true}))
-          }
+          const initial={originEx:'EX217',linkedId:projectRecord.id,details:{
+            crs:data.crs||'Projection locale indicative (m), origine WGS84 '+pointText(view.origin),
+            points,source:'Capture mobile'
+          }}
+          if(prepareDraft())window.prepareLandDraft(surveyEx,initial)
+          else window.newCaseFile('landSurvey',initial)
           return
         }
         case 'back':return showRecord('developments',projectRecord.id)

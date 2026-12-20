@@ -60,10 +60,15 @@ async function run(){
     console.log('EX400 OK')
 
     const opening={date,desk,openingBalance:5000,status:'Ouverte'}
-    const cash=await api('cashboxes',opening)
-    const duplicate=await api('cashboxes',{...opening,desk:desk.toUpperCase()},409)
+    // Deux caisses tentent simultanément l’ouverture du même guichet.
+    const openings=await Promise.all([desk,desk.toUpperCase()].map(name=>
+      page.request.post(root+'/api/cashboxes',{data:{...opening,desk:name}})))
+    assert.deepEqual(openings.map(r=>r.status()).sort(),[201,409])
+    const cash=await openings.find(r=>r.status()===201).json()
+    const duplicate=await openings.find(r=>r.status()===409).json()
     assert.match(duplicate.error,/session/)
-    assert.equal((await state()).cashboxes.filter(c=>c.desk===desk).length,1)
+    assert.equal((await state()).cashboxes.filter(c=>c.desk.toUpperCase()===desk.toUpperCase()).length,1)
+    opening.desk=cash.desk
     console.log('EX401 OK')
 
     const data={leaseId:first.leaseId,month:'2001-01',date,amount:100000,method:'Espèces',agent:'Direction'}
@@ -98,6 +103,15 @@ async function run(){
     assert.equal(closed.theoreticalBalance,105000)
     assert.equal(closed.variance,-5000)
     assert.equal((await state()).cashboxes.find(r=>r.id===cash.id).variance,-5000)
+    await page.evaluate(async()=>{
+      closeModal()
+      state=await api('state?photos=0')
+      go('cashbox')
+    })
+    const session=page.locator('#content .lp-table tbody tr').filter({hasText:cash.desk})
+    const gap=session.locator('td').nth(7)
+    await gap.waitFor()
+    assert.match((await gap.innerText()).replace(/\s/g,''),/^[-−]5000FCFA$/)
     console.log('EX418 OK')
 
     const q=await api('payments',{...data,leaseId:second.leaseId,amount:200000,method:'Virement',reference:'BANQUE-2'},201,'encaissement-422')

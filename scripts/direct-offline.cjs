@@ -105,9 +105,23 @@ async function run(){
     await page.goto(url)
     await page.click('#demoAgency')
     await page.waitForSelector('.dash-qa-primary')
-    const svg=await page.evaluate(p=>receiptQr(p),a.receipt)
-    assert.match(svg,/<svg/)
-    const response=await fetch(endpoint('verify-receipt/'+a.receipt.verificationToken))
+    // Lire le QR réellement généré au lieu de reconstruire la cible hors navigateur.
+    await page.addScriptTag({path:require.resolve('jsqr')})
+    const decoded=await page.evaluate(async payment=>{
+      const svg=new DOMParser().parseFromString(receiptQr(payment),'text/html').querySelector('svg')
+      const img=new Image()
+      img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg))
+      await img.decode()
+      const canvas=document.createElement('canvas')
+      canvas.width=canvas.height=768
+      const ctx=canvas.getContext('2d')
+      ctx.fillStyle='white'
+      ctx.fillRect(0,0,768,768)
+      ctx.drawImage(img,0,0,768,768)
+      return jsQR(ctx.getImageData(0,0,768,768).data,768,768)?.data
+    },a.receipt)
+    assert.ok(decoded===endpoint('verify-receipt/'+a.receipt.verificationToken),'Cible incorrecte du QR de reçu')
+    const response=await fetch(decoded)
     assert.equal(response.status,200)
     assert.equal(await response.text(),'Référence '+a.receipt.receipt+' confirmée')
     console.log('EX474 OK')

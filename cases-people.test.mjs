@@ -349,3 +349,13 @@ test('Attestation bancaire en instruction · signaler une échéance passée san
  assert.match(run('buyerLoan',{...d,expiry:'2026-04-01'}).metrics.Attestation,/Valide/)
  invalid(run('buyerLoan',{...d,status:'Accord de principe'}))
 })
+
+test('Recherche · écarter les refus de cet acheteur, les lots suspendus et les prix non renseignés',()=>{
+ const ctx=context(file(4,'buyerParcel',{buyer:1,decision:'Refusée'},1),file(5,'buyerParcel',{buyer:2,decision:'Refusée'},4))
+ ctx.record={id:1}
+ ctx.state.developments=[{id:1,city:'Dabou'}]
+ ctx.state.lots=[1,2,3,4,5].map(id=>({id,developmentId:1,status:'Disponible',price:id===2?0:5000,area:id===5?600:400,geoHold:id===3}))
+ const result=run('buyerSearch',{purpose:'Résidence',cities:'Dabou',minimum:300,budget:8000,paused:'Non'},ctx)
+ assert.equal(result.metrics['Présélection interne'],'#5, #4')
+ assert.equal(result.metrics['Lots à examiner'],'2')
+})

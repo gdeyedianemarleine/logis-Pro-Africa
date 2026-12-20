@@ -26,3 +26,39 @@
 .act-list button.btn{height:auto;white-space:normal;justify-content:flex-start;text-align:left}
 :is([data-activities],.act-browser,.act-list,.act-context) :focus-visible{outline:3px solid #c07b00;outline-offset:1px}
 @media(max-width:600px){.act-browser .act-filters{grid-template-columns:minmax(0,1fr)}.act-browser{padding:8px}.act-head [data-all]{width:100%}.act-head h2{font-size:17px}[data-activities]{padding:12px}.act-filters input{font-size:16px}.act-filters>*{padding:9px!important}.act-grid button{padding:12px}}
+[data-land-hub]{min-width:0;margin:0 0 16px;padding:18px;border:1px solid #c9dfdc;border-radius:18px;background:linear-gradient(135deg,#f4fbfa,#fff 75%);color:#10384c;overflow-wrap:anywhere}
+[data-land-hub] [hidden],[data-land-hub][hidden]{display:none!important}
+[data-land-hub] :is(h2,p){margin:0;color:inherit}
+[data-land-hub] h2{font-size:20px;letter-spacing:-.35px}
+[data-land-hub] p{font-size:13px;line-height:1.5;color:#496575}
+.land-heading,.land-shortcuts,.land-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+[data-land-hub] :is(button,input){height:auto;min-height:42px;min-width:0;max-width:100%;white-space:normal;border:1px solid #cedfe3;border-radius:11px;padding:10px 13px;font-family:inherit;color:inherit;background:#fff}
+[data-land-hub] button{display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;line-height:1.4;font-size:14px;font-weight:600}
+[data-land-hub] button:is(:hover,[aria-expanded=true]){background:#ddf5ed;border-color:#137f6b}
+[data-land-hub] :focus-visible{outline:3px solid #ce8822;outline-offset:1px}
+.land-shortcuts{justify-content:flex-start}
+.land-shortcuts button:last-child,[data-land-hub] [data-land-all]{background:#096750;color:white;border-color:#096750}
+.land-shortcuts button:last-child:hover,[data-land-hub] [data-land-all]:is(:hover,[aria-expanded=true]){background:#084739}
+.land-groups,.land-list{display:grid;gap:9px;margin:14px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.land-groups [data-land-group]{text-align:left;display:grid;grid-template-columns:auto 1fr auto;min-width:0}
+.land-groups svg,.land-list :is(small,span){color:#096750}
+.land-groups small{background:#eaf5f3;padding:3px 6px;border-radius:8px;color:#096750}
+.land-tools input{flex:1 1 210px;font:inherit;font-size:16px}
+[data-land-results]{margin-top:12px;scroll-margin-top:90px}
+.land-list{max-height:min(62vh,630px);overflow:auto;padding:4px;overscroll-behavior:contain}
+.land-list :is(article,[data-land-code]){display:flex;flex-direction:column;text-align:left;align-items:flex-start;justify-content:start;gap:5px;padding:14px}
+.land-list article{color:#516978;background:#f0f4f6;border-radius:11px;font-size:14px}
+.land-list article span{color:#725215}
+.land-list span{font-size:13px;margin-top:auto}
+@media(max-width:620px){
+ [data-land-hub]{padding:12px}
+ .land-shortcuts,.land-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
+ .land-groups [data-land-group]{grid-template-columns:1fr auto;align-items:start;font-size:13px;padding:9px}
+ .land-groups svg{display:none}
+ .land-shortcuts button{padding:8px;font-size:13px}
+ .land-tools [data-land-all]{width:100%}
+}
+@media(max-width:375px){
+ .land-groups [data-land-group]{grid-template-columns:1fr;gap:4px}
+ .land-groups small{justify-self:start;align-self:end}
+}

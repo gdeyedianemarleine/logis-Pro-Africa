@@ -1,3 +1,4 @@
+import { termBalances } from './rent-due.mjs'
 import { ownerForTerm } from './owner-transfer.mjs'
 import { PAYMENT_METHODS, confirmedOwnerBalances, rejectedChecks, postedExpense } from './finance.mjs'
 // SYSCOHADA accounting engine & expense validation for ImmoVia (Côte d'Ivoire, integer FCFA).
@@ -307,6 +308,18 @@ export function buildAccountingReport(state, options = {}) {
     addTreasury(d.method, d.amount, 0)
   }
 
+  // Le décompte est une réaffectation de dette, sans flux de trésorerie.
+  // Les fonds de réparation attendent une affectation documentée : ils ne
+  // constituent pas des honoraires pour l’agence.
+  for(const s of state.settlements || []){
+    if(!inRange(s.date)||!Number.isSafeInteger(s.retained)||s.retained<=0)continue
+    const tenant=s.snapshot?.tenant||leaseContext(s.leaseId).tenant
+    const common={date:s.date,journal:'RE',piece:s.reference||'DC-'+s.id,
+      thirdParty:tenant?.name||'',label:'Retenue de sortie · Bail n° '+s.leaseId}
+    pushEntry({...common,account:'165100',accountLabel:'Dépôts et cautionnements reçus',debit:s.retained})
+    pushEntry({...common,account:'467200',accountLabel:'Fonds de tiers · réparations à affecter',credit:s.retained})
+  }
+
   // 3. Returns (RE)
   for (const r of state.returns || []) {
     if (!inRange(r.date)) continue
@@ -355,8 +368,8 @@ export function buildAccountingReport(state, options = {}) {
         date: r.date,
         journal: 'RE',
         piece,
-        account: '706200',
-        accountLabel: 'Compléments dégradations & indemnités',
+        account: '467200',
+        accountLabel: 'Fonds de tiers · réparations à affecter',
         label: `Complément sortie locataire · Bail n° ${r.leaseId}`,
         credit: r.amount,
         thirdParty: tenantName,
@@ -525,6 +538,7 @@ export function buildAccountingReport(state, options = {}) {
     }
   }
 
+  const netTerms=termBalances({leases:[...leases.values()],caseFiles:state.caseFiles||[]})
   const todayYm = asOf.slice(0, 7)
   const receivableRows = []
   const receivableTotals = { b0_30: 0, b31_60: 0, b60plus: 0, total: 0 }
@@ -543,7 +557,7 @@ export function buildAccountingReport(state, options = {}) {
       const dueDate = rawDue < lease.start ? lease.start : rawDue > lease.end ? lease.end : rawDue
       if (dueDate >= asOf) continue
       const paid = paidByLeaseMonth.get(`${lease.id}:${ym}`) || 0
-      const unpaid = Math.max(0, lease.rent - paid)
+      const unpaid = Math.max(0, (netTerms[lease.id+'/'+ym]??lease.rent) - paid)
       if (!unpaid) continue
       const daysLate = daysBetween(dueDate, asOf)
       const bucket=daysLate<=30?'b0_30':daysLate<=60?'b31_60':'b60plus'

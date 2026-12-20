@@ -169,6 +169,7 @@ async function main(){
     await page.waitForSelector('#toasts .error')
     assert.equal(await page.locator('#dialog[open]').count(),0)
     pass(258)
+    if(process.env.EX_PROJECT_UI)await require("./test-project-direct-ui.cjs")(page,base,project,lots,before,a,school)
     assert.deepEqual(errors,[])
     await browser.close()
     browser=null

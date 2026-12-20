@@ -116,14 +116,17 @@
       case '@offline':return e.id==='EX488'?go('inspections'):e.id==='EX491'?go('lots'):mySyncStatus()
       case '@import':return openLotImport()
       case '@survey':return pick('developments',p=>openSurvey(p))
-      case '@simulate':return pick('developments',p=>openLandSimulation(p,Math.max(0,logisLand.balance(p,state.lots).residual)))
+      case '@simulate':return pick('developments',p=>openLandSimulation(p,Math.max(0,logisLand.balance(p,state.lots.filter(l=>l.developmentId===p.id)).residual)))
       case '@works':return pick('developments',p=>openWorksReport(p.id))
       case '@maintenance':return pick('properties',p=>openMaintenanceBook(p.id))
       case '@share':case '@reminder':return pick('contacts',p=>openClientSharing(p))
       case '@verify':return pick('payments',p=>showReceipt(p.id))
       case '@stock':return openStockHistory()
       case '@qr':return pick('lots',p=>printLotQr(p))
-      case '@land':if(e.id==='EX141'||e.id==='EX227')return go('developments');break
+      case '@land':
+        if(e.id==='EX141')return go('developments')
+        if(e.id==='EX227')return pick('developments',p=>openProjectLots(p.id))
+        break
       case '@crm':return openProspectTools(['EX287','EX288'].includes(e.id)?'photos':undefined)
     }
     go(directions[e.key])
@@ -157,9 +160,10 @@
   function mount(){
     const host=document.querySelector('[data-activities]')
     if(!host||!sessionUser||!state)return
+    window.logisLandDashboard?.mount()
     const rows=catalogue(),names=moduleNames(rows),role=sessionUser.role
     const favorites=[...new Set([...(suggestions[role]||[]),...(mode()==='land'?[11,12,13]:[6,19,20]),...names.keys()])].filter(n=>names.has(n)).slice(0,4)
-    const geo=mode()!=='rental'&&(state.caseFiles||(role==='foncier'&&!deniedForAccount('scanner')))
+    const geo=mode()!=='rental'&&window.canOpenGeo560?.()
     const byCode=new Map(rows.map(e=>[e.id,e.caseType]))
     const types=new Set(rows.map(e=>e.caseType).filter(Boolean))
     const pending=(state.caseFiles||[]).filter(r=>r.stage==='review'&&
@@ -192,5 +196,5 @@
       })
     }
   }
-  globalThis.logisActivities={mount,catalogue,accessible,domain,browse,directions}
+  globalThis.logisActivities={mount,catalogue,accessible,domain,browse,directions,launch}
 })()

@@ -1,7 +1,8 @@
 ;(() => {
   const line=(key,value)=>`<div><small>${esc(key)}</small><strong>${esc(String(value))}</strong></div>`
-  window.openStockHistory=()=>{
-    const box=modal('Stock à la clôture de journée',`<div class="stack"><label>Date du stock · Abidjan<input type="date" value="${today()}" max="${today()}"></label>
+  window.openStockHistory=(projectId)=>{
+    const project=projectId&&state.developments.find(p=>p.id===projectId)
+    const box=modal('Stock à la clôture de journée',`<div class="stack"><label>Date du stock · Abidjan${project?' · '+esc(project.name)+' · nº '+project.id:' · Tous les lotissements'}<input type="date" value="${today()}" max="${today()}"></label>
       <small>Statuts commerciaux enregistrés depuis la mise en service de l’historique. Les contrôles de disponibilité restent à vérifier au jour de vente.</small>
       <div data-result role="status"></div></div>`,710)
     const input=box.querySelector('input'),out=box.querySelector('[data-result]')
@@ -10,9 +11,10 @@
       try{
         const result=await api('stock-at?date='+encodeURIComponent(date))
         if(input.value!==date)return
+        const rows=project?result.rows.filter(r=>r.developmentId===project.id):result.rows
         const statuses=['Disponible','Réservé','Vendu']
-        out.innerHTML='<div class="case-stats">'+statuses.map(status=>line(status,result.rows.filter(r=>r.status===status).length)).join('')+'</div>'+
-          '<p>Historique depuis le '+fmtDate(result.since)+'</p>'+result.rows.map(r=>`<p>Programme #${Number(r.developmentId)} · Îlot ${esc(r.blockCode||'—')} · Lot ${esc(r.number)} · ${esc(r.status)}${r.freeze?' · Gel':''} · ${money(r.price)}</p>`).join('')
+        out.innerHTML='<div class="case-stats">'+statuses.map(status=>line(status,rows.filter(r=>r.status===status).length)).join('')+'</div>'+
+          '<p>Historique depuis le '+fmtDate(result.since)+'</p>'+rows.map(r=>`<p>Programme #${Number(r.developmentId)} · Îlot ${esc(r.blockCode||'—')} · Lot ${esc(r.number)} · ${esc(r.status)}${r.freeze?' · Gel':''} · ${money(r.price)}</p>`).join('')
       }catch(e){out.textContent=e.message}
     }
     input.onchange()

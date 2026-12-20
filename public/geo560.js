@@ -58,14 +58,89 @@
   }
 
   globalThis.geoMetrics=metrics
+  globalThis.geo560Tab=code=>{
+    if(!/^GEO(0[0-5]\d|060)$/.test(code))return null
+    const n=Number(code.slice(3))
+    return n===60?'backup':n===57?'map':['refs','checks','map','topo','files','decision'][Math.floor((n-1)/10)]||null
+  }
   if(typeof window==='undefined')return
-  window.openGeo560=async projectId=>{
+  window.canOpenGeo560=target=>{
+    if(!sessionUser||!state||state.service==='rental')return false
+    const tab=globalThis.geo560Tab(target)||target
+    if(tab&&!Object.hasOwn(tabs,tab))return false
+    const denied=sessionUser.restrictions||[]
+    if(sessionUser.role==='foncier')return (!tab||['map','topo'].includes(tab))&&
+      denied.every(k=>['readOnly','lots','exports','delete','backup'].includes(k))
+    return ['manager','superadmin'].includes(sessionUser.role)&&denied.every(k=>k==='readOnly')
+  }
+  function shortcuts(ctx,tab,code){
+    const {root,lot,project}=ctx
+    if(ctx.offline||!ctx.writable||!project)return
+    const links=document.createElement('div')
+    links.className='geo-row geo-links'
+    const add=(name,caption,run)=>{
+      const b=document.createElement('button')
+      b.type='button'
+      b.dataset.geoLink=name
+      b.textContent=caption
+      b.onclick=()=>{if(root.isConnected&&window.canOpenGeo560(tab))run()}
+      links.append(b)
+    }
+    const record=state.developments?.find(x=>x.id===project.id)
+    if(['map','topo'].includes(tab)&&record&&canWrite('developments'))
+      add('survey','Plan et bornage du lotissement',()=>openSurvey(record))
+    if(state.caseFiles&&canWrite('caseFiles')){
+      const start=(type,ex,title,id=lot.id,details={})=>add(ex,title,()=>newCaseFile(type,{originEx:ex,linkedId:id,details}))
+      if(tab==='checks'){
+        start('urbanCheck','EX164','Consultation SIGFU',lot.id,{block:lot.blockCode})
+        start('ruralInquiry','EX189','Enquête foncière rurale',project.id)
+        start('ruralPacket','EX200','Bordereau rural',project.id)
+      }
+      if(tab==='decision'){
+        const item=state.lots?.find(x=>x.id===lot.id)
+        if(item&&lot.status==='Disponible'&&!item.freeze&&!item.held&&!item.geoHold&&!ctx.status[lot.id].blocked){
+          if(item.usageType==='Commercialisable'&&record&&!logisLand.reasons(record,item,state.mandates,ctx.today).length){
+            if(state.caseFiles.some(c=>c.caseType==='optionPolicy'&&c.linkedId===project.id&&c.stage==='approved'))
+              start('salesOption','EX312','Réservation multi-lots')
+            else add('policy','Préparer les conditions des options',()=>newCaseFile('optionPolicy',{linkedId:project.id}))
+          }
+          if(item.usageType&&item.usageType!=='Compensation')start('lotReferences','EX252','Préparer la division',lot.id,{former:item.number,change:'Projet de division'})
+        }
+        if(['GEO051','GEO054'].includes(code)&&!links.querySelector(code==='GEO051'?'[data-geo-link=EX312]':'[data-geo-link=EX252]')){
+          const note=document.createElement('p')
+          note.textContent=links.querySelector('[data-geo-link=policy]')&&code==='GEO051'?'Faites viser les conditions du programme avant de préparer une réservation.':'Vérifiez la disponibilité et l’affectation de ce lot avant cette opération.'
+          links.prepend(note)
+        }
+      }
+    }
+    if(links.childElementCount)root.before(links)
+  }
+  function highlight(root,code){
+    const n=Number(code?.slice(3))
+    const ref={4:'designation',5:'designation',6:'parcel',7:'title',9:'idufci',10:'lineage'}[n]
+    const check=n>=12&&n<=16?'search':n===17?'request':n===18?'response':null
+    const target=ref?root.querySelector('[data-ref='+ref+']'):check?root.querySelector('[data-check='+check+']'):null
+    const panel=target?.closest('details')
+    if(panel)panel.open=true
+    const action=root.querySelector('select[name=action]')
+    const wanted={53:'snapshot',55:'approve',56:'withdraw'}[n]
+    if(wanted&&action?.querySelector('option[value='+wanted+']')){
+      action.value=wanted
+      action.onchange()
+    }
+  }
+  window.openGeo560=async (projectId,options={})=>{
+    let code=options.code
+    const target=code?globalThis.geo560Tab(code):options.tab
+    if((code&&!target)||!window.canOpenGeo560(target))return toast('Accès au registre indisponible pour ce profil.','error')
+    projectId=Number(projectId)||null
     const account=sessionUser
     const frame=modal('Registre cadastral','<div class="geo560">Lecture du registre…</div>',1180).firstElementChild
-    let model,lotId=null,tab='decision',saving=false
+    let model,lotId=Number(options.lotId)||null,tab=target||'decision',saving=false,request=0
     const live=()=>frame.isConnected&&el('dialog').open&&sessionUser===account
     const notify=message=>{if(live())toast(message,'error')}
     const refresh=async()=>{
+      const seq=++request
       let result
       try{
         await globalThis.geoconflict?.sync(account).catch(()=>{})
@@ -76,7 +151,7 @@
         result=await globalThis.geoconflict?.offline(account)
         if(!result)throw e
       }
-      if(!live())return
+      if(!live()||seq!==request)return
       if(result.offline||result.user.role==='foncier'&&!['map','topo'].includes(tab))tab='map'
       model=result
       draw()
@@ -88,6 +163,7 @@
       const project=l&&s.developments.find(p=>p.id===l.developmentId)
       frame.innerHTML=`<div class="geo-row"><span class="geo-note">${s.offline?'Hors ligne · dernière lecture':'Contrôle interne'} · ${format(s.syncedAt)} ${s.writable?'':'· Lecture seule'}</span>
         <button type="button" data-refresh>Actualiser</button>${l?'<button type="button" data-back>Changer de lot</button>':''}</div>
+        ${target===tab&&(!l||code)?'<p class="geo-destination">'+(code?esc(code)+' · ':'')+(code==='GEO058'?'Couverture des lots':code==='GEO059'?'Délais de réponse':tabs[tab])+(!l&&!['GEO058','GEO059'].includes(code)?' · Choisissez un lot':'')+'</p>':''}
         ${l?`<div class="geo-banner"><strong>${esc(label(l,s))}</strong><span>${esc(l.status)} · ${esc(l.area)} m² · ${esc(s.status[l.id].state)}</span></div>
          <div class="geo-row geo-tabs">${Object.entries(tabs).filter(([k])=>s.offline?k==='map':s.user.role!=='foncier'||['map','topo'].includes(k)).map(([k,v])=>'<button type="button" data-tab="'+k+'" aria-pressed="'+(k===tab)+'">'+v+'</button>').join('')}</div>`:
         `<div class="geo-metrics">${metrics(s).slice(0,s.offline?0:s.user.role==='foncier'?4:6).map(([k,v])=>'<div><span>'+k+'</span><strong>'+v+'</strong></div>').join('')}</div>
@@ -109,7 +185,7 @@
         results()
       }else{
         frame.querySelector('[data-back]').onclick=()=>select(null)
-        frame.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(!saving){tab=b.dataset.tab;draw()}})
+        frame.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(!saving){tab=b.dataset.tab;code=null;draw()}})
         const kind=tab
         const submit=async (kind,data,draft=null)=>{
           if(!live()||saving||!root.isConnected||s!==model||!s.writable)throw Error('Actualisez le registre et vérifiez vos droits.')
@@ -137,6 +213,8 @@
         if(tab==='decision')decision(ctx)
         else globalThis['geo'+tab].render(ctx)
         if(tab==='files'&&s.writable)globalThis.geovault?.render(ctx)
+        shortcuts(ctx,tab,code)
+        if(code&&target===tab)highlight(root,code)
       }
       el('dialog').scrollTop=0
     }

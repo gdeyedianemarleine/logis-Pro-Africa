@@ -219,7 +219,7 @@
     const contact=state.contacts.find(c=>c.id===row.linkedId)
     return contact&&clientDocumentStatus(contact,state,today(),row).valid?'Visé':'À revoir · visa historique'
   }
-  function editor(def,row,initial){
+  function editor(def,row,initial,terrain=false){
     const originEx=row?.originEx||initial?.originEx
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
@@ -236,7 +236,7 @@
       ${def.fields.map(f=>field(f,row?.details[f[0]]??initial?.details?.[f[0]])).join('')}
       </fieldset>
       <fieldset ${read?'disabled':''}>
-      ${[['evidence','Référence justificative','text'],['assignee','Responsable','text',true],['reviewSector','Secteur de validation','text',true],['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
+      ${[['evidence','Référence justificative','text'],...(terrain?[]:[['assignee','Responsable','text',true],['reviewSector','Secteur de validation','text',true]]),['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
       </fieldset>
       <small>* Obligatoire pour soumettre. Le visa exige un autre responsable.</small>
       ${values.length?`<section data-derived><strong>Calculs issus des dossiers liés</strong>
@@ -248,7 +248,7 @@
       ${row?.closure?'<p>Clôture · '+esc(row.closure)+'</p>':''}
       ${row&&canExport()?'<button type="button" class="btn" data-print>Imprimer la fiche de contrôle</button>':''}
       <p role="alert"></p>
-      <div class="case-actions">${canWrite('caseFiles')&&!row?.execution&&!pendingFollowup?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
+      <div class="case-actions">${terrain?'<button class="btn primary" value="draft" type="submit">Transmettre au responsable</button>':canWrite('caseFiles')&&!row?.execution&&!pendingFollowup?(row?transitions[stage]:['draft','review']).map(k=>`<button class="btn ${['review','approved'].includes(k)?'primary':''}" value="${k}" type="submit">${stage==='review'&&k==='draft'?'Renvoyer en préparation':actions[k]}</button>`).join(''):''}</div>
       </form>${executionSection(row)}`,810)
     const form=node.querySelector('form')
     const verification=def.id==='clientVerification'
@@ -324,6 +324,10 @@
     function update(){
       const out=form.querySelector('[data-preview]')
       const record=state[def.link].find(r=>r.id===Number(get('linkedId',0)))
+      if(terrain){
+        out.textContent='Brouillon foncier · Renseignez une référence justificative et au moins un champ du relevé. Le responsable complétera le dossier avant le visa.'
+        return
+      }
       if(verification&&approve)approve.disabled=true
       if(!record)return out.textContent='Sélectionnez la fiche à contrôler.'
       try{
@@ -338,6 +342,7 @@
     }
     update()
     form.oninput=update
+    window.logisPeopleEditor?.bind(form,def,row,originEx,read)
     if(def.id==='tenantDraft')bindLeaseDraft(form,row)
     if(def.id==='retentionReview')window.mountPurgeTarget?.(form,row,read)
     if(def.id==='documentPacket')window.mountDocumentPacket(form,row,read)
@@ -400,6 +405,14 @@
       if(target==='archived'&&!confirm('Archiver définitivement ce contrôle ?'))return
       form.dataset.busy='1'
       try{
+        if(terrain){
+          const result=await api('land-drafts',{method:'POST',headers:{'Idempotency-Key':key,'Content-Type':'application/json'},
+            body:JSON.stringify({originEx,caseType:def.id,stage:'draft',linkedId:+get('linkedId',0),details:details(),
+              evidence:get('evidence',1),nextDate:get('nextDate',1),note:get('note',1)})})
+          if(!result?.id)throw Error('Transmission non confirmée. Réessayez sans fermer cette fiche.')
+          if(form.isConnected){closeModal();toast('Brouillon n° '+result.id+' transmis à la direction')}
+          return
+        }
         const payload=read?(stage==='approved'?{closure:form.elements.closure.value}:{}):{originEx,linkedId:+get('linkedId',0),caseType:def.id,details:details(),
           evidence:get('evidence',1),assignee:get('assignee',1),reviewSector:get('reviewSector',1),nextDate:get('nextDate',1),note:get('note',1)}
         if(instant)payload.applyOnApproval=true
@@ -417,6 +430,10 @@
   window.openExistingCase=id=>{
     const row=state.caseFiles?.find(c=>c.id===id)
     if(row)editor(caseTools.find(row.caseType),row)
+  }
+  window.prepareLandDraft=(e,initial={})=>{
+    const def=caseTools.find(e.caseType)
+    if(def&&logisLandDraft(sessionUser,state.service,e,def.link))editor(def,null,{...initial,originEx:e.id},true)
   }
   window.newCaseFile=(id,initial)=>{
     const def=caseTools.find(id)

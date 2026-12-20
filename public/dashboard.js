@@ -50,6 +50,7 @@ function transactionDashboard(){
  const metrics=landMetrics()
  el('content').innerHTML=`<section class="stack">
   <div class="lp-kpis">${metrics.map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div>
+  <section data-land-hub hidden aria-label="Espace foncier"></section>
   <section aria-label="Activités de l’agence" data-activities></section>
  ${window.logisNavigation?.dashboard()||''}
   <section class="panel stack" style="padding:18px"><h2>Transactions immobilières</h2>
@@ -118,6 +119,7 @@ function dashboard(){
 
  el('content').innerHTML=`
  ${state.service==='both'?`<section aria-label="Activité foncière" style="margin-bottom:16px"><div class="lp-kpis">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="lp-kpi" onclick="go('${route}')"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>`:''}
+ ${state.service!=='rental'?'<section data-land-hub hidden aria-label="Espace foncier"></section>':''}
  <section class="dash-hero" aria-label="Trésorerie et échéances">
   <div class="dash-summary-top">
    <h2 class="dash-hero-title">Point mensuel</h2>

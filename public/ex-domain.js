@@ -11,4 +11,9 @@
     return 'both'
   }
   globalThis.logisExDomain=domain
+  globalThis.logisLandActivity=(e,link)=>domain(e,link)==='land'||e.module===15
+  // Un agent foncier peut préparer une fiche, sans lire les contrôles confidentiels.
+  globalThis.logisLandDraft=(user,service,e,link)=>Boolean(user?.role==='foncier'&&!user.restrictions?.length&&
+    service!=='rental'&&e?.caseType&&['developments','lots','contacts'].includes(link)&&
+    globalThis.logisLandActivity(e,link))
 })()
