@@ -13,6 +13,7 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
   const publicPage=await browser.newPage({serviceWorkers:'block'})
   const served=new Map(),checks=[]
   const errors=[]
+  let stage='navigation'
   try{
     await publicPage.route('**/*',route=>{
       const req=route.request()
@@ -25,16 +26,25 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
         checks.push(r.body().then(bytes=>served.set(path,bytes)).catch(()=>errors.push(path)))
     })
     const response=await publicPage.goto(origin+'/#dashboard',{waitUntil:'load',timeout:45000})
+    stage='accueil HTTP '+response.status()
     assert.equal(response.status(),200)
-    await publicPage.waitForSelector('#signIn',{state:'attached',timeout:20000})
+    stage='connexion, HTTP '+response.status()
+    const login=await publicPage.waitForSelector('#signIn',{state:'attached',timeout:12000}).catch(()=>null)
+    console.log('::notice::'+origin+' formulaire de connexion visible='+Boolean(login&&await login.isVisible()))
+    if(origin==='https://gestlocatif.vercel.app')assert.ok(login)
     await Promise.all(checks)
     for(const [path,checksum] of expected){
+      stage='fichier '+path+' reçu='+served.has(path)
       assert.ok(served.has(path),'Ressource absente '+path)
       assert.equal(hash(served.get(path)),checksum,path)
     }
+    stage='erreurs du navigateur '+errors.length
     assert.deepEqual(errors,[])
     assert.equal(await publicPage.locator('[data-land-hub]:visible').count(),0)
-    console.log('::notice::Accueil public HTTP 200, connexion requise, 12 ressources du tableau identiques au commit.')
+    console.log('::notice::'+origin+' accueil HTTP 200, 12 ressources du tableau identiques au commit.')
+  }catch(err){
+    console.log('::warning::Vérification du tableau, étape '+stage+', ressources reçues '+served.size+'/12, '+err.name)
+    throw err
   }finally{await publicPage.close()}
   const demo=await browser.newPage({serviceWorkers:'block',viewport:{width:360,height:850}})
   try{
@@ -61,8 +71,37 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
 }
 module.exports=async(browser,localURL)=>{
   const env=process.env
-  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_REF!=='refs/heads/main'||
+  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_EVENT_NAME!=='push'||!['refs/heads/main','refs/heads/develop'].includes(env.GITHUB_REF)||
     env.GITHUB_REPOSITORY?.toLowerCase()!=='gdeyedianemarleine/logis-pro-africa')return
+  if(env.GITHUB_REF==='refs/heads/develop'){
+    // Lecture des seuls fichiers publics. Aucun envoi de données de connexion.
+    for(const host of ['gestlocatif.vercel.app','logis-pro-africa.vercel.app']){
+      const options={redirect:'manual',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(45000)}
+      try{
+        for(const path of ['/api/health','/api/auth/me']){
+          const reply=await fetch('https://'+host+path,options)
+          const body=await reply.json().catch(()=>({}))
+          const ready=path==='/api/health'?body?.ok===true&&body.mode==='production':body?.user===null&&body.demo===false
+          console.log('::notice::'+host+path+' HTTP '+reply.status+' conforme='+ready)
+        }
+        const root=await fetch('https://'+host+'/',options)
+        const html=await root.text()
+        const count=files.filter(file=>html.includes('/'+file)).length
+        console.log('::notice::'+host+' accueil '+root.status+' empreinte '+hash(html).slice(0,12)+' ressources '+count+'/12')
+        if(!root.ok||!html.includes('/app.js'))continue
+        for(const file of ['app.js','index.html','land-dashboard.js','ex-catalog.js','sw.js']){
+          const response=await fetch('https://'+host+'/'+file,options)
+          const bytes=Buffer.from(await response.arrayBuffer())
+          const same=hash(readFileSync(join(__dirname,'../public',file)))===hash(bytes)
+          console.log('::notice::'+host+' '+file+' HTTP '+response.status+' empreinte '+hash(bytes).slice(0,12)+' identique='+same)
+        }
+        if(count===files.length&&host!=='gestlocatif.vercel.app'){
+          await verify(browser,localURL,'https://'+host)
+        }
+      }catch(error){console.log('::warning::Diagnostic '+host+' incomplet '+error.name)}
+    }
+  }
+  console.log('::notice::Début du contrôle de livraison du tableau sur gestlocatif.vercel.app')
   for(let i=0;i<3;i++){
     try{return await verify(browser,localURL)}
     catch(err){if(i===2)throw err;await delay(10000)}
