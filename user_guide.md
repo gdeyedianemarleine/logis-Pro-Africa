@@ -192,7 +192,8 @@ Les actions **Photo du bien** et **Numériser un document** permettent de joindr
 
 Chaque encaissement génère un numéro séquentiel (`RL-AAAA-000001`, ou `DEMO-...` en démo) avec un **instantané figé** des parties (agence, propriétaire, locataire, bien, mandat) à la date du paiement :
 - Si le solde du mois devient nul (`0 FCFA`), le document est intitulé **Quittance de loyer**.
-- S’il reste un solde à payer, il est intitulé **Reçu de paiement partiel** et mentionne les versements antérieurs et le solde restant.
+- S’il reste un solde à payer, il est intitulé **Reçu de paiement partiel**.
+- Seul le montant de ce versement pour la période indiquée figure sur le justificatif. Le suivi des loyers conserve le solde et les versements antérieurs. La caution et l’avance ont leurs propres justificatifs.
 - Le montant est automatiquement converti en toutes lettres en francs CFA.
 - Cliquez sur **Imprimer / PDF** puis choisissez « Enregistrer au format PDF » dans la boîte d’impression du navigateur.
 

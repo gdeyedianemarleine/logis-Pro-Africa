@@ -512,11 +512,9 @@
 
     container.innerHTML = list.map(p => {
       const lease = (state.leases || []).find(l => l.id === p.leaseId)
-      const bundle = p.snapshot || { ...getLeaseBundle(p.leaseId), balance: lease ? Math.max(0, lease.rent - paidForMonth(lease.id, p.month)) : 0 }
+      const bundle = p.snapshot || getLeaseBundle(p.leaseId)
       const { agency, tenant, owner, property } = bundle
-      const lObj = bundle.lease || lease || { rent: p.amount }
-      const bal = p.correctedBalance ?? (typeof bundle.balance === 'number' ? bundle.balance : Math.max(0, lObj.rent - paidForMonth(p.leaseId, p.month)))
-      const prior = Math.max(0, lObj.rent - p.amount - bal)
+      const bal = window.rentReceiptBalance(p, bundle.lease || lease || { rent: p.amount })
       const doc = window.agencyDocument(bal > 0 ? 'partial' : 'receipt')
       const fld = (label, val) => `<div><span>${esc(label)}</span><strong>${esc(val)}</strong></div>`
 
@@ -530,10 +528,7 @@
         ${fld('Bien loué', property?.name || '—')}${fld('Adresse', [property?.address, property?.city].filter(Boolean).join(', ') || '—')}</section>
         <div class="lr-total">${fld('Montant reçu', money(p.amount))}
         ${letters(p.amount)}${p.amount % 1e6 === 0 ? ' de' : ''} franc${p.amount === 1 ? '' : 's'} CFA</div>
-        <section>${fld('Mode de règlement', p.method)}${fld('Référence', p.reference || '—')}
-          ${fld('Caution prévue au bail', money(lObj.deposit || 0))}${fld('Avance prévue au bail', money(lObj.advance || 0))}
-          ${fld('Loyer mensuel', money(lObj.rent))}${fld('Versements antérieurs', money(prior))}
-          ${fld('Total versé pour le mois', money(prior + p.amount))}${fld('Solde restant', money(bal))}</section>
+        <section>${fld('Mode de règlement', p.method)}${fld('Référence', p.reference || '—')}</section>
         ${bal > 0 ? '<p>Versement partiel · Ne vaut pas quittance.</p>' : ''}
         ${doc.footer}
         <footer>${fld('Agent collecteur', p.agent || '—')}<span>Signature et cachet de l’agence</span></footer>

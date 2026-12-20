@@ -59,6 +59,8 @@ async function main(){
     await page.evaluate(async()=>{closeModal();const l=state.leases[0];await save('leases',{...l,advance:l.rent},l.id);openDeposit(l.id)})
     await page.locator('[data-go=deposit]').click()
     const batch=await page.evaluate(()=>{let result;window.print=()=>{result=document.querySelector('.adv-batch-print').innerText};window.printBatchReceipts(month);return result})
+    assert.doesNotMatch(batch,/caution|avance|loyer mensuel|versements antérieurs|solde restant|total versé/i)
+    assert.match(batch,/Montant reçu/i)
     assert.match(batch,/Duplicata/i)
     assert.match(batch,/Paiement reçu en agence/i)
     assert.deepEqual(await ledger(),before,'EX416 · Réimprimer ne modifie pas le journal de caisse')
