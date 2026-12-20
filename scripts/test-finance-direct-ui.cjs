@@ -95,7 +95,7 @@ async function run(){
       assert.match(text,/PAYÉ INTÉGRALEMENT/i)
       assert.doesNotMatch(text,/Duplicata/i)
       assert.equal(await readAmount('#dialog .lp-paper-amount-num'),u.rent)
-      assert.equal(await readAmount('#dialog .lp-paper-table tr.hl-ok td:last-child'),0)
+      assert.doesNotMatch(text,/caution|avance|solde restant|loyer mensuel|versements antérieurs/i)
       u.receipt=(await paper.locator('.lp-paper-num').innerText()).match(/RL-2001-\d{6}/)?.[0]
       assert.ok(u.receipt)
       await $('#dialog [data-close]').click()

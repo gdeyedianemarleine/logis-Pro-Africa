@@ -30,11 +30,15 @@ async function main(){
     }
     const submit=()=>page.click('.lr-form .primary')
     const paper=page.locator('dialog [data-receipt-paper]')
+    const excluded=/caution|avance|loyer mensuel|versements antérieurs|solde restant|total versé/i
+    const received=async()=>Number((await paper.locator('.lp-paper-amount-num').innerText()).replace(/\D/g,''))
     await open()
     await page.fill('.lr-form [name=amount]','10000')
     await page.route('**/api/state?*',route=>route.abort(),{times:1})
     await submit()
     await paper.waitFor()
+    assert.equal(await received(),10000)
+    assert.doesNotMatch(await paper.textContent(),excluded)
     assert.match(await paper.innerText(),/REÇU DE PAIEMENT PARTIEL/)
     assert.doesNotMatch(await paper.innerText(),/Cette quittance annule/)
     const first=await paper.locator('.lp-paper-num').innerText()
@@ -50,6 +54,8 @@ async function main(){
     await submit()
     await page.click('[data-provisional] button')
     await paper.waitFor({timeout:20000})
+    assert.equal(await received(),lease.rent-10000)
+    assert.doesNotMatch(await paper.textContent(),excluded)
     assert.match(await paper.innerText(),/QUITTANCE DE LOYER/)
     assert.notEqual(await paper.locator('.lp-paper-num').innerText(),first)
     const payments=await page.evaluate(async id=>(await api('state?photos=0')).payments.filter(p=>p.leaseId===id&&p.month===month),lease.id)
@@ -62,12 +68,13 @@ async function main(){
         let result
         window.print=()=>{
           const sheet=document.querySelector('body > [data-receipt-paper]')
-          result=sheet.offsetWidth>0 && sheet.innerText.includes('QUITTANCE DE LOYER')
+          result=sheet.offsetWidth>0 && sheet.innerText.includes('QUITTANCE DE LOYER') && sheet.textContent
         }
         document.querySelector('[data-print]').click()
         return result
       })
       assert.ok(printed,format)
+      assert.doesNotMatch(printed,excluded,format)
       await page.emulateMedia({media:'screen'})
     }
     await page.click('[data-close]')

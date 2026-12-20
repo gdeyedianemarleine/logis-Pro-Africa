@@ -182,10 +182,6 @@
       .lp-paper-table td { padding: 7px 12px; }
       .lp-paper-table td:first-child { color: #475569; font-weight: 500; }
       .lp-paper-table td:last-child { text-align: right; font-weight: 700; color: #0F172A; }
-      .lp-paper-table tr.hl-ok { background: #ECFDF5; }
-      .lp-paper-table tr.hl-ok td { color: #047857; font-weight: 800; font-size: 13px; }
-      .lp-paper-table tr.hl-due { background: #FEF2F2; }
-      .lp-paper-table tr.hl-due td { color: #B91C1C; font-weight: 800; font-size: 13px; }
 
       /* Legal Note (A4 detailed) */
       .lp-paper-legal { display: none; font-size: 11.5px; color: #475569; background: #F8FAFC; border-left: 3px solid #D4AF37; padding: 9px 12px; border-radius: 0 8px 8px 0; line-height: 1.5; }
@@ -233,7 +229,7 @@
       .lp-paper.lr-fmt-thermal80 .lp-paper-verify { align-items: center; }
       .lp-paper.lr-fmt-thermal80 .lp-paper-sig { min-height: 50px; padding: 6px 8px; }
 
-      @media (max-width: 600px) {
+      @media screen and (max-width: 600px) {
         .lp-paper-head { flex-direction: column; }
         .lp-paper-meta { text-align: left; }
         .lp-paper-cards { grid-template-columns: 1fr; }
@@ -246,6 +242,10 @@
         html:has(.lr-print), body.lr-print { display: block !important; height: auto !important; overflow: visible !important; background: #FFFFFF !important; margin: 0 !important; padding: 0 !important; }
         body.lr-print > *:not(.lp-paper), body.lr-print dialog::backdrop { display: none !important; }
         body.lr-print > .lp-paper { display: block !important; max-width: none !important; margin: 0 auto !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+        body.lr-print > .lp-paper.lr-fmt-a4 { zoom: .9; }
+        body.lr-print > .lp-paper.lr-fmt-a5 { zoom: .78; }
+        body.lr-print > .lp-paper:not(.lr-fmt-thermal80) .lp-paper-body { padding: 12px 16px; gap: 8px; }
+        body.lr-print > .lp-paper:not(.lr-fmt-thermal80) .lp-paper-head { padding: 12px 16px; }
         body.lr-print > .lp-paper.lr-fmt-thermal80 { width: 74mm !important; }
       }
     `
@@ -608,6 +608,18 @@
     }
   }
 
+  // Le solde à la date du versement détermine le type de pièce, sans être imprimé.
+  // Pour les anciennes pièces, ignorer tout règlement émis plus tard.
+  window.rentReceiptBalance = function (p, lease) {
+    const snap = p.snapshot || {}
+    if (p.correctedBalance != null) return p.correctedBalance
+    if (typeof snap.balance === 'number') return Math.max(0, snap.balance)
+    const prior = (state.payments || []).reduce((sum, row) =>
+      !row.rejectedAt && row.leaseId === p.leaseId && row.month === p.month && row.id < p.id
+        ? sum + Number(row.amount || 0) : sum, 0)
+    return Math.max(0, Number(snap.netRent ?? lease.rent ?? 0) - Number(p.amount || 0) - prior)
+  }
+
   window.showReceipt = function (id, confirmed, group) {
     injectStyles()
     const saved = (state.payments || []).find(row => row.id === Number(id))
@@ -625,19 +637,8 @@
     const property = snap.property || liveBundle.property
     const tenant = snap.tenant || (state.contacts||[]).find(c=>c.id===lease.tenantId) || {}
     const owner = snap.owner || (state.contacts||[]).find(c=>c.id===property.ownerId) || {}
-    // Les anciens reçus sans solde figé sont reconstitués par ordre
-    // d’émission. Un paiement ultérieur ne solde jamais le reçu précédent.
-    const balance = p.correctedBalance ?? (typeof snap.balance === 'number'
-      ? Math.max(0, snap.balance)
-      : Math.max(0, Number(lease.rent || 0) - Number(p.amount || 0) -
-        (state.payments||[]).reduce((sum,earlier)=>sum+(!earlier.rejectedAt&&earlier.leaseId===p.leaseId&&
-          earlier.month===p.month&&earlier.id<p.id?Number(earlier.amount||0):0),0)))
-    const rent = Number(lease.rent || 0)
     const amount = Number(p.amount || 0)
-    const netRent=snap.netRent??rent
-    const prior = Math.max(0, netRent - amount - balance)
-    const totalPaidMonth = prior + amount
-    const isFull = !p.rejectedAt && balance === 0
+    const isFull = !p.rejectedAt && window.rentReceiptBalance(p, lease) === 0
 
     const model = isFull ? 'receipt' : 'partial'
     const doc = window.agencyDocument(model)
@@ -651,7 +652,6 @@
 
     const verifyCode = computeVerifyCode(p, lease.id || p.leaseId)
     const leaseRef = lease.id ? 'BAIL-' + String(lease.id).padStart(4, '0') : '—'
-    const leasePeriod = (lease.start && lease.end) ? `${fullDate(lease.start)} au ${fullDate(lease.end)}` : monthName(p.month)
     const propAddress = [property.address, property.city].filter(Boolean).join(', ') || '—'
     const agencyContact = [agency.phone, agency.email].filter(Boolean).join(' · ')
 
@@ -707,7 +707,7 @@
               <div class="lp-paper-kv">
                 <div class="lp-paper-kv-row"><span>Désignation</span><strong>${esc(property.name || '—')}${property.type ? ' (' + esc(property.type) + ')' : ''}</strong></div>
                 <div class="lp-paper-kv-row"><span>Adresse complète</span><strong>${esc(propAddress)}</strong></div>
-                <div class="lp-paper-kv-row"><span>Bail n° / Période</span><strong>${esc(leaseRef)} · ${esc(leasePeriod)}</strong></div>
+                <div class="lp-paper-kv-row"><span>Bail n°</span><strong>${esc(leaseRef)}</strong></div>
               </div>
             </div>
           </div>
@@ -725,23 +725,14 @@
               <tr><td>Période concernée</td><td>${esc(monthName(p.month))}</td></tr>
               <tr><td>Mode de règlement</td><td>${esc(p.method || '—')}</td></tr>
               <tr><td>Référence transaction</td><td>${esc(p.reference || '—')}</td></tr>
-              <tr><td>Loyer mensuel contractuel</td><td>${money(rent)}</td></tr>
-              ${netRent!==rent?'<tr><td>Loyer net du terme visé</td><td>'+money(netRent)+'</td></tr>':''}
-              <tr><td>Caution prévue au bail (hors règlement)</td><td>${money(lease.deposit || 0)}</td></tr>
-              <tr><td>Avance prévue au bail (hors total)</td><td>${money(lease.advance || 0)}</td></tr>
-              ${p.rejectedAt ? '<tr><td colspan="2">Versement exclu des encaissements</td></tr>' : `<tr><td>Versements antérieurs (même période)</td><td>${money(prior)}</td></tr>
-              <tr><td>Total versé pour le mois</td><td>${money(totalPaidMonth)}</td></tr>
-              <tr class="${isFull ? 'hl-ok' : 'hl-due'}">
-                <td>Solde restant dû</td>
-                <td>${money(balance)}</td>
-              </tr>`}
+              ${p.rejectedAt ? '<tr><td colspan="2">Versement exclu des encaissements</td></tr>' : ''}
             </tbody>
           </table>
 
           <div class="lp-paper-legal"${isFull ? '' : ' style="display:block"'}>
             ${p.rejectedAt ? 'Ce chèque a été rejeté par la banque. Cette copie est conservée uniquement comme justificatif historique.' : isFull
               ? `Je soussigné(e), représentant l’agence <strong>${esc(agency.name || 'gestionnaire')}</strong>, certifie avoir reçu intégralement de <strong>${esc(tenant.name || 'le locataire')}</strong> la somme susmentionnée pour le règlement du loyer de <strong>${esc(monthName(p.month))}</strong> et lui en donne bonne et valable quittance, sous réserve de tous droits et actions.`
-              : `Ce document atteste d’un versement partiel effectué par <strong>${esc(tenant.name || 'le locataire')}</strong> au titre du loyer de <strong>${esc(monthName(p.month))}</strong>. Il ne vaut pas quittance libératoire tant que le solde restant dû de <strong>${money(balance)}</strong> n’a pas été intégralement réglé.`}
+              : `Ce document atteste d’un versement partiel effectué par <strong>${esc(tenant.name || 'le locataire')}</strong> au titre du loyer de <strong>${esc(monthName(p.month))}</strong>. Ce reçu ne vaut pas quittance.`}
           </div>
 
           ${doc.footer}

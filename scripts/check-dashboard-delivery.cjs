@@ -5,7 +5,7 @@ const {join}=require('node:path')
 const {createHash}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const files=['app.js','platform.js','activities.js','activities.css','land-dashboard.js','dashboard.js',
-  'backup.js','ex-domain.js','ex-catalog.js','cases-ui.js','geo560.js','gestion.js']
+  'backup.js','ex-domain.js','ex-catalog.js','cases-ui.js','geo560.js','gestion.js','loyers.js','advanced.js']
 const hash=data=>createHash('sha256').update(data).digest('hex')
 async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
   assert.equal(new URL(localURL).hostname,'127.0.0.1')
@@ -41,9 +41,9 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     stage='erreurs du navigateur '+errors.length
     assert.deepEqual(errors,[])
     assert.equal(await publicPage.locator('[data-land-hub]:visible').count(),0)
-    console.log('::notice::'+origin+' accueil HTTP 200, 12 ressources du tableau identiques au commit.')
+    console.log('::notice::'+origin+' accueil HTTP 200, '+files.length+' ressources du tableau identiques au commit.')
   }catch(err){
-    console.log('::warning::Vérification du tableau, étape '+stage+', ressources reçues '+served.size+'/12, '+err.name)
+    console.log('::warning::Vérification du tableau, étape '+stage+', ressources reçues '+served.size+'/'+files.length+', '+err.name)
     throw err
   }finally{await publicPage.close()}
   const demo=await browser.newPage({serviceWorkers:'block',viewport:{width:360,height:850}})
@@ -66,6 +66,17 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     await demo.fill('.act-browser input','EX161')
     await demo.click('[data-ex=EX161]')
     await demo.waitForSelector('.case-form [name=approval]')
+    // Les scripts proviennent du site public, les paiements de la démo locale.
+    const receipt=await demo.evaluate(()=>{
+      closeModal()
+      const p=state.payments.find(row=>row.snapshot?.balance===0&&!row.rejectedAt)
+      showReceipt(p.id)
+      const paper=document.querySelector('[data-receipt-paper]')
+      return {text:paper.innerText,paid:paper.querySelector('.lp-paper-amount-num').innerText,expected:p.amount}
+    })
+    assert.equal(Number(receipt.paid.replace(/\D/g,'')),receipt.expected)
+    assert.doesNotMatch(receipt.text,/caution|avance|loyer mensuel|versements antérieurs|solde restant|total versé/i)
+    console.log('::notice::Reçu de loyer vérifié avec les fichiers publiés et un paiement local fictif.')
     console.log('::notice::Ressources publiées avec données locales de démonstration, 500 EX, 60 GEO, 312 entrées foncières et ouverture EX161.')
   }finally{await demo.close()}
 }
@@ -87,7 +98,7 @@ module.exports=async(browser,localURL)=>{
         const root=await fetch('https://'+host+'/',options)
         const html=await root.text()
         const count=files.filter(file=>html.includes('/'+file)).length
-        console.log('::notice::'+host+' accueil '+root.status+' empreinte '+hash(html).slice(0,12)+' ressources '+count+'/12')
+        console.log('::notice::'+host+' accueil '+root.status+' empreinte '+hash(html).slice(0,12)+' ressources '+count+'/'+files.length)
         if(!root.ok||!html.includes('/app.js'))continue
         for(const file of ['app.js','index.html','land-dashboard.js','ex-catalog.js','sw.js']){
           const response=await fetch('https://'+host+'/'+file,options)

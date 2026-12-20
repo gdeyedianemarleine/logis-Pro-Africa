@@ -94,13 +94,17 @@ test('Bordereau · dépenses distinctes après mutation, rapprochement requis et
   assert.match(current,/Net exclu faute de rapprochement ou de mandat exploitable · 36000/)
 })
 test('Duplicata ancien · préserver les montants à émission et les coordonnées du titulaire initial',()=>{
-  const p={...payment,snapshot:{owner:{id:1,name:'Ancien'},lease,tenant:{id:3,name:'Client'},property:{id:20,name:'Villa'}}}
+  const p={...payment,snapshot:{owner:{id:1,name:'Ancien'},lease:{...lease,deposit:175000,advance:95000},tenant:{id:3,name:'Client'},property:{id:20,name:'Villa'}}}
   const q={...p,id:6,amount:60000,date:'2024-01-20'}
   const contacts=source.contacts.map(c=>({...c,phone:'Téléphone ultérieur',idNumber:'IDENTITÉ ULTÉRIEURE'}))
   const docs=documents({...source,contacts,payments:[q,p]})
   const first=docs.receipt(5)
   assert.match(first,/PAIEMENT PARTIEL/)
-  assert.match(first,/Solde restant dû<\/td>\s*<td>60000/)
+  assert.match(first,/lp-paper-amount-num">40000</)
+  assert.doesNotMatch(first,/caution|avance|solde restant|versements antérieurs|60000|100000|175000|95000/i)
   assert.doesNotMatch(first,/PAYÉ INTÉGRALEMENT|Téléphone ultérieur|IDENTITÉ ULTÉRIEURE/)
-  assert.match(docs.receipt(6),/PAYÉ INTÉGRALEMENT/)
+  const last=docs.receipt(6)
+  assert.match(last,/PAYÉ INTÉGRALEMENT/)
+  assert.match(last,/lp-paper-amount-num">60000</)
+  assert.doesNotMatch(last,/caution|avance|40000|100000|175000|95000/i)
 })
