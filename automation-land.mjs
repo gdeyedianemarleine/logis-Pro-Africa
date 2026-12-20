@@ -11,6 +11,8 @@ const book=(register,...entries)=>({register,entries})
 const decimal=s=>Number(s.replace(',','.'))
 const active=f=>f.stage==='approved'&&f.application?.automation&&!f.application.closed
 const valid=(d,today)=>d.start<=today&&(!d.end||today<=d.end)
+const latestInquiry=(rows,request)=>rows.filter(x=>same(x.request,request)&&x.signed==='Oui')
+  .sort((a,b)=>b.version-a.version)[0]
 const rate=d=>d.frontage==='Double'?(d.cornerRate??d.rate):d.rate
 const unitPrice=(n,area)=>area?round(n/area):0
 export function automate(file,ctx,result){
@@ -74,7 +76,7 @@ export function automate(file,ctx,result){
         contrat:x.agreement,récoltePourcent:x.share,loyerFCFA:x.rent})))
     case 'ruralPacket':case 'ruralInquiry':{
       const req=rows('ruralRequest').find(x=>same(x.request,d.request))
-      const pv=n===200?rows('ruralInquiry').filter(x=>same(x.request,d.request)&&x.signed==='Oui').sort((a,b)=>b.version-a.version)[0]:d
+      const pv=n===200?latestInquiry(rows('ruralInquiry'),d.request):d
       const stages=[entry(req.request,req.filed),entry(pv.report,pv.visit,{joursInstruction:days(req.filed,pv.visit),version:pv.version,signature:pv.signed})]
       if(n===200)return book('Pièces pour '+d.recipient,...stages,...rows('ruralClaim').filter(x=>same(x.parcel,req.parcel)).map(x=>entry(x.claimant,x.proof,{droit:x.right})))
       if(n===190||n===191)return book('Présence au procès-verbal '+d.report,...split(n===190?d.actors:d.neighbors).map(item=>{
@@ -213,6 +215,8 @@ function blockReason(f,lot,today,project,{reserved=false,price=lot.price,buyer}=
   const d=f.details
   if(grouped(f,lot))return 'Regroupement en cours sur ce lot'
   if(f.linkedId===lot.id){
+    if(['EX249','EX250'].includes(f.originEx)&&d.allocation!=='Offre publique'&&(!d.end||d.end>=today))
+      return 'Lot affecté à un bénéficiaire hors offre publique'
     if(urbanBlock(f)&&(!key(lot.blockCode)||!same(d.block,lot.blockCode)))
       return 'Îlot manquant ou différent du dossier urbain. Vérifiez la fiche avant diffusion'
     if(f.originEx==='EX177'&&buyer!==undefined&&!split(d.buyers).map(Number).includes(buyer))
@@ -235,6 +239,194 @@ export function blockedByLand(lot,ctx){
   return ctx.state.caseFiles.some(f=>tracked(f)&&blockReason(f,lot,ctx.today,project))
 }
 
+
+// Les avis appliqués restent opposables pendant leur suivi. Une nouvelle pièce
+// peut être préparée librement. Les incohérences doivent être résolues avant visa.
+const unordered=s=>JSON.stringify(split(s).map(key).sort())
+// L'activation ouvre le suivi. Un visa postérieur peut déjà avoir remplacé
+// la pièce, même si ce nouveau dossier n'a pas encore été activé.
+function checkLatest(row,activeFiles,ctx,requireFor){
+  const {caseType,details:x}=row
+  if(caseType!=='ruralPacket'&&caseType!=='landPlan')return
+  const related=f=>f.linkedId===row.linkedId&&f.id!==row.id&&f.stage==='approved'
+  if(caseType==='ruralPacket'){
+    const matches=f=>related(f)&&f.caseType==='ruralInquiry'&&same(f.details.request,x.request)
+    const source=activeFiles.find(matches)
+    if(!source)return
+    const pv=latestInquiry(ctx.state.caseFiles.filter(matches).map(f=>f.details),x.request)
+    requireFor(source,pv?.end&&pv.result,'Attendre le procès-verbal signé et la fin de publicité')
+  }else if(x.previous){
+    const earlier=f=>related(f)&&f.caseType==='landPlan'&&same(f.details.phase,x.phase)&&
+      f.details.end&&f.details.end<x.start
+    const source=activeFiles.find(earlier)
+    if(!source)return
+    const previous=ctx.state.caseFiles.filter(earlier).sort((a,b)=>b.details.end.localeCompare(a.details.end))[0]
+    requireFor(source,same(x.previous,previous.details.version),
+      'Plan rectificatif sans continuité de version. Dernier plan visé de la tranche : '+previous.details.version)
+  }
+}
+
+function followup(f,row,ctx,requireFor){
+  const d=f.details,x=row.details,t=row.caseType
+  const insist=(ok,msg)=>requireFor(f,ok,msg)
+  const unchanged=(fields,msg)=>insist(fields.every(k=>same(d[k],x[k])),msg)
+  const sameLot=f.linkedId===row.linkedId
+  if(!sameLot||f.id===row.id)return
+  if(t==='landPlan'&&f.caseType==='landFiling'&&same(d.phase,x.phase)&&same(d.version,x.version)){
+    const decision=ctx.state.caseFiles.some(c=>c.caseType==='landFiling'&&c.linkedId===f.linkedId&&
+      c.stage==='approved'&&same(c.details.phase,d.phase)&&same(c.details.version,d.version)&&
+      c.details.result==='Accepté'&&same(c.details.decision,x.approval))
+    insist(decision,'Version déposée en attente ou refusée. Une décision favorable concordante est requise')
+  }
+  if(t!==f.caseType)return
+  switch(t){
+    case 'urbanCheck':
+      unchanged(['created'],'Date de création du lotissement contradictoire')
+      if(same(d.approval,x.approval)){
+        unchanged(['perimeter'],'Périmètre différent pour la même approbation')
+        insist(unordered(x.blocks)===unordered(d.blocks),'Liste des îlots différente pour cette décision')
+      }
+      if(same(d.query,x.query)){
+        row.metrics['Écart de consultation avec le dossier '+f.id]=days(d.queryDate,x.queryDate)+' j'
+        if(x.queryDate<d.queryDate)row.metrics['Actualisation SIGFU']='Historique seulement · consultation plus récente déjà enregistrée'
+      }
+      if(same(d.adu,x.adu))unchanged(['beneficiary','lot'],'Bénéficiaire ou lot différent sur la même ADU')
+      break
+    case 'urbanDeposit':
+      if(same(d.response,x.response)){
+        unchanged(['villageTitle'],'Intitulé modifié pour la même pièce historique')
+        unchanged(['received','requested'],'La chronologie de la réponse foncière est contradictoire')
+        unchanged(['supplement'],'État du complément différent pour la même réponse')
+        unchanged(['deposit'],'Une même réponse foncière est déjà rattachée à un autre dépôt')
+      }
+      break
+    case 'urbanDeed':
+      if(same(d.deposit,x.deposit))unchanged(['reference'],'Acte différent pour le même récépissé')
+      if(same(d.reference,x.reference)){
+        unchanged(['issued','holder','area'],'Date, titulaire ou surface contradictoire pour le même acte')
+        if(d.charge==='Mainlevée vérifiée')unchanged(['charge','proof'],'Conserver la preuve de mainlevée examinée')
+        const stages=['Non engagée','Dépôt','Accomplie']
+        insist(stages.indexOf(x.publication)>=stages.indexOf(d.publication),'Régression de la formalité de publicité')
+      }
+      break
+    case 'urbanMutation':
+      if(same(d.proof,x.proof))insist(unordered(x.buyers)===unordered(d.buyers)&&unordered(x.sellers)===unordered(d.sellers),
+        'Ces pouvoirs ont été contrôlés pour une autre liste de parties')
+      break
+    case 'ruralRights':
+      if(same(d.certificate,x.certificate)){
+        unchanged(['kind','village'],'Type ou territoire différent pour le même certificat')
+        insist(unordered(d.holders)===unordered(x.holders),'Titulaires différents pour le même certificat')
+        if(d.membersDate===x.membersDate)unchanged(['group'],'Groupement différent sur la même liste datée')
+        const stages=['Non engagée','En cours','Achevée']
+        insist(stages.indexOf(x.registration)>=stages.indexOf(d.registration),'Immatriculation déjà plus avancée')
+        if(d.registrationRef)unchanged(['registrationRef'],'Immatriculation différente pour ce certificat')
+        if(d.objection==='Résolue')insist(x.objection!=='Aucune','La conciliation antérieure doit rester signalée')
+        if(same(d.opinion,x.opinion))unchanged(['operator'],'Exploitant modifié. Réexaminer la portée de l’avis')
+      }
+      break
+    case 'ruralClaim':
+      insist(!(same(d.parcel,x.parcel)&&same(d.claimant,x.claimant)&&same(d.right,x.right)&&d.filed===x.filed),
+        'Prétention déjà inscrite ce jour pour cette partie. Rattacher les pièces au même dossier')
+      break
+    case 'ruralUse':
+      if(same(d.agreement,x.agreement)&&d.start<=x.end&&x.start<=d.end)
+        unchanged(['operator','start','end','share','rent'],'Conditions différentes pour le même contrat agricole sur la même période')
+      break
+    case 'ruralInquiry':
+      if(same(d.request,x.request)){
+        insist(x.visit>=d.visit,'Reconnaissance antérieure au procès-verbal en suivi')
+        if(same(d.report,x.report)){
+          if(d.signed==='Oui')insist(x.signed==='Oui','Le procès-verbal signé ne peut redevenir provisoire')
+          if(x.visit===d.visit)insist(unordered(x.actors)===unordered(d.actors)&&unordered(x.neighbors)===unordered(d.neighbors),
+            'Qualités ou présences contradictoires sur la même reconnaissance signée')
+          if(d.end)unchanged(['start','end'],'Publicité achevée. Conserver ses dates constatées')
+        }
+      }
+      break
+    case 'ruralPacket':
+      insist(!(same(d.request,x.request)&&same(d.recipient,x.recipient)),'Bordereau déjà en suivi pour ce destinataire et cette demande')
+      break
+    case 'landSurvey':
+      if(same(d.visa,x.visa))unchanged(['crs','points','source','accuracy'],'Même référence de visa pour deux relevés différents')
+      break
+    case 'landAgreement':
+      if(same(d.agreement,x.agreement))unchanged(['contributor','builder','obligations','tasks','inKind','advance','surveyor','other'],
+        'Convention en suivi. Référencer un avenant pour modifier les obligations ou le financement')
+      break
+    case 'landPlan':
+      if(same(d.phase,x.phase)){
+        if(same(d.approval,x.approval))unchanged(['version'],'Décision déjà rattachée à une autre version de cette tranche')
+      }
+      break
+    case 'landHandover':
+      if(same(d.reference,x.reference)){
+        unchanged(['phase','date'],'Référence du procès-verbal déjà utilisée pour une autre réception')
+        insist(unordered(d.pending)===unordered(x.pending),'Réserves modifiées sur le même procès-verbal')
+      }
+      break
+    case 'lotSeries':
+      if(f.originEx==='EX259'&&same(x.prefix,d.prefix)){
+        const block=ctx.state.lots.filter(l=>l.developmentId===row.linkedId&&l.status!=='Inactif'&&same(l.blockCode,d.prefix))
+        for(const e of f.application.automation.entries){
+          const count=block.filter(l=>l.status===e.label).length
+          row.metrics['Écart depuis inventaire '+f.id+' · '+e.label]=String(count-e.value)
+        }
+      }
+      break
+    case 'siteMeasurement':
+      if(same(d.section,x.section)&&d.work===x.work){
+        const ids=s=>split(s,',').map(k=>ctx.state.lots.find(l=>l.developmentId===row.linkedId&&l.status!=='Inactif'&&
+          (same(l.number,k)||same(code(l),k)))?.id).sort()
+        insist(JSON.stringify(ids(d.lots))===JSON.stringify(ids(x.lots)),'Périmètre des lots différent sur le même poste du tronçon')
+        if(d.order&&same(d.order,x.order))unchanged(['visa'],'Visa contradictoire pour le même ordre de service')
+        const previous=ctx.state.caseFiles.filter(c=>c.id!==row.id&&c.caseType===t&&c.linkedId===row.linkedId&&
+          (c.stage==='approved'||c.stage==='archived'&&c.approvedBy)&&same(c.details.section,x.section)&&c.details.work===x.work)
+        const measured=x.measured+total(previous,c=>c.details.measured)
+        row.metrics['Reste à mesurer']=String(Math.max(0,round(x.planned-measured)))+' '+({'Débroussaillage':'m²',Terrassement:'m³',Voirie:'m'})[x.work]
+        row.metrics['Attachements cumulés']=String(previous.length+1)
+      }
+      break
+    case 'siteReception':
+      if(same(d.section,x.section)&&x.received===d.received){
+        unchanged(['power','water','drain','defect'],'Constats différents pour la même réception. Dater le nouveau constat')
+        if(d.cleared)unchanged(['cleared','proof'],'La levée documentée ne peut être effacée')
+      }
+      break
+    case 'siteAccess':
+      if(same(d.code,x.code)&&d.status==='Fermé'&&x.status==='Ouvert')
+        row.metrics['Interruption depuis la fermeture '+f.id]=days(d.effective,x.effective)+' j'
+      break
+    case 'siteTask':
+      if(same(d.task,x.depends)){
+        const delay=f.application.automation.entries.at(-1).cumulJours+x.weather+x.other
+        insist(Number.isSafeInteger(delay),'Retard cumulé hors limites')
+        row.metrics['Chaîne du chantier']=[...f.application.automation.entries.map(e=>e.label),x.task].join(' → ')
+        row.metrics['Retard de la chaîne']=delay+' j'
+      }
+      break
+    case 'siteComparison':
+      if(same(d.item,x.item)&&x.quantity===d.quantity){
+        const a=x.priceA??d.priceA,b=x.priceB??d.priceB
+        if(a!=null&&b!=null){
+          row.metrics['Écart consolidé (FCFA)']=String(Math.abs(Math.round(a*d.quantity)-Math.round(b*d.quantity)))
+          row.metrics['Comparatif antérieur']='Dossier '+f.id
+        }
+      }
+      break
+    case 'sitePayment':
+      if(same(x.contract,d.contract)){
+        if(same(x.clause,d.clause))unchanged(['rate'],'Taux de retenue différent pour une même clause')
+        row.metrics['Variation du brut depuis le dossier '+f.id]=String(x.gross-d.gross)+' FCFA'
+        row.metrics['Règlements supplémentaires depuis le dossier '+f.id]=String(x.paid-d.paid)+' FCFA'
+      }
+      break
+    case 'siteRelease':
+      insist(!same(x.visa,d.visa),'Le visa de libération est déjà affecté à une situation')
+      break
+  }
+}
+
 // Gardes additionnelles pendant le suivi. Les contrôles historiques du stock
 // et les contraintes des visas restent indépendants après clôture.
 export function guard(kind,row,old,ctx){
@@ -248,11 +440,20 @@ export function guard(kind,row,old,ctx){
       if(['landBalance','landSurvey','landTitles'].includes(f.caseType))
         requireFor(f,old.area===row.area,'Surface liée à un bilan ou un relevé en suivi')
       if(f.caseType==='landBalance')requireFor(f,(row.roadArea||0)<=d.roads&&(row.facilityArea||0)<=d.equipment,'Emprise supérieure au bilan')
+      if(f.caseType==='landFiling'&&same(row.planVersion,d.version)&&row.visa&&old.visa!==row.visa){
+        const approved=ctx.state.caseFiles.some(c=>c.linkedId===row.id&&c.caseType==='landFiling'&&c.stage==='approved'&&
+          same(c.details.version,d.version)&&same(c.details.phase,d.phase)&&c.details.result==='Accepté')
+        requireFor(f,approved,'Version du plan déposée sans décision favorable pour la tranche '+d.phase)
+      }
       if(f.caseType.startsWith('rural'))requireFor(f,old.regime===row.regime,'Instruction rurale en cours')
     }
     return
   }
   const selling=kind==='caseFiles'
+  if(selling&&['review','approved'].includes(row.stage)){
+    checkLatest(row,files,ctx,requireFor)
+    for(const f of files)followup(f,row,ctx,requireFor)
+  }
   if(selling&&(!['review','approved'].includes(row.stage)||!['salesOption','salesOffer','salesListing','deedClosing'].includes(row.caseType)))return
   const offer=selling&&row.caseType==='salesOffer'
   if(offer&&row.details.decision!=='Acceptée')return
@@ -279,6 +480,16 @@ export function guard(kind,row,old,ctx){
           requireFor(f,correction,'Référence ou emprise sous contrôle')
         }
       }
+      if(!selling&&n===254&&(!old||changed)){
+        const parent=ctx.state.lots.find(l=>l.id===f.linkedId)
+        // La division autorisée retire le parent dans la même transaction
+        // avant de matérialiser les enfants. Ne pas bloquer sa propre écriture.
+        const executing=parent?.status==='Inactif'&&parent.divisionFileId===f.id
+        if(parent&&!executing&&parent.developmentId===lot.developmentId&&same(parent.blockCode,lot.blockCode))
+          requireFor(f,!f.application.automation.entries.some(e=>same(e.label,lot.number)),'Numéro réservé à un enfant de la division')
+      }
+      if([275,279].includes(n)&&changed&&f.application.automation.entries.some(e=>e.lot===lot.id))
+        requireFor(f,old.area===lot.area&&old.developmentId===lot.developmentId,'Surface utilisée pour ventiler la facture '+d.invoice)
       if(f.linkedId!==project.id)continue
       if(selling)continue
       if(n===241&&(!old||changed)){

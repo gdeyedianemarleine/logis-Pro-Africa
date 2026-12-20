@@ -9,3 +9,6 @@
 .case-card:hover,.case-card:focus-visible{background:#15998312}
 .case-form [role=alert],.case-form li{color:#b85424}
 @media(max-width:560px){.case-card{display:grid}.case-stats{grid-template-columns:1fr 1fr}.case-form .case-stats{grid-template-columns:1fr}}
+.case-form [data-derived]{min-width:0;padding:14px;border:1px solid #15998366;border-radius:14px;background:#15998308}
+.case-form [data-derived] p{font-size:.9rem;margin:4px 0 12px}
+@media(max-width:560px){.case-form [data-derived] .case-stats{grid-template-columns:minmax(0,1fr)}}

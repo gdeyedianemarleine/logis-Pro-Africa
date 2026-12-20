@@ -68,4 +68,117 @@ export async function verify(file,after,before,{post,today}){
     case 498:eq(r.length,1);eq(a.value,10000);break
     default:assert.fail('Code inattendu '+n)
   }
+  await exercise(file,after,post,today)
+}
+
+// Une nouvelle opération HTTP, avec relecture des calculs effectivement enregistrés.
+async function exercise(file,after,post,today){
+  const n=Number(file.originEx.slice(2)),{details:d,linkedId:id,caseType:t}=file
+  const eq=assert.equal,amount=x=>Number(String(x).replace(/\s|FCFA/g,''))
+  const day=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10)
+  async function follow(details,caseType=t,linkedId=id,refusal){
+    const r=await post('caseFiles',{caseType,linkedId,stage:'review',details,evidence:'Justificatif du suivi'},'POST',refusal?409:undefined)
+    if(refusal){assert.match(r.error,refusal);return}
+    const saved=(await post('state?photos=0')).caseFiles.find(x=>x.id===r.id)
+    eq(saved.stage,'review')
+    assert.deepEqual(saved.metrics,r.metrics)
+    return saved.metrics
+  }
+  switch(n){
+    case 443:case 444:{
+      const denied=await post('lots/'+Number(d.ids.split(';')[1]),{freeze:null},'PATCH',409)
+      assert.match(denied.error,/périmètre contesté/)
+      break
+    }
+    case 446:case 447:case 458:
+      await follow({term:d.term,made:today,deadline:day(3),date:today,amount:n===447?1:n===458?108000:90001},'paymentPromise',id,/solde non contesté/)
+      break
+    case 448:case 449:{
+      const m=await follow({term:d.term,scheduled:today},'friendlyReminder')
+      eq(amount(m['Dernière promesse à pointer']),n===448?65000:45000)
+      eq(amount(m['Montant à relancer']),n===448?35000:80000)
+      eq(amount(m['Promesse en retard']),n===448?0:45000)
+      break
+    }
+    case 450:case 451:{
+      const m=await follow({...d,result:'Reçu',proof:'Accusé signé'})
+      eq(m['Délai depuis le dernier contrôle (jours)'],0)
+      eq(m['Remise après échec'],n===450?'Non':'Oui')
+      break
+    }
+    case 452:case 454:case 460:{
+      const m=await follow({reference:d.reference,hearing:day(7),appeal:'Non',close:'Non'},'hearingReview')
+      if(n===460)eq(m['Délai depuis clôture (jours)'],7)
+      else {eq(m['Mandats liés'],1);eq(m['Décisions habilitées'],n===454?1:0)}
+      break
+    }
+    case 453:eq((await follow({...d,hearing:day(8),postponed:day(9)}))['Écart au renvoi (jours)'],3);break
+    case 456:eq((await follow({...d,done:today}))['Retard sur échéance initiale (jours)'],5);break
+    case 457:case 459:{
+      const m=await follow({...d,reference:n===457?d.reference:'Autre opposition',action:'Mainlevée'})
+      eq(m['Oppositions actives avant décision'],1)
+      eq(m['Après visa sur la pièce entière'],'Vérifier les autres obligations de conservation')
+      await post('scanner/scans/'+d.targetScan,undefined,'DELETE',409)
+      break
+    }
+    case 461:case 464:{
+      const m=await follow({...d,received:d.received.split(',')[0],confirmedBy:undefined})
+      eq(m['Pièces antérieures non représentées'],1)
+      eq(m['Confirmations OCR à renouveler'],n===464?1:0)
+      break
+    }
+    case 462:case 463:case 467:case 473:{
+      const m=await follow({...d,version:d.version+1,pages:d.pages.split(' ')[0],hashes:d.hashes.split(' ')[0],signed:today})
+      eq(m['Faces retirées'],1);eq(m['Faces reprises'],1);eq(m['Nouvelles faces'],0);eq(m['Versions franchies'],1)
+      if(n===473)eq(m['Faces issues de la réception'],1)
+      break
+    }
+    case 465:eq((await follow({reference:d.reference,out:today,due:day(5),holder:'Emprunteur'},'originalLoan'))['Jours entre dépôt et sortie'],7);break
+    case 466:eq((await follow({loanId:file.id,returned:today,condition:'Bon état'},'originalReturn'))['Avance au retour (jours)'],5);break
+    case 477:eq((await follow({request:today,redacted:'Non'}))['Jours depuis la dernière remise'],0);break
+    case 478:eq((await follow({...d,duration:300}))['Jours de conservation additionnels'],65);break
+    case 479:await follow({...d,duration:300},t,id,/visa de purge est déjà utilisé/);break
+    case 480:eq((await follow({...d,time:'15:00',action:'Revue des habilitations'}))['Minutes depuis la précédente mesure'],25);break
+    case 481:eq((await follow({...d,rows:46,imported:44}))['Variation des lignes reprises'],4);break
+    case 482:case 484:{
+      const m=await follow({registry:d.registry,batch:'B-2',rows:'0007,7,0009'},'migrationReplay',after.agency[0].id)
+      eq(m['Identifiants exacts déjà affectés'],1);eq(m['Clés à vérifier avant reprise'],1)
+      break
+    }
+    case 485:eq((await follow({...d,done:'0008,0009'}))['Nouveaux imports du lot'],1);break
+    case 486:eq(amount((await follow({...d,after:100000,justified:0}))['Variation du solde repris']),1);break
+    case 487:{
+      const p=await post('properties/'+id)
+      await post('properties/'+id,{attachmentRevision:p.attachmentRevision,attachments:p.attachments.filter(x=>x.category==='photo')},'PATCH')
+      eq((await follow({...d,documents:0,opened:1}))['Écart de documents restaurés'],-1)
+      break
+    }
+    case 490:await follow({...d,choice:'Locale',merged:undefined},t,id,/décision incompatible/);break
+    case 492:eq((await follow({...d,fixed:today}))['Durée cumulée depuis premier échec (jours)'],3);break
+    case 493:{
+      const lot=after.lots.find(l=>l.developmentId===id&&l.freeze==='Litige')
+      await post('lots/'+lot.id,{freeze:null},'PATCH')
+      eq((await follow(d))['Variation des gels manuels'],-1)
+      break
+    }
+    case 494:eq((await follow({...d,end:day(-1)}))['Évolution des annulations demandées'],-1);break
+    case 495:eq((await follow({...d,start:day(-10)}))['Évolution des dossiers ouverts'],-1);break
+    case 496:{
+      const m=await follow({cutoff:'2000-01-10'})
+      eq(m['Jours entre arrêtés'],9);eq(amount(m['Variation de l’exigible']),0)
+      break
+    }
+    case 497:{
+      await post('recoveries',{leaseId:after.leases[0].id,date:today,channel:'Appel',promisedDate:day(15),promisedAmount:5000,status:'Promesse'})
+      const m=await follow(d)
+      eq(amount(m['Variation des promesses hors solde']),5000)
+      eq(amount(m['Variation du reste à percevoir']),0)
+      break
+    }
+    case 498:{
+      const activity={date:today,sector:d.sector,entity:d.a,amount:90000,proof:'JA'}
+      eq((await follow(activity,'branchActivity'))['Écart journalier à l’autre antenne'],'Relevé correspondant attendu')
+      break
+    }
+  }
 }

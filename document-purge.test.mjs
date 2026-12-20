@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -47,7 +48,7 @@ test('EX479 · gel, conservation, altération, quarantaine et liens empêchent l
   assert.equal(db.prepare('SELECT count(*) AS n FROM scanner_scans').get().n,1)
 })
 
-test('EX479 · API, visa indépendant puis exécution confirmée, unique et auditée',async t=>{
+async function setupApi(t){
   const dir=mkdtempSync(join(tmpdir(),'logis-test-purge-'))
   const path=join(dir,'agency.sqlite')
   const app=await application(path)
@@ -64,6 +65,11 @@ test('EX479 · API, visa indépendant puis exécution confirmée, unique et audi
     return path==='auth/login'?header:raw
   }
   const admin=await req('','POST','auth/login',{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
+  return {db,req,admin}
+}
+
+test('EX479 · API, visa indépendant puis exécution confirmée, unique et auditée',async t=>{
+  const {admin,req}=await setupApi(t)
   const add=async role=>{
     const account={role,agencyId:1,login:'purge.'+role,name:'Test '+role,password:'CheckManager!2026'}
     const {code}=await req(admin,'POST','admin/users',account)
@@ -89,4 +95,34 @@ test('EX479 · API, visa indépendant puis exécution confirmée, unique et audi
   await req(admin,'GET','scanner/scans/7',null,404)
   assert.equal((await req(manager,'POST',url,action)).replay,true)
   assert.deepEqual((await req(admin,'GET','caseFiles/'+file.id)).execution,result.execution)
+})
+
+test('Suppression directe · les empreintes historiques et les deux faces liées restent protégées',async t=>{
+  const {db,admin,req}=await setupApi(t)
+  const image='data:image/png;base64,YWJj'
+  const backImage='data:image/png;base64,ZGVm'
+  db.prepare('UPDATE scanner_scans SET backImage=? WHERE id=7').run(backImage)
+  const digest=createHash('sha256').update('def').digest('hex')
+  const packet={caseType:'documentPacket',stage:'archived'}
+  const save=db.prepare('INSERT INTO records(kind,id,data) VALUES(?,?,?)')
+  const del=db.prepare('DELETE FROM records WHERE kind=? AND id=?')
+  const fixtures=[
+    ['contacts',{idFrontImage:'data:image/jpeg;base64,YWJj'}],
+    ['contacts',{idBackImage:backImage}],
+    ['properties',{attachments:[{image:'data:image/jpeg;base64,ZGVm',category:'photo'}]}],
+    ['caseFiles',{...packet,approvedBy:'Visa',details:{pages:'80R 81V',hashes:digest}}],
+    ['caseFiles',{...packet,details:{source:'Réception en ligne',hashes:digest.toUpperCase()}}]
+  ]
+  const route='scanner/scans/7'
+  for(const [kind,record] of fixtures){
+    save.run(kind,'99991',JSON.stringify({id:99991,...record}))
+    const denial=await req(admin,'DELETE',route,null,409)
+    assert.match(denial.error,/liée à un autre dossier/)
+    assert.deepEqual(await req(admin,'GET',route),{image,backImage})
+    del.run(kind,'99991')
+  }
+  save.run('contacts','99991',JSON.stringify({id:99991,idFrontImage:'data:image/png;base64,eHl6'}))
+  assert.deepEqual(await req(admin,'DELETE',route),{ok:true,id:7})
+  await req(admin,'GET',route,null,404)
+  await req(admin,'DELETE',route,null,404)
 })

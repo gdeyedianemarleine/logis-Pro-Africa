@@ -30,8 +30,12 @@ export function registerActivity(file,ctx,result){
 }
 
 export function enforceActivities(kind,row,old,ctx){
+  // La liste et l’état restent ceux de la même transaction.
   const docs=ctx.list('caseFiles')
+  if(kind==='caseFiles'&&row.stage==='archived'&&old?.derivedMetrics)
+    row.derivedMetrics=old.derivedMetrics
   const handlers=new Set()
+  if(kind==='visits'&&old?.notes?.includes('[Visite · dossier '))handlers.add(people)
   for(const file of docs){
     if(file.caseType==='mandateRevocation'&&file.approvedBy)handlers.add(agency)
     if(file.caseType==='principalFunds'&&file.stage==='archived'&&file.application?.automation)handlers.add(finance)
@@ -41,6 +45,18 @@ export function enforceActivities(kind,row,old,ctx){
   }
   if(!handlers.size)return
   let snapshot
-  const context={...ctx,get state(){return snapshot??=ctx.snapshot()}}
+  const derive=kind==='caseFiles'&&['review','approved'].includes(row.stage)
+  const original=derive?{...row.metrics}:null
+  const context={...ctx,list:key=>key==='caseFiles'?docs:ctx.list(key),
+    get state(){return snapshot??=ctx.snapshot()}}
   for(const handler of handlers)handler?.guard?.(kind,row,old,context)
+  if(derive){
+    const keys=Object.keys(row.metrics).filter(k=>row.metrics[k]!==original[k])
+    for(const k of keys){
+      const v=row.metrics[k]
+      ctx.check(typeof v==='string'||typeof v==='boolean'||Number.isFinite(v),
+        'Calcul incomplet sur la fiche liée. Vérifiez les données sources.',409)
+    }
+    if(keys.length)row.derivedMetrics=keys
+  }
 }

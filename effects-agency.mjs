@@ -1,3 +1,15 @@
+// Une date de recueil n'indique pas l'ordre des décisions du même jour.
+// Par précaution, un refus l'emporte pour chaque usage, indépendamment de l'autre.
+export function effectiveConsent(files,id,channel,today){
+  const records=files.filter(f=>f.caseType==='clientCommunication'&&f.linkedId===id&&
+    f.details.channel===channel&&f.details.effective<=today)
+  const latest=records.reduce((date,f)=>f.details.effective>date?f.details.effective:date,'')
+  if(!latest)return
+  const current=records.filter(f=>f.details.effective===latest)
+  const permission=k=>current.every(f=>f.details[k]==='Oui')?'Oui':'Non'
+  return {effective:latest,commercial:permission('commercial'),notices:permission('notices')}
+}
+
 // Le visa reste la source du contrôle. Les montants proposés ne créent ni paiement ni écriture.
 const fold=v=>String(v??'').trim().replace(/\s+/g,' ').toUpperCase()
 const parts=v=>String(v||'').split(/[,;\n]/).map(fold).filter(Boolean)
@@ -154,11 +166,10 @@ export function apply(file,ctx){
     case 36:return out('Routage des correspondances','Confirmer le canal avant remise.',{Usage:d.purpose,Canal:d.channel,Destinataire:contact(d.recipient).name,
       Coordonnée:contact(d.recipient)[{Courriel:'email','Téléphone':'phone',Courrier:'address'}[d.channel]]||'À renseigner'})
     case 37:{
-      const current=approved('clientCommunication').filter(r=>r.linkedId===id&&r.details.channel===d.channel)
-        .sort((a,b)=>b.details.effective.localeCompare(a.details.effective)||b.id-a.id)[0]
-      check(current.id===file.id,'Une consigne plus récente existe pour ce canal.',409)
+      const current=effectiveConsent(approved('clientCommunication'),id,d.channel,today)
+      check(current?.effective===d.effective,'Une consigne plus récente existe pour ce canal.',409)
       return out('Consigne de diffusion','Respecter cette liste avant tout envoi. Aucun envoi automatique.',{Canal:d.channel,Source:d.source,
-        'Usages permis':[d.commercial==='Oui'&&'Prospection',d.notices==='Oui'&&'Avis contractuels'].filter(Boolean).join(', ')||'Aucun'})
+        'Usages permis':[current.commercial==='Oui'&&'Prospection',current.notices==='Oui'&&'Avis contractuels'].filter(Boolean).join(', ')||'Aucun'})
     }
     case 40:return out('Suivi de la rectification','Conserver la demande et la réponse au client.',{Rubrique:d.field,Motif:d.reason,Auteur:file.author,
       Action:d.decision==='Acceptée'?'Vérifier les nouvelles valeurs puis mettre la fiche à jour':'Documenter le refus'},today)

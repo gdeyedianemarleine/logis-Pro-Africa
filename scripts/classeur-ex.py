@@ -9,6 +9,7 @@ with (folder/'Recette-500.csv').open(encoding='utf-8-sig',newline='') as f:
     header,*data=csv.reader(f,delimiter=';')
 assert len(data)==500 and all(len(row)==16 and row[0]==f'EX{i:03}' for i,row in enumerate(data,1))
 automation=(folder/'Automatisations-411.csv').exists()
+controlled=(folder/'Effets-369.csv').exists()
 updated=automation or any(r[5]=='Résultat au dossier' for r in data)
 book=xlsxwriter.Workbook(folder/'Recette-500.xlsx',{'strings_to_formulas':False,'strings_to_urls':False})
 home=book.add_worksheet('Vue agence')
@@ -35,6 +36,8 @@ for i,s in enumerate([
  'Un visa confirme le contrôle interne. Les colonnes G à J indiquent le traitement réellement testé et les preuves. Les limites à reprendre figurent dans la colonne M.',
  'Sélectionnez Ouvrir, puis filtrez par code ou priorité. Après essai en agence, renseignez les colonnes jaunes N à P sans identité, mot de passe ou document personnel.'
 ],1):
+    if controlled and i==1:
+        s='369 activités reprises sur les 411 avec registre. Les essais comparent une opération avec activation et avec visa seul. Les 89 autres résultats historiques sont conservés.'
     home.merge_range(i,0,i,8,s,rows[i%2])
     home.set_row(i,32)
 home.write_row(5,0,['Module','P1','P2','Registres 411' if automation else 'Résultat interne','Fiche modifiée ou opération','Directs','Validés en agence','À corriger','Détail'] if updated else ['Module','P1','P2','Visas seuls','Effets testés après visa','Directs','Validés en agence','À corriger','Détail'],teal)
@@ -49,7 +52,7 @@ for i in range(25):
     for j,(key,label) in enumerate([('B','P1'),('B','P2'),('F','Contrôle avec visa'),('F','Opération exécutée'),('F','Parcours direct'),('N','Validé'),('N','À corriger')],1):
         categories=[label]
         if updated and j==3:
-            categories=['Contrôle en écriture testé','Registre calculé'] if automation else ['Résultat au dossier','Suivi avec échéance']
+            categories=['Refus vérifié','Enrichissement vérifié','Refus et enrichissement'] if controlled else ['Contrôle en écriture testé','Registre calculé'] if automation else ['Résultat au dossier','Suivi avec échéance']
         elif updated and j==4:
             categories.append('Écriture sur fiche liée')
         count=sum(r[ord(key)-65] in categories for r in block)
@@ -57,7 +60,7 @@ for i in range(25):
     home.write_url(x,8,f'internal:Essais!A{first}',link,'Ouvrir')
 home.write('A32','Total',teal)
 home.set_row(31,32)
-internal=sum(r[5] in ['Résultat au dossier','Suivi avec échéance','Contrôle avec visa','Registre calculé','Contrôle en écriture testé'] for r in data)
+internal=sum(r[5] in ['Refus vérifié','Enrichissement vérifié','Refus et enrichissement','Résultat au dossier','Suivi avec échéance','Contrôle avec visa','Registre calculé','Contrôle en écriture testé'] for r in data)
 for c,n in zip('BCDEFGH',[340,160,internal,429-internal,71,sum(r[13]=='Validé' for r in data),sum(r[13]=='À corriger' for r in data)]):
     home.write_formula(c+'32',f'=SUM({c}7:{c}31)',teal,n)
 home.freeze_panes(6,1)
@@ -94,4 +97,30 @@ if automation:
     details.autofilter('A2:L413')
     home.write_url('A34','internal:Automatisations!A1',link,'Voir les 411 scénarios')
     home.set_row(33,32)
+if controlled:
+    with (folder/'Effets-369.csv').open(encoding='utf-8-sig',newline='') as f:
+        headers,*effects=csv.reader(f,delimiter=';')
+    assert len(effects)==369 and all(len(r)==12 for r in effects)
+    follow=book.add_worksheet('Effets 369')
+    follow.hide_gridlines(2)
+    follow.set_landscape()
+    follow.fit_to_pages(1,0)
+    follow.merge_range('A1:L1','Effets vérifiés · 369 parcours avec une base témoin',navy)
+    follow.set_row(0,40)
+    follow.write_row(1,0,headers,teal)
+    follow.set_row(1,38)
+    for j,w in enumerate([12,10,24,34,42,25,27,15,15,68,41,36]):
+        follow.set_column(j,j,w)
+    for i,r in enumerate(effects,2):
+        follow.write_row(i,0,r,rows[i%2])
+        follow.set_row(i,min(400,max(110,18*(r[9].count(chr(10))+len(r[9])//55+2))))
+    follow.freeze_panes(2,2)
+    follow.autofilter('A2:L371')
+    follow.repeat_rows(0,1)
+    home.write_url('A35',"internal:'Effets 369'!A1",link,'Ouvrir les 369 comparaisons')
+    home.set_row(34,34)
+    for i,value in enumerate(['Refus vérifié','Enrichissement vérifié','Refus et enrichissement'],36):
+        home.write(i,0,value,rows[i%2])
+        home.write_formula(i,1,f"=COUNTIF('Effets 369'!F3:F371,\"{value}\")",nums[i%2],sum(r[5]==value for r in effects))
+        home.set_row(i,26)
 book.close()

@@ -15,14 +15,39 @@ const withdrawn=(files,id)=>files.some(c=>c.caseType==='tenantWithdrawal'&&c.det
   (c.stage==='approved'||c.stage==='archived'&&c.approvedBy))
 
 export function guard(kind,row,old,ctx){
-  if(!row||!['caseFiles','lots','visits','leases'].includes(kind))return
-  if(kind==='caseFiles'&&(!['review','approved'].includes(row.stage)||!['salesSelection','deedClosing'].includes(row.caseType)))return
+  if(!row||!['caseFiles','lots','visits','leases','properties'].includes(kind))return
+  if(kind==='caseFiles'&&!['review','approved'].includes(row.stage))return
   if(kind==='lots'&&(row.status!=='Vendu'||old?.status==='Vendu'&&old.clientId===row.clientId))return
-  if(kind==='visits'&&(row.type!=='Entrée'||row.status!=='Planifiée'))return
+  if(kind==='visits'&&old){
+    const changed=['date','propertyId','clientId','leaseId','type','status'].some(k=>old[k]!==row[k])
+    if(!changed)return
+    // Les consignes sont des lignes réservées. Une réaffectation ne doit jamais
+    // conserver celles du précédent client, même si le suivi est clos.
+    const previous=String(old.notes||'').split(/\r?\n/).filter(line=>/^\[Visite · dossier \d+\] /.test(line))
+    if(previous.length&&row.notes){
+      const manual=row.notes.split(/\r?\n/).map(line=>{
+        const instruction=previous.find(p=>line.startsWith(p))
+        return instruction?line.slice(instruction.length):line
+      }).join('\n').trim()
+      if(manual)row.notes=manual
+      else delete row.notes
+    }
+  }
+  if(kind==='visits'&&row.status==='Annulée')return
   if(kind==='leases'&&old&&['propertyId','tenantId','start','end'].every(k=>old[k]===row[k]))return
   const files=ctx.list('caseFiles')
   const active=files.filter(open)
   const block=(c,msg)=>ctx.check(false,msg+' Consultez le suivi du dossier n° '+c.id+'.',409)
+  if(kind==='visits'){
+    if(row.type==='Entrée')for(const c of active){
+      if(c.originEx==='EX113'&&c.linkedId===row.propertyId&&row.clientId===c.details.candidate&&
+        ctx.list('leases').some(l=>l.propertyId===row.propertyId&&l.tenantId!==row.clientId&&l.start<=row.date&&row.date<=l.end))
+        block(c,'Logement encore occupé à la date de la visite d’entrée.')
+    }
+    if(row.status!=='Planifiée')return
+    visitInstructions(row,ctx,active)
+    if(row.type!=='Entrée')return
+  }else followUp(kind,row,old,ctx,files,active,block)
   if(kind==='caseFiles'&&row.caseType==='salesSelection'){
     const ids=new Set(String(row.details.lots).split(/[,;\n]/).map(Number))
     for(const c of active){
@@ -254,5 +279,214 @@ export function automate(file,ctx,result){
       return book('Prix comparés au m²',[line('Barème',d.rate,{montant:Math.round(net*d.rate)}),line('Offre sur surface nette',net?round(l.price/net):'Sans surface nette',{montant:l.price})])
     }
     default:throw Error('Automatisation non prévue pour '+file.originEx)
+  }
+}
+
+// Les fiches de direction reçoivent le rapprochement à chaque mise en revue
+// et au visa, jamais dans le justificatif de l'auteur ni dans la synthèse publique.
+function followUp(kind,row,old,ctx,files,active,block){
+  const {caseType:type,details:x,linkedId:key}=row
+  const {get,today}=ctx
+  const property=id=>get('properties',id)
+  const dossier=id=>get('caseFiles',id)
+  const lot=id=>get('lots',id)
+  const available=c=>c.stage==='approved'&&c.caseType==='tenantApplication'&&
+    ['Admise','En étude'].includes(c.details.decision)&&!withdrawn(files,c.id)
+  if(kind==='properties'&&old&&old.area!==row.area){
+    for(const c of active)if(c.originEx==='EX139'&&c.linkedId===row.id){
+      const d=c.details
+      if(round(row.area-d.first-d.second-(d.common||0))!==0)block(c,'La division ne répartit plus la surface du bien.')
+    }
+  }
+  if(kind!=='caseFiles')return
+  const listing=type==='salesListing'?lot(key):null
+  const selected=type==='salesSelection'?globalThis.prospectSales.list(x.lots).map(id=>lot(+id)):[]
+  for(const c of active){
+    const {linkedId:id,details:d}=c,n=+c.originEx.slice(2)
+    const add=(title,value)=>{row.metrics[title+' · n° '+c.id]=String(value)}
+    if(selected.length&&id===key){
+      if((n===81||n===82)&&d.paused==='Non'){
+        const towns=terms(d.cities)
+        const matching=selected.filter(l=>towns.includes(norm(get('developments',l.developmentId).city))&&l.area>=d.minimum&&l.price<=d.budget)
+        if(n===81){
+          if(d.purpose==='Investissement'&&d.targetYield!=null)add('Loyer mensuel cible par lot',matching.map(l=>'#'+l.id+' · '+Math.ceil(l.price*d.targetYield/1200)+' FCFA').join(', ')||'Aucune offre compatible')
+          else add('Projet à vérifier',d.purpose+' · '+(d.residentialNeed||'Préciser les critères'))
+        }else{
+          const places=new Set(matching.map(l=>norm(get('developments',l.developmentId).city)))
+          add('Communes couvertes',places.size+' / '+towns.length+' · '+(towns.filter(t=>!places.has(t)).join(', ')||'Toutes couvertes'))
+          add('Lots hors critères',selected.length-matching.length)
+        }
+      }
+      if(n===95){
+        const references=[d.first,d.second].map(source=>files.find(r=>r.id===source&&r.stage==='approved'))
+        for(const r of references){
+          const l=selected.find(v=>v.id===r?.linkedId)
+          if(!l)continue
+          const area=l.area-(d.basis==='Brute'?0:r.details.easement)
+          add('Comparatif lot '+l.id,area>0?Math.round(l.price/area)+' FCFA/m² · '+d.basis:'Surface à réexaminer')
+        }
+      }
+    }
+    if(type==='salesOffer'&&id===x.buyer){
+      const total=x.price+(d.fees||0)
+      switch(n){
+        case 86:add('Offre avec frais acquéreur estimés',total+' FCFA · marge '+(d.budget-total)+' FCFA');break
+        case 87:add('Reste à couvrir sur fonds reçus',Math.max(0,total-d.received)+' FCFA · apport mobilisable restant '+Math.max(0,d.available-d.received)+' FCFA');break
+        case 88:add('Financement à demander sur cette offre',Math.max(0,total-d.available)+' FCFA');break
+        case 89:add('Couverture bancaire',d.funding?'Déblocage à rapprocher':'Déblocage attendu avant règlement');break
+        case 90:add('Validité bancaire à la fin de l’offre',!d.expiry||d.expiry<x.until?'Attestation à renouveler':'Couverte jusqu’au '+d.expiry);break
+        case 91:add('Réserve du prêteur',d.expertise==='Manquante'?'Expertise à obtenir avant financement':'Aucune expertise en attente');break
+        case 96:add('Baisse à négocier sur cette offre',Math.max(0,total-d.budget)+' FCFA');break
+        case 99:add('Écart du prix avec le scénario',x.price-d.price+' FCFA'+(d.prior?' · version antérieure n° '+d.prior:''));break
+        case 100:add('Durée minimale hors intérêts',d.limit?Math.ceil(Math.max(0,total-d.available)/d.limit)+' mois · pic à lisser '+Math.max(0,d.peak-d.limit)+' FCFA':'Plafond à préciser');break
+      }
+    }
+    if(type==='deedClosing'&&key===id){
+      if(n===93&&x.buyer===d.payer&&![d.buyer,d.joint].includes(d.payer))block(c,'Le tiers payeur ne peut pas être substitué à l’acquéreur sans réviser la répartition.')
+      if(n===94&&d.agent&&d.buyer===x.buyer){
+        if(x.act&&!x.authority)block(c,'Vérifier la validité du pouvoir du représentant à la signature.')
+        add('Pouvoir à vérifier',d.power+' · '+(x.authority?'validité déclarée jusqu’au '+x.authority:'validité à préciser'))
+      }
+    }
+    if(type==='tenantApplication'){
+      if(n===101&&x.candidate===d.candidate){
+        const other=files.filter(a=>available(a)&&a.details.candidate===x.candidate&&a.linkedId!==key)
+        add('Autres logements demandés',new Set(other.map(a=>a.linkedId)).size)
+      }
+      if(n>=104&&n<=106&&id===x.candidate){
+        const reported=[d.recent,d.previous,d.earlier].filter(v=>v!=null)
+        if(n===104)add('Revenus à compléter',3-reported.length+' mois absents · '+reported.filter(v=>!v).length+' mois à zéro')
+        if(n===105)add('Contrôle de ressources',d.proof==='Alternatif'&&d.review?'Justificatif alternatif examiné':'Justificatif '+norm(d.proof))
+        if(n===106){
+          const rent=property(key).rent
+          const deficits=reported.filter(v=>v<rent+d.charges).length
+          add('Effort sur le loyer du bien',reported.length?deficits+' mois déficitaires sur '+reported.length+' · écart au loyer simulé '+(rent-d.rent)+' FCFA':'Revenus à compléter')
+        }
+      }
+      if(n===112&&id===x.candidate){
+        const missing=terms(d.required).filter(v=>!terms(d.accepted).includes(v))
+        add('Pièces à demander au candidat',missing.join(', ')||'Aucune')
+      }
+      if(key!==id)continue
+      if(n===114){
+        const candidates=[d.first,d.second].map(k=>dossier(k))
+        const index=candidates.findIndex(r=>available(r)&&r.details.candidate===x.candidate)
+        if(index>=0)add('Option comparée',String.fromCharCode(65+index)+' · décalage '+span(candidates[index].details.wanted,x.wanted)+' j')
+      }
+      if(n===115&&d.decision==='Refusée'&&x.candidate===d.candidate)add('Nouvelle instruction','Refus antérieur motivé · revoir les éléments nouveaux avant décision')
+      if(n===116){
+        const previous=dossier(d.file)
+        const next=files.filter(a=>available(a)&&a.linkedId===key&&a.details.decision==='En étude'&&a.details.candidate!==previous.details.candidate).sort((a,b)=>a.id-b.id)[0]
+        if(next?.details.candidate===x.candidate)add('Suite du désistement','Premier dossier en attente n° '+next.id)
+      }
+      if(n===140&&d.start<=x.wanted&&x.wanted<=d.end){
+        const period=c.application.automation.entries.find(p=>p.label<=x.wanted&&p.fin>=x.wanted)
+        if(period)add('Situation au bilan à la date souhaitée',period.value+' jusqu’au '+period.fin)
+      }
+    }
+    if(type==='tenantComparison'&&key===id&&[x.first,x.second].includes(c.id)&&available(c)){
+      const side=x.first===c.id?'A':'B'
+      if(n===102)add('Signataires '+side,d.occupant?'Preneur seul · occupant non signataire':'Preneur seul')
+      if(n===103)add('Logement de fonction '+side,d.company==='Oui'?'Employeur signataire · salarié logé':'Bail particulier')
+      if(n===107){
+        const safe=globalThis.logisTenantSummary(c)
+        if(safe)add('Extrait bailleur '+side,Object.values(safe).join(' · '))
+      }
+    }
+    if(type==='tenantGuarantee'&&key===id){
+      const calls=files.filter(r=>r.stage==='approved'&&r.caseType==='tenantGuarantee'&&r.linkedId===id)
+      if(n===108&&x.guarantor===d.guarantor)add('Engagement personnel distinct du dépôt',x.request+' FCFA · aucun versement de caution')
+      if(n===109&&x.guarantor===d.guarantor)add('Jours communs de garantie',Math.max(0,span([x.from,d.from].sort()[1],[x.until,d.until].sort()[0])+1))
+      if(n===110&&x.guarantor===d.guarantor&&x.from===d.from&&x.until===d.until){
+        const prior=calls.map(r=>r.details).filter(r=>r.guarantor===x.guarantor&&r.from===x.from&&r.until===x.until)
+        const used=Math.max(x.called,...prior.map(r=>r.called),prior.reduce((sum,r)=>sum+r.request,0))
+        add('Disponible après nouvel appel',x.limit-used-x.request+' FCFA')
+      }
+      if(n===111&&norm(x.debt)===norm(d.debt)){
+        const assigned=calls.filter(r=>norm(r.details.debt)===norm(x.debt)).reduce((v,r)=>v+r.details.request,0)
+        add('Impayé après répartition',x.amount-assigned-x.request+' FCFA')
+      }
+    }
+    if(type==='tenantReplacement'&&key===id&&n===119&&x.effective>=d.effective&&x.former===d.former)
+      block(c,'Ce colocataire est déjà sorti à la date indiquée.')
+    if(type==='tenantRetention'&&n===120&&key===id&&d.file===x.file&&shift(x.closed,x.days)<shift(d.closed,d.days))
+      block(c,'Une réduction de conservation exige une révision de la politique active.')
+    if(listing)listingReview(c,listing,x,add,get)
+  }
+}
+
+function visitInstructions(v,ctx,active){
+  const notes=[v.notes||'']
+  for(const c of active){
+    const {details:d,linkedId:id}=c,n=+c.originEx.slice(2)
+    const add=message=>{
+      const note='[Visite · dossier '+c.id+'] '+message.replace(/[\r\n]+/g,' ')
+      const used=notes.reduce((sum,s)=>sum+s.length+1,0)
+      if(used+note.length<=8000)notes.push(note)
+    }
+    if(n===137){
+      if(v.type!=='Sortie'||v.leaseId!==id)continue
+      const lease=ctx.get('leases',id)
+      if(lease.propertyId===v.propertyId&&lease.tenantId===v.clientId)add('Départ prévu le '+d.departure+' · '+(d.actual?'clés remises':'relever les clés et index'))
+      continue
+    }
+    if(id!==v.propertyId)continue
+    switch(n){
+      case 121:add([d.site,d.building,d.floor||'RDC','porte '+d.door].join(' / '));break
+      case 122:if(d.entrance)add('Accès par '+d.entrance+' · vérifier les clés communes');break
+      case 123:add(d.use==='Villa basse'?'Plain-pied · accès direct à la porte '+d.door:'Niveau '+(d.floor||'RDC'));break
+      case 124:add('Destination déclarée · '+d.use+' · '+d.living+' m²');break
+      case 125:case 126:add(d.kind+' '+d.reference+(d.mode==='Inclus'?' inclus · contrôler les clés':' sous bail séparé · exclure de la remise'));break
+      case 128:add('Surface à vérifier · '+(d.basis==='Bâtie'?d.built:d.living)+' m² · '+d.basis);break
+      case 129:add('Contrôler '+d.item+' · inventaire '+d.inventory);break
+      case 130:case 131:case 132:{
+        if(d.effective>v.date||active.some(a=>a.caseType==='unitSupply'&&a.linkedId===id&&a.details.network===d.network&&a.details.effective>d.effective&&a.details.effective<=v.date))break
+        if(d.network==='Forage')add('Forage · vérifier le pompage et l’eau')
+        else add(d.network+' · relever '+d.meter+(d.oldMeter?' · dernier index de '+d.oldMeter+' = '+d.lastIndex:' · vérifier les dessertes communes'))
+        break
+      }
+      case 133:add(d.last?'Vidange prévue le '+shift(d.last,d.interval)+' · '+(v.date>=shift(d.last,d.interval)?'contrôler le bordereau':'prévoir un devis'):'Confirmer la dernière vidange');break
+      case 134:add('Accès '+norm(d.access)+' au '+d.observed+' · confirmer le trajet');break
+      case 135:add('Exposition aux eaux '+norm(d.water)+' · constat sans valeur d’expertise');break
+    }
+  }
+  if(notes.length>1)v.notes=notes.filter(Boolean).join('\n')
+}
+
+function listingReview(c,l,x,add,get){
+  const {details:d,linkedId:id}=c,n=+c.originEx.slice(2)
+  if(n<142||n>160)return
+  if(c.caseType==='landMeasure'){
+    if(l.id!==id)return
+    const net=d.measured-d.publicArea,act=d.ha*10000+d.ares*100+d.ca
+    switch(n){
+      case 151:add('Surface hors emprise',round(net)+' m² · '+(net?Math.round(x.published/net)+' FCFA/m²':'Aucune surface disponible'));break
+      case 153:add('Prix au m² de l’acte',Math.round(x.published/act)+' FCFA pour '+act+' m²');break
+      case 154:add('Concordance du descriptif',round(l.area-act)+' m² par rapport à l’acte');break
+      case 155:add('Incidence sur le prix unitaire',round(x.published/d.measured-x.published/act)+' FCFA/m² entre mesure et acte');break
+      case 156:add('Revue de la surface annoncée',Math.abs(l.area-act)*100/act>d.threshold+1e-9?'Seuil dépassé · vérifier avant annonce':'Dans le seuil de '+d.threshold+' %');break
+      case 158:add('Prix hors aménagements',x.published-(d.works||0)+' FCFA');break
+      case 159:add('Écart annonce et estimation nette',x.published-Math.round(net*d.rate)+' FCFA');break
+    }
+    return
+  }
+  if(l.developmentId!==id)return
+  const p=get('developments',id)
+  switch(n){
+    case 142:add('Localisation du lot',[d.commune,d.village,p.name,l.number].filter(Boolean).join(' / '));break
+    case 143:add('Toponymes à rapprocher',[d.village||d.commune,d.formerName].filter(Boolean).join(' · '));break
+    case 145:add('IDUFCI du lot',!l.idufci?'Non renseigné · ne pas reprendre celui du terrain':norm(l.idufci)===norm(d.idufci)?'Identique à celui du terrain · vérifier':'Distinct de celui du terrain');break
+    case 146:add('Justification du titre',d.title==='Titre mère'?'Titre mère · ne pas annoncer de titre individuel sans preuve':'Contrôler le périmètre du titre sur le lot');break
+    case 147:add('Pièce de provenance',norm(p.sourceRef)===norm(d.source)?'Concordante avec le projet':'Rapprocher '+d.source+' de la pièce du programme');break
+    case 148:add('Chaîne des détenteurs','Vérifier le mandat en vigueur depuis le '+d.started);break
+    case 149:{
+      const missing=['Nord','Est','Sud','Ouest'].filter((_,i)=>norm(d['limit'+i])==='indéterminé')
+      add('Limites à identifier',missing.join(', ')||'Aucune signalée')
+      break
+    }
+    case 150:add('Occupation avant diffusion',d.occupation==='Libre'?'Reconfirmer la disponibilité':'Contrôler sur place avant de présenter le terrain comme libre');break
+    case 152:add('Passage à contrôler',d.route?d.route+' · contrôler l’accès des bénéficiaires':'Aucun tracé déclaré');break
+    case 157:add('Cédant et mandat',norm(get('contacts',p.ownerId).name)===norm(d.seller)?'Nom concordant · vérifier les droits':'Cédant distinct du propriétaire référencé · contrôler la chaîne');break
+    case 160:add('Réserves de publication',d.occupation==='À vérifier'||!d.visit?'Occupation non vérifiée · exclure la mention libre':'Actualiser le constat du '+d.visit);break
   }
 }

@@ -12,7 +12,7 @@ import {applyLotDivision} from './lot-division.mjs'
 import {applyMerge} from './property-merge.mjs'
 import {applyOwnerTransfer,ownerForTerm} from './owner-transfer.mjs'
 import {applyLandTransfer} from './land-transfer.mjs'
-import {applyPurge,purgeTarget,guardScanDelete} from './document-purge.mjs'
+import {applyPurge,purgeTarget,deleteUnlinkedScan} from './document-purge.mjs'
 import './public/land-rules.js'
 import './public/cases-core.js'
 import './public/ex-catalog.js'
@@ -953,7 +953,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       for (const k of kinds) if (schema[k].includes(fk))
         check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
     }
-    if(kind==='expenses')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
+    if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
     if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
@@ -1965,8 +1965,7 @@ async function respond(req,res,localTerminal=false){
       }
       if(method==='DELETE' && rest.length===1){
         check(can('contacts','del',user),'Droits insuffisants.',403)
-        guardScanDelete(Number(rest[0]),store.list('caseFiles'),check,store.db.prepare('SELECT category FROM scanner_scans WHERE id=?').get(Number(rest[0]))?.category)
-        return json(store.deleteScan(rest[0]))
+        return json(deleteUnlinkedScan(Number(rest[0]),store,check))
       }
       check(false,'Action historique scanner introuvable.',404)
     }

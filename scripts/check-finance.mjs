@@ -21,6 +21,172 @@ export async function verify(file,after,before,{post,manager,today}){
     eq(sum(e=>e.debit),register.debit)
     assert.ok(rows.every(e=>e.compte&&e.debit*e.credit===0))
   }
+  const review=(details,status=409,caseType=file.caseType,linkedId=id)=>post('caseFiles',{caseType,linkedId,stage:'review',details,evidence:'Contrôle croisé'},'POST',status)
+  const rejects=async(req,rx)=>assert.match((await req).error,rx)
+  const patch=(data,status=409)=>post('leases/'+id,data,'PATCH',status)
+  const expense=(reference,amount,status,extra={})=>post('expenses',{reference,amount,date:today,method:'Virement',vendor:'Cabinet de constat',
+    category:'Charges locatives',propertyId:id,imputer:'Propriétaire',...extra},'POST',status)
+  const point=(p,reference,status=201)=>post('reconciliations',{reference,date:today,paymentId:p.id,amount:p.amount},'POST',status)
+  const pay=(p,amount,status=409)=>post('payouts',{paymentId:p.id,date:today,reference:d.reference||file.originEx,method:'Virement',amount},'POST',status)
+  const journal={date:today,reference:d.reference||'Journal',debitAccount:'521100',creditAccount:'467100',debit:100000,credit:100000}
+  const lease=after.leases.find(l=>l.id===id)
+  switch(n){
+    case 361:case 362:case 363:case 364:
+      await rejects(patch(n===364?{deposit:d.deposit-1}:{advance:d.advance-1}),/version visée/)
+      eq((await patch({notes:'Contrat vérifié'},200)).advance,d.advance)
+      break
+    case 365:{
+      const link={leaseId:id,propertyId:lease.propertyId}
+      await rejects(expense(d.receipt,d.amount+1,409,link),/justificatif d’entrée/)
+      const other=after.leases.find(l=>l.id!==id)
+      const shared=await post('caseFiles',{caseType:file.caseType,linkedId:other.id,originEx:'EX365',stage:'review',
+        details:{...d,amount:7000},evidence:'Seconde ligne de facture sur un autre bail'},'POST',201)
+      const applied=await manager('caseFiles/'+shared.id,{stage:'approved',expectedRevision:shared.revision,applyOnApproval:true},'PATCH',200,'partage-365')
+      const otherRef=applied.application.automation.entries[0].référenceDépense
+      assert.notEqual(otherRef,a.référenceDépense)
+      await rejects(expense(otherRef,7000,409,link),/autre bail/)
+      eq((await expense(d.receipt,d.amount,201,link)).vendor,d.recipient)
+      await rejects(expense(a.référenceDépense,d.amount,409,link),/déjà imputée/)
+      const otherLink={leaseId:other.id,propertyId:other.propertyId}
+      await rejects(expense(d.receipt,7000,409,otherLink),/déjà utilisée/)
+      eq((await expense(otherRef,7000,201,otherLink)).entryCostReceipt,d.receipt)
+      break
+    }
+    case 366:case 367:case 368:case 369:await rejects(patch({dueDay:10}),/Jour d’appel/);break
+    case 370:await rejects(review(d),/Reçu administratif/);break
+    case 371:case 372:{
+      const term=await review({period:d.effective,occupied:30,basis:'30 jours',waived:'Non',charges:0,prepaid:0},201,'leaseTermCheck')
+      eq(term.metrics['Variation mensuelle à l’ouverture'],5000)
+      eq(Number(term.metrics['Loyer proratisé'].replace(/\D/g,'')),d.rent)
+      break
+    }
+    case 374:{
+      await rejects(review({...d,subtenant:'Autre personne'}),/nominative/)
+      const end=new Date(Date.parse(lease.end)+30*86400000).toISOString().slice(0,10)
+      eq((await patch({end},200)).end,end)
+      const original=(await post('state?photos=0')).caseFiles.find(f=>f.id===file.id)
+      eq(original.application.automation.entries[1].value,lease.end)
+      eq(original.application.automation.entries[0].fin,undefined)
+      break
+    }
+    case 375:await rejects(review({...d,ownerNote:'Aucune réserve'}),/contradictoires/);break
+    case 376:await rejects(review({...d,initial:0}),/Index d’entrée/);break
+    case 377:await rejects(patch({end:d.departure}),/remise effective/);break
+    case 378:case 379:case 380:{
+      const deposit=after.deposits.find(x=>x.leaseId===id)
+      await rejects(post('deposits/'+deposit.id,{revision:deposit.revision,amount:deposit.amount-1},'PATCH',409),/ventilé/)
+      await rejects(post('deposits/'+deposit.id,undefined,'DELETE',409),/ventilé/)
+      const settlement=amount=>({leaseId:id,date:today,amount,reference:'Sortie-'+n})
+      await rejects(post('settlements',settlement(1),'POST',409),/Retenue ou fractions/)
+      const settled=await post('settlements',settlement(n===378?0:30000),'POST',201)
+      eq(settled.refundPlan.qualification,d.kind)
+      eq(settled.refundPlan.proof,d.proof||'')
+      assert.deepEqual(settled.refundPlan.fractions,[d.first,d.second])
+      const returned=await post('returns',{leaseId:id,date:today,method:'Virement',reference:'Restitution-'+n},'POST',201,'remise-'+n)
+      eq(returned.refundPlanId,file.id);eq(returned.amount,d.first+d.second)
+      assert.deepEqual(returned.refundBreakdown,{fractions:[d.first,d.second],remainder:0})
+      break
+    }
+    case 381:case 382:{
+      const charge=await expense(file.originEx,5000,201)
+      assert.deepEqual(charge.meterReadings,[{meter:d.meter,caseId:file.id,privateTotal:850,common:150}])
+      break
+    }
+    case 384:case 385:case 386:{
+      const link={leaseId:after.leases.find(l=>l.propertyId===id).id,imputer:'Locataire'}
+      await rejects(expense(a.référenceDépense,d.bill,409,link),/vacance et provisions/)
+      if(n!==386)eq((await expense(a.référenceDépense,12000,201,link)).amount,12000)
+      break
+    }
+    case 387:
+      await rejects(expense(a.référenceDépense,d.amount,409,{propertyId:a.bien}),/gardiennage/)
+      for(const entry of rows)eq((await expense(entry.référenceDépense,entry.value,201,{propertyId:entry.bien})).amount,entry.value)
+      break
+    case 391:case 392:case 393:case 394:{
+      const link=n===394?{imputer:'Locataire',leaseId:after.leases.find(l=>l.propertyId===id).id}:{}
+      await rejects(expense(a.référenceDépense,d.bill,409,link),/Solde fournisseur/)
+      eq((await expense(a.référenceDépense,d.bill-d.advance-d.disputed,201,link)).amount,rows[2].credit)
+      break
+    }
+    case 396:case 397:case 398:{
+      const ref=rows.find(e=>e.bien===id).référenceDépense
+      await rejects(expense(ref,d.loss,409),n===397?/Rapport/:/Solde du sinistre/)
+      if(n!==397)eq((await expense(ref,d.loss-d.payment,201)).amount,30000)
+      break
+    }
+    case 399:{
+      const charges={start:d.start,end:d.end,occupied:1,bill:10000,provisions:0}
+      await rejects(review(charges,409,'chargeOccupancy'),/jours de fermeture/)
+      eq((await review({...charges,occupied:0},201,'chargeOccupancy')).metrics['Jours indisponibles déduits'],6)
+      break
+    }
+    case 402:{
+      const close=countedBalance=>({status:'Clôturée',desk:d.desk,date:today,openingBalance:d.expected,countedBalance})
+      await rejects(post('cashboxes',close(20000),'POST',409),/billetage/)
+      eq((await post('cashboxes',close(30000),'POST',201)).variance,0)
+      break
+    }
+    case 403:case 404:case 405:case 407:case 408:case 409:case 411:{
+      await rejects(point(payment,d.event,409),/justificatif opérateur/)
+      const p=await point(payment,d.proof)
+      assert.deepEqual(p.operatorTrace,{caseId:file.id,operator:d.operator,wallet:d.wallet,event:d.event,net:d.gross-d.fees,fees:d.fees,provenance:file.metrics.Provenance,late:n===409})
+      eq(p.amount,d.gross)
+      await rejects(point(payment,'Autre référence',409),/déjà rapproché/)
+      break
+    }
+    case 406:
+      await rejects(point(payment,d.reference,409),/capture client/)
+      eq((await point(payment,'Relevé EX406')).evidenceCaseId,file.id)
+      break
+    case 410:await rejects(point(payment,'Banque',409),/contradictoires/);break
+    case 413:{
+      await rejects(point(payment,d.reference,409),/Chèque rejeté/)
+      const paid=await post('payments',{leaseId:payment.leaseId,month:payment.month,date:today,method:'Virement',
+        amount:payment.amount,reference:d.reference},'POST',201,'remplacement-413')
+      assert.deepEqual(paid.reopenedReceipts,[payment.receipt])
+      break
+    }
+    case 414:eq((await point(after.payments.find(p=>p.receipt===a.reçu),d.statement)).matchCaseId,file.id);break
+    case 417:
+      await rejects(review(journal,409,'journalPair'),/Remise à passer/)
+      eq((await review({...journal,creditAccount:'571000',debit:d.amount,credit:d.amount},201,'journalPair')).details.credit,50000)
+      break
+    case 419:await rejects(point(payment,d.reference,409),/contrepassation/);break
+    case 420:await rejects(pay(payment,payment.amount-Math.round(payment.amount*payment.snapshot.mandate.commission/100)),/crédit client/);break
+    case 423:await rejects(review(d),/Écriture déjà/);break
+    case 424:
+      await rejects(review({...journal,debitAccount:'999999'},409,'journalPair'),/Compte absent/)
+      eq((await review(journal,201,'journalPair')).details.credit,100000)
+      break
+    case 425:
+      await rejects(review(d),/encaissement supplémentaire/)
+      eq((await review({...d,received:12000},201)).details.received,12000)
+      break
+    case 426:await rejects(review({...d,base:d.base+d.deposit}),/Assiette/);break
+    case 427:await rejects(review({...d,reference:'Autre',tax:d.tax+1}),/Taux différent/);break
+    case 428:case 433:case 438:{
+      const proofs=after.reconciliations.filter(r=>r.ownerId===id)
+      let balance=register.disponible
+      for(const proof of proofs){
+        const p=after.payments.find(x=>x.id===proof.paymentId)
+        const out=await post('payouts',{paymentId:p.id,date:today,amount:1000,reference:'Versement '+p.id,method:'Virement'},'POST',201)
+        eq(out.statementCaseId,file.id);eq(out.balanceAfterStatement,balance-=1000)
+      }
+      eq(proofs.length,n===433?2:1)
+      break
+    }
+    case 431:case 434:case 435:case 436:case 437:{
+      const p=after.payments.find(p=>(n===431?p.snapshot.property.id:p.snapshot.owner.id)===id&&p.amount>=110000&&p.snapshot.mandate&&!['Chèque'].includes(p.method))
+      await point(p,'Justificatif '+n)
+      if(n===431)await rejects(pay(p,1000),/ventilation indivise/)
+      else if(n===437){
+        await rejects(pay(p,1000),/ligne exécutée/)
+        eq((await pay(p,d.amount,201)).batchCaseId,file.id)
+      }else await rejects(pay(p,1000),/non exécuté/)
+      break
+    }
+    case 440:await rejects(review({...d,reference:'Bilan suivant',cost:d.cost-1}),/coût cumulé/);break
+  }
   switch(n){
     case 361:eq(a.mois,3);eq(a.plafond,'Libre selon contrat');break
     case 362:eq(a.version,d.version);eq(b.version,d.version);break

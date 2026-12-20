@@ -77,3 +77,25 @@ test('EX493 · un lot en regroupement est exclu du stock et de sa valorisation',
   grouped.application.closed={note:'Fin'}
   assert.equal(execute(f,state).values['Lots mobilisables'],2)
 })
+
+test('Relance après promesse · même solde en revue, au visa et après règlement',()=>{
+  const state=rental()
+  const promise=file('EX448',1,{term:today,made:'2026-01-04',deadline:'2026-01-14',amount:30000,date:today},99)
+  promise.application={automation:{entries:[]}}
+  state.caseFiles.push(promise)
+  const reminder=file('EX447',1,{term:today,scheduled:today})
+  const check=expected=>{
+    const next={...reminder,metrics:{},stage:'review'}
+    guard('caseFiles',next,null,ctx(state))
+    assert.equal(money(next.metrics['Montant à relancer']),expected)
+    const {values,entries}=execute(reminder,state)
+    assert.equal(money(values['Principal à relancer']),expected)
+    assert.equal(entries[0].value,expected)
+  }
+  check(15000) // 45 000 exigibles, 10 000 reçus, 20 000 promis restant à régler
+  reminder.details.scheduled='2026-01-15'
+  check(35000)
+  state.payments.push({...state.payments[0],id:8,amount:35000})
+  state.reconciliations.push({paymentId:8,date:today,amount:35000})
+  check(0)
+})

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {automate,guard} from '../automation-people.mjs'
 const shift=(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10)
-export async function verify(file,after,before,{post,today}){
+export async function verify(file,after,before,{post,today,approve}){
   const {details:d,linkedId:id}=file,n=+file.originEx.slice(2)
   const {register,entries:a}=file.application.automation,[x,y,z]=a
   const vals=a.map(i=>i.value)
@@ -144,4 +144,153 @@ export async function verify(file,after,before,{post,today}){
     case 160:eq(x.value,'À vérifier');eq(y.value,'Concordante');break
     default:throw Error(file.originEx+' non couvert')
   }
+  await checkNext(file,after,{post,today,approve})
+}
+
+async function checkNext(file,s,{post,approve,today}){
+  const {linkedId:id,details:d}=file,n=+file.originEx.slice(2)
+  if([83,84,85,92,97,98,117,118,136].includes(n))return
+  const body=(caseType,linkedId,details)=>({caseType,linkedId,details,stage:'review',evidence:'Suite '+file.originEx})
+  const rejected=async(type,key,data,re)=>assert.match((await post('caseFiles',body(type,key,data),'POST',409)).error,re)
+  const review=async(type,key,data,metric,expected)=>{
+    const row=await post('caseFiles',body(type,key,data))
+    const persisted=await post('caseFiles/'+row.id)
+    const name=metric+' · n° '+file.id
+    assert.equal(persisted.metrics[name],row.metrics[name])
+    assert.ok(Object.hasOwn(persisted.metrics,name),'Absence de '+name)
+    if(expected instanceof RegExp)assert.match(persisted.metrics[name],expected)
+    else assert.equal(persisted.metrics[name],String(expected))
+    return persisted
+  }
+  const available=s.lots.filter(l=>l.status==='Disponible'&&l.price>0&&l.area>0)
+  const [a,b]=available
+  const free=s.properties.find(p=>!s.leases.some(l=>l.propertyId===p.id)&&p.id!==id&&!p.mergedInto&&!s.caseFiles.some(c=>c.caseType==='tenantApplication'&&c.linkedId===p.id))
+  const app=candidate=>({candidate,company:'Non',wanted:shift(today,30),decision:'En étude'})
+  const visit=(key,type='Contrôle',date=shift(today,1))=>({propertyId:key,clientId:s.contacts[0].id,type,date,status:'Planifiée',duration:20,agent:'Direction',time:'10:30',notes:'Note conservée'})
+  if([81,82,95].includes(n)){
+    const sel={reference:'SEL-'+n,lots:a.id+','+b.id,expires:shift(today,5)}
+    if(n===81)return review('salesSelection',id,sel,'Loyer mensuel cible par lot',/FCFA/)
+    if(n===82){
+      const cities=new Set([a,b].filter(l=>l.price<=d.budget&&l.area>=d.minimum).map(l=>s.developments.find(p=>p.id===l.developmentId).city))
+      const row=await review('salesSelection',id,sel,'Communes couvertes',new RegExp('^'+cities.size+' /'))
+      assert.ok(Object.keys(row.metrics).some(key=>key.startsWith('Lots hors critères')))
+      return
+    }
+    return review('salesSelection',id,sel,'Comparatif lot '+a.id,Math.round(a.price/(a.area-20))+' FCFA/m² · Utile après servitude')
+  }
+  if(n<101){
+    if(n===93||n===94){
+      const buyer=n===93?d.payer:d.buyer
+      return rejected('deedClosing',id,{promise:'PROM-'+n,date:today,promisedBuyer:buyer,buyer,signature:today,act:'ACTE',pending:0,close:'Non'},n===93?/tiers payeur/:/pouvoir du représentant/)
+    }
+    const offer={reference:'PRIX-'+n,buyer:id,written:'NOTE',date:today,until:shift(today,5),price:9900000,fees:200000,delay:15,decision:'En attente'}
+    const expected={
+      86:['Offre avec frais acquéreur estimés','10300000 FCFA · marge -300000 FCFA'],
+      87:['Reste à couvrir sur fonds reçus','9100000 FCFA · apport mobilisable restant 1800000 FCFA'],
+      88:['Financement à demander sur cette offre','7300000 FCFA'],
+      89:['Couverture bancaire',/Déblocage attendu/],
+      90:['Validité bancaire à la fin de l’offre','Attestation à renouveler'],
+      91:['Réserve du prêteur',/Expertise à obtenir/],
+      96:['Baisse à négocier sur cette offre','300000 FCFA'],
+      99:['Écart du prix avec le scénario','500000 FCFA · version antérieure n° '+d.prior],
+      100:['Durée minimale hors intérêts','42 mois · pic à lisser 15000 FCFA']
+    }
+    return review('salesOffer',a.id,offer,...expected[n])
+  }
+  if([102,103,107].includes(n)){
+    const other=await approve('tenantApplication',id,app(s.contacts.find(c=>c.role==='Prospect'&&c.id!==d.candidate).id))
+    const expected={102:['Signataires A',/occupant non signataire/],103:['Logement de fonction A',/Employeur signataire/],107:['Extrait bailleur A',/Particulier/]}
+    const row=await review('tenantComparison',id,{first:file.id,second:other.id},...expected[n])
+    assert.doesNotMatch(JSON.stringify(row.metrics),/revenu|téléphone|justificatif|salaire/i)
+    return
+  }
+  if(n===101)return review('tenantApplication',free.id,app(d.candidate),'Autres logements demandés',2)
+  if([104,105,106,112].includes(n)){
+    const expected={
+      104:['Revenus à compléter','1 mois absents · 1 mois à zéro'],
+      105:['Contrôle de ressources','Justificatif alternatif examiné'],
+      106:['Effort sur le loyer du bien',(free.rent+20000>300000?3:0)+' mois déficitaires sur 3 · écart au loyer simulé '+(free.rent-90000)+' FCFA'],
+      112:['Pièces à demander au candidat','domicile']
+    }
+    return review('tenantApplication',free.id,app(id),...expected[n])
+  }
+  if(n>=108&&n<=111){
+    const expected={108:['Engagement personnel distinct du dépôt',/5000 FCFA.*aucun versement/],
+      109:['Jours communs de garantie',(Date.parse(d.until)-Date.parse(d.from))/86400000+1],
+      110:['Disponible après nouvel appel','435000 FCFA'],111:['Impayé après répartition','5000 FCFA']}
+    return review('tenantGuarantee',id,{...d,request:5000},...expected[n])
+  }
+  if(n===113){
+    const denied={...visit(id,'Entrée',d.wanted),clientId:d.candidate}
+    assert.match((await post('visits',denied,'POST',409)).error,/encore occupé/)
+    const last=s.leases.filter(l=>l.propertyId===id).map(l=>l.end).sort().at(-1)
+    const other=s.contacts.find(r=>r.id!==d.candidate)
+    for(const patch of [{date:shift(last,1)},{propertyId:free.id},{clientId:other.id},{type:'Contrôle'},{status:'Annulée'}]){
+      const original=await post('visits',{...denied,...patch})
+      const field=Object.keys(patch)[0]
+      const path='visits/'+original.id
+      const response=await post(path,{[field]:denied[field],revision:original.revision},'PATCH',409)
+      assert.match(response.error,/encore occupé/)
+      assert.deepEqual(await post(path),original)
+    }
+    return
+  }
+  if(n===114){
+    const first=s.caseFiles.find(c=>c.id===d.first)
+    return review('tenantApplication',id,{...first.details,wanted:shift(first.details.wanted,6)},'Option comparée','A · décalage 6 j')
+  }
+  if(n===115)return review('tenantApplication',id,app(d.candidate),'Nouvelle instruction',/Refus antérieur motivé/)
+  if(n===116){
+    const next=s.caseFiles.find(c=>c.caseType==='tenantApplication'&&c.linkedId===id&&c.id!==d.file)
+    return review('tenantApplication',id,app(next.details.candidate),'Suite du désistement','Premier dossier en attente n° '+next.id)
+  }
+  if(n===119)return rejected('tenantReplacement',id,{...d,reference:'AVENANT-2'},/déjà sorti/)
+  if(n===120)return rejected('tenantRetention',id,{...d,days:30},/réduction de conservation/)
+  if(n===139){
+    const p=s.properties.find(x=>x.id===id)
+    return assert.match((await post('properties/'+id,{area:p.area+1},'PATCH',409)).error,/division/)
+  }
+  if(n===140)return review('tenantApplication',id,{...app(s.contacts[0].id),wanted:today},'Situation au bilan à la date souhaitée',/^Travaux jusqu’au/)
+  if(n<141){
+    const lease=s.leases.find(l=>l.id===id)
+    const data=n===137?{...visit(lease.propertyId,'Sortie',d.departure),leaseId:id,clientId:lease.tenantId}:visit(id)
+    const scheduled=await post('visits',data)
+    const row=await post('visits/'+scheduled.id)
+    assert.ok(row.notes.startsWith(data.notes+'\n'))
+    const expected={121:/Bâtiment 121.*porte 01/,122:/Portail nord/,123:/Plain-pied/,124:/Villa basse/,125:/GARAGE-125 inclus/,
+      126:/GARAGE-126 sous bail séparé/,128:/m² · Bâtie/,129:/Climatiseur.*CLIM-129/,130:/CIE-COMMUN.*dessertes communes/,
+      131:/CIE-NEUF.*CIE-COMMUN = 312/,132:/Forage.*pompage/,133:n===133&&new RegExp(shift(d.last,d.interval)),134:/Accès praticable/,135:/eaux signalée/,137:new RegExp(d.departure)}
+    assert.match(row.notes,expected[n])
+    if(n===137){
+      const path='visits/'+row.id
+      const unlinked=await post('visits',{...data,leaseId:null})
+      assert.equal(unlinked.notes,data.notes)
+      const next=await post('contacts',{name:'Locataire suivant EX137',phone:'0700000137',role:'Locataire'})
+      const last=s.leases.filter(l=>l.propertyId===lease.propertyId).map(l=>l.end).sort().at(-1)
+      const successor=await post('leases',{propertyId:lease.propertyId,tenantId:next.id,start:shift(last,1),end:shift(last,366),rent:100000,advance:0,deposit:0,dueDay:5})
+      const assignment={clientId:next.id,leaseId:successor.id,date:successor.end}
+      const unrelated=await post('visits',{...data,...assignment})
+      assert.equal(unrelated.notes,data.notes)
+      const rescheduled=await post(path,{revision:row.revision,date:shift(d.departure,1)},'PATCH')
+      assert.equal(rescheduled.notes,row.notes)
+      const moved=await post(path,{...assignment,revision:rescheduled.revision},'PATCH')
+      assert.equal(moved.notes,data.notes)
+      assert.equal((await post(path)).notes,data.notes)
+    }
+    return
+  }
+  const target=file.caseType==='landMeasure'?s.lots.find(l=>l.id===id):a
+  const listing={channel:'Journal local',published:7800000,connector:'Non'}
+  const expected={
+    142:['Localisation du lot',/Akandjé/],143:['Toponymes à rapprocher',/Ancien Akandjé/],
+    145:['IDUFCI du lot',/terrain/],146:['Justification du titre',/Titre mère.*preuve/],
+    147:['Pièce de provenance',/ACTE-EX147/],148:['Chaîne des détenteurs',new RegExp(d.started)],
+    149:['Limites à identifier','Nord'],150:['Occupation avant diffusion',/Contrôler sur place/],
+    151:['Surface hors emprise','488 m² · 15984 FCFA/m²'],152:['Passage à contrôler',/Bande est/],
+    153:['Prix au m² de l’acte',Math.round(7800000/10203)+' FCFA pour 10203 m²'],154:['Concordance du descriptif','0 m² par rapport à l’acte'],
+    155:['Incidence sur le prix unitaire',/^157\.5758 FCFA/],156:['Revue de la surface annoncée','Dans le seuil de 2 %'],
+    157:['Cédant et mandat',/Cédant distinct/],158:['Prix hors aménagements','7575000 FCFA'],
+    159:['Écart annonce et estimation nette','300000 FCFA'],160:['Réserves de publication',/Occupation non vérifiée/]
+  }
+  return review('salesListing',target.id,listing,...expected[n])
 }

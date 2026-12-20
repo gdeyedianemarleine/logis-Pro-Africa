@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import {guard,blockedByLand,automate} from '../automation-land.mjs'
 
-export async function verify(file,after,before,{post,today}={}){
+export async function verify(file,after,before,{post,today,approve}={}){
   const n=Number(file.originEx.slice(2)),d=file.details,{entries:rows}=file.application.automation
   const first=rows[0],last=rows.at(-1)
+  if(post&&![168,229,241,253,256].includes(n))await operations(file,after,{post,today,approve})
   // Chaque triplet cible une ligne, une colonne et sa valeur attendue sur le jeu témoin.
   const expected={
     161:[0,'joursAvantRecherche',100],162:[1,'lots',1],163:[1,'présenté','Oui'],164:[0,'consulté',d.queryDate],
@@ -84,5 +85,114 @@ export async function verify(file,after,before,{post,today}={}){
     const lot={number:n===241?'3':'120',area:n===241?400:5600,price:6000000,usageType:'Commercialisable',status:'Disponible',developmentId:file.linkedId,blockCode:'04'}
     const response=await post('lots',lot,'POST',409)
     assert.match(response.error,new RegExp(file.originEx))
+  }
+}
+
+// Rejouer les mutations via les routes métier après relecture de la base.
+async function operations(file,after,{post,today,approve}){
+  const {details:d,linkedId:id,originEx:ex,caseType}=file,n=+ex.slice(2)
+  const day=offset=>new Date(Date.parse(today)+offset*86400000).toISOString().slice(0,10)
+  const send=(details,type=caseType,target=id,expected=409)=>post('caseFiles',
+    {caseType:type,linkedId:target,details,stage:'review',evidence:'Contrôle suivant '+ex},'POST',expected)
+  const denied=async request=>assert.match((await request).error,new RegExp(ex))
+  const conflicting=changes=>denied(send({...d,...changes}))
+  const consume=async(changes,field,value)=>{
+    const next=await send({...d,...changes},caseType,id,201)
+    assert.equal(next.metrics[field],value,field)
+  }
+  const plot=(number,area=500,status=201)=>post('lots',{developmentId:id,number,area,price:6000000,blockCode:'04',phaseCode:'B',
+    usageType:'Commercialisable',status:'Disponible'},'POST',status)
+  const patchProject=fields=>denied(post('developments/'+id,fields,'PATCH',409))
+  const patchLot=(lot,fields)=>denied(post('lots/'+lot,{...fields,expectedRevision:after.lots.find(l=>l.id===lot).revision},'PATCH',409))
+  const ad=(lot=id)=>denied(send({channel:'Journal',published:7500000,connector:'Non'},'salesListing',lot))
+  switch(n){
+    case 161:return conflicting({created:day(-90)})
+    case 162:return conflicting({perimeter:'Autre périmètre'})
+    case 163:return conflicting({blocks:'04;06'})
+    case 164:return consume({queryDate:day(-1)},'Écart de consultation avec le dossier '+file.id,'-1 j')
+    case 165:return consume({queryDate:day(-1)},'Actualisation SIGFU','Historique seulement · consultation plus récente déjà enregistrée')
+    case 166:return conflicting({deposit:'DEP-B',villageTitle:'Autre attestation'})
+    case 167:return conflicting({beneficiary:'Autre titulaire',applicant:'Autre titulaire'})
+    case 169:return conflicting({reference:'Autre acte pour le récépissé'})
+    case 170:return conflicting({deposit:'DEP-B'})
+    case 171:return conflicting({deposit:'DEP-B',supplement:'Non demandé'})
+    case 172:return conflicting({holder:'Autre titulaire'})
+    case 173:return conflicting({area:500})
+    case 174:return conflicting({deposit:'DEP-B',received:day(-1)})
+    case 175:return conflicting({charge:'Aucune',proof:undefined})
+    case 176:return conflicting({proof:'Preuve remplacée'})
+    case 177:return conflicting({buyers:d.sellers,sellers:d.buyers})
+    case 178:return conflicting({publication:'Non engagée'})
+    case 180:return patchLot(id,{blockCode:'07'})
+    case 181:return conflicting({kind:'Individuel',members:'Awa',holders:'Awa'})
+    case 182:return conflicting({group:'Autre collectif'})
+    case 183:return conflicting({proof:'Nouvelle pièce pour la même revendication'})
+    case 184:return conflicting({village:'Autre territoire'})
+    case 185:return conflicting({operator:'Autre exploitant'})
+    case 186:return conflicting({crop:'Café',operator:'Autre exploitant'})
+    case 187:return conflicting({crop:'Igname',end:day(150)})
+    case 188:return conflicting({crop:'Riz',share:45})
+    case 189:return conflicting({version:2,visit:day(-25)})
+    case 190:return conflicting({version:2,actors:'Aya : Géomètre; Koffi : Enquêteur'})
+    case 191:return conflicting({version:2,neighbors:'Adama : absent; Moussa : représenté; Jean : absent'})
+    case 192:return conflicting({version:2,signed:'Non',result:undefined})
+    case 193:return conflicting({version:2,end:today})
+    case 194:case 195:return conflicting({objection:'Aucune'})
+    case 196:return patchProject({regime:'Urbain'})
+    case 197:return conflicting({members:'Awa; Jean',holders:'Awa; Jean'})
+    case 198:return conflicting({registration:'Non engagée'})
+    case 199:return conflicting({operator:'Nouvel exploitant non visé'})
+    case 200:return conflicting({recipient:d.recipient.toUpperCase()})
+    case 208:return conflicting({points:d.points.replace('500100','500120')})
+    case 217:return conflicting({source:'Relevé professionnel'})
+    case 221:return conflicting({tasks:'Aucune obligation'})
+    case 222:return patchProject({area:10100})
+    case 225:return conflicting({surveyor:450000})
+    case 230:return denied(plot('099',5501,409))
+    case 231:return conflicting({inKind:0,advance:25500000})
+    case 233:case 235:return patchProject({visa:'Visa sans accord'})
+    case 234:case 236:case 237:case 238:case 239:{
+      const lot=await plot('007')
+      await post('developments/'+id,{planVersion:'V3'},'PATCH')
+      return ad(lot.id)
+    }
+    case 240:return conflicting({pending:'',deadline:undefined,assigneeName:undefined})
+    case 247:return patchLot(id,{area:505})
+    case 249:case 250:return ad()
+    case 254:{
+      const parent=after.lots.find(l=>l.id===id)
+      return denied(post('lots',{number:'007 bis',developmentId:parent.developmentId,blockCode:parent.blockCode,
+        area:200,price:3000000,status:'Disponible',usageType:'Commercialisable'},'POST',409))
+    }
+    case 257:return adWithWrongPrice()
+    case 259:
+      await plot('11')
+      return consume({first:12},'Écart depuis inventaire '+file.id+' · Disponible','1')
+    case 261:return conflicting({reference:'Nouvelle mesure',lots:'04/007'})
+    case 262:case 263:return consume({reference:'Nouvelle mesure'},'Reste à mesurer',n===262?'20 m²':'20 m³')
+    case 264:return consume({reference:'Dernière mesure',measured:20,validated:20},'Attachements cumulés','3')
+    case 265:case 276:return conflicting({drain:'Conforme',defect:undefined})
+    case 266:return conflicting({water:'Branchement individuel'})
+    case 267:return conflicting({power:'En service'})
+    case 268:return consume({status:'Ouvert',route:'Par le pont',effective:day(2)},'Interruption depuis la fermeture '+file.id,'2 j')
+    case 269:case 270:return consume({task:'Compactage',depends:d.task,other:1,weather:1},
+      n===269?'Chaîne du chantier':'Retard de la chaîne',n===269?'Préparation → Terrassement → Compactage':'7 j')
+    case 271:return consume({priceA:undefined,priceB:4200},'Écart consolidé (FCFA)','9000')
+    case 272:return conflicting({reference:'Supplément',visa:'Visa divergent'})
+    case 273:return consume({reference:'Deuxième situation',paid:500000,gross:1200000},'Règlements supplémentaires depuis le dossier '+file.id,'250000 FCFA')
+    case 274:return conflicting({reference:'Situation suivante',rate:6})
+    case 275:case 279:return patchLot(file.application.automation.entries[0].lot,{area:320})
+    case 277:return conflicting({cleared:undefined,proof:undefined})
+    case 278:{
+      const contract='Second marché',reference='Situation suivante'
+      await approve('sitePayment',id,{contract,reference,gross:100000,paid:20000,rate:5,clause:'Article 5'})
+      return conflicting({contract,reference})
+    }
+    default:assert.fail('Opération non couverte '+ex)
+  }
+  async function adWithWrongPrice(){
+    const lot=after.lots.find(l=>l.id===id)
+    await post('lots/'+id,{price:lot.price-1,expectedRevision:lot.revision},'PATCH')
+    await ad()
   }
 }

@@ -57,6 +57,27 @@ export async function openBrowsers(url){
       return body
     }
     return {
+      async operation(login,path,method,body,key){
+        const page=login==='admin'?author:reviewer
+        return page.evaluate(async({path,method,body,key})=>{
+          const res=await fetch('/api/'+path,{method,body,headers:{
+            'Content-Type':'application/json',...(key?{'Idempotency-Key':key}:{})
+          }})
+          return {ok:res.ok,status:res.status,data:await res.json()}
+        },{path,method,body,key})
+      },
+      async verifyCalculations(row){
+        const rendered=await reviewer.evaluate(async id=>{
+          closeModal()
+          state=await api('state?photos=0')
+          openExistingCase(id)
+          const dialog=document.querySelector('#dialog[open]')
+          return Array.from(dialog.querySelectorAll('[data-derived] .case-stats div'),el=>
+            [el.querySelector('small').textContent,el.querySelector('strong').textContent])
+        },row.id)
+        assert.deepEqual(rendered,row.derivedMetrics.map(k=>[k,String(row.metrics[k])]))
+        assert.deepEqual(errors.splice(0),[])
+      },
       async review(e,input){
         await open(author,e.id)
         if(e.caseType==='documentPacket'){

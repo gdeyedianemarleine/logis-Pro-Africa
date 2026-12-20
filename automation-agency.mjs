@@ -1,3 +1,4 @@
+import {effectiveConsent} from './effects-agency.mjs'
 import {ownerForTerm} from './owner-transfer.mjs'
 // Plans d’action et rapprochements internes. Une simulation de droits ne donne aucun accès.
 const fold=x=>String(x??'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase()
@@ -85,7 +86,10 @@ export function automate(file,ctx,result){
       }))
     }
     case 36:return book('Canaux et destinataires',...approved('clientMainContact').filter(f=>f.linkedId===id).map(({details:r})=>line(r.purpose,contact(r.recipient),{canal:r.channel})))
-    case 37:return book('Liste de diffusion autorisée',...['commercial','notices'].map((k,i)=>line(i?'Avis contractuels':'Prospection',d[k]==='Oui'?'Inclure':'Exclure',{canal:d.channel,depuis:d.effective})))
+    case 37:{
+      const consent=effectiveConsent(approved('clientCommunication'),id,d.channel,today)
+      return book('Liste de diffusion autorisée',...['commercial','notices'].map((k,i)=>line(i?'Avis contractuels':'Prospection',consent[k]==='Oui'?'Inclure':'Exclure',{canal:d.channel,depuis:d.effective})))
+    }
     case 40:return book('Journal des suites de rectification',...file.history.map(h=>line(h.stage,h.actor,{date:h.stamp.slice(0,10),rubrique:d.field})))
     case 41:return book('Déclarations à rapprocher du titre',...approved('ownerClaim').filter(f=>f.linkedId===id).map(({details:r})=>line(contact(r.person),r.right,{titulaire:r.person===row.ownerId?'Identique':'Distinct',examen:r.exam})))
     case 42:case 43:case 44:case 45:case 46:case 47:{
@@ -188,6 +192,12 @@ export function guard(kind,row,old,ctx){
   const {check,today,get}=ctx,files=ctx.state.caseFiles||[]
   const applied=files.filter(f=>f.stage==='approved'&&f.application?.automation&&!f.application.closed)
   const has=(n,test)=>applied.some(f=>f.originEx==='EX'+String(n).padStart(3,'0')&&test(f.details,f))
+  if(kind==='contacts'&&old&&row.phone!==old.phone&&[23,25].some(n=>has(n,(_,f)=>f.linkedId===row.id))){
+    const raw=row.phone.replace(/[\s().-]/g,'').replace(/^00/,'+')
+    if(/^\d{10}$/.test(raw))row.phone='+225'+raw
+    else if(/^225\d{10}$/.test(raw))row.phone='+'+raw
+    else if(/^\+[1-9]\d{6,14}$/.test(raw))row.phone=raw
+  }
   if(kind==='leases'&&!old){
     check(!has(1,d=>d.unit==='Siège'&&d.activity==='Transaction'&&(!d.closed||d.closed>today)),'Activité exclusivement transactionnelle. Vérifiez la déclaration du siège.',409)
     const tenant=get('contacts',row.tenantId)
@@ -202,6 +212,7 @@ export function guard(kind,row,old,ctx){
     }
   }
   if(kind==='caseFiles'&&['draft','review','approved'].includes(row.stage)){
+    if(row.stage!=='draft')followUp(row,applied,ctx)
     if(row.assignee&&old?.assignee!==row.assignee&&has(4,d=>fold(d.member)===fold(row.assignee)))
       check(!suspended(files,row.assignee,today),'Titulaire suspendu. Choisissez un autre responsable.',409)
     if(row.caseType==='ownerShares'&&row.stage==='approved'){
@@ -214,6 +225,18 @@ export function guard(kind,row,old,ctx){
   // Une clôture du suivi ou un archivage ne restitue aucun pouvoir révoqué.
   const revoked=(id,asOf)=>files.some(f=>f.caseType==='mandateRevocation'&&f.linkedId===id&&
     f.approvedBy&&['approved','archived'].includes(f.stage)&&(!asOf||f.details.effective<=asOf))
+  if(kind==='mandates'&&old){
+    const linked=applied.filter(f=>f.linkedId===row.id)
+    const on=(code,predicate)=>linked.some(f=>f.originEx===code&&predicate(f.details))
+    if(row.end>old.end){
+      check(!on('EX074',d=>d.renewal==='Non'),'Sans reconduction, établissez un nouveau mandat.',409)
+      check(!on('EX076',d=>d.listing==='Retirée'&&old.end<today),'Mandat expiré avec diffusion retirée. Créez un nouveau mandat.',409)
+    }
+    if(row.end<old.end){
+      check(!on('EX079',d=>d.keys>0),'Restituez les clés avant une cessation anticipée.',409)
+      check(!on('EX080',d=>d.transit>0),'Rapprochez les fonds en transit avant une cessation anticipée.',409)
+    }
+  }
   if(kind==='mandates'&&old&&row.end>old.end)
     check(!revoked(row.id),'Ce mandat a été révoqué. Enregistrez un nouveau mandat.',409)
   if(kind==='lots'&&['Réservé','Vendu'].includes(row.status)&&row.status!==old?.status){
@@ -221,5 +244,206 @@ export function guard(kind,row,old,ctx){
     const global=ctx.state.mandates.filter(m=>!m.propertyId&&m.ownerId===owner&&m.landRight==='Réservation et vente'&&m.start<=today&&m.end>=today)
     const valid=global.some(m=>!revoked(m.id,today)&&!has(62,(d,f)=>f.linkedId===m.id&&d.lots&&!split(d.lots).map(Number).includes(row.id)))
     check(!global.length||valid,'Mandat de vente révoqué ou lot hors périmètre.',409)
+  }
+}
+
+// Dossiers suivants du même périmètre. Les simulations ne modifient ni les
+// permissions ni le contrat. Les comparaisons sont recalculées au second visa.
+function followUp(row,active,ctx){
+  const {check,get,today}=ctx,{details:d,caseType:type,linkedId:id,metrics:m}=row
+  const same=(a,b)=>fold(a)===fold(b)
+  const stop=(condition,message)=>check(!condition,message,409)
+  const linked=active.filter(f=>f.linkedId===id&&f.id!==row.id).sort((a,b)=>b.id-a.id)
+  const prior=(key,where=()=>true)=>linked.find(f=>f.caseType===key&&where(f.details))
+  const old=prior(type)?.details
+  const shares=r=>r.owners.split(';').map(s=>s.split(':')).map(([i,p])=>[Number(i),Number(p.replace(',','.'))])
+  switch(type){
+    case 'branchLicense':{
+      const b=prior(type,r=>same(d.entity,r.entity))?.details
+      stop(b&&b.checked>d.checked,'Contrôle antérieur à celui déjà en vigueur.')
+      if(b)m['Agrément précédent']=b.license
+      break
+    }
+    case 'branchActivity':{
+      const branch=prior('branchLicense',r=>same(r.entity,d.entity))?.details
+      if(branch){
+        m['Référence du relevé']=fold(branch.prefix)+'-'+d.date.replaceAll('-','')+'-'+row.id
+        m['Contrôle professionnel']=branch.checked+' · '+branch.source+' · '+branch.controller
+        m['Agrément de rattachement']=branch.license
+      }
+      const previous=linked.filter(f=>f.caseType===type&&same(f.details.entity,d.entity)&&same(f.details.sector,d.sector))
+        .sort((a,b)=>b.details.date.localeCompare(a.details.date)).find(f=>f.details.date<d.date)
+      if(previous)m['Écart au relevé précédent (FCFA)']=String(d.amount-previous.details.amount)
+      if(prior(type,r=>same(r.entity,d.entity))){
+        const month=current(ctx.state.caseFiles,type).filter(f=>f.id!==row.id&&same(f.details.entity,d.entity)&&f.details.date.slice(0,7)===d.date.slice(0,7))
+        m['Cumul mensuel après ce relevé (FCFA)']=String(month.reduce((total,f)=>total+f.details.amount,d.amount))
+      }
+      break
+    }
+    case 'delegationCheck':{
+      const ref=prior(type,r=>same(r.holder,d.holder)&&same(r.substitute,d.substitute))?.details
+      if(!ref)break
+      const expired=d.asOf<ref.start||d.asOf>ref.end
+      m['Limite de la délégation simulée']=expired?'Hors période':ref.status==='Suspendu'?'Suspendu':ref.scope==='Autre agence'?'Lecture interagences':ref.right
+      break
+    }
+    case 'discountReview':{
+      const policy=prior(type,r=>same(r.role,d.role))?.details
+      stop(policy&&d.limit>policy.limit&&d.discount>policy.limit&&(!d.reviewer||!d.visa),'Remise supérieure au plafond visé de la fonction. Justifiez la dérogation.')
+      stop(d.visa&&prior(type,r=>same(r.visa,d.visa)),'Ce visa de remise a déjà été utilisé.')
+      break
+    }
+    case 'dutyRotation':{
+      const route=prior('sectorTeam',r=>same(r.team,d.team)&&same(r.sector,d.sector))
+      if(route&&row.reviewSector)stop(!same(row.reviewSector,d.sector),'Le secteur de visa doit correspondre à la permanence.')
+      const scope=r=>same(r.team,d.team)&&same(r.sector,d.sector)
+      const date=m['Prochain créneau']
+      const previous=prior(type,scope)?.details
+      stop(previous?.closure===date,'Créneau fermé par la permanence en vigueur.')
+      if(previous)m['Relève suggérée']=prior(type,scope).application.automation.entries.find(x=>x.label>=d.from)?.value||'Replanifier'
+      const team=linked.filter(f=>f.caseType==='sectorTeam'&&scope(f.details)&&f.details.date<=date&&(!f.details.end||date<=f.details.end))
+      if(team.length)m['Agents affectés au secteur']=team.map(f=>f.details.member).join(', ')
+      break
+    }
+    case 'clientProfile':{
+      if(old){
+        const previous=prior(type).application.automation.entries
+        if(prior(type).originEx==='EX024')m['Autres fiches du mobile initial']=String(previous.filter(x=>x.label.startsWith('#')&&x.label!=='#'+id).length)
+        if(prior(type).originEx==='EX039')m['Rubriques à compléter avant contrat']=previous.filter(x=>x.value!=='Disponible').map(x=>x.label).join(', ')||'Aucune'
+      }
+      break
+    }
+    case 'clientCompany':{
+      stop(prior(type,r=>same(r.authority,d.authority)&&d.representative!==r.representative),'Le pouvoir cité désigne déjà un autre représentant.')
+      if(old)m['Autres établissements actifs']=current(ctx.state.caseFiles,type).filter(f=>f.linkedId===id&&f.id!==row.id).map(f=>f.details.branch).join(', ')
+      break
+    }
+    case 'identityUnion':{
+      const priorSplit=active.find(f=>f.caseType==='identitySplit'&&[id,d.secondary].includes(f.linkedId))
+      if(priorSplit){
+        const union=get('caseFiles',priorSplit.details.unionId)
+        stop([id,d.secondary].includes(union.details.secondary)&&same(d.proof,union.details.proof),'Après dissociation, contrôlez une nouvelle preuve de concordance.')
+      }
+      break
+    }
+    case 'clientMainContact':{
+      const consent=effectiveConsent(linked,id,d.channel,today)
+      stop(consent&&((d.purpose==='Prospection'&&consent.commercial==='Non')||(d.purpose==='Avis contractuels'&&consent.notices==='Non')),'Usage refusé pour ce canal de communication.')
+      const branch=prior('clientCompany',r=>r.localContact===d.recipient)
+      if(branch)m['Établissement du destinataire']=branch.details.branch
+      break
+    }
+    case 'clientCommunication':{
+      const recipients=linked.filter(f=>f.caseType==='clientMainContact'&&f.details.channel===d.channel)
+      if(recipients.length)m['Destinataires à prévenir']=recipients.map(f=>get('contacts',f.details.recipient).name+' · '+f.details.purpose).join(', ')
+      break
+    }
+    case 'clientCorrection':stop(prior(type,r=>same(r.source,d.source)&&d.field===r.field),'Demande déjà instruite pour cette rubrique.');break
+    case 'ownerShares':{
+      const claim=prior('ownerClaim')
+      if(claim)m['Déclarant sur la répartition']=shares(d).some(([i])=>i===claim.details.person)?'Présent':'Écart à examiner'
+      break
+    }
+    case 'ownerTransfer':{
+      const allocation=linked.filter(f=>f.caseType==='ownerShares'&&f.details.from<=d.effective&&
+        (!f.details.until||f.details.until>=d.effective)).sort((a,b)=>b.details.from.localeCompare(a.details.from))[0]
+      // En l'absence de répartition, la première cession du titulaire établit
+      // son solde connu. Une acquisition seule ne révèle pas sa part initiale.
+      const units=p=>Math.round(p*10000)
+      let balance
+      if(allocation){
+        balance=units(shares(allocation.details).find(([i])=>i===d.seller)?.[1]??0)
+        m['Instruction du titulaire']=allocation.details.instruction||allocation.details.right
+        m['Signatures vérifiées']=String(allocation.details.signed)
+      }
+      const history=linked.filter(f=>f.caseType===type&&f.details.effective<=d.effective&&
+        (!allocation||allocation.details.from<=f.details.effective))
+        .sort((a,b)=>a.details.effective.localeCompare(b.details.effective)||a.id-b.id)
+      for(const {details:r} of history){
+        if(r.seller===d.seller)balance=(balance??units(r.before))-units(r.transferred)
+        if(r.recipient===d.seller&&balance!==undefined)balance+=units(r.transferred)
+      }
+      stop(balance!==undefined&&balance!==units(d.before),allocation?
+        'Part du cédant incompatible avec la répartition et les mutations en vigueur.':
+        'Part incompatible avec le solde du cédant après mutation.')
+      break
+    }
+    case 'ownerDelegation':{
+      const authority=prior(type,r=>same(r.proof,d.proof))?.details
+      stop(authority&&authority.authority!==d.requested,'Acte non couvert par le pouvoir déjà contrôlé.')
+      stop(authority&&authority.chain.replace(/\s/g,'')!==d.chain.replace(/\s/g,''),'La chaîne ne correspond pas au pouvoir déjà contrôlé.')
+      stop(old?.death==='Oui'&&d.death!=='Oui','La succession signalée impose une revue avant représentation.')
+      if(old?.heirs)m['Héritiers de la revue précédente']=split(old.heirs).map(i=>get('contacts',Number(i)).name).join(', ')
+      break
+    }
+    case 'ownerStatement':{
+      stop(prior(type,r=>r.recipient===d.recipient&&r.exit&&r.exit<=d.delivery&&d.from<r.exit),'Le pouvoir cité a été retiré avant la remise.')
+      const portfolio=prior('ownerPortfolio')
+      if(portfolio)m['Biens à joindre au relevé']=String(portfolio.application.automation.entries[0].value)
+      break
+    }
+    case 'ownerProration':{
+      const prev=prior(type,r=>r.previous===d.previous&&r.next===d.next&&r.effective===d.effective)?.details
+      stop(prev&&d.rent!==prev.rent,'Montant mensuel incompatible avec le prorata convenu.')
+      if(prev)m['Écart de frais du cédant (FCFA)']=String(d.cost-prev.cost)
+      break
+    }
+    case 'ownerBankReview':stop(prior(type,r=>same(r.proof,d.proof)&&r.ending!==d.ending),'Ce contrôle bancaire concerne une autre terminaison.');break
+    case 'ownerOriginals':stop(prior(type,r=>same(r.receipt,d.receipt)),'Ce bordereau signé a déjà servi à restituer des originaux.');break
+    case 'mandatePower':{
+      const limit=prior(type,r=>!!r.lots)?.details
+      stop(limit&&d.target&&!split(limit.lots).map(Number).includes(d.target),'Lot hors de la liste du mandat appliqué.')
+      if(old)m['Pouvoir déjà contrôlé']=old.allowed===d.requested?'Même acte':'Nouvel acte à justifier'
+      const right={Vendre:'Vente',Louer:'Location'}[d.requested]
+      const exclusive=linked.filter(f=>f.caseType==='mandateExclusivity'&&f.details.right===right&&
+        f.details.from<=d.operation&&d.operation<=f.details.until)
+      if(exclusive.length)m['Biens sous exclusivité']=exclusive.map(f=>'#'+f.details.property).join(', ')
+      break
+    }
+    case 'mandateExclusivity':{
+      const previous=prior(type,r=>r.property===d.property&&r.right===d.right&&r.until<d.from)
+      if(previous)m['Jours sans exclusivité']=String((Date.parse(d.from)-Date.parse(previous.details.until))/86400000-1)
+      break
+    }
+    case 'mandateFees':{
+      if(!old)break
+      const offer=x=>{
+        const base=x.offer+(x.include==='Oui'?x.charges:0),first=Math.min(base,x.threshold)
+        const charge=BigInt(first)*BigInt(Math.round(x.rate*100))+BigInt(base-first)*BigInt(Math.round(x.upper*100))
+        const fee=Math.max(x.minimum,Number((charge+5000n)/10000n))
+        const seller=x.payer==='Vendeur'?fee:0,steps=['Aucun','Visite','Signature','Règlement']
+        return {base,fee,net:x.offer-seller,total:x.offer+x.charges+fee-seller,due:steps.indexOf(x.reached)>=steps.indexOf(x.trigger)?fee:0}
+      }
+      const now=offer(d),before=offer(old)
+      stop(now.net<old.floor&&!d.consent,'Prix inférieur au plancher vendeur déjà contrôlé. Nouvelle instruction requise.')
+      for(const [key,label] of Object.entries({net:'net vendeur',total:'total acheteur',base:'assiette',fee:'honoraires',due:'exigible'}))
+        m['Variation '+label+' (FCFA)']=String(now[key]-before[key])
+      break
+    }
+    case 'mandateReferral':stop(prior(type,r=>r.prospect===d.prospect&&r.agent===d.agent&&same(r.contract,d.contract)),'Cet apporteur est déjà lié au prospect par cette convention.');break
+    case 'mandateLimits':{
+      const revocation=prior('mandateRevocation')?.details
+      if(revocation){
+        const pending=[d.keys&&('Clés à restituer : '+d.keys),d.transit&&('Fonds à rapprocher : '+d.transit+' FCFA')].filter(Boolean)
+        m['Apurement sur révocation']=revocation.reference+' · '+revocation.effective+' · '+(pending.join(' / ')||'Aucun reliquat déclaré')
+      }
+      if(old)m['Variation de la part agence (points)']=String(Number((d.first-old.first).toFixed(4)))
+      stop(old&&d.extra>0&&d.used+d.extra>old.cap&&!d.visa,'Budget initial dépassé sans nouveau visa de travaux.')
+      break
+    }
+    case 'mandateRevocation':{
+      const power=prior('mandatePower')
+      if(power)m['Écart au préavis (jours)']=String((Date.parse(d.effective)-Date.parse(d.received))/86400000-power.details.notice)
+      break
+    }
+    case 'mandateAmendment':{
+      stop(old?.closed&&d.effective<=old.closed,'Cette période est déjà clôturée.')
+      if(old){
+        const first=current(ctx.state.caseFiles,type).filter(f=>f.linkedId===id&&f.id!==row.id)
+          .sort((a,b)=>a.details.effective.localeCompare(b.details.effective))[0]
+        m['Évolution cumulée (points)']=String(Number((d.updated-first.details.previous).toFixed(4)))
+      }
+      break
+    }
   }
 }

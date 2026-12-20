@@ -22,13 +22,45 @@ const automate=instant||process.env.EX_AUTO==='1'
 const applying=automate||process.env.EX_APPLY==='1'
 const existing=new Set([26,27,57,127,312,314,383,388,389,390,395,441])
 const results=[]
-let observed
+let observed,sourceFile
+const differential=process.env.EX_CONTROL==='1'
 async function checkAutomation(group,file,after,before,ctx,result){
   observed=[]
+  sourceFile=file
   try{
     await (await import('./check-'+group+'.mjs')).verify(file,after,before,ctx)
     result.operations=observed
-  }finally{observed=null}
+    if(process.env.EX_CHAIN==='1'){
+      observed=null
+      result.successors=[]
+      const ids=new Set(after.caseFiles.map(f=>f.id))
+      const fresh=await ctx.post('state?photos=0')
+      for(const candidate of fresh.caseFiles.filter(r=>!ids.has(r.id)&&r.derivedMetrics?.length)){
+        const actor=candidate.preparedBy==='admin'?ctx.manager:ctx.post
+        const route='caseFiles/'+candidate.id
+        const refusals={
+          EX330:/Acte déjà signé/,
+          EX461:/Complétez les pièces manquantes/,
+          EX464:/Confirmez la référence OCR/,
+          EX477:/Vérifiez l’identité et retirez les données des tiers/
+        }
+        if(refusals[file.originEx]&&candidate.stage==='review'){
+          assert.equal(candidate.stage,'review')
+          const blocked=await actor(route,{stage:'approved',expectedRevision:candidate.revision},'PATCH',422)
+          assert.match(blocked.error,refusals[file.originEx])
+          assert.deepEqual(await ctx.post(route),candidate)
+          result.successors.push({type:candidate.caseType,stage:'review',refusal:blocked.error})
+          continue
+        }
+        const row=candidate.stage==='review'?await actor(route,{stage:'approved',expectedRevision:candidate.revision},'PATCH'):candidate
+        assert.ok(row.approvedBy&&row.approvedBy!==row.preparedBy,'Visa de la suite absent')
+        const saved=await ctx.post(route)
+        assert.deepEqual(saved.metrics,row.metrics)
+        assert.ok(saved.derivedMetrics?.length,'Méthode de calcul perdue au second visa')
+        result.successors.push({type:row.caseType,stage:row.stage,fields:saved.derivedMetrics})
+      }
+    }
+  }finally{observed=null;sourceFile=null}
 }
 try{
   app=await application(base)
@@ -41,10 +73,24 @@ try{
     const cookie=r.headers.get('set-cookie').split(';')[0]
     await r.text()
     return async(path,data,method=data?'POST':'GET',status,key)=>{
-      const res=await fetch(url+path,{method,headers:{cookie,...(key?{'Idempotency-Key':key}:{}),'content-type':'application/json'},body:JSON.stringify(data)})
-      const body=await res.json()
+      const options={method,headers:{cookie,...(key?{'Idempotency-Key':key}:{}),'content-type':'application/json'},body:JSON.stringify(data)}
+      const compare=differential&&observed&&method!=='GET'&&!path.startsWith('case-applications/')?
+        await (await import('./effect-control.mjs')).counterfactual(dir,db,sourceFile,path,options):null
+      const viaBrowser=!!(ui&&differential&&observed)
+      const res=viaBrowser?await ui.operation(login,path,method,options.body,key):await fetch(url+path,options)
+      const body=viaBrowser?res.data:await res.json()
       if(status?res.status!==status:!res.ok)throw Error(path+' '+res.status+' '+body.error)
-      if(observed&&method!=='GET')observed.push({resource:path.split('/')[0],method,status:res.status})
+      if(observed&&method!=='GET'){
+        const op={resource:path.split('/')[0],method,status:res.status,...compare?.(res.status,body)}
+        if(viaBrowser){
+          op.browser=true
+          if(op.resource==='caseFiles'&&body.derivedMetrics?.length){
+            await ui.verifyCalculations(body)
+            op.displayed=true
+          }
+        }
+        observed.push(op)
+      }
       return body
     }
   }

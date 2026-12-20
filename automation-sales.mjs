@@ -179,7 +179,7 @@ function marketing(file,ctx){
   const ordered=group(file).map(lot).sort((a,b)=>[a.developmentId,a.phaseCode,a.blockCode,a.number].join('/')
     .localeCompare([b.developmentId,b.phaseCode,b.blockCode,b.number].join('/'),'fr',{numeric:true}))
   const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
-  const prior=d.previous&&state.caseFiles.find(c=>c.caseType==='salesTour'&&approved(c)&&same(c.details.reference,d.previous))
+  const prior=d.previous&&prospectSales.previousTour(state.caseFiles,linkedId,d)
   const titles={291:'Circuit ordonné',292:'Rendez-vous sans carte',293:'Planning du véhicule',294:'Bon de tournée',295:'Reprogrammation des absences',297:'Historique des contre-visites'}
   return book(titles[n],ordered.map((l,i)=>line('Étape '+(i+1),l.id,{programme:l.developmentId,ilot:l.blockCode||'Sans îlot',lot:l.number,
     date:d.date,repere:d.meeting,vehicule:d.vehicle,minutesVehicule:i?0:mins(d.end)-mins(d.start),
@@ -313,7 +313,7 @@ function contracts(file,ctx){
           jours:days(d.date,received.includes(piece)?d.ack:today)})))
   }
   if(n<=331){
-    const terms=state.caseFiles.filter(c=>c.caseType==='saleCondition'&&c.linkedId===linkedId&&c.stage!=='archived'&&same(c.details.promise,d.promise))
+    const terms=state.caseFiles.filter(c=>c.caseType==='saleCondition'&&c.linkedId===linkedId&&['review','approved'].includes(c.stage)&&same(c.details.promise,d.promise))
     return book('Suivi des conditions de la promesse',terms.sort((a,b)=>a.details.due.localeCompare(b.details.due)).map(c=>{
       const x=c.details,clear=cleared(c,state.caseFiles)
       return line(x.condition,x.result,{promesse:d.promise,responsable:x.owner,phase:c.stage,joursRestants:days(today,x.due),
@@ -379,6 +379,7 @@ export function guard(kind,row,old,ctx){
   }
   if(kind!=='caseFiles'||!['review','approved'].includes(row.stage))return
   const d=row.details
+  followUp(row,ctx,current,linked,reject)
   if(row.caseType==='salePlan'){
     const plans=series(ctx.state,lotId).filter(c=>c.caseType==='salePlan'&&left(c,ctx))
     const tracked=linked.some(c=>['salePlan','planAmendment','saleDiscount'].includes(c.caseType))
@@ -397,5 +398,159 @@ export function guard(kind,row,old,ctx){
     if(promises.length&&!promises.some(c=>same(c.details.promise,d.promise)&&c.details.date===d.date&&c.details.promisedBuyer===d.buyer))
       reject('Acte et promesse appliquée incompatibles. Vérifiez les références et les parties.')
     if(cancellation(lotId))reject('Annulation en instruction. Signature suspendue.')
+  }
+}
+
+// Reconstituer les consignes du prochain dossier en soumission et à nouveau au visa.
+// Les montants sont des projections, jamais des mouvements de caisse.
+function followUp(row,ctx,current,linked,reject){
+  const {caseType:type,linkedId:id,details:d}=row,{state,today}=ctx
+  const files=state.caseFiles.filter(c=>c.id!==row.id)
+  const latest=(t,test=()=>true)=>linked.filter(c=>c.caseType===t&&test(c.details)).sort((a,b)=>b.id-a.id)[0]
+  const add=fields=>Object.assign(row.metrics??={},fields)
+  const byId=x=>files.find(c=>c.id===x&&approved(c))
+  const lot=state.lots?.find(l=>l.id===id)
+  if(type==='salesMessage'){
+    const source=files.find(c=>approved(c)&&c.caseType==='salesOpportunity'&&c.linkedId===id&&same(c.details.reference,d.opportunity))
+    const attached=x=>same(x.opportunity,d.opportunity)
+    const response=latest('salesResponse',attached)
+    if(source&&(active(source)||response||latest('salesMessage',attached))){
+      const lead=source.details
+      const channels=files.filter(c=>approved(c)&&c.linkedId===id&&c.caseType==='salesMessage'&&attached(c.details)).map(c=>c.details.channel)
+      add({'Acquisition':lead.channel+' · '+lead.campaign,'Canaux cumulés':[...new Set([lead.channel,...channels,d.channel])].join(', '),
+        'Jours avant achat envisagé':days(d.received,lead.target),'Première réponse constatée':response?.metrics['Délai ouvré']||'À documenter'})
+    }
+  }
+  if(type==='salesOpportunity'&&current.some(c=>c.caseType==='salesOutcome'&&same(byId(c.details.source)?.details.campaign,d.campaign))){
+    const history=prospectSales.campaignReport(files).find(g=>g.channel===d.channel&&same(g.campaign,d.campaign))
+    if(history)add({'Conversion précédente (%)':history.percent,'Affaires cumulées':history.count+1,'Conversions antérieures':history.won})
+  }
+  if(type==='salesSelection'){
+    const set=x=>prospectSales.list(x).map(Number).sort((a,b)=>a-b).join(',')
+    if(latest(type,x=>x.expires>=today&&set(x.lots)===set(d.lots)))reject('Sélection identique encore active pour ce client.')
+  }
+  if(type==='salesListing'){
+    const ad=latest(type,x=>same(x.channel,d.channel))
+    if(ad&&!prospectSales.available(lot,state,today))reject('Annonce à retirer avant toute republication sur ce canal.')
+    if(ad)add({'Correction du prix publié':d.published-ad.details.published,'Ancien écart au tarif':ad.details.published-lot.price})
+    const drop=latest('salesPriceDrop',x=>same(byId(x.listing)?.details.channel,d.channel))
+    if(drop)add({'Destinataires encore admissibles':d.published===lot.price&&d.published<byId(drop.details.listing).details.published?
+      prospectSales.candidates(lot,state,today,drop.details.channel).length:0})
+  }
+  if(type==='salesObservation'){
+    if(d.photo==='Interne'&&current.some(c=>c.caseType===type&&c.details.photo==='Contestée'&&same(c.details.proof,d.proof)&&same(c.details.tour,d.tour)))
+      reject('Cliché contesté sur cette tournée. Traitez la contestation avant réutilisation.')
+    const tour=current.find(c=>c.caseType==='salesTour'&&same(c.details.reference,d.tour)&&group(c).includes(id))
+    if(tour){
+      const t=tour.details
+      add({'Lot du circuit':group(tour).indexOf(id)+1,'Lots visités ensemble':group(tour).length,'Départ':t.meeting,
+        'Visite initiale':t.previous||t.reference,'Occurrences du frein':t.barrier==='Aucun'?0:files.filter(c=>approved(c)&&c.caseType==='salesTour'&&group(c).includes(id)&&c.details.barrier===t.barrier).length})
+    }
+  }
+  if(type==='salesTour'){
+    const plate=s=>key(s).replace(/[ -]/g,'')
+    const last=current.filter(c=>c.caseType===type&&c.details.date===d.date&&plate(c.details.vehicle)===plate(d.vehicle)&&c.details.end<=d.start)
+      .sort((a,b)=>b.details.end.localeCompare(a.details.end))[0]
+    const minutes=s=>Number(s.slice(0,2))*60+Number(s.slice(3))
+    if(last)add({'Retour précédent':last.details.meeting,'Battement véhicule (min)':minutes(d.start)-minutes(last.details.end),
+      'Reprise après absence':last.details.status==='Absence'&&group(row).some(i=>group(last).includes(i))?last.details.reference:'Non'})
+  }
+  if(type==='optionQueue'&&latest(type)){
+    const stamp=c=>c.history?.[0]?.stamp||'9999'
+    const queue=series(state,id).filter(c=>c.caseType===type&&c.id!==row.id).concat(row)
+      .sort((a,b)=>a.details.rank-b.details.rank||stamp(a).localeCompare(stamp(b))||(a.id??Infinity)-(b.id??Infinity))
+    const ahead=queue.slice(0,queue.indexOf(row))
+    add({'Prédécesseur à appeler':ahead.at(-1)?.details.buyer||'Aucun','Candidats devant':ahead.length})
+  }
+  if(type==='optionNotice'){
+    const opt=byId(d.source)
+    const change=latest('optionChange',x=>x.source===d.source)
+    if(opt&&(active(opt)||change||latest('optionExtension',x=>x.source===d.source))){
+      const o=opt.details,end=prospectSales.expiry(opt,files),policy=files.find(c=>approved(c)&&c.caseType==='optionPolicy'&&c.linkedId===lot.developmentId)
+      const min=Number(opt.metrics['Minimum de réservation'].replace(/[^0-9]/g,''))
+      const changeLine=change?.application.automation.entries[0]
+      add({'Mandant du rappel':owner(lot,ctx),'Titulaire du verrou':o.buyer,'Lots à rappeler':group(opt).length,
+        'Visa initial':opt.history.find(h=>h.stage==='approved').stamp,'Marge après rappel (jours)':days(d.date,end),
+        'Plafond programme':policy?.details.limit||'À revoir','Dérogation':o.visa||'Aucune',
+        'Libération théorique':o.received||o.kind==='Réservation'?'Suspendue':plus(end,1),
+        'Fonds à rapprocher':o.received,'Complément à demander':Math.max(0,min-o.received),
+        'Lot de substitution':changeLine?.cible||'Aucun','Bénéficiaire proposé':changeLine?.nouveau||o.buyer,
+        'Payeur à conserver':o.payer||o.buyer,'Offre de conversion':changeLine?.offre||'Aucune'})
+    }
+  }
+  if(type==='optionExtension'){
+    const notice=latest('optionNotice',x=>x.source===d.source)
+    if(notice)add({'Relance à replanifier':notice.details.date,'Nouveau préavis (jours)':days(notice.details.date,d.until)})
+  }
+  if(type==='deedClosing'){
+    const conditions=linked.filter(c=>c.caseType==='saleCondition'&&same(c.details.promise,d.promise))
+    if(conditions.length){
+      const open=conditions.filter(c=>!cleared(c,files)).sort((a,b)=>a.details.due.localeCompare(b.details.due))
+      add({'Priorité de levée':open[0]?.details.condition||'Aucune','Justificatifs de levée':conditions.filter(c=>c.details.result==='Levée'&&c.details.proof).length,
+        'Garanties ouvertes au suivi':open.length,'Responsable de relance':open[0]?.details.owner||'Sans objet'})
+    }
+    const offer=latest('salesOffer',x=>x.buyer===d.buyer)
+    if(offer){
+      const o=offer.details
+      const prev=files.find(c=>approved(c)&&c.caseType==='salesOffer'&&c.linkedId===id&&c.details.buyer===d.buyer&&o.previous&&same(c.details.reference,o.previous))
+      add({'Validité de l’offre':o.until,'Net proposé':o.price-o.fees,'Variation négociée':prev?o.price-prev.details.price:0,
+        'Règlement envisagé':o.delay<=days(d.signature,'9999-12-31')?plus(d.signature,o.delay):'Délai hors calendrier','Consentement à vérifier':o.decision==='Acceptée'?o.signature:'Signature à obtenir'})
+    }
+    const delivery=latest('notaryDelivery')
+    if(delivery){
+      const t=delivery.details,missing=prospectSales.list(t.sent).filter(v=>!prospectSales.list(t.received).includes(v))
+      if(missing.length&&d.close==='Oui')reject('Bordereau incomplet. Rapprochez les pièces avant clôture.')
+      add({'Étude chargée':t.office,'Délai d’accusé (jours)':t.ack?days(t.date,t.ack):'En attente','À réclamer':missing.join(', ')||'Aucune pièce'})
+    }
+    const balance=latest('notaryBalance')?.details
+    if(balance)add({'Solde à rapprocher':balance.price-balance.fees-balance.invoice-balance.advance,
+      'Surcoût de l’étude':balance.invoice-balance.estimate,'Hors caisse agence':balance.thirdParty,'Avance à déduire':balance.advance})
+  }
+  if(type==='optionReconciliation'){
+    const finding=latest(type,x=>x.finding==='Incohérence')
+    if(finding)add({'Quarantaine depuis (jours)':days(finding.history.find(h=>h.stage==='approved').stamp.slice(0,10),today),
+      'Évolution du rapprochement':d.finding==='Concordance'?'Levée à faire confirmer':'Anomalie persistante','Réservation à vérifier':lot.clientId||'Non affectée'})
+  }
+  if(type==='saleCondition'){
+    const deed=latest('deedClosing',x=>same(x.promise,d.promise)&&x.act)
+    if(deed)add({'Acte à réexaminer':deed.details.act,'Formalité liée':deed.details.transfer?'Mutation déjà confirmée':'Mutation en attente'})
+  }
+  if(type==='salePlan'&&d.compare){
+    const plan=files.find(c=>approved(c)&&c.caseType==='salePlan'&&c.linkedId===id&&same(c.details.reference,d.compare))
+    if(plan&&latest('saleDiscount',x=>x.plan===plan.id)){
+      const balance=left({...plan,details:{...d,compare:plan.details.compare}},ctx)
+      if(balance)add({'Remise à reporter':balance.reduction,'Capital net proposé':balance.outstanding})
+    }
+  }
+  if(type==='saleHandover'){
+    if(latest(type,x=>same(x.act,d.act)&&x.buyer===d.buyer&&x.keys===d.keys&&x.markers===d.markers&&x.date===d.date&&same(x.reserves,d.reserves)))
+      reject('Inventaire de remise déjà enregistré pour cet acte et cette date.')
+    const deed=latest('deedClosing',x=>same(x.act,d.act)&&x.buyer===d.buyer)?.details
+    if(deed)add({'Mutation à la remise':deed.transfer||'À confirmer','Jours depuis signature':days(deed.signature,d.date),'Suspens à la remise':deed.pending})
+  }
+  const projected=()=>({...state,caseFiles:[...files,{...row,stage:'approved'}]})
+  if(type==='saleAllocation'){
+    const plan=latest('salePlan',x=>!x.compare)
+    const terms=plan&&left(plan,ctx)
+    if(terms)add({'Imputation à justifier hors capital':Math.max(0,d.amount-terms.outstanding)})
+  }
+  if(type==='saleAllocation'&&current.some(c=>c.caseType===type&&c.details.buyer===d.buyer)){
+    const s=prospectSales.buyerStatement(d.buyer,projected())
+    add({'Reçus cumulés':s.received,'Crédit non affecté':s.credit,'Lots imputés':new Set(s.lines.map(t=>t.lotId).filter(Boolean)).size,
+      'Imputations de ce lot':s.lines.reduce((sum,t)=>sum+(t.lotId===id?t.value:0),0)})
+  }
+  if(type==='saleDiscount'){
+    const plan=byId(d.plan)
+    const proposal=plan&&latest('salePlan',x=>x.compare&&same(x.compare,plan.details.reference))
+    if(!plan||!(active(plan)||proposal||latest('planAmendment',x=>x.target===plan.id)))return
+    const projection=prospectSales.planStatus(plan,projected(),today)
+    if(!projection)return
+    const p=plan.details,open=projection.payments.filter(t=>t.open)
+    add({'Premier reliquat':open[0]?.open||0,'Dernier reliquat':open.at(-1)?.open||0,
+      'Termes encore ouverts':open.length,'Calendrier révisé':open.map(t=>t.date).join(', '),
+      'Relance après remise':projection.next||(!open.length?'Soldé':'Gelée'),'Retard après remise':projection.delay,
+      'Exigible après remise':projection.due,'Coût révisé':projection.outstanding+p.deposit+p.paid+p.fees,
+      'Simulation avec anticipation':Math.max(0,projection.outstanding-(p.early||0)),
+      'Proposition à recalculer':proposal?.details.reference||'Aucune'})
   }
 }

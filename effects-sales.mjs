@@ -221,7 +221,7 @@ export function apply(file,ctx){
     }
     const sector=l=>[l.developmentId,l.phaseCode,l.blockCode,l.number].join('/')
     const ordered=members.map(lot).sort((a,b)=>sector(a).localeCompare(sector(b),'fr',{numeric:true}))
-    const previous=d.previous&&all.find(c=>c.caseType===type&&approved(c)&&eq(c.details.reference,d.previous)&&covered(c,linkedId)&&c.details.status==='Effectuée')
+    const previous=d.previous&&prospectSales.previousTour(all,linkedId,d)
     check(!d.previous||previous,'Visite initiale indisponible.',409)
     const obstacles=all.filter(c=>approved(c)&&c.caseType===type&&c.details.status!=='Prévue'&&c.details.barrier===d.barrier&&d.barrier!=='Aucun')
     const title={EX291:'Circuit par secteur',EX292:'Repère du rendez-vous',EX293:'Feuille de route du véhicule',EX294:'Bon de visite groupé',
@@ -312,7 +312,7 @@ export function apply(file,ctx){
         ...rows(sent,'Pièce',k=>k+' · '+(received.includes(k)?'Reçue':'À confirmer'))},missing.length?today:null,'Notariat')
   }
   if(type==='saleCondition'){
-    const open=all.filter(c=>c.caseType===type&&c.linkedId===linkedId&&c.stage!=='archived'&&eq(c.details.promise,d.promise)&&
+    const open=all.filter(c=>c.caseType===type&&c.linkedId===linkedId&&['review','approved'].includes(c.stage)&&eq(c.details.promise,d.promise)&&
       (!approved(c)||c.details.result!=='Levée'))
     const failures=open.filter(c=>c.details.result==='Défaillante')
     const first=open.map(c=>c.details.due).sort()[0]
@@ -334,7 +334,7 @@ export function apply(file,ctx){
     const record=lot(linkedId)
     check(!record.freeze&&(!record.clientId||record.clientId===d.buyer)&&d.promisedBuyer===d.buyer&&(!d.authority||d.authority>=d.signature),
       'Vérifier la procuration, le titulaire et la promesse.',409)
-    const unresolved=all.filter(c=>c.caseType==='saleCondition'&&c.linkedId===linkedId&&c.stage!=='archived'&&eq(c.details.promise,d.promise)&&
+    const unresolved=all.filter(c=>c.caseType==='saleCondition'&&c.linkedId===linkedId&&['review','approved'].includes(c.stage)&&eq(c.details.promise,d.promise)&&
       (!approved(c)||c.details.result!=='Levée')).length
     const missing=files('notaryDelivery').flatMap(c=>prospectSales.list(c.details.sent).filter(k=>!prospectSales.list(c.details.received).includes(k)))
     const closed=d.close==='Oui'

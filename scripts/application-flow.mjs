@@ -76,12 +76,27 @@ try{
     assert.ok(data.includes(expected),data.slice(0,120))
   }
   await p.click('[data-open="'+row.id+'"]')
+  const follow=await send(p,'caseFiles',{caseType:'branchActivity',linkedId:row.linkedId,stage:'review',
+    details:{sector:'Sud',entity:input.details.entity,date:new Date().toISOString().slice(0,10),amount:45000,proof:'Relevé du Sud'},
+    evidence:'Essai de rattachement'})
+  assert.equal(follow.metrics['Agrément de rattachement'],input.details.license)
   await p.fill('[data-app-note]','Registre examiné')
   p.once('dialog',d=>d.accept())
   await p.click('[data-app-close]')
   await p.waitForFunction(()=>document.querySelector('[data-app-result]')?.textContent.includes('Registre examiné'))
   const archived=await send(p,'caseFiles/'+row.id,{stage:'archived',closure:'Fin de suivi',expectedRevision:6},'PATCH')
   assert.equal(archived.application.closed.note,'Registre examiné')
+  await p.evaluate(async()=>{
+    closeModal()
+    state=await api('state?photos=0')
+    renderCaseFiles()
+  })
+  await p.selectOption('.case-center [data-status]','derived')
+  await p.fill('.case-center input[type=search]','Agrément de rattachement')
+  assert.equal(await p.locator('.case-card').count(),1)
+  await p.click('.case-card[data-id="'+follow.id+'"]')
+  assert.ok((await p.textContent('[data-derived]')).includes(input.details.license))
+  assert.ok(await p.evaluate(()=>document.querySelector('#dialog').scrollWidth<=document.querySelector('#dialog').clientWidth+2))
   assert.deepEqual(errors,[])
-  console.log('EX002 · lecteur refusé, écart résolu, registre, CSV, agenda, clôture et archivage contrôlés')
+  console.log('EX002 · lecteur refusé, écart résolu, registre, CSV, agenda, clôture, archivage et recherche des calculs liés contrôlés')
 }finally{await browser?.close();server.close();app.close()}

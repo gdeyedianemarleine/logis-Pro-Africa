@@ -30,6 +30,22 @@ function matches(policy,id,category){
   const k=categoryOf(policy.category)
   return k===categoryOf(category)||['tous','tout','toutes','scanner','scans','touteslescategories'].includes(k)
 }
+const guardedPacket=f=>f.caseType==='documentPacket'&&(f.stage!=='archived'||f.approvedBy||
+  f.details.source==='Réception en ligne'||['Rejeté','À contrôler'].includes(f.details.inspection))
+
+function checkFingerprints(row,files,list,check){
+  // Les fiches historiques peuvent référencer un fichier par ses octets sans numéro de scan.
+  const fingerprint=image=>image&&sha(Buffer.from(image.split(',')[1]||'','base64'))
+  const hashes=new Set([row.image,row.backImage].filter(Boolean).map(fingerprint))
+  if(hashes.size){
+    const linked=files.some(f=>guardedPacket(f)&&
+      String(f.details.hashes||'').toLowerCase().split(/[\s;,]+/).some(h=>hashes.has(h)))||
+      list('contacts').some(c=>[c.idFrontImage,c.idBackImage].some(img=>img&&hashes.has(fingerprint(img))))||
+      list('properties').some(p=>p.attachments?.some(a=>a.image&&hashes.has(fingerprint(a.image))))
+    check(!linked,'Cette pièce est liée à un autre dossier.',409)
+  }
+}
+
 function checkLinks(id,files,check){
   // Un archivage conserve les effets d’un visa. Seule la mainlevée
   // de la même opposition sur la même pièce du même bail y met fin.
@@ -38,9 +54,8 @@ function checkLinks(id,files,check){
   const key=f=>JSON.stringify([f.linkedId,...[f.details.proof,f.details.reference].map(v=>v.normalize('NFKC').toUpperCase().replace(/\s+/g,''))])
   const lifted=new Set(holds.filter(f=>f.details.action==='Mainlevée'&&f.approvedBy&&f.approvedBy!==f.preparedBy&&f.approvedBy!==f.author).map(key))
   check(!holds.some(f=>f.details.action==='Opposition'&&!lifted.has(key(f))),'Une opposition sur cette preuve interdit sa suppression.',409)
-  const attached=files.some(f=>f.caseType==='documentPacket'&&
-    String(f.details.pages||'').split(/\s+/).some(p=>p===id+'R'||p===id+'V')&&
-    (f.stage!=='archived'||f.approvedBy||f.details.source==='Réception en ligne'||['Rejeté','À contrôler'].includes(f.details.inspection)))
+  const attached=files.some(f=>guardedPacket(f)&&
+    String(f.details.pages||'').split(/\s+/).some(p=>p===id+'R'||p===id+'V'))
   check(!attached,'Scan lié à un dossier ou placé en quarantaine.',409)
 }
 export function guardScanDelete(id,files,check,category){
@@ -48,6 +63,25 @@ export function guardScanDelete(id,files,check,category){
   checkLinks(id,files,check)
   const controlled=files.some(f=>f.caseType==='retentionReview'&&f.stage!=='archived'&&matches(f.details,id,category))
   check(!controlled,'Scan sous contrôle de conservation. Une purge visée est requise.',409)
+}
+
+// L’API supprime dans la transaction qui vérifie les liens, sans fenêtre
+// d’écriture permettant de rattacher une nouvelle pièce entre les deux.
+export function deleteUnlinkedScan(id,{db,list,deleteScan},check){
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    const row=db.prepare('SELECT category,image,backImage FROM scanner_scans WHERE id=?').get(id)
+    check(row,'Document scanné introuvable.',404)
+    const files=list('caseFiles')
+    guardScanDelete(id,files,check,row.category)
+    checkFingerprints(row,files,list,check)
+    const result=deleteScan(id)
+    db.exec('COMMIT')
+    return result
+  }catch(error){
+    db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 export function applyPurge(file,ctx){
@@ -75,16 +109,7 @@ export function applyPurge(file,ctx){
         'Une autre durée de conservation reste applicable.',409)
     }
   }
-  // Les fiches historiques peuvent référencer un fichier par ses octets sans numéro de scan.
-  const fingerprint=image=>image&&sha(Buffer.from(image.split(',')[1]||'','base64'))
-  const hashes=new Set([row.image,row.backImage].filter(Boolean).map(fingerprint))
-  if(hashes.size){
-    const linked=files.some(f=>f.caseType==='documentPacket'&&(f.stage!=='archived'||f.approvedBy)&&
-      String(f.details.hashes||'').split(/\s+/).some(h=>hashes.has(h)))||
-      list('contacts').some(c=>[c.idFrontImage,c.idBackImage].some(img=>img&&hashes.has(fingerprint(img))))||
-      list('properties').some(p=>p.attachments?.some(a=>a.image&&hashes.has(fingerprint(a.image))))
-    check(!linked,'Cette pièce est liée à un autre dossier.',409)
-  }
+  checkFingerprints(row,files,list,check)
   deleteScan(id)
   check(!db.prepare('SELECT 1 FROM scanner_scans WHERE id=?').get(id),'La suppression du scan a échoué.',409)
   return {id,category,digest,deletedAt:new Date().toISOString(),actor}

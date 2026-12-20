@@ -152,4 +152,123 @@ export async function verify(file,after,before,{post,manager,approve,today}){
   case 80:eq(b.value,75000);eq(b.action,'Rapprocher');break
   default:assert.fail(file.originEx)
  }
+ const id=file.linkedId
+ const submit=async(details,caseType=file.caseType,expected=201,extra={})=>{
+   const response=await post('caseFiles',{linkedId:id,stage:'review',details,caseType,evidence:'Justificatif complémentaire',...extra},'POST',expected)
+   if(expected===201){
+     const stored=await post('caseFiles/'+response.id)
+     assert.deepEqual(stored.metrics,response.metrics)
+     return stored.metrics
+   }
+   return response.error
+ }
+ const reject=async(details,pattern,type)=>assert.match(await submit(details,type,409),pattern)
+ const step=(date,count)=>new Date(Date.parse(date)+count*86400000).toISOString().slice(0,10)
+ const extend=async(end,re)=>assert.match((await post('mandates/'+id,{end},'PATCH',409)).error,re)
+ switch(n){
+  case 2:case 3:case 16:{
+    const m=await submit({sector:'Sud',entity:d.entity,date:today,amount:45000,proof:'Relevé du Sud'},'branchActivity')
+    if(n===2)eq(m['Agrément de rattachement'],d.license)
+    if(n===3)assert.ok(m['Contrôle professionnel'].includes(d.controller))
+    if(n===16)assert.ok(m['Référence du relevé'].startsWith(d.prefix+'-'))
+    break
+  }
+  case 5:{
+    assert.match(await submit({...d,date:today},undefined,422),/fermé/)
+    const journal=await submit({...d,sector:'Rivage',proof:'JOURNAL-RIVAGE',amount:75000})
+    eq(journal['Cumul mensuel après ce relevé (FCFA)'],'200000')
+    break
+  }
+  case 6:case 18:{
+    const turn={sector:d.sector,team:d.team,from:today,weekdays:'1,2,3,4,5,6,7',roster:d.member}
+    if(n===6)eq((await submit(turn,'dutyRotation'))['Agents affectés au secteur'],d.member)
+    else assert.match(await submit(turn,'dutyRotation',409,{reviewSector:'Yamoussoukro'}),/secteur de visa/)
+    break
+  }
+  case 7:case 15:case 20:{
+    const m=await submit({...d,action:'Modifier',asOf:n===7?step(d.end,2):today})
+    eq(m['Limite de la délégation simulée'],n===7?'Hors période':n===15?'Lecture interagences':'Suspendu')
+    break
+  }
+  case 8:await reject({...d,limit:10,visa:null,reviewer:null},/plafond visé/);break
+  case 9:await reject({...d,base:d.base+100},/visa de remise/);break
+  case 12:eq((await submit({...d,last:'COM-C'}))['Relève suggérée'],'COM-C');break
+  case 17:await reject({...d,closure:null},/Créneau fermé/);break
+  case 23:case 25:{
+    const changed=await post('contacts/'+id,{phone:n===23?'07 00 00 00 23':'00 33 6 00 00 00 25'},'PATCH')
+    eq(changed.phone,n===23?'+2250700000023':'+33600000025')
+    break
+  }
+  case 24:eq((await submit({...d,identity:'À contrôler'}))['Autres fiches du mobile initial'],'1');break
+  case 28:await reject({...d,representative:d.localContact,branch:'Autre établissement'},/autre représentant/);break
+  case 29:eq((await submit({recipient:d.localContact,purpose:'Relevés',channel:'Téléphone'},'clientMainContact'))['Établissement du destinataire'],d.branch);break
+  case 35:await reject(after.caseFiles.find(c=>c.id===d.unionId).details,/nouvelle preuve/,'identityUnion');break
+  case 36:assert.ok((await submit({channel:d.channel,commercial:'Non',notices:'Oui',effective:today,source:'Nouvel accord'},'clientCommunication'))['Destinataires à prévenir'].includes(d.purpose));break
+  case 37:await reject({channel:d.channel,purpose:'Prospection',recipient:id},/Usage refusé/,'clientMainContact');break
+  case 39:assert.match((await submit({...d,identity:'À contrôler'}))['Rubriques à compléter avant contrat'],/Numéro/);break
+  case 40:await reject({...d,reason:'Demande répétée'},/déjà instruite/);break
+  case 41:eq((await submit({right:'Pleine propriété',from:today,expected:1,signed:1,owners:d.person+':100:ACTE'},'ownerShares'))['Déclarant sur la répartition'],'Présent');break
+  case 42:case 43:case 45:case 46:case 47:{
+    const [seller,recipient]=d.owners.split(';').map(x=>Number(x.split(':')[0]))
+    const transfer={seller,recipient,before:60,transferred:20,effective:d.from,statement:today}
+    if(n===42){
+      eq((await submit(transfer,'ownerTransfer'))['Signatures vérifiées'],'2')
+      eq((await submit({...transfer,effective:step(d.until,1)},'ownerTransfer'))['Signatures vérifiées'],undefined)
+    }
+    if(n===43)await reject({...transfer,before:70},/Part du cédant/,'ownerTransfer')
+    if(n===45)eq((await submit(transfer,'ownerTransfer'))['Instruction du titulaire'],d.instruction)
+    if(n===46)await reject({...transfer,seller:recipient,recipient:seller},/Part du cédant/,'ownerTransfer')
+    if(n===47)eq((await submit(transfer,'ownerTransfer'))['Signatures vérifiées'],'3')
+    break
+  }
+  case 48:case 51:{
+    const act=n===48?'Vendre':'Encaisser'
+    await reject({...d,requested:act,authority:act},/Acte non couvert/);break
+  }
+  case 49:await reject({...d,death:'Non',heirs:null,review:null},/succession signalée/);break
+  case 50:assert.match((await submit({...d,proof:'Acte complémentaire'}))['Héritiers de la revue précédente'],/, /);break
+  case 52:await reject({...d,chain:d.chain.split('>').slice(0,2).join('>')},/chaîne/);break
+  case 53:await reject({...d,effective:step(d.effective,1)},/solde du cédant/);break
+  case 54:await reject({...d,rent:d.rent+1},/prorata convenu/);break
+  case 55:await reject({...d,delivery:d.exit,exit:null},/pouvoir cité/);break
+  case 56:await reject({...d,ending:'0029'},/autre terminaison/);break
+  case 58:eq((await submit({...d,cost:3000}))['Écart de frais du cédant (FCFA)'],'-2000');break
+  case 59:eq((await submit({recipient:id,from:today,end:step(today,5),delivery:today},'ownerStatement'))['Biens à joindre au relevé'],'1');break
+  case 60:await reject({...d,listed:'B-02',returned:'B-02'},/bordereau signé/);break
+  case 61:eq((await submit({...d,requested:'Encaisser',allowed:'Encaisser'}))['Pouvoir déjà contrôlé'],'Nouvel acte à justifier');break
+  case 62:{
+    const lot=after.lots.find(l=>l.id!==d.target)
+    await reject({...d,target:lot.id,lots:String(lot.id)},/hors de la liste/);break
+  }
+  case 63:{
+    assert.match(await submit(d,undefined,422),/exclusivité/)
+    const rights=await submit({allowed:'Vendre',requested:'Vendre',operation:d.until,renewal:'Non',notice:30},'mandatePower')
+    eq(rights['Biens sous exclusivité'],'#'+d.property)
+    break
+  }
+  case 64:await reject({...d,consent:null,floor:0},/plancher vendeur/);break
+  case 65:eq((await submit({...d,charges:d.charges+5000}))['Variation total acheteur (FCFA)'],'5000');break
+  case 66:eq((await submit({...d,payer:'Acheteur'}))['Variation net vendeur (FCFA)'],'440000');break
+  case 67:eq((await submit({...d,include:'Oui'}))['Variation assiette (FCFA)'],'200000');break
+  case 68:eq((await submit({...d,upper:4.5}))['Variation honoraires (FCFA)'],'40000');break
+  case 69:eq((await submit({...d,minimum:0}))['Variation honoraires (FCFA)'],'-60000');break
+  case 70:eq((await submit({...d,reached:'Signature'}))['Variation exigible (FCFA)'],'440000');break
+  case 71:await reject({...d,reference:'Nouvelle référence'},/déjà lié/);break
+  case 72:eq((await submit({...d,first:50,other:50}))['Variation de la part agence (points)'],'-10');break
+  case 73:await reject({...d,used:110000,extra:1,cap:200000,visa:null},/Budget initial/);break
+  case 74:await extend('2099-12-31',/Sans reconduction/);break
+  case 75:{
+    const start=after.mandates.find(m=>m.id===id).start
+    eq((await submit({received:start,effective:step(start,30),reference:'Fin de gestion'},'mandateRevocation'))['Écart au préavis (jours)'],'-30');break
+  }
+  case 76:await extend('2099-12-31',/Mandat expiré/);break
+  case 77:{
+    const settlement=await submit({first:60,other:40,used:0,extra:0,keys:1,reason:'Prêt en cours',cap:0,transit:35000},'mandateLimits')
+    const next=settlement['Apurement sur révocation']
+    assert.ok(next.includes(d.reference)&&next.includes(d.effective)&&next.includes('35000 FCFA')&&next.includes('Clés à restituer'))
+    break
+  }
+  case 78:eq((await submit({...d,prior:d.next,next:'AV-C',previous:8,updated:7,effective:step(d.effective,2)}))['Évolution cumulée (points)'],'-3');break
+  case 79:case 80:await extend(step(after.mandates.find(m=>m.id===id).end,-1),n===79?/clés/:/fonds en transit/);break
+ }
 }

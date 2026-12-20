@@ -1,6 +1,7 @@
 // Le registre conserve les préparations financières. Les seuls enregistrements
 // créés par ce module hors registre sont des tickets techniques.
 import {confirmedOwnerBalances,rejectedChecks,verifyOperatorArchive} from './finance.mjs'
+import {guard as checkLinkedFinance} from './automation-finance.mjs'
 import {isDeepStrictEqual} from 'node:util'
 
 const day=iso=>Date.parse(iso)/86400000
@@ -23,6 +24,10 @@ export function apply(file,ctx){
     verifyOperatorArchive:(details,receipt)=>verifyOperatorArchive(details,receipt,ctx.agencyId)})
   check(!checked.errors.length,checked.errors.join(' · '),409)
   const m=checked.metrics
+  // Le calcul standard exclut les données de l’avenant et des fermetures visées.
+  // Les reconstruire avant comparaison protège aussi contre les changements entre visa et confirmation.
+  if(type==='leaseTermCheck'||type==='chargeOccupancy')
+    checkLinkedFinance('caseFiles',{...file,metrics:m},null,ctx)
   // Refaire le calcul avant toute inscription. Les cumuls explicitement
   // collectifs (sinistres, fermetures, remboursements) suivent le registre actuel.
   if(!['chargeClaim','chargeClosure','refundCheck','leaseRevision'].includes(type))

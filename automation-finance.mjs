@@ -57,8 +57,219 @@ function checkReserve(owner,r,{state,today,check}){
   }
 }
 
+// Les numéros imprimés au registre identifient explicitement la pièce.
+// Une opération sans rattachement ne consomme jamais le budget d’un autre dossier.
+function downstream(kind,r,old,{state,check}){
+  const docs=state.caseFiles.filter(active)
+  const latest=(type,id)=>control(docs,type,id).at(-1)
+  const require=(ok,msg)=>check(ok,msg,409)
+  const match=(a,b)=>key(a)===key(b)
+  if(kind==='leases'&&old){
+    const policy=latest('leaseEntryPolicy',r.id)
+    if(policy){
+      require(old.propertyId===r.propertyId&&old.tenantId===r.tenantId,'Destination et parties du profil d’entrée déjà visées.')
+      require((old.advance===r.advance||r.advance===policy.details.advance)&&(old.deposit===r.deposit||r.deposit===policy.details.deposit),'Montants différents de la version visée à l’entrée.')
+    }
+    for(const c of control(docs,'leaseRevision',r.id))
+      require(r.start<=c.details.effective&&r.end>=c.details.effective,'Un avenant appliqué sortirait du bail.')
+    if(latest('leaseRegistration',r.id))
+      require(old.start===r.start&&old.tenantId===r.tenantId&&old.propertyId===r.propertyId,'Début et parties du contrat enregistré verrouillés.')
+    const actual=latest('leaseNotice',r.id)?.details.actual
+    if(actual)require(r.start<=actual&&actual<=r.end,'La remise effective des clés doit rester couverte par le bail.')
+    if(latest('leaseTermCheck',r.id))require(old.dueDay===r.dueDay,'Jour d’appel déjà fixé sur un terme appliqué.')
+  }
+  if(kind==='leases'&&(!old||old.propertyId!==r.propertyId||old.start!==r.start))
+    for(const c of control(docs,'chargeClosure',r.propertyId)){
+      const x=c.application.automation.entries[0]
+      require(r.start<x.début||r.start>x.fin,'Entrée en période de fermeture. Première reprise le '+x.reprise+'.')
+    }
+  if(kind==='deposits'||kind==='settlements'||kind==='returns'){
+    const plan=latest('leaseRefundPlan',r.leaseId)
+    if(plan){
+      const {first,second,kind:reason,cost}=plan.details
+      const hold=reason==='Dommage imputé'?cost:0
+      const deposit=state.deposits.find(x=>x.leaseId===r.leaseId)
+      if(kind==='deposits')require(r.amount===deposit.amount,'Dépôt déjà ventilé. Réviser le plan de restitution.')
+      if(kind==='settlements'){
+        require(r.amount===hold&&r.refund>=first+second,'Retenue ou fractions différentes du plan de restitution.')
+        r.refundPlan={caseId:plan.id,qualification:reason,proof:plan.details.proof||'',fractions:[first,second],unplanned:r.refund-first-second}
+      }
+      if(kind==='returns'&&r.type==='Restitution'){
+        // Le règlement est unique. Le reliquat du décompte reste distinct
+        // des deux fractions proposées et ne crée aucun second paiement.
+        const settlement=state.settlements.find(x=>x.leaseId===r.leaseId)
+        const remainder=settlement?.refundPlan?.unplanned??plan.application.result.values['Reste à planifier']
+        require(settlement?.refund===r.amount&&Number.isSafeInteger(remainder)&&remainder>=0&&
+          r.amount===first+second+remainder,'Le décompte ne correspond pas aux fractions et au reliquat du dépôt.')
+        r.refundPlanId=plan.id
+        r.refundBreakdown={fractions:[first,second],remainder}
+      }
+    }
+  }
+  if(kind==='caseFiles'&&['review','approved'].includes(r.stage)){
+    const d=r.details,id=r.linkedId
+    if(r.caseType==='leaseTermCheck'){
+      const revision=control(docs,'leaseRevision',id).filter(c=>c.details.effective<=d.period)
+        .sort((a,b)=>a.details.effective.localeCompare(b.details.effective)).at(-1)
+      if(revision){
+        r.metrics['Avenant de début de terme']=revision.details.agreement+' · '+revision.details.effective
+        r.metrics['Variation mensuelle à l’ouverture']=revision.details.rent-revision.application.result.values['Tarif antérieur']
+      }
+    }
+    if(r.caseType==='chargeOccupancy'){
+      const closed=new Set()
+      for(const c of control(docs,'chargeClosure',id)){
+        const x=c.application.automation.entries[0]
+        const start=Math.max(Date.parse(d.start),Date.parse(x.début))
+        const end=Math.min(Date.parse(d.end),Date.parse(x.fin))
+        for(let i=start;i<=end;i+=86400000)closed.add(i)
+      }
+      if(closed.size){
+        const open=1+(Date.parse(d.end)-Date.parse(d.start))/86400000-closed.size
+        require(d.occupied<=open,'Les jours imputés incluent des jours de fermeture.')
+        r.metrics['Jours indisponibles déduits']=closed.size
+      }
+    }
+    if(r.caseType==='leaseSublet'&&d.reference)
+      require(!docs.some(c=>c.caseType==='leaseSublet'&&match(c.details.reference,d.reference)&&
+        (id!==c.linkedId||!match(d.subtenant,c.details.subtenant))),'Autorisation nominative déjà affectée à un autre sous-locataire.')
+    if(r.caseType==='leaseCondition'){
+      const c=control(docs,r.caseType,id).find(c=>match(c.details.meter,d.meter))
+      if(c){
+        require(c.details.initial===d.initial,'Index d’entrée déjà constaté pour ce compteur.')
+        require(d.ownerNote===c.details.ownerNote&&d.tenantNote===c.details.tenantNote,'Conserver les réserves contradictoires initiales sur ce compteur.')
+      }
+    }
+    if(r.caseType==='leaseRegistration'&&d.receipt)
+      require(!docs.some(c=>c.caseType==='leaseRegistration'&&match(c.details.receipt,d.receipt)),'Reçu administratif déjà affecté à un contrat.')
+    if(r.caseType==='chargeClaim'){
+      for(const c of docs.filter(c=>c.caseType==='chargeClaim'&&match(c.details.reference,d.reference))){
+        if(d.report&&match(d.report,c.details.report))require(c.details.expert===d.expert,'Même rapport avec deux dates d’expertise différentes.')
+      }
+    }
+    if(r.caseType==='journalPair'){
+      for(const c of docs.filter(c=>match(c.details.reference,d.reference))){
+        if(c.caseType==='journalPair')
+          require(!match(c.details.debitAccount,d.debitAccount)||!match(c.details.creditAccount,d.creditAccount)||d.debit!==c.details.debit,'Écriture déjà comptabilisée au registre préparatoire.')
+        if(c.caseType==='bankDeposit')require(d.debit===c.details.amount&&d.date===c.details.date&&key(d.debitAccount)==='521100'&&key(d.creditAccount)==='571000','Remise à passer de la caisse à la banque sans produit.')
+        if(c.caseType==='feeReview'&&key(d.creditAccount)==='706100')
+          require(d.credit===c.application.automation.credit,'Honoraires différents de la base hors dépôt.')
+      }
+    }
+    if(r.caseType==='feeReview'){
+      for(const c of control(docs,r.caseType,id)){
+        const x=c.details
+        if(match(x.reference,d.reference)){
+          require(x.base===d.base&&x.rate===d.rate&&x.deposit===d.deposit,'Assiette hors dépôt ou taux des honoraires déjà fixé.')
+          require(d.received>x.received,'Seul un encaissement supplémentaire peut actualiser cette pièce d’honoraires.')
+        }
+        if(x.source&&match(x.source,d.source)&&x.start<=d.date&&d.date<=x.end)
+          require(x.tax===d.tax,'Taux différent du barème fiscal visé pour cette date.')
+      }
+    }
+    if(r.caseType==='programMargin'){
+      const previous=latest(r.caseType,id)
+      if(previous){
+        const sold=state.lots.filter(l=>l.developmentId===id&&l.status==='Vendu')
+        const prior=previous.application.automation.entries.filter(e=>e.lot)
+        if(prior.every(e=>sold.some(l=>l.id===e.lot)))
+          require(d.cost>=previous.details.cost,'Le coût cumulé des lots cédés a diminué sans sortie du périmètre.')
+      }
+    }
+    if(r.caseType==='principalFunds'){
+      const previous=statements(state.caseFiles,id).at(-1)
+      if(previous&&date(previous.details.date,1)===d.start)
+        require(d.opening===previous.application.automation.disponible,'Solde libre initial différent du relevé précédent.')
+    }
+  }
+  if(kind==='expenses'){
+    if(r.category==='Charges locatives'&&r.propertyId){
+      const meters=control(docs,'chargeReading',r.propertyId).filter(c=>c.details.start<=r.date&&r.date<=c.details.end)
+      if(meters.length)r.meterReadings=meters.map(c=>({meter:c.details.meter,caseId:c.id,
+        privateTotal:c.details.privateTotal,common:c.details.main-c.details.privateTotal}))
+    }
+    // Une facture peut couvrir plusieurs baux. Ne rapprocher que les lignes
+    // du bail concerné, par numéro fournisseur ou référence d’imputation.
+    require(!docs.some(c=>c.caseType==='leaseEntryCost'&&c.linkedId!==r.leaseId&&
+      c.application.automation.entries.some(e=>e.référenceDépense&&match(e.référenceDépense,r.reference))),
+      'Référence d’imputation liée à un autre bail.')
+    const costs=latest('leaseEntryCost',r.leaseId)?.application.automation.entries||[]
+    const candidates=costs.filter(e=>match(e.pièce,r.reference)||match(e.référenceDépense,r.reference))
+    if(candidates.length){
+      const items=candidates.filter(e=>match(e.bénéficiaire,r.vendor))
+      require(items.length&&sum(items,e=>e.value)===r.amount,'Frais ou bénéficiaire différents du justificatif d’entrée.')
+      const receipt=items[0].pièce
+      require(!state.expenses.some(e=>e.id!==r.id&&e.leaseId===r.leaseId&&match(e.vendor,r.vendor)&&
+        (match(e.entryCostReceipt,receipt)||match(e.reference,receipt)||match(e.reference,items[0].référenceDépense))),
+        'Facture d’entrée déjà imputée à ce bail.')
+      r.entryCostReceipt=receipt
+    }
+    for(const c of docs){
+      const d=c.details,reg=c.application.automation,ref=r.reference
+      if(c.caseType==='chargeGuard'){
+        const part=reg.entries.find(e=>match(e.référenceDépense,ref))
+        if(part)require(r.propertyId===part.bien&&r.amount===part.value,'Quote-part de gardiennage différente de la facture répartie.')
+      }
+      if(c.caseType==='chargeContractor'&&match(reg.entries[0].référenceDépense,ref)){
+        require(r.propertyId===c.linkedId&&r.amount===reg.entries[2].credit,'Solde fournisseur incorrect après avance et part contestée.')
+        require(r.imputer!=='Locataire'||d.responsibility==='Validée','Responsabilité locative non validée.')
+      }
+      if(c.caseType==='chargeOccupancy'&&match(reg.entries[0].référenceDépense,ref)){
+        require(r.propertyId===c.linkedId&&r.imputer==='Locataire'&&r.amount===reg.entries[0].àAppeler,'Montant locatif incorrect après vacance et provisions.')
+      }
+      if(c.caseType==='chargeClaim'&&match(reg.entries.find(x=>x.bien===c.linkedId)?.référenceDépense,ref)){
+        require(d.report&&d.expert,'Rapport d’expertise attendu avant imputation du solde.')
+        require(c.linkedId===r.propertyId&&r.amount===d.loss-d.payment,'Solde du sinistre différent du dommage net indemnisé pour ce bien.')
+      }
+    }
+  }
+  if(kind==='reconciliations'){
+    const archive=latest('operatorArchive',r.paymentId)
+    if(archive){
+      const d=archive.details
+      require(match(d.proof,r.reference)&&r.date>=d.date,'Reprendre le justificatif opérateur et sa date de valeur : '+d.proof+'.')
+      r.operatorTrace={caseId:archive.id,operator:d.operator,wallet:d.wallet,event:d.event,net:d.gross-d.fees,fees:d.fees,
+        provenance:archive.metrics.Provenance,late:!!(d.expires&&d.expires<d.date)}
+    }
+    const proof=latest('paymentEvidence',r.paymentId)
+    if(proof){
+      const sources=state.caseFiles.filter(c=>c.caseType==='paymentEvidence'&&c.linkedId===r.paymentId&&['approved','review'].includes(c.stage))
+      require(!sources.some(c=>c.details.amount!==r.amount),'Montants contradictoires. Résoudre les justificatifs en revue.')
+      require(!sources.some(c=>c.details.proof==='Capture client'&&match(r.reference,c.details.reference)),'Une capture client ne remplace pas le relevé bancaire.')
+      r.evidenceCaseId=proof.id
+    }
+    for(const c of docs.filter(c=>c.caseType==='transferMatch'&&match(c.details.statement,r.reference))){
+      require(c.application.result.values.Paiement===r.paymentId,'Ligne de relevé proposée pour un autre virement.')
+      r.matchCaseId=c.id
+    }
+  }
+  if(kind==='payouts'){
+    const refund=latest('refundCheck',r.paymentId)
+    if(refund)require(r.balance>=refund.details.credit,'Le crédit client réservé ne peut pas être reversé au mandant.')
+    const batch=docs.filter(c=>c.caseType==='bankBatchLine'&&match(c.details.reference,r.reference)).sort(byTime).at(-1)
+    if(batch){
+      require(batch.details.result==='Exécuté','Virement bancaire non exécuté ou rejeté.')
+      require(batch.linkedId===r.ownerId&&batch.details.amount===r.amount&&r.method==='Virement','Montant, bénéficiaire ou canal différent de la ligne exécutée.')
+      r.batchCaseId=batch.id
+    }
+    const receipt=state.payments.find(p=>p.id===r.paymentId)
+    const split=docs.find(c=>c.caseType==='jointShares'&&match(c.details.reference,r.reference))
+    if(split){
+      require(receipt?.snapshot?.property?.id===split.linkedId,'Bien différent de la ventilation indivise.')
+      require(r.amount===split.details.amount,'Montant différent de la ventilation indivise.')
+      r.shares=split.application.automation.entries.map(e=>e.value)
+    }
+    const statement=statements(state.caseFiles,r.ownerId).at(-1)
+    if(statement&&statement.details.date<=r.date){
+      r.statementCaseId=statement.id
+      r.balanceAfterStatement=statement.application.automation.disponible-
+        sum(state.payouts.filter(p=>p.ownerId===r.ownerId&&p.statementCaseId===statement.id))-r.amount
+    }
+  }
+}
+
 export function guard(kind,r,old,ctx){
-  if(!financial.has(kind)&&!['leases','caseFiles','cashboxes'].includes(kind))return
+  if(!financial.has(kind)&&!['leases','caseFiles','cashboxes','settlements'].includes(kind))return
   const {check,state}=ctx
   const files=state.caseFiles
   if(!files?.length)return
@@ -67,8 +278,16 @@ export function guard(kind,r,old,ctx){
       [r?.date,old?.date].some(d=>d&&d.slice(0,7)===c.details.date.slice(0,7)))
     check(!closed,'Mois clôturé. Archiver la clôture avec une décision de réouverture avant modification.',409)
   }
-  if(!r)return
+  if(!r){
+    if(kind==='deposits'&&old)check(!control(files,'leaseRefundPlan',old.leaseId).length,
+      'Dépôt déjà ventilé. Réviser le plan avant suppression.',409)
+    return
+  }
+  downstream(kind,r,old,ctx)
   if(kind==='payments'){
+    const checks=files.filter(c=>active(c)&&c.caseType==='checkDeposit'&&c.details.result==='Rejeté')
+      .filter(c=>c.application.automation.entries[0].bail===r.leaseId&&c.application.automation.entries[0].mois===r.month&&r.date>=c.details.date)
+    if(checks.length)r.reopenedReceipts=checks.map(c=>c.application.automation.entries[0].label)
     const term=control(files,'leaseTermCheck',r.leaseId).find(c=>c.details.period.slice(0,7)===r.month)
     if(term){
       const rejected=rejectedChecks(files)
@@ -141,9 +360,11 @@ export function automate(file,ctx,result){
     }
     case 'leaseEntryCost':{
       let running=0
+      const refs=new Map()
       return book('Frais justifiés par bénéficiaire',approved(type).sort((a,b)=>a.id-b.id).map(c=>{
-        const x=c.details
-        return row(x.item,x.amount,{bénéficiaire:x.recipient,base:x.basis,pièce:x.receipt,cumul:running+=x.amount})
+        const x=c.details,group=JSON.stringify([key(x.receipt),key(x.recipient)])
+        if(!refs.has(group))refs.set(group,'ENTREE-'+id+'-'+c.id)
+        return row(x.item,x.amount,{bénéficiaire:x.recipient,base:x.basis,pièce:x.receipt,référenceDépense:refs.get(group),cumul:running+=x.amount})
       }))
     }
     case 'leaseTermCheck':{
@@ -169,8 +390,8 @@ export function automate(file,ctx,result){
     }
     case 'leaseSublet':{
       const lease=get('leases',id)
-      return book('Contrôle des droits de sous-location',[row('Autorisation',d.status,{pièce:d.reference||'Absente',fin:lease.end,accèsCréé:'Non'}),
-        row('Contrôle du terme',lease.end,{joursRestants:Math.max(0,(Date.parse(lease.end)-Date.parse(today))/86400000)})])
+      return book('Contrôle des droits de sous-location',[row('Autorisation',d.status,{pièce:d.reference||'Absente',expirationSousLocation:'À vérifier sur l’accord écrit',accèsCréé:'Non'}),
+        row('Fin du bail principal au visa',lease.end,{joursRestants:Math.max(0,(Date.parse(lease.end)-Date.parse(today))/86400000)})])
     }
     case 'leaseCondition':
       return book('Réserves et relève contradictoire',[row('Locataire',d.tenantNote),row('Bailleur',d.ownerNote),
@@ -180,8 +401,13 @@ export function automate(file,ctx,result){
         row('Remise des clés',d.actual||'À constater'),row('Première disponibilité hors travaux',v['Première disponibilité prévisionnelle'])])
     case 'leaseRefundPlan':{
       const available=d.first+v['Après fraction 1']
-      return book('Fractions de dépôt à autoriser',[d.first,d.second].map((amount,i)=>row('Fraction '+(i+1),amount,
-        {avant:available-(i?d.first:0),après:available-d.first-(i?d.second:0),retenue:v['Retenue documentée'],justification:d.proof||d.kind,réglé:'Non'})))
+      const settled=state.settlements.find(x=>x.leaseId===id)
+      check(!settled||settled.refund===available,'Le solde du décompte existant diffère du plan de restitution.',409)
+      const entries=[d.first,d.second].map((amount,i)=>row('Fraction '+(i+1),amount,
+        {avant:available-(i?d.first:0),après:available-d.first-(i?d.second:0),retenue:v['Retenue documentée'],justification:d.proof||d.kind,réglé:'Non'}))
+      const remainder=available-d.first-d.second
+      if(remainder)entries.push(row('Reliquat inclus dans le règlement global',remainder,{avant:remainder,après:0,réglé:'Non'}))
+      return book('Fractions de dépôt à autoriser',entries)
     }
     case 'chargeReading':{
       const threshold=d.main*d.threshold/100
@@ -191,12 +417,12 @@ export function automate(file,ctx,result){
     }
     case 'chargeOccupancy':{
       const tenant=v['Part occupée']
-      return book('Ventilation de la facture et des provisions',[row('Occupant',tenant,{jours:d.occupied,provision:d.provisions,àAppeler:Math.max(0,tenant-d.provisions),crédit:Math.max(0,d.provisions-tenant)}),
+      return book('Ventilation de la facture et des provisions',[row('Occupant',tenant,{référenceDépense:'CHARGES-'+file.id,jours:d.occupied,provision:d.provisions,àAppeler:Math.max(0,tenant-d.provisions),crédit:Math.max(0,d.provisions-tenant)}),
         row('Vacance',d.bill-tenant,{jours:v['Jours vacants'],refacturable:0})])
     }
     case 'chargeGuard':{
       const ids=d.served.split(',').map(Number).sort((a,b)=>a-b)
-      return book('Gardiennage par bien desservi',ids.map((unit,i)=>row('Bien '+unit,Math.floor(d.amount/ids.length)+Number(i<d.amount%ids.length),{facture:d.invoice,bien:unit})))
+      return book('Gardiennage par bien desservi',ids.map((unit,i)=>row('Bien '+unit,Math.floor(d.amount/ids.length)+Number(i<d.amount%ids.length),{facture:d.invoice,bien:unit,référenceDépense:d.invoice+'-'+unit})))
     }
     case 'chargeContractor':{
       const admitted=d.bill-d.disputed
@@ -204,13 +430,13 @@ export function automate(file,ctx,result){
         debit('Part admise','Travaux à imputer',admitted),
         credit('Avance consommée','Avances fournisseur',Math.min(admitted,d.advance)),
         credit('Solde fournisseur proposé','Fournisseurs',Math.max(0,admitted-d.advance))
-      ].map(e=>({...e,service:d.service,accord:d.approval||'Dans le budget',contestation:d.disputed,locatif:d.responsibility==='Validée'?admitted:0})))
+      ].map(e=>({...e,référenceDépense:'TRAVAUX-'+file.id,service:d.service,accord:d.approval||'Dans le budget',contestation:d.disputed,locatif:d.responsibility==='Validée'?admitted:0})))
     }
     case 'chargeClaim':{
       const refs=s=>s.normalize('NFC').trim().replace(/\s+/g,' ').toUpperCase()
       const parts=approved(type,null).filter(c=>refs(c.details.reference)===refs(d.reference)&&c.details.event===d.event)
       return book('Suivi des indemnisations par logement',parts.map(c=>row('Bien '+c.linkedId,c.details.loss-c.details.payment,
-        {dommages:c.details.loss,reçu:c.details.payment,expertise:c.details.expert||'À programmer',rapport:c.details.report||'À obtenir'})))
+        {bien:c.linkedId,référenceDépense:'SINISTRE-'+c.id,dommages:c.details.loss,reçu:c.details.payment,expertise:c.details.expert||'À programmer',rapport:c.details.report||'À obtenir'})))
     }
     case 'chargeClosure':{
       const start=v['Début continu'],end=v['Fin continue']

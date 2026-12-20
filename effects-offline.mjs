@@ -59,7 +59,7 @@ function rentReport(state,start,end,at,forecast,check){
 
 // Aucune référence de litige commune aux deux formulaires. Un même dossier
 // ne compte qu’une fois. Plusieurs dossiers exigent un rapprochement humain.
-export function termBalance(state,lease,term,metrics,current,check){
+export function termBalance(state,lease,term,metrics,current,check,today){
   const month=term.slice(0,7)
   const read=k=>Number(String(metrics[k]).replace(/\s|FCFA/g,''))
   const due=rentDue(state,lease,month)
@@ -77,7 +77,21 @@ export function termBalance(state,lease,term,metrics,current,check){
   if(current?.details.disputed)reservations.set(current.id,current.details.disputed)
   const ambiguous=reservations.size>1&&remaining>0
   const held=ambiguous?0:Math.min(remaining,reservations.values().next().value||0)
-  return {remaining,pending,held,ambiguous,net:ambiguous?0:Math.max(0,remaining-held-pending),due:metrics['Échéance']}
+  const available=ambiguous?0:Math.max(0,remaining-held-pending)
+  const balance={remaining,pending,held,ambiguous,net:available,due:metrics['Échéance']}
+  if(current?.caseType!=='friendlyReminder')return balance
+  const promise=state.caseFiles.filter(f=>f.caseType==='paymentPromise'&&f.linkedId===lease.id&&
+    f.stage==='approved'&&f.application?.automation&&!f.application.closed&&f.details.term.slice(0,7)===month)
+    .sort((a,b)=>b.details.made.localeCompare(a.details.made)||b.id-a.id)[0]?.details
+  if(!promise)return balance
+  // Recalculer le reliquat au jour du contrôle, même si la relance a déjà été visée.
+  const review=globalThis.caseTools.review(globalThis.caseTools.find('paymentPromise'),{...promise,date:today},
+    {record:lease,state,today,stage:'approved'})
+  const left=Number(String(review.metrics['Reliquat de la promesse']).replace(/\s|FCFA/g,''))
+  check(!review.errors.length&&Number.isSafeInteger(left)&&left>=0,'Recontrôlez la promesse avant relance.',409)
+  const promised=Math.min(available,left)
+  const waiting=promise.deadline>=today&&promise.deadline>=current.details.scheduled?promised:0
+  return {...balance,net:available-waiting,promised,waiting,latePromise:promise.deadline<today?promised:0}
 }
 
 export function apply(file,ctx){
@@ -131,13 +145,14 @@ export function apply(file,ctx){
         check(/^\d+FCFA$/.test(raw),'Montant de l’échéance indisponible.',409)
         return Number(raw.slice(0,-4))
       }
-      const {remaining:debt,held,pending,ambiguous,net:collectible}=termBalance(state,get('leases',id),d.term,metrics,file,check)
+      const {remaining:debt,held,pending,ambiguous,net:collectible,waiting}=termBalance(state,get('leases',id),d.term,metrics,file,check,today)
       const values={'Terme':d.term.slice(0,7),'Dette rapprochée':money(debt),'Réserve contestée':ambiguous?'Contestations à rapprocher':money(held),
         'Encaissements à pointer':money(pending),'Principal à relancer':money(collectible)}
       if(type==='friendlyReminder'){
+        if(waiting)values['En attente de la date promise']=money(waiting)
         const action=!debt?'Annulée':!collectible?'Suspendue':'Programmée'
         return report('Relance amiable · '+action,!debt?'Dette soldée. Écarter ce terme de la relance.':
-          collectible?'Recontrôler le solde et le destinataire avant tout envoi.':'Résoudre les contestations et pointer les encaissements avant de relancer.',
+          collectible?'Recontrôler le solde et le destinataire avant tout envoi.':waiting?'Attendre la date promise avant relance.':'Résoudre les contestations et pointer les encaissements avant de relancer.',
           {...values,'Décision':action},!debt?undefined:collectible?d.scheduled:today)
       }
       if(type==='paymentPromise'){

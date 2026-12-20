@@ -622,7 +622,7 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX476 | P2 | Préparer un message WhatsApp | La prévisualisation masque les numéros de pièces | Dédiée | [individual-field.test.mjs L600](../individual-field.test.mjs#L600) |
 | EX477 | P2 | Suivre une demande d’accès aux données | L’identité est vérifiée avant remise | Dédiée | [individual-field.test.mjs L618](../individual-field.test.mjs#L618) |
 | EX478 | P2 | Documenter les finalités de traitement | Chaque catégorie possède une durée à valider | Dédiée | [individual-field.test.mjs L625](../individual-field.test.mjs#L625) |
-| EX479 | P2 | Purger à échéance après visa | Les pièces sous conservation obligatoire sont exclues | Individuelle | [document-purge.test.mjs L16](../document-purge.test.mjs#L16) · [cases-agency.test.mjs L243](../cases-agency.test.mjs#L243) |
+| EX479 | P2 | Purger à échéance après visa | Les pièces sous conservation obligatoire sont exclues | Individuelle | [document-purge.test.mjs L17](../document-purge.test.mjs#L17) · [cases-agency.test.mjs L243](../cases-agency.test.mjs#L243) |
 | EX480 | P2 | Tenir le registre des incidents de confidentialité | Les mesures prises sont horodatées | Dédiée | [individual-field.test.mjs L635](../individual-field.test.mjs#L635) |
 
 ## Reprise, synchronisation et tableaux de bord · EX481 à EX500

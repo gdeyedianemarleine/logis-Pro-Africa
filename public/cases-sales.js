@@ -213,7 +213,14 @@
     const ids=candidates(ctx.record,ctx.state,ctx.today,d.channel)
     return {'Baisse':money(prior-ctx.record.price),'Candidats à vérifier dans l’atelier CRM':ids.length,'Envoi':'Aucun'}
   })
-  globalThis.prospectSales={available,withdrawn,suspended,candidates,list,campaignReport,outcome}
+  // Une référence de visite peut être réutilisée sur un autre circuit.
+  function previousTour(tours,lotId,d){
+    return tours.filter(t=>t.caseType==='salesTour'&&t.stage==='approved'&&includesLot(t,lotId)
+      &&key(t.details.reference)===key(d.previous)&&t.details.status==='Effectuée'
+      &&t.details.date+t.details.end<=d.date+d.start)
+      .sort((a,b)=>(b.details.date+b.details.end).localeCompare(a.details.date+a.details.end)||b.id-a.id)[0]
+  }
+  globalThis.prospectSales={available,withdrawn,suspended,candidates,list,campaignReport,outcome,previousTour}
 
   define(15,'salesListing','Prix par canal et retrait des annonces','lots',[
     ['channel','Canal','text'],['published','Prix annoncé (FCFA)','number'],['connector','Retrait intégré',yesNo]
@@ -241,8 +248,7 @@
     if(d.date>ctx.today && d.status!=='Prévue') error('Une présence ne peut pas être enregistrée à l’avance.')
     if(tours.some(({details:t})=>t.date===d.date && plate(t.vehicle)===plate(d.vehicle) && d.start<t.end && t.start<d.end))
       error('Ce véhicule est déjà réservé sur ce créneau.')
-    if(d.previous && !tours.some(t=>includesLot(t,ctx.record.id) && key(t.details.reference)===key(d.previous)
-      && t.details.status==='Effectuée' && t.details.date+t.details.end<=d.date+d.start)) error('Visite initiale non effectuée ou introuvable.')
+    if(d.previous && !previousTour(tours,ctx.record.id,d)) error('Visite initiale non effectuée ou introuvable.')
     const sector=l=>[l.developmentId,l.phaseCode,l.blockCode].filter(Boolean).join(' / ')
     return {'Rendez-vous':d.meeting,'Circuit':selected.sort((a,b)=>sector(a).localeCompare(sector(b),'fr',{numeric:true})).map(l=>sector(l)+' · lot '+l.number).join(' → '),
       'Visites réalisées':d.status==='Effectuée'?selected.length:0,
@@ -400,7 +406,7 @@
     }
     if(d.transfer&&!d.act) error('Acte signé requis avant la mutation.')
     const open=(ctx.state.caseFiles||[]).filter(c=>c.caseType==='saleCondition'&&same(c.linkedId,ctx.record.id)
-      &&c.stage!=='archived'&&key(c.details.promise)===key(d.promise)&&(c.stage!=='approved'||c.details.result!=='Levée'))
+      &&['review','approved'].includes(c.stage)&&key(c.details.promise)===key(d.promise)&&(c.stage!=='approved'||c.details.result!=='Levée'))
     const outstanding=approvedFor(ctx,'notaryDelivery').flatMap(c=>list(c.details.sent).filter(item=>!list(c.details.received).includes(item)))
     if(d.close==='Oui'&&outstanding.length)error('Bordereau incomplet. Pièces attendues par l’office : '+outstanding.join(', '))
     if(d.close==='Oui'&&(!d.transfer||d.pending||open.length)) error('Mutation ou formalités obligatoires encore en attente.')

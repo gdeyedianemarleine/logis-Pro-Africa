@@ -223,6 +223,8 @@
     const originEx=row?.originEx||initial?.originEx
     const stage=row?.stage||'draft'
     const read=!!row && (stage!=='draft'||!canWrite('caseFiles'))
+    const derived=new Set(row?.derivedMetrics||[])
+    const values=Object.entries(row?.metrics||{}).filter(([k])=>derived.has(k))
     const pendingFollowup=row?.application&&!row.application.closed
     const history=(row?.history||[]).slice().reverse()
     if(row?.execution)history.unshift({stage:'executed',stamp:row.execution.at,actor:row.execution.actor})
@@ -237,6 +239,9 @@
       ${[['evidence','Référence justificative','text'],['assignee','Responsable','text',true],['reviewSector','Secteur de validation','text',true],['nextDate','Prochaine échéance','date',true],['note','Observations','text',true]].map(f=>field(f,row?.[f[0]])).join('')}
       </fieldset>
       <small>* Obligatoire pour soumettre. Le visa exige un autre responsable.</small>
+      ${values.length?`<section data-derived><strong>Calculs issus des dossiers liés</strong>
+        <p>${stage==='review'?'Valeurs à la soumission. Le serveur les recalcule au visa.':'Valeurs enregistrées au visa.'}</p>
+        <div class="case-stats">${metrics(Object.fromEntries(values))}</div></section>`:''}
       <div data-preview aria-live="polite"></div>
       ${history.length?`<details><summary>Historique · ${history.length}</summary>${history.map(h=>`<p>${fmtDate(h.stamp.slice(0,10))} · ${esc(h.actor)} · ${h.stage==='executed'?'Exécution enregistrée':stages[h.stage]}</p>`).join('')}</details>`:''}
       ${stage==='approved'&&!row.execution&&!pendingFollowup?'<label>Décision et référence de clôture avant archivage<input name="closure" maxlength="500"></label>':''}
@@ -327,7 +332,7 @@
         if(verification&&approve)approve.disabled=!!ownReview||!!result.errors.length
         if(canActivate)form.querySelector('[value=instant]').disabled=approve.disabled
         out.innerHTML=(verification&&stage==='approved'?'<strong>'+stageLabel(row)+'</strong>':'')+
-          `<div class="case-stats">${metrics(result.metrics)}</div>`+
+          `<div class="case-stats">${metrics(Object.fromEntries(Object.entries(result.metrics||{}).filter(([k])=>!derived.has(k))))}</div>`+
           (result.errors.length?'<ul>'+result.errors.map(e=>'<li>'+esc(e)+'</li>').join('')+'</ul>':'')
       }catch(e){out.textContent=e.message}
     }
@@ -429,7 +434,7 @@
       <div class="case-actions"><input type="search" aria-label="Recherche de dossier" placeholder="Client, lot, référence, responsable…">
       <select data-sector aria-label="Secteur de validation"><option value="">Tous les secteurs</option>${sectors.map(v=>option(v,v)).join('')}</select>
       <select data-module aria-label="Module"><option value="">Tous les modules</option>${Object.entries(modules).map(([k,v])=>option(k,v)).join('')}</select>
-      <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option><option value="executed">Exécutés</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
+      <select data-status aria-label="État"><option value="">Tous les états</option><option value="due">Échéances à traiter</option><option value="executed">Exécutés</option><option value="derived">Avec calculs liés</option>${Object.entries(stages).map(([k,v])=>option(k,v)).join('')}</select></div>
       ${canExport()?'<button class="btn" data-stats>Exporter les totaux anonymes des 25 modules</button>':''}
       <div data-list></div></section>`
     const q=s=>root.querySelector(s)
@@ -456,10 +461,10 @@
       const cards=[]
       for(const r of selected.reverse()){
         const d=caseTools.find(r.caseType)
-        if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter&&r.stage!==filter))continue
+        if(!d || (mod&&d.module!==mod) || (filter==='due'?!due(r):filter==='executed'?!r.execution:filter==='derived'?!r.derivedMetrics?.length:filter&&r.stage!==filter))continue
         const name=title(state[d.link].find(v=>v.id===r.linkedId),d.link)
-        if(![name,d.title,r.originEx,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
-        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id} ${esc(r.originEx||"")}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
+        if(![name,d.title,r.originEx,r.evidence,r.assignee,r.reviewSector,r.execution?.actor,...(r.derivedMetrics||[]),...Object.values(r.details),'#'+r.id].join(' ').toLowerCase().includes(search))continue
+        cards.push(`<button type="button" class="case-card" data-id="${r.id}"><span><small>${esc(modules[d.module])} · #${r.id} ${esc(r.originEx||"")}</small><strong>${esc(d.title)}</strong>${esc(name)}</span><span>${stageLabel(r)}${r.execution?' · Exécuté':''}${r.derivedMetrics?.length?' · Calculs liés':''}<small>${esc(r.assignee||'')}${r.nextDate?' · '+fmtDate(r.nextDate):''}</small></span></button>`)
       }
       q('[data-list]').innerHTML=cards.join('')||'<p>Aucun dossier pour cette sélection.</p>'
     }

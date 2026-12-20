@@ -59,3 +59,54 @@ test('EX168 et EX180 · îlot inconnu et correction limitée au code justifié',
     reserve()
   }
 })
+
+test('EX254 · les numéros réservés restent utilisables par la division qui les a approuvés',()=>{
+  const {file,ctx,lot}=setup('EX254','lotReferences',{change:'Projet de division'})
+  file.application.automation.entries=[{label:'07 bis',parent:lot.id}]
+  const proposed={...lot,id:45,number:'07 bis',area:250,price:0,freeze:'Technique'}
+  assert.throws(()=>guard('lots',proposed,null,ctx),/Numéro réservé/)
+  lot.status='Inactif'
+  lot.divisionFileId=file.id+1
+  assert.throws(()=>guard('lots',proposed,null,ctx),/Numéro réservé/)
+  lot.divisionFileId=file.id
+  guard('lots',proposed,null,ctx)
+})
+
+test('EX236–238 · V3 remplace V2 sans devoir aussi remplacer V1',()=>{
+  const {file,ctx}=setup('EX236','landPlan',{phase:'T1',version:'V1',approval:'A1',end:'2025-01-31'})
+  const next={...file,id:5,details:{phase:'t1',version:'V2',approval:'A2',end:'2025-02-28'}}
+  const outside={...file,id:15,details:{phase:'T2',version:'Autre',approval:'B1',end:'2025-03-01'}}
+  const row={id:16,stage:'review',caseType:'landPlan',linkedId:3,details:{
+    phase:'T1',version:'V3',approval:'A3',start:'2025-04-01',previous:'V2'}}
+  ctx.state.caseFiles.push(next,outside,{...outside,id:17,details:{...outside.details,phase:'T1'},stage:'draft'})
+  const submit=()=>guard('caseFiles',row,null,ctx)
+  submit()
+  delete next.application
+  row.stage='approved'
+  submit()
+  row.details.previous='V1'
+  assert.throws(submit,/continuité/)
+  row.details.previous='V2'
+  row.details.approval='A1'
+  assert.throws(submit,/Décision déjà rattachée/)
+})
+
+test('EX189–193, EX200 · la dernière version signée et visée détermine la disponibilité du bordereau',()=>{
+  const {ctx,file}=setup('EX192','ruralInquiry',{request:'D1',signed:'Oui',version:1})
+  const packet={id:22,stage:'review',caseType:'ruralPacket',linkedId:3,details:{request:'D1'}}
+  const submit=()=>guard('caseFiles',packet,null,ctx)
+  const complete={...file,id:8,details:{request:'d1',signed:'Oui',version:2,end:'2026-01-01',result:'Examiné'}}
+  ctx.state.caseFiles.push({...complete,id:12,linkedId:4},{...complete,id:13,stage:'review'})
+  assert.throws(submit,/fin de publicité/)
+  ctx.state.caseFiles.push(complete)
+  submit()
+  delete complete.application
+  packet.stage='approved'
+  const later={...file,id:14,details:{request:'D1',signed:'Non',version:3}}
+  ctx.state.caseFiles.push(later)
+  submit()
+  later.details.signed='Oui'
+  assert.throws(submit,/fin de publicité/)
+  later.stage='archived'
+  submit()
+})
