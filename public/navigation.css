@@ -150,3 +150,26 @@ html[data-palette]{--green:var(--studio-accent);--logis-primary:var(--studio-acc
   #content .statement>.tableWrap td:nth-child(5)::before{content:"Taux"}
   #content .statement>.tableWrap td:nth-child(6)::before{content:"Commission"}
 }
+
+/* Sélecteur du menu des agences mixtes */
+#side .np-domains {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+  padding:4px;margin:4px 0 10px;border:1px solid #ffffff30;
+  border-radius:14px;background:#0b283b;
+  position:sticky;top:0;z-index:2;
+}
+#side .np-domains button {
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  min-width:0;min-height:44px;padding:6px 2px;border:0;border-radius:10px;
+  color:#e3edf5;background:transparent;cursor:pointer;font-size:13px;font-weight:700;
+}
+#side .np-domains button:hover {background:#ffffff1f}
+#side .np-domains button[aria-pressed=true] {color:#083a36;background:#adf2dc}
+#side .np-domains button[data-menu-domain=land][aria-pressed=true] {color:#47320b;background:#ffdf98}
+#side .np-domains button:focus-visible {outline:2px solid white;outline-offset:1px}
+#side .np-group[hidden] {display:none!important}
+#side .np-group[data-domain=rental] summary {color:#adf2dc}
+@media(min-width:1081px){
+  body.side-collapsed #side .np-domains {grid-template-columns:1fr}
+  body.side-collapsed #side .np-domains span {display:none}
+}

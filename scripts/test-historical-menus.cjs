@@ -34,6 +34,8 @@ async function main(){
         const action='go(\''+key+'\')'
         try{
           await openMenu()
+          const domain=await view.locator('#side [data-domain][hidden]').filter({has:view.locator('[data-route="'+key+'"]')}).first().evaluateAll(list=>list[0]?.dataset.domain)
+          if(domain)await view.click('#side [data-menu-domain="'+domain+'"]')
           await view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])').click()
           await view.waitForFunction(k=>page===k&&location.hash==='#'+k&&
             document.querySelector('#heading h1')?.textContent===nav[k][0]&&

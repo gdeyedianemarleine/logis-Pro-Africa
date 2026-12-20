@@ -248,9 +248,17 @@ function render(){
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>${globalThis.servicePlans?.find(state.service)?.title||'Agence immobilière'}</small></span>${icon('chevron',15)}</button>
- <nav>${link('dashboard')}${link('logis-ai','<span class="nav-badge">IA</span>')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}<h4>${managementTitle}</h4>${['patrimoine-pro','properties','contacts','crm','leases','mandates','proprietaires','portals'].map(k=>link(k)).join('')}
- <h4>Exploitation & Terrain</h4>${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('recovery')}${Object.keys(fieldPages).map(k=>link(k)).join('')}
- ${!state.transactionOnly||canFinance()?'<h4>Finances & Rapports</h4>':''}${link('payments')}${link('dues')}${link('cashbox')}${link('statements')}${link('reports')}${canFinance()?link('finance')+link('accounting'):''}<h4>${state.service==='rental'?'Outils':'Foncier & Outils'}</h4>${state.caseFiles?link('caseFiles'):''}${link('developments')}${link('lots')}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
+ <nav>${link('dashboard')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}
+ ${!state.transactionOnly?`<h4 data-domain="rental">Gestion locative</h4>
+ ${link('logis-ai','<span class="nav-badge">IA</span>')}
+ ${['leases','payments','dues','recovery','deposits','proprietaires','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
+ <h4 data-domain="rental">Entretien des biens</h4>${link('inspections')}${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('quotes')}
+ <h4 data-domain="rental">Finances & Rapports</h4>${link('cashbox')}${link('reports')}${canFinance()?link('finance'):''}` : ''}
+ ${state.service!=='rental'?`<h4 data-domain="land">Gestion foncière</h4>${link('developments')}${link('lots')}
+ ${[['refs','Registre cadastral','file'],['map','Carte GPS','map'],['topo','Bornage','pin']].map(([tab,label,symbol])=>window.canOpenGeo560?.(tab)?
+ `<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:'').join('')}` : ''}
+ <h4>Clients & patrimoine</h4>${['contacts','properties','mandates','crm','visits'].map(k=>link(k)).join('')}
+ <h4>Outils</h4>${canFinance()?link('accounting'):''}${state.caseFiles?link('caseFiles'):''}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  bindNavigation(false)
  el('side').querySelector('nav').scrollTop=navTop

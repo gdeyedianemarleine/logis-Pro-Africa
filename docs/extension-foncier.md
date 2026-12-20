@@ -18,7 +18,7 @@ Cette livraison ne couvre pas la délivrance de titres, les circuits complets de
 
 ## Registre de contrôle de la direction
 
-Dans Foncier & Outils, ouvrir **Contrôles métier** avec un compte Responsable ou Super Admin sans restriction. Les comptes en lecture seule peuvent consulter si aucune autre restriction ne s’applique. Les autres rôles n’accèdent ni aux données de ce registre ni à ses écritures.
+Dans Outils, ouvrir **Contrôles métier** avec un compte Responsable ou Super Admin sans restriction. Les comptes en lecture seule peuvent consulter si aucune autre restriction ne s’applique. Les autres rôles n’accèdent ni aux données de ce registre ni à ses écritures.
 
 1. Filtrer sur un module, choisir le contrôle et ouvrir une fiche. Sélectionner le bien, client, lot, paiement, mandat, bail, lotissement ou agence de rattachement. Pour les liens secondaires numériques, saisir l’identifiant de la fiche indiquée.
 2. Préparer les éléments et enregistrer un brouillon, y compris incomplet. Conserver les originaux dans le dossier habilité. Indiquer la référence du justificatif, sans copier de secret ni de coordonnées bancaires complètes dans les notes.

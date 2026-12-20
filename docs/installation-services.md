@@ -10,6 +10,12 @@ Pour un nouveau dossier, choisir le service à l’inscription. À la première 
 
 Le tarif annuel comprend installation, activation et service après-vente. Pour chaque volet, renseigner le montant convenu avant de valider la proforma. Aucun prélèvement automatique. Les documents et abonnements précédents gardent leur historique. Le volet personnalise l’interface. Les habilitations déterminent séparément les droits du compte.
 
+## Choisir le menu de gestion
+
+Dans une agence mixte, ouvrez **Menu** sur téléphone ou utilisez la barre latérale sur ordinateur. **Locatif** regroupe les baux, les loyers, les cautions et l’entretien. **Foncier** donne accès aux lotissements, aux lots et, selon les droits du compte, au registre cadastral, à la carte GPS et au bornage. Les clients, les biens, les mandats, la prospection et les outils communs restent accessibles dans les deux menus.
+
+Le choix du menu est mémorisé pour ce compte et cette agence sur cet appareil. La recherche globale reste disponible pour passer directement à une rubrique autorisée. Une agence avec un seul service voit directement le menu correspondant.
+
 ## Installer et actualiser
 
 Utiliser le bouton d’installation dans le navigateur HTTPS ou dans le compte. Sur iPhone, utiliser Safari puis Partager et Sur l’écran d’accueil. Ouvrir l’icône de l’application et terminer l’activation du poste. La configuration d’un nouveau poste web demande une installation lorsque le navigateur propose cette possibilité. L’autorisation du système reste nécessaire. L’application déjà installée et les navigateurs sans invite native restent utilisables.

@@ -5,7 +5,7 @@ const {join}=require('node:path')
 const {createHash}=require('node:crypto')
 const {setTimeout:delay}=require('node:timers/promises')
 const files=['app.js','platform.js','activities.js','activities.css','land-dashboard.js','dashboard.js',
-  'backup.js','ex-domain.js','ex-catalog.js','cases-ui.js','geo560.js','gestion.js','loyers.js','advanced.js']
+  'backup.js','ex-domain.js','ex-catalog.js','cases-ui.js','geo560.js','gestion.js','loyers.js','advanced.js','navigation.js','navigation.css','logis-modules.js','manual.js']
 const hash=data=>createHash('sha256').update(data).digest('hex')
 async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
   assert.equal(new URL(localURL).hostname,'127.0.0.1')
@@ -57,6 +57,17 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     })
     await demo.goto(localURL+'/#dashboard')
     await demo.click('#demoButton')
+    await demo.click('#top .menu')
+    for(const domain of ['land','rental']){
+      await demo.click('#side [data-menu-domain="'+domain+'"]')
+      const land=domain==='land'
+      assert.equal(await demo.isVisible('#side [data-route=lots]'),land)
+      assert.equal(await demo.isVisible('#side [data-route=payments]'),!land)
+      assert.equal(await demo.isVisible('#side [data-route=contacts]'),true)
+      assert.ok((await demo.textContent('#bottomNav')).includes(land?'Lots':'Loyers'))
+    }
+    await demo.evaluate(()=>toggleMenu())
+    console.log('::notice::Menus Locatif et Foncier vérifiés avec les ressources publiées et les données locales de démonstration.')
     await demo.click('[data-land-all]')
     assert.equal(await demo.locator('[data-land-code]').count(),312)
     await demo.click('[data-land-close]')

@@ -31,7 +31,30 @@ async function run(){
         // Projection des libellés, sans écriture sur le serveur de test.
         await p.evaluate(k=>{state.service=k;state.transactionOnly=k==='land';render()},service)
         assert.ok((await p.innerText('#heading')).includes(label))
-        assert.equal(await p.locator('#side [data-nav-section="'+label+'"]').count(),1)
+        const mixed=service==='both'
+        assert.equal(await p.locator('#side [data-menu-domain]').count(),mixed?2:0)
+        assert.equal(await p.locator('#side [data-nav-section="Gestion locative"]').count(),service==='land'?0:1)
+        assert.equal(await p.locator('#side [data-nav-section="Gestion foncière"]').count(),service==='rental'?0:1)
+        if(mixed){
+          if(width===320)await p.click('#top .menu')
+          const choose=async name=>p.click('#side [data-menu-domain="'+name+'"]')
+          const visible=key=>p.isVisible('#side [data-route="'+key+'"]')
+          await choose('land')
+          assert.ok(await visible('lots')&&await visible('developments'))
+          assert.ok(!await visible('payments')&&!await visible('leases'))
+          assert.ok(await visible('contacts'))
+          assert.equal(await p.locator('#side [data-nav-geo]').count(),3)
+          assert.ok((await p.textContent('#bottomNav')).includes('Lots'))
+          assert.equal(await p.locator('#side [data-shortcut=payments]').count(),0)
+          await p.evaluate(()=>render())
+          assert.ok(await visible('lots'))
+          await choose('rental')
+          assert.ok(await visible('payments')&&await visible('leases'))
+          assert.ok(!await visible('lots')&&!await visible('developments'))
+          assert.ok((await p.textContent('#bottomNav')).includes('Loyers'))
+          assert.ok(await p.locator('.np-domains').evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+          if(width===320)await p.evaluate(()=>toggleMenu())
+        }
         assert.equal(await p.locator('[data-land-hub]:visible').count(),service==='rental'?0:1)
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
       }
