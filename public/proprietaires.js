@@ -295,8 +295,12 @@
       </div>
       <div class="pr-actions">
         <button class="btn" onclick="closeModal()">Fermer</button>
+        <button class="btn" onclick="openBilan(${ownerRecord.id},'year')">${icon('pie')} Bilan des baux</button>
+        ${canWrite('leases')?`<button class="btn" data-owner-rental>${icon('sign')} Louer un bien</button>`:''}
         ${canWrite('contacts')?`<button class="btn primary" onclick="editProprietaire(${ownerRecord.id})">${icon('edit')} Modifier</button>`:''}
       </div>`, 820)
+    const rental=node.querySelector('[data-owner-rental]')
+    if(rental)rental.onclick=()=>openRentalWizard({ownerId:id})
     window.mountOwnerRecovery(node.querySelector('[data-owner-recovery]'), id,month)
     node.querySelector('[data-add-property]')?.addEventListener('click',()=>addPropertyForOwner(id))
     node.querySelector('[data-add-mandate]')?.addEventListener('click',()=>editRecord('mandates',null,{ownerId:id}))

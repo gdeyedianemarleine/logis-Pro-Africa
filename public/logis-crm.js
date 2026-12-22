@@ -34,7 +34,14 @@
     'Immeuble',
     'Terrain'
   ]
-  const ID_TYPES = ['CNI', 'Passeport', 'Carte de séjour', 'Permis']
+  // Pièces d’identité courantes dans l’espace UEMOA. Les valeurs déjà enregistrées
+  // (« CNI », « Permis »…) sont conservées, seul leur libellé est détaillé.
+  const ID_TYPES = ['CNI', 'Passeport', 'Permis', 'Attestation d’identité', 'Carte d’identité CEDEAO', 'Carte consulaire',
+    'Carte de séjour', 'Carte de résident', 'Carte de réfugié', 'Autre document d’identité']
+  const ID_LABELS = {CNI:'CNI · Carte nationale d’identité', Permis:'Permis de conduire'}
+  const idTypeOptions = current => [...new Set([...ID_TYPES, current].filter(Boolean))]
+    .map(t => `<option value="${esc(t)}" ${current === t ? 'selected' : ''}>${esc(ID_LABELS[t] || t)}</option>`).join('')
+  window.logisIdTypes = Object.freeze({list:ID_TYPES, labels:ID_LABELS, options:idTypeOptions})
   const CIVILITES = ['M.', 'Mme', 'Mlle', 'Société']
   const GARANT_LIENS = ['Parent', 'Conjoint(e)', 'Employeur', 'Frère / Sœur', 'Ami(e)', 'Caution morale', 'Autre']
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -167,6 +174,26 @@
     return faces.map(key=>`<button type="button" class="btn" data-scan-face="${key}"
       style="white-space:normal;min-height:44px">${record[key]?'Remplacer':'Ajouter'} le ${faceName(key)}</button>`).join('')
   }
+  // Import direct d’une photo déjà présente sur l’appareil, face par face.
+  function fileActions() {
+    return faces.map(key=>`<button type="button" class="btn" data-file-face="${key}"
+      style="white-space:normal;min-height:44px">Importer le fichier ${faceName(key)}</button>`).join('')
+  }
+  async function readFace(file) {
+    const {dataUrl}=await LogisCompression.compress(file,{category:'id_card'})
+    if(!validFace(dataUrl))throw Error('Image trop volumineuse. Recadrez la pièce et réessayez.')
+    return dataUrl
+  }
+  function pickFace(done) {
+    const input=document.createElement('input')
+    input.type='file'
+    input.accept='image/jpeg,image/png,image/webp'
+    input.onchange=async()=>{
+      if(!input.files[0])return
+      try{done(await readFace(input.files[0]))}catch(err){toast(err.message,'error')}
+    }
+    input.click()
+  }
 
   // En mode photo unique, même un téléphone qui envoie toujours le premier
   // emplacement alimente la face choisie. Aucun champ texte n'est remplacé.
@@ -200,7 +227,7 @@
     }
     return updates
   }
-  window.logisIdentityFaces=Object.freeze({actions:faceActions,changes:captureChanges})
+  window.logisIdentityFaces=Object.freeze({actions:faceActions,files:fileActions,pick:pickFace,read:readFace,changes:captureChanges})
 
   function createEmptyWizard(prefill = {}) {
     return {
@@ -550,7 +577,7 @@
         <div class="lp-grid-2">
           <label>Type de pièce justificative
             <select name="idType">
-              ${[...new Set([...ID_TYPES,w.idType].filter(Boolean))].map(t => `<option value="${esc(t)}" ${w.idType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+              ${idTypeOptions(w.idType)}
             </select>
           </label>
           <label>Numéro de pièce
@@ -558,7 +585,7 @@
           </label>
         </div>
         <label>Date d’expiration<input type="date" name="idExpiry" value="${esc(w.idExpiry)}"></label>
-        ${allows('scanner')?`<div class="lp-grid-2">${faceActions(w)}</div>
+        ${allows('scanner')?`<div class="lp-grid-2">${faceActions(w)}${fileActions()}</div>
           <small>La photo remplace uniquement la face choisie. Les informations saisies sont conservées.</small>`:''}
         <div class="lp-grid-2">${faces.map((key,i)=>
           allows('scanner')&&/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w[key])?
@@ -690,6 +717,16 @@
       syncWizardInputsFromDom(form)
       wiz[button.dataset.remove]=''
       renderWizardModal()
+    })
+
+    form.querySelectorAll('[data-file-face]').forEach(button=>button.onclick=()=>{
+      const original=wiz,owner=sessionUser
+      pickFace(image=>{
+        if(wiz!==original||owner!==sessionUser||!form.isConnected)return
+        syncWizardInputsFromDom(form)
+        wiz[button.dataset.fileFace]=image
+        renderWizardModal()
+      })
     })
 
     // Step indicator jumps

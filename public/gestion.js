@@ -24,12 +24,12 @@
         optional(field('birthName','Nom de naissance')),optional(field('usageName','Nom d’usage')),
         optional(field('lastName','Nom de famille')),optional(field('firstName','Prénom(s)')),
         optional(field('birthDate','Date de naissance','date')),optional(field('birthPlace','Lieu de naissance')),
-        optional(field('nationality','Nationalité')),optional(field('idType','Type de pièce')),
+        optional(field('nationality','Nationalité')),optional({key:'idType',label:'Type de pièce d’identité',identity:true}),
         optional(field('idNumber','Numéro de pièce')),optional(field('idExpiry','Date d’expiration','date')),
         optional(field('identity','Autres informations d’identité'))]
     },
     properties:{
-      title:'Bien immobilier',columns:['name','type','rooms','unitCount','ownerId','rent','occupancy'],filter:'occupancy',
+      title:'Bien immobilier',columns:['name','occupancy','type','ownerId','rent','rooms','unitCount'],filter:'occupancy',
       fields:[
         ownerField,field('name','Nom ou désignation'),
         choice('type','Type',...layoutModel.types),
@@ -44,7 +44,7 @@
     leases:{
       title:'Bail',columns:['tenantId','propertyId','end','rent','term'],filter:'term',
       fields:[property,relation('tenantId',tenant,'contacts',tenant),...dates,rent,number('dueDay','Jour d’échéance',1,28),
-        number('deposit','Dépôt de garantie (FCFA)'),number('advance','Avance (FCFA)'),notes]
+        number('deposit','Dépôt de garantie (FCFA)'),number('advance','Avance · premiers loyers (FCFA)'),notes]
     },
     mandates:{
       title:'Mandat de gestion',columns:['landlord','propertyId','end','commission','term'],filter:'term',
@@ -86,7 +86,7 @@
   const title = (r,row) => row.name || (r==='lots' ? 'Lot '+row.number+(row.blockCode?' · Îlot '+row.blockCode:'')+' · '+row.status+' · n° '+row.id : schemas[r].title+' n° '+row.id)
   const active = x => x.start<=today() && today()<=x.end
   const getField = (r,k) => schemas[r].fields.find(f=>f.key===k)
-  const label = (r,k) => computed[k] || ({price:'Prix',rent:'Loyer',commission:'Commission'})[k] || getField(r,k).label
+  const label = (r,k) => computed[k] || ({price:'Prix',unitCount:'Unités',rooms:'Pièces',advance:'Avance',rent:'Loyer',commission:'Commission'})[k] || getField(r,k).label
   function value(r,x,k) {
     const raw=x[k], f=getField(r,k)
     switch(k) {
@@ -390,7 +390,7 @@
         <thead><tr>${columns.map(k=>`<th>${label(r,k)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${rows.slice(start,end).map(x=>`<tr data-id="${x.id}" ${x.crmStage?'data-crm="1"':''} tabindex="0">
           ${columns.map(k=>`<td data-label="${label(r,k)}">${display(r,x,k)}${docs&&k==='name'?docs.badge(x):''}${k==='role'&&x.crmStage?' · CRM · '+esc(x.crmStage):''}</td>`).join('')}
-          <td>${contract(r)?action('print','Document','print'):icon('chevron',16)}</td>
+          <td><div class="g-row-actions">${x.crmStage?'':rowActions(r,x)}${contract(r)?action('print','Document','print'):icon('chevron',16)}</div></td>
         </tr>`).join('')}</tbody></table></div>
         <div class="g-tail"><span>${start+1}–${end} sur ${rows.length}</span>
         ${rows.length>limit?`<div>${action('prev','Précédent')} ${action('next','Suivant')}</div>`:''}</div>`
@@ -428,11 +428,82 @@
     results.onclick=e=>{
       const cmd=e.target.closest('button')?.dataset.action, row=e.target.closest('tr[data-id]')
       if(row?.dataset.crm)return canWrite('prospects')?openProspectForm(+row.dataset.id):go('crm')
+      if(row&&['edit','delete','rent'].includes(cmd)){
+        const id=+row.dataset.id
+        return cmd==='edit'?editRecord(r,id):cmd==='delete'?confirmRemoval(r,id):openRentalWizard({propertyId:id})
+      }
       if(row) return cmd==='print'?window.printContract(r,+row.dataset.id):showRecord(r,+row.dataset.id)
       if(['next','prev'].includes(cmd)){ view.offset+=cmd==='next'?15:-15;draw() }
     }
     results.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('tr'))e.target.click()}
     draw()
+  }
+  const editableRow=(r,row)=>canWrite(r)&&!(r==='lots'&&['Vendu','Inactif'].includes(row.status))&&!row.mergedInto
+  const removableRow=(r,row)=>canDelete(r)&&!row.sourceDraftId&&!row.parentLotId&&!row.mergedInto&&!row.mergedFrom&&
+    !row.ownerHistory&&(r!=='lots'||row.status==='Disponible')
+  const rentable=row=>!!window.openRentalWizard&&!state.transactionOnly&&canWrite('leases')&&!row.mergedInto&&
+    !(row.unitCount>1)&&!rentMonths.occupant(state,row.id,today(),today())
+  const rowIcon=(key,text,symbol,cls='')=>`<button type="button" class="g-btn g-icon ${cls}" data-action="${key}" aria-label="${text}" title="${text}">${icon(symbol,16)}</button>`
+  function rowActions(r,row){
+    if(!['properties','contacts','leases'].includes(r))return ''
+    const name=esc(title(r,row))
+    return (r==='properties'&&rentable(row)?action('rent','Louer','sign'):'')+
+      (editableRow(r,row)?rowIcon('edit','Modifier '+name,'edit'):'')+
+      (removableRow(r,row)?rowIcon('delete','Supprimer '+name,'trash','g-danger'):'')
+  }
+  // Les liens connus sont montrés avant la demande. Le serveur garde la décision finale.
+  function removalBlockers(r,id){
+    const list=[]
+    for(const [other,schema] of Object.entries(schemas)){
+      const keys=schema.fields.filter(f=>f.source===r).map(f=>f.key)
+      for(const x of keys.length?state[other]||[]:[])if(keys.some(k=>x[k]===id))
+        list.push(link(other,x.id,title(other,x)+(contract(other)?' · '+value(other,x,'propertyId')+' · '+value(other,x,'term'):'')))
+    }
+    const receipts=r==='leases'?(state.payments||[]).filter(p=>p.leaseId===id):[]
+    for(const p of receipts)list.push(link('payments',p.id,p.receipt+' · '+fmtMonth(p.month)+' · '+money(p.amount)))
+    return list
+  }
+  function confirmRemoval(r,id,back){
+    const row=find(r,id)
+    if(!row)return
+    const blockers=removalBlockers(r,id)
+    const advice={properties:'Supprimez d’abord ses baux sans reçu, ou modifiez la fiche. Un bien déjà loué reste dans l’historique.',
+      contacts:'Supprimez d’abord les fiches liées, ou modifiez cette fiche pour corriger une erreur.',
+      leases:'Un bail déjà encaissé reste dans l’historique. Modifiez sa date de fin pour l’arrêter.'}[r]
+    const confirmation=modal(blockers.length?'Suppression impossible pour le moment':'Confirmer la suppression',`
+      ${blockers.length?`<p>« ${esc(title(r,row))} » est utilisé par ${blockers.length} fiche${blockers.length>1?'s':''}.${advice?' '+advice:''}</p>
+        <div class="g-related">${blockers.slice(0,8).join('')}${blockers.length>8?'<small>et '+(blockers.length-8)+' autres</small>':''}</div>`:
+        `<p>Supprimer définitivement la fiche « ${esc(title(r,row))} » ?</p>`}
+      <div class="g-error" role="alert"></div><div class="g-actions">
+      ${action('cancel',blockers.length?'Fermer':'Annuler')} ${blockers.length?(editableRow(r,row)?action('edit','Modifier la fiche','edit','g-push'):''):action('remove','Supprimer','trash','g-danger g-push')}</div>`,460)
+    confirmation.querySelectorAll('[data-source]').forEach(b=>b.onclick=()=>b.dataset.source==='payments'?showReceipt(+b.dataset.id):showRecord(b.dataset.source,+b.dataset.id))
+    confirmation.querySelector('[data-action=cancel]').onclick=()=>back?back():closeModal()
+    const change=confirmation.querySelector('[data-action=edit]')
+    if(change)change.onclick=()=>editRecord(r,id)
+    const remove=confirmation.querySelector('[data-action=remove]')
+    if(remove)remove.onclick=async()=>{
+      remove.disabled=true
+      try {
+        await removeRow(r,id)
+        if(remove.isConnected) closeModal()
+        toast('Fiche supprimée')
+      } catch(err) {
+        remove.disabled=false
+        confirmation.querySelector('.g-error').textContent=err.message
+      }
+    }
+  }
+  // Échéancier du bail, mois à encaisser en tête.
+  function leaseSchedule(row){
+    const open=rentMonths.schedule(state,row,today()).filter(m=>m.balance)
+    const due=open.filter(m=>m.kind!=='next')
+    const prepaid=due.filter(m=>m.advance&&m.kind==='advance')
+    const names={late:'En retard',due:'À encaisser',advance:'Payé d’avance',next:'À venir'}
+    const list=due.length?due:open.slice(0,1)
+    return {label:due.length&&due.length===prepaid.length?'Encaisser l’avance ('+due.length+' mois)':due.length>1?'Encaisser ('+due.length+' mois)':'Encaisser',
+      html:`<div class="g-related" data-schedule><strong>Loyers à encaisser${due.length?' · '+money(due.reduce((n,m)=>n+m.balance,0)):''}</strong>
+        ${list.length?list.slice(0,6).map(m=>`<span class="g-month">${fmtMonth(m.month)}<small>${names[m.kind]} · échéance du ${fmtDate(m.dueDate)}</small><b>${money(m.balance)}</b></span>`).join('')+
+          (list.length>6?'<small>et '+(list.length-6)+' autres mois</small>':''):'<span>Tous les loyers du bail sont encaissés.</span>'}</div>`}
   }
   function showRecord(r,id) {
     const row=find(r,id)
@@ -442,8 +513,9 @@
     const sold=r==='lots' && row.status==='Vendu'
     const inactive=r==='lots' && row.status==='Inactif'
     const resource=['lots','developments','properties','mandates','contacts','leases'].includes(r)?r:undefined
-    const editable=canWrite(resource) && !sold && !inactive && !row.mergedInto
-    const removable=canDelete(resource) && !row.sourceDraftId && !row.parentLotId && !row.mergedInto && !row.mergedFrom && !row.ownerHistory && (r!=='lots'||row.status==='Disponible')
+    const editable=resource?editableRow(r,row):canWrite()&&!row.mergedInto
+    const removable=removableRow(resource,row)
+    const schedule=r==='leases'&&!state.transactionOnly?leaseSchedule(row):null
     for(const [other,schema] of Object.entries(schemas)) {
       const joins=schema.fields.filter(f=>f.source===r)
       if(!joins.length) continue
@@ -471,6 +543,7 @@
       ${row.ownerHistory?.map(h=>'<p>'+esc(h.effective)+' · Bailleur n° '+esc(h.from)+' → n° '+esc(h.to)+'</p>').join('')||''}
       ${project&&!state.transactionOnly?action('project','PROJET-'+project.linkedId+'-'+project.details.application+' · Dossier n° '+project.id,'file'):''}
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
+      ${schedule?.html||''}
       ${r==='contacts'?clientDocuments(row,editable):''}
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
@@ -496,8 +569,9 @@
         ${r==='developments'?action('simulate','Simuler un découpage','lots'):''}
         ${r==='developments'&&canWrite('lots')&&remainingArea(row)>0?action('newLot','Ajouter un lot','plus'):''}
         ${editable?action('edit','Modifier','edit','g-push'):''}
+        ${r==='properties'&&rentable(row)?action('rent','Louer ce bien','sign','g-primary'):''}
         ${r==='leases'?(canWrite()?action('visit','Visite','visit')+action('remind','Relancer','alert')+action('renew','Renouveler','refresh'):'')+action('notice','Avis échéance','file')+action('timeline','Dossier 360°','dashboard')+action('exit','Caution et départ','shield'):''}
-        ${r==='leases'&&canWrite('payments')?action('collect','Encaisser','wallet','g-primary'):''}
+        ${r==='leases'&&canWrite('payments')?action('collect',schedule?.label||'Encaisser','wallet','g-primary'):''}
       </div>`,780)
     if(r==='contacts'){
       for(const b of node.querySelectorAll('[data-control]'))b.onclick=()=>openClientControl(id,Number(b.dataset.control))
@@ -512,6 +586,8 @@
       }
     }
     node.querySelectorAll('[data-source]').forEach(b=>b.onclick=()=>b.dataset.source==='visits'?openVisit(+b.dataset.id):b.dataset.source==='deposits'?openDeposit(+b.dataset.id):b.dataset.source==='payments'?showReceipt(+b.dataset.id):showRecord(b.dataset.source,+b.dataset.id))
+    const rentButton=node.querySelector('[data-action=rent]')
+    if(rentButton)rentButton.onclick=()=>openRentalWizard({propertyId:id})
     const gallery=node.querySelector('[data-gallery]')
     if(gallery)gallery.querySelector('button').onclick=async()=>{
       try{
@@ -576,28 +652,11 @@
       node.querySelector('[data-action=exit]').onclick=()=>openDeposit(id)
     }
     if(r==='leases'&&canWrite('payments')) node.querySelector('[data-action=collect]').onclick=()=>collect(id)
-    if(removable)node.querySelector('[data-action=delete]').onclick=()=>{
-      const confirmation=modal('Confirmer la suppression',`
-        <p>Supprimer définitivement la fiche « ${esc(title(r,row))} » ?</p>
-        <div class="g-error" role="alert"></div><div class="g-actions">
-        ${action('cancel','Annuler')} ${action('remove','Supprimer','trash','g-danger g-push')}</div>`,460)
-      confirmation.querySelector('[data-action=cancel]').onclick=()=>showRecord(r,id)
-      confirmation.querySelector('[data-action=remove]').onclick=async e=>{
-        const b=e.currentTarget
-        b.disabled=true
-        try {
-          await removeRow(r,id)
-          if(b.isConnected) closeModal()
-          toast('Fiche supprimée')
-        } catch(err) {
-          b.disabled=false
-          confirmation.querySelector('.g-error').textContent=err.message
-        }
-      }
-    }
+    if(removable)node.querySelector('[data-action=delete]').onclick=()=>confirmRemoval(r,id,()=>showRecord(r,id))
   }
   function control(f,v) {
     const attrs=`name="${f.key}" ${f.optional?'':'required'}`
+    if(f.identity)return `<select ${attrs}><option value="">Sélectionner…</option>${logisIdTypes.options(v)}</select>`
     const initial=esc(String(v??''))
     const options=f.source?state[f.source].filter(x=>!x.mergedInto&&(!f.role||x.role===f.role))
         .map(x=>[x.id,x.name+' · '+(x.phone||x.city)]):f.options?.map(s=>[s,s])
@@ -700,7 +759,7 @@
     let lastCompression=''
     const render=()=>{
       area.innerHTML=`<div class="g-actions">
-        ${person?action('id_card','Scanner une pièce','camera')+action('qr_identity','Afficher le QR du PC','phone')+logisIdentityFaces.actions(current):
+        ${person?action('id_card','Scanner une pièce','camera')+action('qr_identity','Afficher le QR du PC','phone')+logisIdentityFaces.actions(current)+logisIdentityFaces.files():
           action('photo','Photo du bien','camera')+action('document','Numériser un document','file')}
         </div>${person?'<small>La photo remplace uniquement la face choisie. Le scan complet permet aussi la lecture des champs.</small>':'<small>4 images maximum. Pour une série, les images sont jointes au premier bien.</small>'}
         ${lastCompression?`<small role="status">Dernier ajout · ${esc(lastCompression)}</small>`:''}
@@ -718,7 +777,14 @@
     area.onclick=async e=>{
       const button=e.target.closest('button')
       if(!button||!active()||!allows('scanner'))return
-      const {action:category,removeImage:key,scanFace:target}=button.dataset
+      const {action:category,removeImage:key,scanFace:target,fileFace}=button.dataset
+      if(fileFace)return logisIdentityFaces.pick(image=>{
+        if(!active()||!form.isConnected)return
+        changes[fileFace]=current[fileFace]=image
+        lastCompression=''
+        render()
+        toast('Image ajoutée. Enregistrez pour confirmer le changement.')
+      })
       if(category==='load'){
         button.disabled=true
         try{
@@ -776,6 +842,69 @@
     else render()
     return changes
   }
+  // Le bien se choisit parmi ceux du propriétaire qui sont libres sur toute la période.
+  function bindFreeProperties(form,id,initial){
+    const {ownerFilter,propertyId,tenantId,start,end}=form.elements
+    const hint=form.querySelector('[data-stock-hint]')
+    const names=new Map(state.contacts.map(c=>[c.id,c.name]))
+    ownerFilter.value=''
+    let automatic=!id&&!initial.end
+    const refresh=()=>{
+      if(automatic&&/^\d{4}-\d\d-\d\d$/.test(start.value))end.value=rentMonths.yearEnd(start.value)
+      const from=start.value||today(),to=end.value>=from?end.value:from
+      const free=rentMonths.freeProperties(state,{start:from,end:to,exceptId:id})
+      const counts=new Map()
+      for(const p of free)counts.set(p.ownerId,(counts.get(p.ownerId)||0)+1)
+      const chosen=Number(propertyId.value||initial.propertyId)||0
+      let ownerId=Number(ownerFilter.value||(chosen&&!ownerFilter.dataset.ready?find('properties',chosen)?.ownerId:0))
+      const owners=[...new Set(state.properties.filter(p=>!p.mergedInto).map(p=>p.ownerId))]
+        .sort((a,b)=>(counts.get(b)||0)-(counts.get(a)||0)||String(names.get(a)).localeCompare(String(names.get(b)),'fr'))
+      ownerFilter.innerHTML='<option value="">Tous les propriétaires · '+free.length+' bien'+(free.length>1?'s':'')+' libre'+(free.length>1?'s':'')+'</option>'+
+        owners.map(key=>`<option value="${key}" ${key===ownerId?'selected':''}>${esc(names.get(key)||'Propriétaire')} · ${counts.get(key)?counts.get(key)+' libre'+(counts.get(key)>1?'s':''):'aucun bien libre'}</option>`).join('')
+      ownerFilter.dataset.ready='1'
+      const listed=free.filter(p=>!ownerId||p.ownerId===ownerId)
+      const current=chosen&&find('properties',chosen)
+      const occupied=current&&!free.includes(current)
+      const keep=current&&(!ownerId||current.ownerId===ownerId)
+      propertyId.innerHTML='<option value="">'+(listed.length?'Sélectionner un bien libre…':'Aucun bien libre sur cette période')+'</option>'+
+        (keep&&occupied?`<option value="${chosen}">${esc(current.name)} · non disponible</option>`:'')+
+        listed.map(p=>`<option value="${p.id}">${esc([p.name,p.type,p.city].filter(Boolean).join(' · '))} · ${money(p.rent)}${ownerId?'':' · '+esc(names.get(p.ownerId)||'')}</option>`).join('')
+      propertyId.value=keep?String(chosen):''
+      const busy=keep&&occupied&&rentMonths.occupant(state,chosen,from,to,id)
+      const message=keep&&occupied?(busy?'Bien déjà loué du '+fmtDate(busy.start)+' au '+fmtDate(busy.end)+'. Choisissez un bien libre ou une autre période.':
+        current.unitCount>1?'Séparez d’abord les '+current.unitCount+' biens de cette fiche avant de les louer.':'Ce bien ne peut pas être loué sur cette période.'):''
+      propertyId.setCustomValidity(message)
+      const property=keep&&!occupied&&current
+      hint.textContent=message||(property?'Bailleur · '+(names.get(property.ownerId)||'—')+' · '+[property.address,property.city].filter(Boolean).join(', '):
+        listed.length+' bien'+(listed.length>1?'s':'')+' libre'+(listed.length>1?'s':'')+' du '+fmtDate(from)+' au '+fmtDate(to)+'. Les biens déjà loués ne sont pas proposés.')
+      hint.classList.toggle('g-error',!!message)
+      for(const option of tenantId.options){
+        const tenant=Number(option.value)
+        if(!tenant)continue
+        option.dataset.name||=option.textContent
+        const lease=leaseOccupancy.conflict(state,{id,tenantId:tenant,start:from,end:to})
+        option.textContent=option.dataset.name+(lease?' · déjà locataire de '+(find('properties',lease.propertyId)?.name||'un autre bien'):'')
+      }
+    }
+    end.addEventListener('input',()=>{automatic=false})
+    for(const field of [start,end,ownerFilter])field.addEventListener('change',refresh)
+    propertyId.addEventListener('change',refresh)
+    refresh()
+  }
+  function bindAdvance(form){
+    const {advance,rent,start,end}=form.elements
+    const hint=document.createElement('small')
+    hint.dataset.advanceHint=''
+    hint.setAttribute('aria-live','polite')
+    advance.after(hint)
+    const update=()=>{
+      const list=start.value&&end.value>=start.value?rentMonths.advance({start:start.value,end:end.value,rent:Number(rent.value),advance:Number(advance.value)}):[]
+      hint.textContent=list.length?'Règle '+list.map(a=>fmtMonth(a.month)+(a.amount<Number(rent.value)?' en partie':'')).join(', ')+'.':'Aucun loyer payé d’avance.'
+    }
+    form.addEventListener('input',update)
+    form.addEventListener('change',update)
+    update()
+  }
   function editRecord(r,id=null,defaults={}) {
     const expectedVersion=id?state.editVersions?.[r]?.[id]:undefined
     if(!canWrite(['lots','developments','properties','mandates','contacts','leases'].includes(r)?r:undefined))return id?showRecord(r,id):undefined
@@ -797,13 +926,16 @@
         ${fromProject&&!id?`<p class="g-hint g-wide" data-draft-reference>${esc(initial.projectRef)} · Dossier n° ${initial.sourceDraftId}. Complétez la date de fin et vérifiez les montants. L’enregistrement crée un bail sans signature automatique.</p>`:''}
         ${r==='developments'?'<p class="g-hint">Le visa interne ne vaut pas titre foncier. Toute modification du plan ou de son emprise exige un nouveau visa. Ne compter ici que les voies et équipements situés hors lots.</p>':''}
         ${['contacts','properties'].includes(r)&&allows('scanner')?'<div class="g-wide" data-captures></div>':''}
+        ${r==='leases'&&!fromProject?`<label class="g-wide">Propriétaire
+          <select name="ownerFilter" aria-describedby="lease-stock"><option value="">Tous les propriétaires</option></select>
+          <small id="lease-stock" data-stock-hint aria-live="polite"></small></label>`:''}
         ${fields.map(f=>`${r==='properties'&&f.key==='rooms'?'<div class="g-wide" data-layout><strong>Composition par logement</strong><p aria-live="polite" data-room-summary></p><div data-room-presets style="display:flex;gap:6px;flex-wrap:wrap"></div></div>':''}<label class="${f.type==='textarea'?'g-wide':''}">${f.label}${f.optional?'':' *'}${control(f,initial[f.key])}</label>`).join('')}
         ${r==='properties'&&id&&initial.unitCount>1?`<label class="g-wide">Fiche regroupée<select name="division">
           <option value="">Conserver cette fiche</option><option value="split">Séparer les ${initial.unitCount} biens · conserver les dossiers sur le premier</option>
         </select></label>`:''}
         ${r==='properties'||r==='mandates'?'<p class="g-hint" data-preview aria-live="polite"></p>':''}
         ${r==='lots'?'<p class="g-hint" data-lot-hint aria-live="polite"></p>':''}
-        ${r==='leases'?'<p class="g-hint">Vérifiez les montants proposés avant signature. Pour l’habitation, le dépôt et l’avance sont limités chacun à deux mois de loyer. Pour les locaux commerciaux, le modèle de bail professionnel OHADA (AUDCG) est généré automatiquement.</p>':''}
+        ${r==='leases'?'<p class="g-hint">Vérifiez les montants proposés avant signature. Pour l’habitation, le dépôt et l’avance sont limités chacun à deux mois de loyer. L’avance règle les loyers des premiers mois, elle ne s’y ajoute pas. Pour les locaux commerciaux, le modèle de bail professionnel OHADA (AUDCG) est généré automatiquement.</p>':''}
         <div class="g-error" role="alert"></div>
         <div class="g-actions">${action('cancel','Annuler')}<button type="submit" class="g-btn g-primary g-push">Enregistrer</button></div>
       </form>`,620)
@@ -927,7 +1059,7 @@
         form.elements.rent.value=prop?.rent??''
         form.elements.deposit.value=""
         form.elements.advance.value=""
-        form.elements.rent.dispatchEvent(new Event('input'))
+        form.elements.rent.dispatchEvent(new Event('input',{bubbles:true}))
       }
       form.elements.rent.oninput=e=>{
         const rent=Number(e.target.value)
@@ -936,6 +1068,8 @@
           if(!form.elements.advance.value) form.elements.advance.value=Math.round(rent*2)
         }
       }
+      if(!fromProject)bindFreeProperties(form,id,initial)
+      bindAdvance(form)
     }
     if(contract(r)) {
       form.elements.start.onchange=()=>{form.elements.end.min=form.elements.start.value}

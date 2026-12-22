@@ -498,9 +498,10 @@
 
   // 4. Impression groupée des quittances
   window.printBatchReceipts = (period = month) => {
+    const group = Array.isArray(period) ? new Set(period.map(p => p.id)) : null
     const targetPeriod = /^\d{4}-\d{2}$/.test(String(period || '')) ? period : month
     const list = (state.payments || []).filter(p => !p.rejectedAt)
-      .filter(p => p.month === targetPeriod)
+      .filter(p => group ? group.has(p.id) : p.month === targetPeriod)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
 
     if (!list.length) {

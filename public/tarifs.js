@@ -3,7 +3,7 @@
     rent:['Loyer mensuel proposé (FCFA)',1],
     dueDay:['Jour d’échéance',1,28,1,5],
     depositMonths:['Dépôt de garantie (mois)',0,2,0.01,0],
-    advanceMonths:['Avance de loyer (mois)',0,2,0.01,0],
+    advanceMonths:['Avance · premiers loyers payés d’avance (mois)',0,2,0.01,0],
     commission:['Commission de gestion (%)',0,100,0.01],
     lotPricePerM2:['Prix des terrains (FCFA/m²)',1]
   }

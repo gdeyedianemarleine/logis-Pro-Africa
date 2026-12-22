@@ -63,7 +63,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
+  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -720,6 +720,73 @@ function arrears(data,key,user) {
     .run(key,payload,JSON.stringify(rows.map(row=>row.id)))
   return {rows}
 }
+// Plusieurs mois choisis en une fois, échus ou réglés d’avance. Chaque mois
+// garde son propre reçu. Seul le dernier de la sélection peut rester partiel.
+function selectedMonths(data,key,user) {
+  check(typeof key==='string' && key.length>0 && key.length<=128,'Clé d’encaissement requise.',400)
+  const {leaseId,date,method,reference,amount,allocations}=data
+  check(Number.isSafeInteger(leaseId)&&leaseId>0,'Bail requis.')
+  check(Array.isArray(allocations) && allocations.length>0 && allocations.length<=60,'Sélectionnez de 1 à 60 mois de loyer.')
+  check(allocations.every((a,i)=>a && typeof a.month==='string' && Number.isSafeInteger(a.applied) && a.applied>0 &&
+    (!i || allocations[i-1].month<a.month)),'Ventilation invalide.')
+  check(Number.isSafeInteger(amount) && allocations.reduce((sum,a)=>sum+a.applied,0)===amount,'Le total ne correspond pas aux mois choisis.')
+  const payload='months:'+JSON.stringify({leaseId,date,method,reference,amount,allocations,actor:user.id})
+  const existing=db.prepare("SELECT payload,recordId FROM idempotency_keys WHERE kind='payments' AND token=?").get(key)
+  if(existing){
+    check(existing.payload===payload,'Cette clé a déjà servi à un autre versement.',409)
+    return {replay:true,rows:JSON.parse(existing.recordId).map(id=>get('payments',id))}
+  }
+  check(!db.prepare('SELECT 1 FROM receipts WHERE token=?').get(key),'Clé déjà utilisée pour un encaissement simple.',409)
+  check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
+  const lease=get('leases',leaseId)
+  const paid=paidByMonth(lease.id)
+  const terms={caseFiles:list('caseFiles')}
+  const rows=allocations.map(({month,applied},i)=>{
+    check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && covers(lease,month),'Mois hors de la période du bail.')
+    const balance=rentDue(terms,lease,month)-(paid.get(month)||0)
+    check(applied===balance || i===allocations.length-1 && applied<balance,'Le solde d’un mois a changé. Actualisez la sélection.',409)
+    return mutate('payments',null,{leaseId,month,date,method,reference,amount:applied,agent:user.name},null,user.login,i>0,user.role,user.id).row
+  })
+  db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('payments',?,?,?)")
+    .run(key,payload,JSON.stringify(rows.map(row=>row.id)))
+  return {rows}
+}
+// Mise en location en une transaction. Bailleur, bien, locataire, bail et premiers
+// loyers sont tous enregistrés ou aucun. Les règles de chaque fiche restent appliquées.
+function openRental(data,key,user) {
+  check(typeof key==='string' && key.length>0 && key.length<=100,'Clé d’enregistrement requise.',400)
+  const payload='rental:sha256:'+createHash('sha256').update(JSON.stringify([user.id,data],sortedFields)).digest('hex')
+  const existing=db.prepare("SELECT payload,recordId FROM idempotency_keys WHERE kind='leases' AND token=?").get(key)
+  if(existing){
+    check(existing.payload===payload,'Clé déjà utilisée pour une autre location.',409)
+    const ids=JSON.parse(existing.recordId)
+    return {replay:true,property:get('properties',ids.property),tenant:get('contacts',ids.tenant),lease:get('leases',ids.lease),
+      payments:ids.payments.map(id=>get('payments',id))}
+  }
+  const object=v=>v && typeof v==='object' && !Array.isArray(v)
+  check(['property','tenant','lease'].every(k=>object(data[k])),'Renseignez le bien, le locataire et le bail.')
+  const create=(kind,row)=>mutate(kind,null,row,null,user.login,false,user.role,user.id).row
+  let property
+  if(data.property.id)property=get('properties',data.property.id)
+  else{
+    check(!data.property.splitUnits && !(Number(data.property.unitCount)>1),'Ajoutez un seul bien à la fois pour le louer.')
+    check(object(data.owner),'Sélectionnez le propriétaire du bien.')
+    const owner=data.owner.id?get('contacts',data.owner.id):create('contacts',{...data.owner,role:'Propriétaire'})
+    property=create('properties',{...data.property,ownerId:owner.id,unitCount:1})
+  }
+  const tenant=data.tenant.id?get('contacts',data.tenant.id):create('contacts',{...data.tenant,role:'Locataire'})
+  const {sourceDraftId,...terms}=data.lease
+  check(sourceDraftId==null,'Ouvrez ce projet de bail depuis son dossier.',409)
+  const lease=create('leases',{...terms,propertyId:property.id,tenantId:tenant.id})
+  const payments=data.payment?selectedMonths({...data.payment,leaseId:lease.id},'location:'+key,user).rows:[]
+  db.prepare("INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES('leases',?,?,?)")
+    .run(key,payload,JSON.stringify({property:property.id,tenant:tenant.id,lease:lease.id,payments:payments.map(p=>p.id)}))
+  return {property,tenant,lease,payments}
+}
+// Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
+const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
+  deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -949,10 +1016,13 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       'Une liaison entre fiches fait référence à ce contact.',409)
     check(kind!=='caseFiles','Archivez le contrôle pour conserver sa trace.',405)
     check(!list('caseFiles').some(f=>f.linkedId===old.id&&caseTools.find(f.caseType)?.link===kind),'Fiche rattachée à un dossier de contrôle.',409)
-    for (const [fk,target] of Object.entries(refs)) if (kind===target) {
-      for (const k of kinds) if (schema[k].includes(fk))
-        check(!list(k).some(x=>x[fk]===old.id),'Ce dossier est encore utilisé.',409)
+    const links=Object.keys(refs).filter(fk=>refs[fk]===kind)
+    const uses=[]
+    if(links.length)for(const k of kinds){
+      const n=list(k).filter(x=>links.some(fk=>x[fk]===old.id)).length
+      if(n)uses.push(n+' '+(usageNames[k]?.[n>1?1:0]??(n>1?'dossiers liés':'dossier lié')))
     }
+    check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
     if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
@@ -1338,6 +1408,8 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     arrears:(...args)=>transaction(()=>arrears(...args)),
+    selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
+    openRental:(...args)=>transaction(()=>openRental(...args)),
     getScannerConfig, setScannerConfig, listScans, scanImages, addScan, deleteScan,
     getEnterpriseConfig, setEnterpriseConfig, getEnterpriseLicense, setEnterpriseLicense,
     getUpdaterConfig, setUpdaterConfig
@@ -2348,6 +2420,34 @@ async function respond(req,res,localTerminal=false){
       broadcast(user.agencyId,{kind,method})
     }
     return json({payments:result.rows})
+  }
+  if(pathname==='/api/payments/months' && method==='POST'){
+    check(can('payments','write',user),'Droits insuffisants.',403)
+    const data=await body(req,kind)
+    check(auth.session(req)?.id===user.id,'Session expirée.',401)
+    const result=store.selectedMonths(data,req.headers['idempotency-key'],user)
+    if(!result.replay){
+      res.statusCode=201
+      broadcast(user.agencyId,{kind,method})
+    }
+    return json({payments:result.rows})
+  }
+  if(pathname==='/api/rentals' && method==='POST'){
+    check(can('leases','write',user),'Droits insuffisants.',403)
+    const data=await body(req,kind)
+    check(auth.session(req)?.id===user.id,'Session expirée.',401)
+    const people=[data.property?.id?null:data.owner,data.tenant].filter(p=>p&&!p.id)
+    if(people.length)check(can('contacts','write',user),'Création de client non autorisée.',403)
+    if(!data.property?.id)check(can('properties','write',user),'Création de bien non autorisée.',403)
+    if(data.payment)check(can('payments','write',user),'Encaissement non autorisé pour ce compte.',403)
+    if(!can('scanner','read',user))check(!people.some(p=>Object.hasOwn(p,'idFrontImage')||Object.hasOwn(p,'idBackImage'))&&
+      !Object.hasOwn(data.property??{},'attachments'),'Ajout de pièces interdit pour ce compte.',403)
+    const {replay,...result}=store.openRental(data,req.headers['idempotency-key'],user)
+    if(!replay){
+      res.statusCode=201
+      broadcast(user.agencyId,{kind:'leases',id:result.lease.id,method})
+    }
+    return json(result)
   }
   check(store.kinds.includes(kind) && !rest.length, 'Ressource introuvable.',404)
   if (method === 'GET') {

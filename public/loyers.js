@@ -471,6 +471,27 @@
     draw()
   }
 
+  // Un seul versement pour plusieurs mois. La confirmation du serveur est indispensable.
+  async function payRentMonths({ leaseId, date, method, reference, amount, allocations }, key) {
+    const user = sessionUser
+    const pending = await window.logisOffline?.listOutbox?.()
+    if (pending?.some(i => i.kind === 'payments' && i.status === 'pending' && i.data.leaseId === leaseId))
+      throw Error('Un versement pour ce bail attend sa confirmation. Patientez jusqu’à la synchronisation.')
+    writing++
+    try {
+      const { payments } = await api('payments/months', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({ leaseId, date, method, reference, amount, allocations })
+      })
+      if (!state || sessionUser !== user) return null
+      if (!payments?.length) throw Error('Réponse incomplète. Réessayez dans cette fenêtre.')
+      for (const p of payments) if (!state.payments.some(row => row.id === p.id)) state.payments.push(p)
+      cacheCurrentState()
+      render()
+      return payments
+    } finally { writing-- }
+  }
+
   window.collect = function (leaseId = null, period = month) {
     injectStyles()
     if (!canWrite('payments')) return
@@ -494,7 +515,13 @@
             return `<option value="${l.id}" ${l.id === Number(leaseId) ? 'selected' : ''}>${esc(tenant.name)} · ${esc(property.name)} (${fullDate(l.start)})</option>`
           }).join('')}</select>
         </label>
-        <label>Mois du loyer<input name="month" type="month" value="${esc(period)}" required></label>
+        <fieldset class="wide lr-months" hidden>
+          <legend>Mois de loyer à encaisser</legend>
+          <div class="lr-month-tools"></div>
+          <div class="lr-month-list"></div>
+          <button type="button" class="btn lr-month-more">Afficher plus de mois</button>
+          <input name="month" type="hidden">
+        </fieldset>
         <label>Date de paiement<input name="date" type="date" value="${localToday()}" max="${localToday()}" required></label>
         <div class="wide lr-collect-summary" hidden></div>
         <label>Montant (FCFA)<input name="amount" type="number" inputmode="numeric" placeholder="0" required min="1"></label>
@@ -511,49 +538,110 @@
     const summary = form.querySelector('.lr-collect-summary')
     const note = form.querySelector('.lr-note')
     const error = form.querySelector('.lr-error')
-    const submit = form.querySelector('.primary')
-    form.querySelector('button').onclick = closeModal
+    const submit = form.querySelector('.lr-actions .primary')
+    const picker = form.querySelector('.lr-months')
+    const tools = picker.querySelector('.lr-month-tools')
+    const monthList = picker.querySelector('.lr-month-list')
+    const more = picker.querySelector('.lr-month-more')
+    const plural = n => n > 1 ? 's' : ''
+    let rows = [], shown = 0, prepaid = []
+    form.querySelector('.lr-actions button').onclick = closeModal
+    const selection = () => rows.filter(row => row.selected)
 
+    // Tous les mois dus sont proposés d’office, avec l’avance et la prochaine échéance.
+    function load() {
+      const l = state.leases.find(l => l.id === +lease.value)
+      picker.hidden = !l
+      rows = l ? rentMonths.schedule(state, l, localToday()).filter(row => row.balance) : []
+      prepaid = rows.filter(row => row.advance)
+      const upTo = rows.findLastIndex(row => row.kind !== 'next' || row.month <= period)
+      shown = Math.min(rows.length, Math.max(upTo + 2, 3))
+      const first = l && rentMonths.advance(l)
+      const untouched = first?.length && prepaid.length === first.length && prepaid.every(row => !row.paid)
+      const chosen = untouched && (first.some(a => a.month === period) || period < first[0].month) ? prepaid
+        : rows.filter(row => row.month === period)
+      for (const row of chosen.length ? chosen : rows.slice(0, 1)) row.selected = true
+      draw()
+    }
+    const badge = row => row.kind === 'late' ? ['unpaid', 'En retard'] : row.kind === 'due' ? ['partial', 'À encaisser']
+      : row.advance ? ['info', 'Payé d’avance'] : ['info', 'À venir']
+    function draw() {
+      const late = rows.filter(row => row.kind === 'late')
+      const preset = (key, label) => '<button type="button" class="btn" data-preset="' + key + '">' + label + '</button>'
+      tools.innerHTML = [
+        late.length > 1 ? preset('late', 'Tous les retards (' + late.length + ')') : '',
+        prepaid.length > 1 ? preset('advance', 'Les ' + prepaid.length + ' mois d’avance') : '',
+        rows.length > 1 ? preset('none', 'Tout désélectionner') : ''].join('')
+      monthList.innerHTML = rows.slice(0, shown).map((row, i) => {
+        const [cls, label] = badge(row)
+        return `<label class="lr-month"><input type="checkbox" data-month="${row.month}" ${row.selected ? 'checked' : ''}>
+          <span><b>${esc(monthName(row.month))}</b><small>Échéance du ${esc(fullDate(row.dueDate))}${row.paid ? ' · déjà versé ' + money(row.paid) : ''}${row.advance ? ' · avance du bail' : ''}</small></span>
+          <em class="lp-pill ${cls}">${label}</em><strong>${money(row.balance)}</strong></label>`
+      }).join('') || '<p>Tous les loyers de ce bail sont encaissés.</p>'
+      more.hidden = shown >= rows.length
+      update()
+    }
     function update() {
+      const picked = selection()
       const l = state.leases.find(l => l.id === +lease.value)
       error.hidden = true
       note.hidden = true
       summary.hidden = !l
+      m.value = picked[0]?.month || ''
       amount.value = ''
       amount.disabled = submit.disabled = true
+      submit.lastChild.textContent = picked.length > 1 ? ' Encaisser ' + picked.length + ' mois' : ' Encaisser et générer le reçu'
       if (!l) return
-      if (!active(l, m.value)) {
-        summary.innerHTML = '<div style="grid-column:1/-1">Sélectionnez un mois du bail entre <strong>' + esc(monthName(l.start.slice(0, 7))) + '</strong> et <strong>' + esc(monthName(l.end.slice(0, 7))) + '</strong>.</div>'
+      if (!picked.length) {
+        summary.innerHTML = '<div style="grid-column:1/-1">' + (rows.length ? 'Cochez un ou plusieurs mois à encaisser.' : 'Aucun solde sur la durée du bail.') + '</div>'
         return
       }
-      const previous = paid(l, m.value)
-      const netRent=state.rentTerms?.[l.id+'/'+m.value]??l.rent
-      const due = Math.max(0, netRent - previous)
-      const pct = netRent > 0 ? Math.min(100, Math.round((previous / netRent) * 100)) : 100
+      const due = picked.reduce((n, row) => n + row.balance, 0)
+      const previous = picked.reduce((n, row) => n + row.paid, 0)
+      const total = due + previous
+      const single = picked.length === 1
       summary.innerHTML =
-        field(netRent===l.rent?'Loyer mensuel':'Loyer net du terme', money(netRent)) +
+        field(single ? (total === l.rent ? 'Loyer mensuel' : 'Loyer net du terme') : 'Loyers de ' + picked.length + ' mois', money(total)) +
         field('Déjà versé', money(previous)) +
-        field('Reste dû', due ? money(due) : 'Soldé') +
-        `<div class="lr-collect-progress"><div class="lp-bar-track"><div class="lp-bar-fill" style="width:${pct}%"></div></div></div>`
-      if (due > 0) {
-        amount.value = amount.max = due
-        amount.disabled = submit.disabled = false
-        note.hidden = false
-        amount.oninput = () => {
-          const val = amount.valueAsNumber
-          if(!Number.isSafeInteger(val)||val<1||val>due){
-            note.textContent='Indiquez un montant entier de 1 à '+money(due)+'.'
-            return
-          }
-          const partial = val < due
-          note.textContent = (partial ? 'Reçu partiel. Solde après paiement de ' + money(due - val) + '. ' : 'Quittance de loyer intégrale (solde 0 FCFA). ') + 'Vérifiez les versements, y compris les avances. Chaque encaissement validé est définitif.'
+        field(single ? 'Reste dû' : 'Total à encaisser', money(due)) +
+        `<div class="lr-collect-progress"><div class="lp-bar-track"><div class="lp-bar-fill" style="width:${Math.round(previous / total * 100)}%"></div></div></div>`
+      amount.value = amount.max = due
+      amount.disabled = submit.disabled = false
+      note.hidden = false
+      const older = rows.find(row => !row.selected && row.kind === 'late' && row.month < picked.at(-1).month)
+      amount.oninput = () => {
+        const val = amount.valueAsNumber
+        if (!Number.isSafeInteger(val) || val < 1 || val > due) {
+          note.textContent = 'Indiquez un montant entier de 1 à ' + money(due) + '.'
+          return
         }
-        amount.oninput()
+        const parts = rentMonths.allocate(picked, val)
+        const last = picked.find(row => row.month === parts.at(-1).month)
+        const left = last.balance - parts.at(-1).applied
+        note.textContent = (single
+          ? left ? 'Reçu partiel. Solde après paiement de ' + money(left) + '. ' : 'Quittance de loyer intégrale (solde 0 FCFA). '
+          : parts.length + ' justificatif' + plural(parts.length) + ', un par mois, du plus ancien au plus récent.' +
+            (left ? ' Reçu partiel pour ' + monthName(last.month) + ', reste ' + money(left) + '.' : '') +
+            (parts.length < picked.length ? ' Montant insuffisant pour ' + (picked.length - parts.length) + ' mois sélectionné' + plural(picked.length - parts.length) + '.' : '') + ' ') +
+          (older ? monthName(older.month) + ' reste en retard. ' : '') +
+          'Vérifiez les versements, y compris les avances. Chaque encaissement validé est définitif.'
       }
+      amount.oninput()
     }
-
-    lease.onchange = m.onchange = update
-    update()
+    monthList.onchange = e => {
+      const row = rows.find(row => row.month === e.target.dataset.month)
+      if (row) { row.selected = e.target.checked; update() }
+    }
+    tools.onclick = e => {
+      const key = e.target.closest('[data-preset]')?.dataset.preset
+      if (!key) return
+      for (const row of rows) row.selected = key === 'late' ? row.kind === 'late' : key === 'advance' && row.advance
+      shown = Math.max(shown, rows.findLastIndex(row => row.selected) + 1)
+      draw()
+    }
+    more.onclick = () => { shown = Math.min(rows.length, shown + 6); draw() }
+    lease.onchange = load
+    load()
 
     const user = sessionUser
     let busy = false
@@ -564,6 +652,9 @@
       const data = Object.fromEntries(new FormData(form))
       data.leaseId = Number(data.leaseId)
       data.amount = Number(data.amount)
+      const allocations = rentMonths.allocate(selection(), data.amount)
+      if (!allocations.length) return
+      data.month = allocations[0].month
       busy = submit.disabled = true
       for (const input of form.elements) input.disabled = true
       error.hidden = true
@@ -575,10 +666,18 @@
           throw Error('Un versement pour ce bail et ce mois attend déjà sa confirmation. Patientez jusqu’à la synchronisation.')
         }
         if (user !== sessionUser) return
+        if (allocations.length > 1) {
+          const payments = await payRentMonths({ ...data, allocations }, key)
+          if (user !== sessionUser || !payments) return
+          toast(payments.length + ' mois de loyer encaissés')
+          return showReceipt(payments[0].id, payments[0], payments)
+        }
         p = await save('payments', data, null, key)
       } catch (err) {
         if (user !== sessionUser) return
-        if (transientFailure(err) && window.logisOffline?.enqueue) {
+        if (err.network && allocations.length > 1)
+          err = Error('Connexion interrompue. Ne fermez pas cette fenêtre et réessayez sans rien modifier pour retrouver les reçus.')
+        else if (transientFailure(err) && window.logisOffline?.enqueue) {
           try {
             const tenantName = related(state.leases.find(l => l.id === data.leaseId)).tenant.name || 'Locataire'
             await window.logisOffline.enqueue('payments', data, `Encaissement ${data.method} · ${tenantName} (${money(data.amount)})`, key)
@@ -758,7 +857,8 @@
     let currentFormat = 'a5'
     const box = modal(docTitle, `
       ${group?.length>1 ? `<label>Justificatifs du versement (${group.length})
-        <select data-group-receipts>${group.map(row=>`<option value="${row.id}" ${row.id===p.id?'selected':''}>${esc(monthName(row.month))} · ${money(row.amount)} · ${esc(row.receipt)}</option>`).join('')}</select></label>` : ''}
+        <select data-group-receipts>${group.map(row=>`<option value="${row.id}" ${row.id===p.id?'selected':''}>${esc(monthName(row.month))} · ${money(row.amount)} · ${esc(row.receipt)}</option>`).join('')}</select></label>
+        <button type="button" class="btn" data-print-group>${icon('print', 16)} Imprimer les ${group.length} justificatifs</button>` : ''}
       <div class="lp-rcpt-bar">
         <span class="lp-rcpt-bar-label">Format d’impression</span>
         <div class="lp-tabs" role="tablist" aria-label="Format du reçu">
@@ -779,6 +879,8 @@
       const row = group.find(item => item.id === Number(selectReceipt.value))
       showReceipt(row.id, row, group)
     }
+    const printGroup = box.querySelector('[data-print-group]')
+    if (printGroup) printGroup.onclick = () => printBatchReceipts(group)
     const customBtn = box.querySelector('[data-custom]')
     if (customBtn) customBtn.onclick = () => typeof window.openDocumentCustomizerModal === 'function' && window.openDocumentCustomizerModal(model, () => showReceipt(p.id, confirmed, group))
 

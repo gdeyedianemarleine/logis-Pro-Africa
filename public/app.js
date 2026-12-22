@@ -62,6 +62,7 @@ scanner:['Scanner & OCR','camera','','Terminal smartphone Android/iOS, extractio
 'enterprise-setup':['Entreprise & Licence','brief','','Assistant de configuration entreprise (RCCM, SYSCOHADA, numérotation) et éditions.'],
 updates:['Mises à jour','download','','Vérification GitHub Releases, notifications clients et téléchargements vérifiés SHA-256.'],
 'sync-cloud':['Offline & Sync','refresh','','Cache local IndexedDB, file d’attente Outbox et synchronisation PWA.'],
+bilans:['Bilans & analyses','pie','','Bilans mensuels et annuels des baux, pour l’agence et chaque propriétaire.'],
 statements:['Relevés propriétaires','bank','Imprimer / PDF','Loyers reçus par date d’encaissement et commissions estimées.'],
 proprietaires:['Propriétaires','users','Ajouter un propriétaire','Gérez vos propriétaires et leurs biens.'],
 caseFiles:['Contrôles métier','shield','','Dossiers, pièces et visas internes de votre agence.'],
@@ -186,7 +187,7 @@ async function saveOrQueue(resource,data,id,label){
 const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
-const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','proprietaires','patrimoine-pro'])
+const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
 const hiddenRental=k=>state?.transactionOnly?rentalRoutes.has(k):
  state?.service==='rental'&&['lots','developments'].includes(k)
 function go(key){
@@ -249,9 +250,12 @@ function render(){
  el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>${globalThis.servicePlans?.find(state.service)?.title||'Agence immobilière'}</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}
- ${!state.transactionOnly?`<h4 data-domain="rental">Gestion locative</h4>
+ ${!state.transactionOnly?`<h4 data-domain="rental">L’essentiel</h4>
+ ${canWrite('leases')?`<button type="button" class="navItem nav-new" title="Nouvelle location" onclick="openRentalWizard()">${icon('plus',19)}<span class="nav-label">Nouvelle location</span></button>`:''}
+ ${['dues','payments','leases','proprietaires','bilans'].map(k=>link(k)).join('')}
+ <h4 data-domain="rental">Gestion locative</h4>
  ${link('logis-ai','<span class="nav-badge">IA</span>')}
- ${['leases','payments','dues','recovery','deposits','proprietaires','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
+ ${['recovery','deposits','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
  <h4 data-domain="rental">Entretien des biens</h4>${link('inspections')}${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('quotes')}
  <h4 data-domain="rental">Finances & Rapports</h4>${link('cashbox')}${link('reports')}${canFinance()?link('finance'):''}` : ''}
  ${state.service!=='rental'?`<h4 data-domain="land">Gestion foncière</h4>${link('developments')}${link('lots')}
@@ -274,8 +278,9 @@ function render(){
  document.title=title+' · LOGIS PRO AFRICA'
  el('heading').innerHTML=`<div><h1>${title}</h1><p>${page==='dashboard'?'Bonjour '+esc(sessionUser.name)+' · '+esc(agency.name)+' · '+managementTitle:subtitle}</p></div><div class="actions">${['dues','statements','finance'].includes(page)?`<button class="btn" onclick="chooseMonth()">${icon('calendar',17)}${fmtMonth(month)}${icon('chevron',15)}</button>`:''}
  ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
+ ${['properties','leases','patrimoine-pro'].includes(page)&&!state.transactionOnly&&canWrite('leases')?'<button class="btn" onclick="openRentalWizard()">'+icon('sign',18)+'Nouvelle location</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!['bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()
@@ -298,6 +303,7 @@ function render(){
  else if(page==='dashboard'){dashboard();window.logisActivities?.mount()}
  else if(page==='settings')settings()
  else if(page==='statements')renderStatement()
+ else if(page==='bilans')renderBilans()
  else if(page==='proprietaires')renderProprietaires()
  else if(financial)renderLoyers(page)
  else if(fieldPages[page])runField(4)

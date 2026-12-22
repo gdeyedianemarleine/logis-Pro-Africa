@@ -168,6 +168,8 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 | `POST /api/conformite` | `manager` / `superadmin` | Crée une obligation |
 | `PUT /api/conformite/:id` | `manager` / `superadmin` | Crée une nouvelle révision (contrôle optimiste `revision`) |
 | `GET /api/:kind` / `/:id` | Authentifié* | Lecture d’une collection ou d’un enregistrement (*`reconciliations` et `payouts` réservés `manager`/`superadmin`) |
+| `POST /api/payments/months` | Droit d’encaissement | `{leaseId, date, method, reference, amount, allocations:[{month, applied}]}` avec `Idempotency-Key`. 1 à 60 mois du bail, un reçu par mois, solde partiel admis sur le dernier uniquement (`409` si un solde a changé) |
+| `POST /api/rentals` | Droit sur les baux (et sur chaque fiche créée) | `{owner?, property, tenant, lease, payment?}` avec `Idempotency-Key`. `{id}` désigne une fiche existante. Transaction unique, corps ≤ 4 Mo |
 | `POST /api/:kind` | `agent` / `manager` / `superadmin`* | Création (`Idempotency-Key` supporté sur `payments` ; `Paystack`, `reconciliations`, `payouts` réservés `manager`/`superadmin`) |
 | `PUT \| PATCH /api/:kind/:id` | `agent` / `manager` / `superadmin`* | Mise à jour (`405` sur `payments`, `reconciliations`, `payouts` ; `agency` réservé `manager`/`superadmin`) |
 | `DELETE /api/:kind/:id` | `manager` / `superadmin` | Suppression avec vérification d’intégrité référentielle (`405` sur `agency`, `payments`, `reconciliations`, `payouts`) |

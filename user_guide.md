@@ -135,15 +135,21 @@ Les actions **Photo du bien** et **Numériser un document** permettent de joindr
 
 > **Important :** Un mandat actif couvrant la date d’encaissement est indispensable pour pouvoir **reverser** les loyers au propriétaire dans le module Rapprochements.
 
-### 3.4 Baux d’habitation & Baux professionnels OHADA
+### 3.4 Nouvelle location, baux d’habitation & baux professionnels OHADA
+
+**Le plus simple · l’assistant « Nouvelle location »** (menu *L’essentiel*, tableau de bord, bouton **Louer** d’un bien libre). En quatre étapes, il choisit ou crée le propriétaire, le bien et le locataire, puis crée le bail et encaisse l’avance. Seuls les biens libres sur la période sont proposés. Si une information est refusée, rien n’est enregistré.
+
+**L’avance** correspond aux loyers des premiers mois, payés d’avance. Deux mois d’avance sur un bail commençant en janvier règlent janvier et février. Le loyer suivant à encaisser est celui de mars.
+
+Pour créer uniquement un bail :
 
 1. Allez dans **Gestion locative → Contrats de bail → Nouveau bail**.
-2. Sélectionnez le **Bien** (le loyer mensuel est prérempli) et le **Locataire**.
+2. Choisissez le **Propriétaire** pour afficher ses biens non loués, puis le **Bien** (le loyer mensuel est prérempli) et le **Locataire**.
 3. Renseignez **Date de début**, **Date de fin**, **Loyer mensuel (FCFA)**, **Jour d’échéance** (`1` à `28`), **Dépôt de garantie (FCFA)**, **Avance (FCFA)** et les **Clauses particulières**.
 4. **Règles légales appliquées automatiquement :**
    - Aucun chevauchement de bail n’est autorisé sur un même bien.
    - Pour les biens d’habitation (tout type sauf `Commerce`), le **dépôt de garantie** et l’**avance de loyer** sont plafonnés **chacun à 2 mois de loyer** maximum.
-   - L’avance prévue au bail doit être encaissée séparément si vous souhaitez générer un reçu de paiement.
+   - L’avance devient un encaissement réel avec **Encaisser l’avance**, depuis la fiche du bail. Un reçu est émis pour chaque mois.
    - Une fois des reçus ou dossiers de sortie liés au bail, le bien, le locataire et le montant du loyer deviennent verrouillés.
 5. **Impression du contrat :**
    - **Bail à usage d’habitation** : cliquez sur **Document** pour ouvrir le projet de bail personnalisable (champs éditables surlignés avant impression/PDF).
@@ -179,10 +185,14 @@ Les actions **Photo du bien** et **Numériser un document** permettent de joindr
 3. **Reste à encaisser** inclut les échéances futures. **Dont en retard** se limite aux échéances dépassées. Un loyer de mars réglé en avril figure dans **Encaissé sur loyers** en mars et **Entrées de caisse** en avril. Ne cumulez pas ces deux colonnes. Les cautions sont exclues.
 4. Cliquez sur **Exporter Excel** pour obtenir les feuilles filtrables **Propriétaires**, **Échéances** et **Caisse**. Le classeur reflète la sélection au moment de l’export. Les modifications dans Excel ne changent pas les écritures de l’agence.
 
+### 4.1 bis Bilans mensuels et annuels
+
+**L’essentiel → Bilans & analyses** présente, pour l’agence ou un propriétaire, les loyers attendus, réglés et impayés, la caisse, les commissions, les dépenses, le net et l’occupation, puis le détail par propriétaire et par bail. Le bilan annuel ajoute le suivi des 12 mois. L’écran se met à jour à chaque synchronisation. **Imprimer / PDF** et **Excel (CSV)** reprennent la sélection.
+
 ### 4.2 Encaisser un loyer & Modes de paiement
 
 1. Cliquez sur **Encaisser un loyer** (depuis le Tableau de bord, *Suivi des loyers*, *Paiements et reçus*, ou la fiche d’un bail).
-2. Choisissez le **Bail**, le **Mois du loyer** et la **Date de paiement** (non future).
+2. Choisissez le **Bail**. Les mois à encaisser s’affichent automatiquement : retards, mois en cours, avance et prochaine échéance. Cochez un ou plusieurs mois, puis indiquez la **Date de paiement** (non future). Chaque mois reçoit son propre justificatif. L’encaissement de plusieurs mois exige une connexion.
 3. L’application calcule automatiquement le montant déjà versé et le **Reste dû**. Saisissez le **Montant (FCFA)** (entier positif ≤ reste dû — les paiements partiels sont acceptés).
 4. Sélectionnez **Espèces**, **Virement** ou **Chèque**. Mobile Money et Paystack sont suspendus pour les nouvelles opérations locatives. Les anciens reçus restent consultables et peuvent être rapprochés.
 5. Saisissez la référence du règlement si disponible. Le logiciel vérifie l’unicité des références de virement renseignées.

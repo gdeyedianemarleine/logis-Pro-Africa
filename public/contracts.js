@@ -148,6 +148,14 @@
   // 3. Blocs Parties, Bien & Récapitulatif Financier Automatique
   // =========================================================================
   // Les anciennes fiches regroupaient aussi les revenus et le garant dans identity.
+  // L’avance n’est pas une somme distincte des loyers. Elle règle les premiers mois.
+  function advanceNote(lease){
+    const list=lease?.start&&lease?.end&&lease.advance>0?globalThis.rentMonths?.advance(lease)||[]:[]
+    if(!list.length)return ''
+    const name=({month})=>new Date(month+'-01T12:00Z').toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'UTC'})
+    return ', correspondant '+(list.length>1?'aux loyers payés d’avance des '+list.length+' premiers mois':'au loyer payé d’avance du premier mois')+
+      ' du bail ('+esc(list.map(name).join(', '))+')'
+  }
   window.identityReference = person => {
     if(person?.idNumber)return [person.idType,person.idNumber].filter(Boolean).join(' ')
     const legacy=String(person?.identity||'').split(' | ')[0].trim()
@@ -358,7 +366,7 @@
          <p>Chaque règlement intégral donne lieu à la délivrance d’une quittance de loyer nominative. Tout paiement partiel fait l’objet d’un reçu mentionnant le solde restant dû. Les charges locatives individuelles (eau, électricité, internet, gardiennage le cas échéant) sont supportées directement par le Locataire. La révision du loyer ne peut intervenir que dans les conditions et délais prévus par la Loi n° 2019-576.</p>`),
 
       article(4, 'Dépôt de garantie (Caution) et avance sur loyers',
-        `<p>À la signature des présentes, le Locataire s’engage à verser : (i) un dépôt de garantie (caution) d’un montant de ${moneyBoth(deposit)}${rent > 0 ? ` (${esc(monthEquivalent(deposit, rent))})` : ''} ; et (ii) une avance sur loyers d’un montant de ${moneyBoth(advance)}${rent > 0 ? ` (${esc(monthEquivalent(advance, rent))})` : ''} — soit un montant total à l’entrée de ${moneyBoth(totalEntry)}.</p>
+        `<p>À la signature des présentes, le Locataire s’engage à verser : (i) un dépôt de garantie (caution) d’un montant de ${moneyBoth(deposit)}${rent > 0 ? ` (${esc(monthEquivalent(deposit, rent))})` : ''} ; et (ii) une avance sur loyers d’un montant de ${moneyBoth(advance)}${rent > 0 ? ` (${esc(monthEquivalent(advance, rent))})` : ''}${advanceNote(lease)} — soit un montant total à l’entrée de ${moneyBoth(totalEntry)}.</p>
          <p>${complianceText} Le dépôt de garantie, non productif d’intérêts, est destiné à couvrir les dégradations locatives ou loyers impayés constatés lors de l’état des lieux de sortie et sera restitué dans le délai légal après remise des clés, déduction faite des sommes dûment justifiées.</p>`),
 
       article(5, 'État des lieux et remise des clés',
@@ -409,7 +417,7 @@
          <p>Conformément à l’article 116 de l’AUDCG, le loyer est révisable dans les conditions fixées par les parties ou, à défaut, lors de chaque période triennale, à la demande de l’une ou l’autre des parties.</p>`),
 
       article(4, 'Dépôt de garantie (Caution) et avance sur loyers',
-        `<p>Pour garantir la bonne exécution de ses obligations, le Preneur verse : (i) un dépôt de garantie de ${moneyBoth(deposit)}${rent > 0 ? ` (${esc(monthEquivalent(deposit, rent))})` : ''} ; et (ii) une avance sur loyers de ${moneyBoth(advance)}${rent > 0 ? ` (${esc(monthEquivalent(advance, rent))})` : ''} — représentant un total à l’entrée de ${moneyBoth(totalEntry)}.</p>
+        `<p>Pour garantir la bonne exécution de ses obligations, le Preneur verse : (i) un dépôt de garantie de ${moneyBoth(deposit)}${rent > 0 ? ` (${esc(monthEquivalent(deposit, rent))})` : ''} ; et (ii) une avance sur loyers de ${moneyBoth(advance)}${rent > 0 ? ` (${esc(monthEquivalent(advance, rent))})` : ''}${advanceNote(lease)} — représentant un total à l’entrée de ${moneyBoth(totalEntry)}.</p>
          <p>Le dépôt de garantie, non productif d’intérêts, sera restitué au Preneur en fin de bail après libération complète des locaux, remise des clés, établissement de l’état des lieux de sortie et justification du paiement intégral des loyers, charges et impôts lui incombant.</p>`),
 
       article(5, 'Charges, impôts, taxes et assurances professionnelles',

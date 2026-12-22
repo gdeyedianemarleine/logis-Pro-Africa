@@ -69,7 +69,7 @@
       ['dashboard', 'Accueil', 'dashboard'],
       ['properties', 'Biens', 'building'],
       land ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
-      land ? ['crm', 'Prospects', 'users'] : ['logis-ai', 'LOGIS AI', 'spark'],
+      land ? ['crm', 'Prospects', 'users'] : ['bilans', 'Bilans', 'pie'],
       ['__menu', 'Menu', 'menu']
     ]
     bar.innerHTML = items.map(([k, label, ic]) => {

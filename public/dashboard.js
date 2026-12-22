@@ -150,6 +150,8 @@ function dashboard(){
  <nav class="lp-quick-actions dash-quick-bar"  aria-label="Actions rapides">
   ${canWrite('payments')?`<button type="button" class="lp-quick-btn dash-qa-primary" onclick="collect()"><i>${icon('wallet',16)}</i>Encaisser un loyer</button>
   ` : ''}
+  ${canWrite('leases')?`<button type="button" class="lp-quick-btn" onclick="openRentalWizard()"><i>${icon('sign',16)}</i>Nouvelle location</button>`:''}
+  <button type="button" class="lp-quick-btn" onclick="go('bilans')"><i>${icon('pie',16)}</i>Bilans</button>
   ${canWrite('contacts')?`<button type="button" class="lp-quick-btn" onclick="openClientWizard()"><i>${icon('users',16)}</i>Nouveau client</button>
   `:''}
   ${canWrite('contacts')&&allows('scanner')?`<button type="button" class="lp-quick-btn" onclick="openIdScannerModal()"><i>${icon('camera',16)}</i>Scanner une pièce</button>`:''}
