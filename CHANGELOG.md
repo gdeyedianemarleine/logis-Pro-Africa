@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
 - Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
-- Tableur foncier : 37 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Tableur foncier : 59 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Demandes et lots libres : liste d’attente rapprochée des lots vendables, avec le motif des lots bloqués
 - Objectifs et prévisions : encaissements par mois, comparaison à période égale avec l’an passé, montants attendus et objectifs
 - Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
+- Copropriétés : état de division, tantièmes, appels de fonds, assemblées, votes, assurances et contrats
+- Journée terrain : pointage, contrôles avant départ, messages et alerte au cabinet
+- Équipe et matériel : production, rapport hebdomadaire, signaux à revoir, étiquettes QR, inventaire, éléments de paie, notes de service
+- Calculs et aides : honoraires, devises, flux actualisés, partage et tirage au sort, recherche en phrase, résumés, délais, annonces, exports Shapefile et KMZ
+- Registres : groupements d’acquéreurs, retenues de garantie, usufruit et emphytéose, carnet de vol, documents signalés, seuils d’alerte réglables
 - Atelier du géomètre : fichiers d’instruments (GSI, SDR, RW5, JobXML, LandXML, DXF, LAS), station, station libre et réseau par moindres carrés, nivellement compensé, intersections, relèvement, calage et raccordement circulaire
 - Modèle de terrain, courbes de niveau, volumes entre surfaces, plateforme équilibrée, profils en long et en travers
 - Plan coté à l’échelle, du A4 au A0, avec cartouche, riverains, symboles et bilan des surfaces ; exports DXF et LandXML

@@ -227,14 +227,18 @@
     },err=>{stop();if(svg?.isConnected)render();toast(err.code===1?'Position refusée. Autorisez-la dans les réglages du navigateur.':'Position introuvable. Réessayez à ciel ouvert.','error')},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})
     root.querySelector('[data-me]').setAttribute('aria-pressed','true')
   }
+  const listed=()=>{
+    const ctx=landGrid.ctx(),list=[...plots(ctx).map(({r,s})=>({name:r.designation,ring:ring(s),line:!s.closed,properties:{nom:r.designation,commune:r.commune,lotissement:r.lotissement,ilot:r.ilot,lot:r.lot,surface_m2:r.levee||r.surface}}))]
+    return list
+  }
   function out(type){
     if(!type)return
-    const ctx=landGrid.ctx(),list=[...plots(ctx).map(({r,s})=>({name:r.designation,ring:ring(s),line:!s.closed,properties:{nom:r.designation,commune:r.commune,lotissement:r.lotissement,ilot:r.ilot,lot:r.lot,surface_m2:r.levee||r.surface}}))]
+    const list=listed()
     if(!list.length)return toast('Aucun terrain à exporter.','error')
     landGrid.download('terrains-'+today()+'.'+type,type==='kml'?landCore.kml(list):landCore.geojson(list),type==='kml'?'application/vnd.google-earth.kml+xml':'application/geo+json')
     toast(accord(list.length,'terrain(s) exporté(s)'))
   }
   addEventListener('hashchange',()=>{if(page!=='foncier-carte'&&watch!==null)stop()})
   landPilot.add({'foncier-carte':render})
-  globalThis.landMap={focus(id){m.jump=id;m.mode='voir';m.filter=first().filter;go('foncier-carte')},reset(){stop();m=first()}}
+  globalThis.landMap={kml(){const list=listed();if(!list.length)throw Error('Aucun terrain à exporter.');return landCore.kml(list)},focus(id){m.jump=id;m.mode='voir';m.filter=first().filter;go('foncier-carte')},reset(){stop();m=first()}}
 })()

@@ -28,7 +28,7 @@
 28 L parcelles
 29 L parcelles
 30 L parcelles
-31 P parcelles Seuils fixes à 2 % et 5 %.
+31 L seuils
 32 P r:foncier-cadastre Doublons et approbation consignée. L’îlot n’est pas comparé au plan officiel.
 33 P r:foncier-cadastre Empiètement calculé sur vos zones, sans couche officielle.
 34 P r:foncier-cadastre Empiètement calculé sur vos zones, sans couche officielle.
@@ -44,9 +44,9 @@
 44 L t:implantation
 45 P r:foncier-cadastre Empiètement calculé sur vos zones, sans données SODEFOR ou OIPR.
 46 P r:foncier-cadastre Recul saisi sur l’emprise de voie, sans barème réglementaire.
-47 N -
+47 L pieces
 48 L parcelles
-49 N -
+49 P signalements Liste interne à l’agence, sans partage entre cabinets.
 50 P r:audit Journal horodaté, sans certification externe.
 51 P r:foncier-carte Recherche et centrage. La vue satellite s’ouvre dans Google Maps.
 52 P r:scanner Lecture de texte, coordonnées à vérifier et saisir.
@@ -64,7 +64,7 @@
 64 N -
 65 P r:foncier-carte Parcelles, zones et repères affichables, sans hiérarchie de calques.
 66 L r:foncier-carte
-67 P t:contour DXF, KML, GeoJSON et CSV. Shapefile et KMZ absents à l’export.
+67 P r:foncier-calculs DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent.
 68 P g:files Formats et tailles limités, projection à contrôler.
 69 L r:foncier-carte
 70 P r:foncier-carte Repères saisis ou importés, sans base publique intégrée.
@@ -118,7 +118,7 @@
 118 P parcelles Fiche imprimable sans photo.
 119 L t:dessin
 120 P t:dessin Riverains et voies saisis par côté.
-121 N -
+121 P r:foncier-coproprietes Projet à faire établir par un notaire.
 122 P t:dessin Plan par codes, sans nomenclature des réseaux.
 123 N -
 124 L t:dessin
@@ -142,7 +142,7 @@
 142 L pieces
 143 P missions Convocation et présence saisies à la main.
 144 P r:caseFiles Courriers du module Contrôles métier, modèles limités.
-145 P dossiers Agent affecté, sans suivi de déplacement.
+145 P pointages Agent affecté et pointages, sans suivi continu de déplacement.
 146 P dossiers Filtre par client et parcelle, sans dossier parent.
 147 P dossiers Durée moyenne par commune dans Synthèse.
 148 L dossiers
@@ -191,7 +191,7 @@
 191 P r:foncier-objectifs Objectif annuel par lotissement, sans découpage par mois ni par vendeur.
 192 P r:lots Partage de sélections, sans site public complet.
 193 P ventes Remise à intégrer au prix.
-194 N -
+194 L groupements
 195 P operations Marge prévisionnelle, réalisé à rapprocher.
 196 P travaux Budget et avancement, sans décompte détaillé.
 197 P lots Affectation Hors marché.
@@ -209,13 +209,13 @@
 209 E r:recovery
 210 E r:statements
 211 E r:maintenance
-212 N -
-213 N -
-214 N -
-215 P r:accounting Dépenses suivies, sans gestion de contrat.
+212 L coprolots
+213 P r:foncier-coproprietes Appels, budget et fonds de travaux. Comptabilité de syndic complète absente.
+214 P assemblees Convocation, présence, votes saisis et projet de PV. Aucun vote en ligne.
+215 L contrats
 216 P r:inspections Relevés dans l’état des lieux.
 217 N -
-218 N -
+218 P contrats Assurances et alertes, sans gestion des sinistres.
 219 P r:portals Aperçu des espaces depuis l’agence.
 220 P r:portals Paiement en ligne non branché.
 221 E r:bilans
@@ -226,22 +226,22 @@
 226 P expertises Calculs indicatifs, conformité IVS non certifiée.
 227 L comparables
 228 P expertises Ajustement global en pourcentage.
-229 P expertises Capitalisation, sans actualisation DCF.
+229 L r:foncier-calculs
 230 P expertises Bâti déprécié et bilan d’opération.
 231 P expertises Note imprimable à signer par l’expert.
 232 N -
-233 P t:partage Parts pondérées, sans tirage au sort ni droit successoral.
+233 P r:foncier-calculs Parts saisies et tirage vérifiable. Les parts légales ne sont pas calculées.
 234 P cultures Cultures et bâti calculés séparément.
-235 P expertises Taux de vétusté saisi par l’expert.
+235 L r:foncier-calculs
 236 P expertises À intégrer au coût neuf.
 237 P expertises Ajustement saisi par l’expert.
 238 P expertises Valeur par comparaison et liquidation.
 239 P comparables Synthèse par mois.
-240 P factures Honoraires saisis, sans barème.
+240 P tarifs Votre grille, sans barème officiel des tribunaux ou des banques.
 241 N -
 242 P expertises Étapes Brouillon, En relecture, Validée.
-243 N -
-244 N -
+243 P expertises Écart avec le rapport contesté, sans affichage côte à côte.
+244 P droits Valeur indicative, barème fiscal à saisir.
 245 L expertises
 246 P operations Une ligne par scénario.
 247 L expertises
@@ -265,7 +265,7 @@
 265 P r:backup Restauration testée, sans plan de reprise automatisé.
 266 P r:conformite Outils RGPD et ARTCI, démarches à la charge de l’agence.
 267 E r:conformite
-268 N -
+268 L r:foncier-calculs
 269 P r:settings Session expirée côté serveur, délai non réglable ici.
 270 N -
 271 N -
@@ -273,7 +273,7 @@
 273 N -
 274 P plans Comparaison d’empreintes à faire à la main.
 275 P g:files Coffre des pièces cadastrales.
-276 P factures Devis chiffré, grille tarifaire absente.
+276 L tarifs
 277 X factures Barème OGE-CI non fourni.
 278 P factures TVA calculée, mentions fiscales à contrôler.
 279 X factures Agrément et accès FNE de la DGI requis.
@@ -289,13 +289,13 @@
 289 L missions
 290 P depenses Validation suivie, photo du reçu dans Scanner.
 291 E r:cashbox
-292 N -
+292 P r:foncier-calculs Euro à parité fixe, dollar au cours saisi.
 293 L commandes
 294 P temps Temps et frais par dossier, marge à rapprocher.
 295 L r:foncier
 296 P r:accounting Journal SYSCOHADA, format Sage non certifié.
 297 P r:payments Reçus locatifs avec QR.
-298 N -
+298 L garanties
 299 L missions
 300 P r:accounting TVA et synthèse, AIRSI absent.
 301 P r:sync-cloud Consultation et certaines créations. Le tableur exige la connexion.
@@ -306,19 +306,19 @@
 306 P r:scanner Photo compressée, sans filigrane GPS.
 307 N -
 308 N -
-309 P r:caseFiles Dossier interne, sans formulaire tactile dédié.
+309 P controles Contrôles à cocher, PV de bornage sans formulaire tactile dédié.
 310 P r:inspections Signature disponible dans les états des lieux.
 311 E r:scanner
-312 N -
+312 L controles
 313 P vehicules Kilométrage saisi à la main.
 314 L missions
-315 N -
+315 P alertes Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours.
 316 P r:settings Thèmes clair et sombre, sans mode plein soleil.
 317 X - Matériel et protocole du constructeur requis.
 318 P g:map Position et contours, précision du téléphone.
 319 P r:lots Mesure GPS indicative.
-320 N -
-321 P temps Durée saisie à la main.
+320 P messages Messages par mission, sans photo jointe.
+321 L pointages
 322 E r:scanner
 323 P r:updates Application web et Android. iOS à valider sur appareil.
 324 P tableur Affichage limité aux lignes visibles.
@@ -334,13 +334,13 @@
 334 N -
 335 N -
 336 N -
-337 N -
+337 P messages Échanges internes, sans accès du client ni du notaire.
 338 P r:visits Rendez-vous pris par l’agence.
 339 L reclamations Note saisie par l’agence.
 340 X - WhatsApp Business, SMS et courriel à souscrire.
 341 P r:crm Partage de sélections de biens.
 342 P r:settings Manuel intégré, sans FAQ publique.
-343 N -
+343 P r:foncier-calculs Simulateur interne, absent d’un portail public.
 344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
 345 N -
 346 N -
@@ -350,54 +350,54 @@
 350 P r:audit Actions des comptes internes.
 351 L materiel
 352 L materiel
-353 N -
+353 P r:foncier-equipe Étiquettes QR et saisie du code. La photo du QR dépend du navigateur.
 354 L materiel
-355 P materiel État et affectation, sans liste d’accessoires.
+355 L mouvements
 356 L materiel
 357 P materiel Date et emplacement consignés.
-358 N -
+358 L vols
 359 L entretiens
 360 L stock
 361 L stock
 362 L vehicules
 363 L missions
-364 P personnel Date d’habilitation, sans contrôle ANAC.
+364 P vols N° et date d’autorisation contrôlés, sans lien avec l’ANAC.
 365 P materiel Amortissement linéaire, sans rentabilité.
 366 L missions
 367 L entretiens
 368 L materiel
 369 L materiel
-370 P materiel État Prêté, sans calcul de location.
-371 N -
+370 L mouvements
+371 L r:foncier-equipe
 372 L materiel
 373 P materiel Emplacement noté en observations.
 374 L r:foncier-calendrier
-375 P materiel Agence modifiable et tracée.
+375 L mouvements
 376 P r:foncier-calendrier Vue mensuelle par chef de brigade. Les autres membres sont saisis en texte.
 377 L personnel
 378 L missions
-379 P missions Compétences visibles, affectation manuelle.
-380 N -
+379 P r:foncier-equipe Compétence, disponibilité et charge. Distance non prise en compte.
+380 P pointages Pointage et position facultative, sans badge ni Wi-Fi.
 381 L temps
 382 P absences Conflits signalés, remplacement manuel.
-383 P personnel Journaliers recensés, sans paie.
-384 N -
+383 P variables Journées payées transmises à la paie, sans bulletin.
+384 P variables Montants calculés à partir des quantités saisies.
 385 N - Données sensibles volontairement exclues du tableur.
 386 L absences
-387 N -
+387 L r:foncier-equipe
 388 L leves
-389 P leves Colonnes du Kanban, sans seuil d’alerte.
+389 L seuils
 390 P personnel Colonne Agence, sans cloisonnement.
 391 P personnel Annuaire, sans organigramme.
-392 N -
+392 L evaluations
 393 L stock
-394 N -
-395 N -
-396 N -
-397 P r:settings Manuel de l’application.
+394 P variables Avances et retenues, sans échéancier de remboursement.
+395 P r:foncier-equipe Export CSV, format CNPS non fourni.
+396 L annonces
+397 L annonces
 398 P personnel Fonction Stagiaire.
 399 L commandes
-400 N -
+400 P r:foncier-equipe Rapport calculé et imprimable. Aucun envoi automatique.
 401 E r:contacts
 402 P r:foncier-clients Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM.
 403 E r:crm
@@ -431,7 +431,7 @@
 431 X - Imagerie et modèle requis.
 432 P r:visits Dictée vocale du navigateur, sans synthèse.
 433 X - WhatsApp Business et fournisseur d’IA requis.
-434 P dossiers Durée moyenne observée, sans prédiction.
+434 P r:foncier-calculs Médiane et 8 dossiers sur 10, sans modèle prédictif.
 435 X - Fournisseur d’IA requis.
 436 N -
 437 N -
@@ -440,14 +440,14 @@
 440 P parcelles Écarts de surface, titres et doublons par règles.
 441 P g:map Tournée par distance.
 442 P comparables Médiane au m² par commune.
-443 N -
-444 N -
+443 L r:foncier-calculs
+444 P r:foncier-calculs Annonces en anglais seulement.
 445 P travaux Retard et budget signalés par règles.
 446 P r:scanner Champs préremplis depuis une pièce.
-447 P tableur Recherche par mots et filtres, sans langage naturel.
-448 N -
+447 P r:foncier-calculs Phrases simples sur les terrains, par règles.
+448 P r:foncier-equipe Signaux par règles, sans apprentissage.
 449 N -
-450 N -
+450 L r:foncier-calculs
 451 L r:foncier
 452 L r:foncier
 453 P factures Synthèse par prestation, chiffre d’affaires seulement.
@@ -469,7 +469,7 @@
 469 L parcelles
 470 P ruraux Synthèse et export CSV.
 471 P materiel Synthèse par agence sur certains registres.
-472 P r:foncier Alertes fixes, seuils non réglables.
+472 P seuils Sept seuils réglables.
 473 L r:foncier-calendrier
 474 N -
 475 N -

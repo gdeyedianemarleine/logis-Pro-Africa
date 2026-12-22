@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 126 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 150 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 222 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 231 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 38 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 88 | Aucun développement livré |
+| Non réalisé | 55 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -49,7 +49,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 28 | Anti-Double Vente : alerte rouge immédiate si un couple Lot/Îlot existe déjà dans la base du cabinet ou d'un partenaire. | Disponible |  |
 | 29 | Contrôle d'unicité de l'identifiant cadastral national (Numéro de Parcelle / Section). | Disponible |  |
 | 30 | Vérification de cohérence entre la superficie déclarée sur l'attestation villageoise et la superficie réelle levée. | Disponible |  |
-| 31 | Détection de tolérance d'écart de superficie (paramétrable : ex. alerte si écart > 2% ou 5%). | Partiel | Seuils fixes à 2 % et 5 %. |
+| 31 | Détection de tolérance d'écart de superficie (paramétrable : ex. alerte si écart > 2% ou 5%). | Disponible |  |
 | 32 | Vérification de l'existence légale de l'îlot dans le plan de lotissement approuvé correspondant. | Partiel | Doublons et approbation consignée. L’îlot n’est pas comparé au plan officiel. |
 | 33 | Détection automatique des lots situés en zone non aedificandi (bas-fonds, talus instables, marécages, lits de rivière). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
 | 34 | Vérification d'empiètement sur le domaine public maritime (littoral) ou lagunaire (lagune Ébrié, etc.). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
@@ -65,9 +65,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 44 | Vérification de concordance entre le numéro de borne physique et le tableau de coordonnées du plan. | Disponible |  |
 | 45 | Alerte si un lot chevauche une forêt classée ou un parc national (données SODEFOR / OIPR). | Partiel | Empiètement calculé sur vos zones, sans données SODEFOR ou OIPR. |
 | 46 | Vérification automatique des distances réglementaires par rapport aux axes routiers majeurs (alignement). | Partiel | Recul saisi sur l’emprise de voie, sans barème réglementaire. |
-| 47 | Détection de discordance entre le nom du propriétaire sur la Lettre d'Attribution et la pièce d'identité fournie. | Non réalisé |  |
+| 47 | Détection de discordance entre le nom du propriétaire sur la Lettre d'Attribution et la pièce d'identité fournie. | Disponible |  |
 | 48 | Contrôle de validité temporelle des pièces (ex. Certificat de localisation de moins de 3 mois). | Disponible |  |
-| 49 | Liste noire (Blacklist) partagée et anonymisée des faux documents et numéros de lots litigieux détectés. | Non réalisé |  |
+| 49 | Liste noire (Blacklist) partagée et anonymisée des faux documents et numéros de lots litigieux détectés. | Partiel | Liste interne à l’agence, sans partage entre cabinets. |
 | 50 | Archivage à valeur probante de chaque vérification effectuée avec horodatage certifié. | Partiel | Journal horodaté, sans certification externe. |
 
 ## 3. Géolocalisation et SIG
@@ -90,7 +90,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Non réalisé |  |
 | 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Parcelles, zones et repères affichables, sans hiérarchie de calques. |
 | 66 | Filtrage spatial avancé (ex. : "Afficher tous les lots disponibles de plus de 500 m² dans un rayon de 2 km d'un lycée"). | Disponible |  |
-| 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Partiel | DXF, KML, GeoJSON et CSV. Shapefile et KMZ absents à l’export. |
+| 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Partiel | DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent. |
 | 68 | Import massif de fichiers SIG/DAO sans perte de projection géographique. | Partiel | Formats et tailles limités, projection à contrôler. |
 | 69 | Snapping (Accrochage aux objets) intelligent sur les bornes et limites cadastrales existantes. | Disponible |  |
 | 70 | Recherche de proximité (Points d'intérêt : écoles, hôpitaux, pharmacies, routes bitumées, arrêts de bus SOTRA, lagune). | Partiel | Repères saisis ou importés, sans base publique intégrée. |
@@ -154,7 +154,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 118 | Génération automatique des fiches d'identification de parcelles avec photos intégrées. | Partiel | Fiche imprimable sans photo. |
 | 119 | Bibliothèque de symboles topographiques normalisés (bornes ciment, bornes fer, regards, pylônes, arbres, tombes). | Disponible |  |
 | 120 | Annotations automatiques des noms de riverains (Nord, Sud, Est, Ouest) et des voies adjacentes. | Partiel | Riverains et voies saisis par côté. |
-| 121 | Génération des États Descriptifs de Division (EDD) pour la mise en copropriété d'immeubles. | Non réalisé |  |
+| 121 | Génération des États Descriptifs de Division (EDD) pour la mise en copropriété d'immeubles. | Partiel | Projet à faire établir par un notaire. |
 | 122 | Mise en page automatique de Plans de Récolement (après travaux VRD ou construction). | Partiel | Plan par codes, sans nomenclature des réseaux. |
 | 123 | Conversion directe de PDF vectoriels en polylignes modifiables dans le module DAO. | Non réalisé |  |
 | 124 | Calcul et insertion automatique du bilan des surfaces sur les plans de lotissement (cessible, voirie, équipements, espaces verts). | Disponible |  |
@@ -183,7 +183,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 142 | Gestion des procurations et mandats spéciaux donnés au cabinet ou à un tiers. | Disponible |  |
 | 143 | Suivi de la commission de bornage contradictoire (convocations, date, membres présents, résultats). | Partiel | Convocation et présence saisies à la main. |
 | 144 | Génération automatique des courriers administratifs (lettres de relance, demandes d'état foncier, demandes d'audience). | Partiel | Courriers du module Contrôles métier, modèles limités. |
-| 145 | Affectation des dossiers à des agents de suivi (coursiers administratifs) avec suivi de leurs déplacements. | Partiel | Agent affecté, sans suivi de déplacement. |
+| 145 | Affectation des dossiers à des agents de suivi (coursiers administratifs) avec suivi de leurs déplacements. | Partiel | Agent affecté et pointages, sans suivi continu de déplacement. |
 | 146 | Regroupement des dossiers par client / promoteur / lotissement (dossiers parents et dossiers enfants). | Partiel | Filtre par client et parcelle, sans dossier parent. |
 | 147 | Calcul automatique du taux de réussite et du délai moyen d'obtention d'un ACD par commune. | Partiel | Durée moyenne par commune dans Synthèse. |
 | 148 | Gestion des dossiers de morcellement et fusion de parcelles. | Disponible |  |
@@ -242,7 +242,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Partiel | Objectif annuel par lotissement, sans découpage par mois ni par vendeur. |
 | 192 | Microsite public / Catalogue en ligne généré automatiquement pour présenter les lots disponibles aux acheteurs (y compris la diaspora). | Partiel | Partage de sélections, sans site public complet. |
 | 193 | Gestion des campagnes de promotion et remises exceptionnelles (ex: paiement cash -10%). | Partiel | Remise à intégrer au prix. |
-| 194 | Gestion des groupements / mutuelles d'acquisition de terrains (entreprises, coopératives). | Non réalisé |  |
+| 194 | Gestion des groupements / mutuelles d'acquisition de terrains (entreprises, coopératives). | Disponible |  |
 | 195 | Calcul automatique de la marge nette prévisionnelle vs réelle de l'opération de lotissement. | Partiel | Marge prévisionnelle, réalisé à rapprocher. |
 | 196 | Suivi des dossiers de viabilisation (plans d'exécution, attachements de travaux, décomptes entrepreneurs). | Partiel | Budget et avancement, sans décompte détaillé. |
 | 197 | Gestion des réserves foncières stratégiques conservées par le promoteur. | Partiel | Affectation Hors marché. |
@@ -265,13 +265,13 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 209 | Suivi automatisé des impayés de loyers et workflow de relance (amiable → mise en demeure → huissier). | Déjà présent |  |
 | 210 | Reddition des comptes propriétaires mensuelle/trimestrielle avec déduction automatique des honoraires de gestion et impôts. | Déjà présent |  |
 | 211 | Gestion des travaux et maintenance : création de tickets par les locataires, demande de devis, suivi des artisans/prestataires. | Déjà présent |  |
-| 212 | Calcul automatique des tantièmes de copropriété et quotes-parts des charges communes. | Non réalisé |  |
-| 213 | Gestion du syndic de copropriété : appels de fonds, budget prévisionnel, gestion du fonds de réserve travaux. | Non réalisé |  |
-| 214 | Organisation des Assemblées Générales (AG) : convocations, feuilles de présence, votes électroniques et PV d'AG. | Non réalisé |  |
-| 215 | Gestion des contrats de prestataires d'immeuble (gardiennage, nettoyage, ascenseur, groupe électrogène, piscine). | Partiel | Dépenses suivies, sans gestion de contrat. |
+| 212 | Calcul automatique des tantièmes de copropriété et quotes-parts des charges communes. | Disponible |  |
+| 213 | Gestion du syndic de copropriété : appels de fonds, budget prévisionnel, gestion du fonds de réserve travaux. | Partiel | Appels, budget et fonds de travaux. Comptabilité de syndic complète absente. |
+| 214 | Organisation des Assemblées Générales (AG) : convocations, feuilles de présence, votes électroniques et PV d'AG. | Partiel | Convocation, présence, votes saisis et projet de PV. Aucun vote en ligne. |
+| 215 | Gestion des contrats de prestataires d'immeuble (gardiennage, nettoyage, ascenseur, groupe électrogène, piscine). | Disponible |  |
 | 216 | Suivi des compteurs individuels (CIE prépayé/postpayé, SODECI, gaz) lors des entrées/sorties. | Partiel | Relevés dans l’état des lieux. |
 | 217 | Calcul et déclaration des impôts locatifs (impôt sur le revenu foncier et impôt sur le patrimoine foncier). | Non réalisé |  |
-| 218 | Gestion des assurances multirisques immeuble et loyers impayés avec alertes de renouvellement. | Non réalisé |  |
+| 218 | Gestion des assurances multirisques immeuble et loyers impayés avec alertes de renouvellement. | Partiel | Assurances et alertes, sans gestion des sinistres. |
 | 219 | Portail dédié aux propriétaires-bailleurs pour suivre la rentabilité nette de leur patrimoine en temps réel. | Partiel | Aperçu des espaces depuis l’agence. |
 | 220 | Portail dédié aux locataires pour payer leur loyer par Mobile Money et télécharger leurs quittances. | Partiel | Paiement en ligne non branché. |
 | 221 | Suivi du taux de vacance locative et du rendement locatif brut/net par immeuble. | Déjà présent |  |
@@ -287,22 +287,22 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 226 | Module d'estimation de la valeur vénale et de la valeur locative selon les normes internationales (RICS/TEGoVA) et locales. | Partiel | Calculs indicatifs, conformité IVS non certifiée. |
 | 227 | Base de données interne des transactions comparables au m² par commune, quartier et type de bien. | Disponible |  |
 | 228 | Méthode par comparaison directe avec coefficients d'ajustement (standing, vétusté, emplacement, vue, titre foncier). | Partiel | Ajustement global en pourcentage. |
-| 229 | Méthode par capitalisation des revenus et actualisation des flux de trésorerie (DCF). | Partiel | Capitalisation, sans actualisation DCF. |
+| 229 | Méthode par capitalisation des revenus et actualisation des flux de trésorerie (DCF). | Disponible |  |
 | 230 | Méthode par coût de remplacement / bilan promoteur (pour les terrains à bâtir). | Partiel | Bâti déprécié et bilan d’opération. |
 | 231 | Génération automatique de rapports d'expertise immobilière complets pour les banques (garantie hypothécaire). | Partiel | Note imprimable à signer par l’expert. |
 | 232 | Modèles de rapports adaptés aux expertises judiciaires (nomination par le tribunal, délimitation, partage successoral). | Non réalisé |  |
-| 233 | Module de gestion des partages successoraux (calcul des parts légales entre héritiers et tirage au sort de lots). | Partiel | Parts pondérées, sans tirage au sort ni droit successoral. |
+| 233 | Module de gestion des partages successoraux (calcul des parts légales entre héritiers et tirage au sort de lots). | Partiel | Parts saisies et tirage vérifiable. Les parts légales ne sont pas calculées. |
 | 234 | Évaluation des indemnités d'expropriation pour cause d'utilité publique (sol + bâtis + cultures + préjudice moral). | Partiel | Cultures et bâti calculés séparément. |
-| 235 | Calcul automatique des coefficients de vétusté du bâti selon l'année de construction et l'état d'entretien. | Partiel | Taux de vétusté saisi par l’expert. |
+| 235 | Calcul automatique des coefficients de vétusté du bâti selon l'année de construction et l'état d'entretien. | Disponible |  |
 | 236 | Intégration de la valeur des aménagements intérieurs (piscine, forage, groupe électrogène, clôture, climatisation). | Partiel | À intégrer au coût neuf. |
 | 237 | Analyse de l'impact du statut juridique sur la valeur (ex: décote automatique pour un terrain sans ACD vs TF/ACD). | Partiel | Ajustement saisi par l’expert. |
 | 238 | Génération de tableaux de synthèse de valorisation (valeur de marché, valeur de vente forcée / liquidation, valeur assurable). | Partiel | Valeur par comparaison et liquidation. |
 | 239 | Historisation des évolutions des prix du foncier dans le temps (courbe d'appréciation du quartier). | Partiel | Synthèse par mois. |
-| 240 | Gestion des frais et honoraires d'expertise (barèmes tribunaux ou banques). | Partiel | Honoraires saisis, sans barème. |
+| 240 | Gestion des frais et honoraires d'expertise (barèmes tribunaux ou banques). | Partiel | Votre grille, sans barème officiel des tribunaux ou des banques. |
 | 241 | Annexes photographiques automatiques (légendées et géolocalisées) intégrées dans le rapport PDF. | Non réalisé |  |
 | 242 | Workflow de relecture et de validation par un Expert Immobilier / Géomètre agréé près les tribunaux. | Partiel | Étapes Brouillon, En relecture, Validée. |
-| 243 | Gestion des oppositions et contre-expertises avec comparaison côte à côte des rapports. | Non réalisé |  |
-| 244 | Calcul de la valeur des baux emphytéotiques et droits d'usufruit / nue-propriété. | Non réalisé |  |
+| 243 | Gestion des oppositions et contre-expertises avec comparaison côte à côte des rapports. | Partiel | Écart avec le rapport contesté, sans affichage côte à côte. |
+| 244 | Calcul de la valeur des baux emphytéotiques et droits d'usufruit / nue-propriété. | Partiel | Valeur indicative, barème fiscal à saisir. |
 | 245 | Estimation du coût de construction prévisionnel (gros œuvre, second œuvre) via des ratios FCFA/m². | Disponible |  |
 | 246 | Comparaison de plusieurs scénarios d'aménagement (ex: construire R+2 vs R+5 sur une même parcelle). | Partiel | Une ligne par scénario. |
 | 247 | Export des données d'expertise vers des tableaux Excel / CSV pour les analystes bancaires. | Disponible |  |
@@ -331,7 +331,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 265 | Plan de reprise d'activité (PRA) automatisé et tests de restauration périodiques. | Partiel | Restauration testée, sans plan de reprise automatisé. |
 | 266 | Conformité avec la Loi ivoirienne n°2013-450 relative à la protection des données à caractère personnel (déclarations ARTCI). | Partiel | Outils RGPD et ARTCI, démarches à la charge de l’agence. |
 | 267 | Gestion des consentements clients pour le traitement des données personnelles et biométriques. | Déjà présent |  |
-| 268 | Anonymisation automatique des données sensibles lors de l'exportation pour des études statistiques. | Non réalisé |  |
+| 268 | Anonymisation automatique des données sensibles lors de l'exportation pour des études statistiques. | Disponible |  |
 | 269 | Déconnexion automatique des sessions inactives (délai paramétrable). | Partiel | Session expirée côté serveur, délai non réglable ici. |
 | 270 | Contrôle strict de la liste des appareils mobiles autorisés (Mobile Device Management léger) pour les tablettes terrain. | Non réalisé |  |
 | 271 | Effacement à distance (Remote Wipe) des données hors-ligne sur une tablette perdue ou volée. | Non réalisé |  |
@@ -344,7 +344,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 276 | Devis intelligents avec grilles tarifaires paramétrables (bornage, morcellement, ACD, levé de masse, expertise, VRD). | Partiel | Devis chiffré, grille tarifaire absente. |
+| 276 | Devis intelligents avec grilles tarifaires paramétrables (bornage, morcellement, ACD, levé de masse, expertise, VRD). | Disponible |  |
 | 277 | Calcul automatique des honoraires selon le barème OGE-CI ou au prorata de la superficie / valeur vénale. | Service externe requis | Barème OGE-CI non fourni. |
 | 278 | Facturation conforme aux exigences de la DGI (Direction Générale des Impôts) de Côte d'Ivoire (NCC, Régime d'imposition, TVA 18%, Retenues AIRSI). | Partiel | TVA calculée, mentions fiscales à contrôler. |
 | 279 | Intégration native de la Facture Normalisée Électronique (FNE) de la DGI. | Service externe requis | Agrément et accès FNE de la DGI requis. |
@@ -360,13 +360,13 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 289 | Gestion des budgets de mission terrain (carburant, péages, hébergement, per diem, main-d'œuvre temporaire, location 4x4). | Disponible |  |
 | 290 | Validation des notes de frais des chefs de brigade avec scan photo des reçus sur mobile. | Partiel | Validation suivie, photo du reçu dans Scanner. |
 | 291 | Suivi de la petite caisse (espèces) du cabinet avec journal quotidien des entrées/sorties et justificatifs. | Déjà présent |  |
-| 292 | Multi-devises (gestion native en FCFA / XOF, avec conversion indicative en EUR / USD pour la diaspora et les bailleurs). | Non réalisé |  |
+| 292 | Multi-devises (gestion native en FCFA / XOF, avec conversion indicative en EUR / USD pour la diaspora et les bailleurs). | Partiel | Euro à parité fixe, dollar au cours saisi. |
 | 293 | Gestion des commandes fournisseurs et sous-traitants (bureau d'études, dessinateurs externes, huissiers). | Disponible |  |
 | 294 | Calcul automatique de la rentabilité par dossier (chiffre d'affaires - temps passé - frais de mission - sous-traitance). | Partiel | Temps et frais par dossier, marge à rapprocher. |
 | 295 | Tableau de bord financier en temps réel : CA encaissé, CA facturé, charges, trésorerie disponible, prévisions à 90 jours. | Disponible |  |
 | 296 | Export comptable direct compatible SYSCOHADA (Sage Saari, Odoo, Excel). | Partiel | Journal SYSCOHADA, format Sage non certifié. |
 | 297 | Génération de reçus de paiement numérotés avec QR Code infalsifiable. | Partiel | Reçus locatifs avec QR. |
-| 298 | Gestion des retenues de garantie sur les gros marchés publics ou BTP. | Non réalisé |  |
+| 298 | Gestion des retenues de garantie sur les gros marchés publics ou BTP. | Disponible |  |
 | 299 | Alertes automatiques de seuils de dépenses (ex: dépassement du budget carburant sur un dossier). | Disponible |  |
 | 300 | Reporting fiscal périodique (TVA collectée/déductible, AIRSI, synthèses mensuelles pour l'expert-comptable). | Partiel | TVA et synthèse, AIRSI absent. |
 
@@ -382,19 +382,19 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 306 | Prise de photos géolocalisées et horodatées des bornes implantées (avec filigrane GPS + date + numéro de borne). | Partiel | Photo compressée, sans filigrane GPS. |
 | 307 | Capture vidéo courte du tour du terrain et des limites voisines (preuve de l'état d'occupation). | Non réalisé |  |
 | 308 | Enregistrement audio des témoignages et déclarations coutumières sur le terrain (avec transcription IA optionnelle). | Non réalisé |  |
-| 309 | Saisie guidée du PV de bornage contradictoire directement sur tablette ou smartphone. | Partiel | Dossier interne, sans formulaire tactile dédié. |
+| 309 | Saisie guidée du PV de bornage contradictoire directement sur tablette ou smartphone. | Partiel | Contrôles à cocher, PV de bornage sans formulaire tactile dédié. |
 | 310 | Signature tactile du propriétaire, des voisins riverains, des témoins et du géomètre directement sur l'écran. | Partiel | Signature disponible dans les états des lieux. |
 | 311 | Capture photo des pièces d'identité (CNI/Passeport) des personnes présentes avec découpage automatique. | Déjà présent |  |
-| 312 | Checklist de vérification terrain avant départ (ex. : "Toutes les bornes sont-elles photographiées ?", "Voisin Nord présent ?"). | Non réalisé |  |
+| 312 | Checklist de vérification terrain avant départ (ex. : "Toutes les bornes sont-elles photographiées ?", "Voisin Nord présent ?"). | Disponible |  |
 | 313 | Suivi de la consommation carburant et du kilométrage véhicule au départ et au retour de mission. | Partiel | Kilométrage saisi à la main. |
 | 314 | Signalement instantané d'incidents terrain (opposition d'un tiers, menace, terrain inaccessible, borne détruite). | Disponible |  |
-| 315 | Bouton SOS / Alerte sécurité envoyant immédiatement la position GPS de la brigade au cabinet en cas de litige tendu. | Non réalisé |  |
+| 315 | Bouton SOS / Alerte sécurité envoyant immédiatement la position GPS de la brigade au cabinet en cas de litige tendu. | Partiel | Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours. |
 | 316 | Mode d'économie d'énergie et d'écran lisible en plein soleil (contraste élevé pour usage extérieur). | Partiel | Thèmes clair et sombre, sans mode plein soleil. |
 | 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Service externe requis | Matériel et protocole du constructeur requis. |
 | 318 | Affichage des plans de lotissement et superposition de la position actuelle de l'opérateur pour implanter les piquets. | Partiel | Position et contours, précision du téléphone. |
 | 319 | Outil rapide de mesure de distance et surface par marche GPS (pour une première estimation de visite). | Partiel | Mesure GPS indicative. |
-| 320 | Messagerie terrain intégrée liée au dossier (permet au chef de brigade d'envoyer une photo au bureau pour avis immédiat). | Non réalisé |  |
-| 321 | Suivi du temps d'intervention réel sur le site (pointage géolocalisé début/fin). | Partiel | Durée saisie à la main. |
+| 320 | Messagerie terrain intégrée liée au dossier (permet au chef de brigade d'envoyer une photo au bureau pour avis immédiat). | Partiel | Messages par mission, sans photo jointe. |
+| 321 | Suivi du temps d'intervention réel sur le site (pointage géolocalisé début/fin). | Disponible |  |
 | 322 | Compression intelligente des photos/vidéos avant upload pour économiser les données mobiles (Data-Saving Mode). | Déjà présent |  |
 | 323 | Support Android et iOS optimisé pour tablettes durcies (IP67/IP68) et smartphones d'entrée/milieu de gamme. | Partiel | Application web et Android. iOS à valider sur appareil. |
 | 324 | Fonctionnement fluide même avec peu de mémoire vive (RAM) et stockage local optimisé. | Partiel | Affichage limité aux lignes visibles. |
@@ -415,13 +415,13 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 334 | Portail Banques & Établissements Financiers : suivi des demandes d'expertise immobilière et de garantie hypothécaire. | Non réalisé |  |
 | 335 | Portail Promoteurs & Lotisseurs : visualisation en temps réel de l'avancement des ventes et encaissements de leur lotissement. | Non réalisé |  |
 | 336 | Portail Diaspora : parcours simplifié à distance avec paiement international, procuration électronique et vidéos drone régulières du terrain. | Non réalisé |  |
-| 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Non réalisé |  |
+| 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Partiel | Échanges internes, sans accès du client ni du notaire. |
 | 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Partiel | Rendez-vous pris par l’agence. |
 | 339 | Module de parrainage et satisfaction client (notation automatique après clôture de chaque dossier). | Disponible | Note saisie par l’agence. |
 | 340 | Notifications multicanales personnalisables à chaque changement d'étape (WhatsApp Business API, SMS, Email, Push). | Service externe requis | WhatsApp Business, SMS et courriel à souscrire. |
 | 341 | Partage temporaire et sécurisé d'un dossier avec un tiers (ex: un avocat ou acheteur potentiel) via lien expirant. | Partiel | Partage de sélections de biens. |
 | 342 | FAQ interactive intégrée expliquant aux clients les démarches foncières en Côte d'Ivoire (combien de temps pour un ACD, etc.). | Partiel | Manuel intégré, sans FAQ publique. |
-| 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Non réalisé |  |
+| 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Partiel | Simulateur interne, absent d’un portail public. |
 | 344 | Espace marque blanche (White-Label) : personnalisation du portail aux logo, couleurs et nom de domaine du cabinet. | Partiel | Identité de l’entreprise, sans domaine par portail. |
 | 345 | Signature électronique à distance des devis et mandats directement sur le portail. | Non réalisé |  |
 | 346 | Gestion des multi-comptes clients (ex: un directeur financier d'entreprise gérant les terrains de plusieurs filiales). | Non réalisé |  |
@@ -436,29 +436,29 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 351 | Inventaire détaillé de tous les équipements : GPS/GNSS RTK, Stations totales, Niveaux optiques/laser, Drones, Théodolites, Véhicules. | Disponible |  |
 | 352 | Fiche matériel complète : marque, modèle, numéro de série, date d'achat, valeur, fournisseur, garantie et photo. | Disponible |  |
-| 353 | Système de QR Code / Code-barres collé sur chaque appareil pour un scan rapide d'entrée/sortie du magasin. | Non réalisé |  |
+| 353 | Système de QR Code / Code-barres collé sur chaque appareil pour un scan rapide d'entrée/sortie du magasin. | Partiel | Étiquettes QR et saisie du code. La photo du QR dépend du navigateur. |
 | 354 | Suivi en temps réel de l'affectation du matériel (En stock, Sur le terrain avec Brigade X, En maintenance, En panne). | Disponible |  |
-| 355 | Gestion des check-in / check-out des valises d'instruments avec vérification des accessoires (trépied, batterie, chargeur, canne, prisme, radio). | Partiel | État et affectation, sans liste d’accessoires. |
+| 355 | Gestion des check-in / check-out des valises d'instruments avec vérification des accessoires (trépied, batterie, chargeur, canne, prisme, radio). | Disponible |  |
 | 356 | Alertes automatiques des dates obligatoires d'étalonnage / calibration / révision annuelle des instruments. | Disponible |  |
 | 357 | Archivage des certificats d'étalonnage délivrés par les laboratoires agréés. | Partiel | Date et emplacement consignés. |
-| 358 | Suivi des heures d'utilisation et des vols (pour les drones : nombre de cycles batterie, temps de vol total). | Non réalisé |  |
+| 358 | Suivi des heures d'utilisation et des vols (pour les drones : nombre de cycles batterie, temps de vol total). | Disponible |  |
 | 359 | Gestion des pannes, réparations et garanties avec historique des coûts de maintenance par appareil. | Disponible |  |
 | 360 | Gestion du stock de consommables : bornes en ciment, fer à béton, peinture fluorescente, piquets bois, rubans de signalisation. | Disponible |  |
 | 361 | Alertes de stock bas sur les bornes et consommables avec déclenchement de bons de commande. | Disponible |  |
 | 362 | Suivi de la flotte automobile (4x4, pick-up, motos) : assurance, visite technique, vidange, vignette, consommation carburant. | Disponible |  |
 | 363 | Affectation des véhicules aux brigades avec relevé du compteur kilométrique. | Disponible |  |
-| 364 | Gestion des permis et autorisations de vol drone (conformité ANAC Côte d'Ivoire). | Partiel | Date d’habilitation, sans contrôle ANAC. |
+| 364 | Gestion des permis et autorisations de vol drone (conformité ANAC Côte d'Ivoire). | Partiel | N° et date d’autorisation contrôlés, sans lien avec l’ANAC. |
 | 365 | Calcul du coût d'amortissement et de la rentabilité de chaque appareil topographique. | Partiel | Amortissement linéaire, sans rentabilité. |
 | 366 | Réservation anticipée d'un matériel sur un calendrier pour éviter les conflits entre deux brigades. | Disponible |  |
 | 367 | Rapports de pertes, casses ou vols avec imputation éventuelle et dossier d'assurance. | Disponible |  |
 | 368 | Inventaire des licences logicielles installées sur les PC (AutoCAD, Covadis, Pix4D, Agisoft, QGIS) et dates d'expiration. | Disponible |  |
 | 369 | Suivi de l'affectation des tablettes terrain et cartes SIM professionnelles. | Disponible |  |
-| 370 | Gestion des prêts / locations d'équipements auprès de confrères (coût journalier et date de retour). | Partiel | État Prêté, sans calcul de location. |
-| 371 | Audit périodique d'inventaire physique par scan mobile. | Non réalisé |  |
+| 370 | Gestion des prêts / locations d'équipements auprès de confrères (coût journalier et date de retour). | Disponible |  |
+| 371 | Audit périodique d'inventaire physique par scan mobile. | Disponible |  |
 | 372 | Alertes automatiques de fin de contrat d'assurance du matériel contre le vol et la casse. | Disponible |  |
 | 373 | Fiches techniques et manuels d'utilisation PDF rattachés directement à chaque appareil. | Partiel | Emplacement noté en observations. |
 | 374 | Statistiques de taux d'utilisation du parc (identifier les appareils sous-utilisés ou sur-sollicités). | Disponible |  |
-| 375 | Transferts de matériel inter-agences (ex: transfert d'un GPS RTK entre l'agence d'Abidjan et celle de Yamoussoukro ou San-Pédro). | Partiel | Agence modifiable et tracée. |
+| 375 | Transferts de matériel inter-agences (ex: transfert d'un GPS RTK entre l'agence d'Abidjan et celle de Yamoussoukro ou San-Pédro). | Disponible |  |
 
 ## 16. Équipes et planning
 
@@ -467,28 +467,28 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 376 | Calendrier collaboratif de planification des brigades terrain (Chef de brigade, Opérateurs, Porte-mires, Chauffeurs). | Partiel | Vue mensuelle par chef de brigade. Les autres membres sont saisis en texte. |
 | 377 | Visualisation de la charge de travail de chaque employé et détection automatique des surcharges ou disponibilités. | Disponible |  |
 | 378 | Génération automatique des Ordres de Mission (OM) PDF signés avec itinéraire, matériel, véhicule et budget alloué. | Disponible |  |
-| 379 | Affectation intelligente des missions selon la compétence (ex: drone, rural, urbain) et la proximité géographique. | Partiel | Compétences visibles, affectation manuelle. |
-| 380 | Suivi de la présence et pointage (au bureau via Wi-Fi/badge, sur le terrain via géolocalisation mobile). | Non réalisé |  |
+| 379 | Affectation intelligente des missions selon la compétence (ex: drone, rural, urbain) et la proximité géographique. | Partiel | Compétence, disponibilité et charge. Distance non prise en compte. |
+| 380 | Suivi de la présence et pointage (au bureau via Wi-Fi/badge, sur le terrain via géolocalisation mobile). | Partiel | Pointage et position facultative, sans badge ni Wi-Fi. |
 | 381 | Gestion des feuilles de temps (Timesheets) imputées sur chaque dossier pour calculer le coût réel de la main-d'œuvre. | Disponible |  |
 | 382 | Gestion des congés, absences, arrêts maladie et remplacements automatiques dans le planning. | Partiel | Conflits signalés, remplacement manuel. |
-| 383 | Gestion des journaliers et manœuvres locaux recrutés temporairement sur les chantiers ruraux (suivi de la paie journalière). | Partiel | Journaliers recensés, sans paie. |
-| 384 | Calcul automatique des primes de mission / primes de terrain et heures supplémentaires. | Non réalisé |  |
+| 383 | Gestion des journaliers et manœuvres locaux recrutés temporairement sur les chantiers ruraux (suivi de la paie journalière). | Partiel | Journées payées transmises à la paie, sans bulletin. |
+| 384 | Calcul automatique des primes de mission / primes de terrain et heures supplémentaires. | Partiel | Montants calculés à partir des quantités saisies. |
 | 385 | Dossiers numériques RH : contrats de travail, CNI, diplômes, certificats d'aptitude médicale, numéro CNPS. | Non réalisé | Données sensibles volontairement exclues du tableur. |
 | 386 | Suivi des formations et habilitations (pilote de drone, sécurité chantier, nouveaux logiciels, réglementation). | Disponible |  |
-| 387 | Gestion des objectifs individuels et KPIs de productivité (nombre de levés/mois, nombre de plans livrés, taux de retouche). | Non réalisé |  |
+| 387 | Gestion des objectifs individuels et KPIs de productivité (nombre de levés/mois, nombre de plans livrés, taux de retouche). | Disponible |  |
 | 388 | Pipeline de traitement DAO interne : assignation d'un levé à un dessinateur, délai cible, validation par l'ingénieur. | Disponible |  |
-| 389 | Alertes de goulot d'étranglement (ex: trop de levés en attente de dessin au bureau). | Partiel | Colonnes du Kanban, sans seuil d’alerte. |
+| 389 | Alertes de goulot d'étranglement (ex: trop de levés en attente de dessin au bureau). | Disponible |  |
 | 390 | Gestion multi-agences / succursales (siège + bureaux régionaux) avec cloisonnement ou partage des ressources. | Partiel | Colonne Agence, sans cloisonnement. |
 | 391 | Organigramme dynamique et annuaire interne de contact rapide. | Partiel | Annuaire, sans organigramme. |
-| 392 | Évaluations périodiques de performance des équipes. | Non réalisé |  |
+| 392 | Évaluations périodiques de performance des équipes. | Disponible |  |
 | 393 | Suivi des EPI (Équipements de Protection Individuelle) : bottes, gilets haute visibilité, casques, machettes, trousses de secours. | Disponible |  |
-| 394 | Gestion des prêts / avances sur salaire pour le personnel. | Non réalisé |  |
-| 395 | Export des variables de paie (jours travaillés, absences, primes, retenues) vers le logiciel de paie / CNPS. | Non réalisé |  |
-| 396 | Espace d'annonces internes et partage de notes de service (ex: nouvelles circulaires du MCLU). | Non réalisé |  |
-| 397 | Base de connaissances interne (tutoriels, procédures internes du cabinet, guides de bonnes pratiques terrain). | Partiel | Manuel de l’application. |
+| 394 | Gestion des prêts / avances sur salaire pour le personnel. | Partiel | Avances et retenues, sans échéancier de remboursement. |
+| 395 | Export des variables de paie (jours travaillés, absences, primes, retenues) vers le logiciel de paie / CNPS. | Partiel | Export CSV, format CNPS non fourni. |
+| 396 | Espace d'annonces internes et partage de notes de service (ex: nouvelles circulaires du MCLU). | Disponible |  |
+| 397 | Base de connaissances interne (tutoriels, procédures internes du cabinet, guides de bonnes pratiques terrain). | Disponible |  |
 | 398 | Suivi des stagiaires et élèves géomètres (conventions, encadreurs, notes de stage). | Partiel | Fonction Stagiaire. |
 | 399 | Gestion des sous-traitants externes avec notation de qualité et respect des délais. | Disponible |  |
-| 400 | Rapport hebdomadaire automatique envoyé à la Direction Générale résumant l'activité terrain et bureau. | Non réalisé |  |
+| 400 | Rapport hebdomadaire automatique envoyé à la Direction Générale résumant l'activité terrain et bureau. | Partiel | Rapport calculé et imprimable. Aucun envoi automatique. |
 
 ## 17. Relation client
 
@@ -532,7 +532,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Service externe requis | Imagerie et modèle requis. |
 | 432 | Synthèse vocale / Transcription IA des enregistrements audio de PV de palabre et réunions de bornage en comptes rendus structurés. | Partiel | Dictée vocale du navigateur, sans synthèse. |
 | 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Service externe requis | WhatsApp Business et fournisseur d’IA requis. |
-| 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | Durée moyenne observée, sans prédiction. |
+| 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | Médiane et 8 dossiers sur 10, sans modèle prédictif. |
 | 435 | Rédaction assistée par IA des mémoires techniques, courriers administratifs, rapports d'expertise et mises en demeure. | Service externe requis | Fournisseur d’IA requis. |
 | 436 | Classification automatique et nommage intelligent de tout document uploadé (reconnaît si c'est une CNI, une LA, un ACD ou un reçu). | Non réalisé |  |
 | 437 | Extraction automatique des limites d'une parcelle à partir d'une orthophoto drone haute résolution. | Non réalisé |  |
@@ -541,14 +541,14 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 440 | Détection automatique des incohérences entre le texte d'un contrat et les données techniques du dossier. | Partiel | Écarts de surface, titres et doublons par règles. |
 | 441 | Routage intelligent et optimisation de tournée pour les brigades terrain (ordre optimal des visites pour minimiser le carburant). | Partiel | Tournée par distance. |
 | 442 | Recommandation automatique de prix pour la grille tarifaire d'un nouveau lotissement selon les ventes environnantes. | Partiel | Médiane au m² par commune. |
-| 443 | Résumé automatique des litiges et historiques longs sur une fiche dossier. | Non réalisé |  |
-| 444 | Traduction automatique des rapports d'expertise et dossiers techniques (Français ↔ Anglais). | Non réalisé |  |
+| 443 | Résumé automatique des litiges et historiques longs sur une fiche dossier. | Disponible |  |
+| 444 | Traduction automatique des rapports d'expertise et dossiers techniques (Français ↔ Anglais). | Partiel | Annonces en anglais seulement. |
 | 445 | Alerte IA de dérive budgétaire ou de retard anormal sur un chantier VRD ou dossier administratif. | Partiel | Retard et budget signalés par règles. |
 | 446 | Auto-complétion intelligente des formulaires à partir des données déjà présentes sur le dossier. | Partiel | Champs préremplis depuis une pièce. |
-| 447 | Assistant de recherche en langage naturel (ex: "Montre-moi tous les lots litigieux de plus de 600 m² à Songon"). | Partiel | Recherche par mots et filtres, sans langage naturel. |
-| 448 | Détection de fraude interne (IA détectant des comportements anormaux de modification de prix ou de suppression). | Non réalisé |  |
+| 447 | Assistant de recherche en langage naturel (ex: "Montre-moi tous les lots litigieux de plus de 600 m² à Songon"). | Partiel | Phrases simples sur les terrains, par règles. |
+| 448 | Détection de fraude interne (IA détectant des comportements anormaux de modification de prix ou de suppression). | Partiel | Signaux par règles, sans apprentissage. |
 | 449 | Extraction automatique des données de factures fournisseurs (carburant, matériel) pour la pré-comptabilité. | Non réalisé |  |
-| 450 | Génération automatique de textes marketing et descriptions de lots/biens pour la vitrine en ligne. | Non réalisé |  |
+| 450 | Génération automatique de textes marketing et descriptions de lots/biens pour la vitrine en ligne. | Disponible |  |
 
 ## 19. Pilotage
 
@@ -575,7 +575,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 469 | Visualisation consolidée de la valeur totale du portefeuille foncier et immobilier géré par le cabinet. | Disponible |  |
 | 470 | Reporting spécifique pour les bailleurs de fonds et partenaires institutionnels (format standardisé). | Partiel | Synthèse et export CSV. |
 | 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Synthèse par agence sur certains registres. |
-| 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Alertes fixes, seuils non réglables. |
+| 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Sept seuils réglables. |
 | 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
 | 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Non réalisé |  |
 | 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Non réalisé |  |

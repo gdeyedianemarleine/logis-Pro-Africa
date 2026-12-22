@@ -92,6 +92,8 @@
     if(e.geo)return e.id==='GEO060'?go('backup'):openGeo560(null,{code:e.id})
     return logisActivities.launch(e,back)
   }
+  // Liste ouverte et recherche : conservées quand une actualisation redessine la page.
+  let kept=null
   function mount(){
     const host=document.querySelector('[data-land-hub]')
     if(!host)return
@@ -119,6 +121,7 @@
       <div class="land-list"></div></div>`
     const input=host.querySelector('input'),result=host.querySelector('[data-land-results]'),list=result.querySelector('.land-list')
     function show(n){
+      kept={user,n,query:input.value,top:0}
       const q=normalize(input.value).replace(/^(ex|geo)\s*(\d{1,3})$/,(_,k,v)=>k+v.padStart(3,'0'))
       const terms=q.split(/\s+/)
       const filtered=entries.filter(x=>(n===null||groups[n][2].includes(x.e.module))&&terms.every(t=>x.text.includes(t)))
@@ -134,6 +137,9 @@
       }).join('')||'<p>Aucun résultat. Essayez un autre mot ou un code.</p>'
       list.scrollTop=0
     }
+    list.onscroll=()=>{if(kept&&list.isConnected)kept.top=list.scrollTop}
+    if(kept?.user===user){const {n,query,top}=kept;input.value=query;show(n);list.scrollTop=top}
+    else kept=null
     input.oninput=()=>show(null)
     host.onclick=async ev=>{
       const b=ev.target.closest('button')
@@ -150,6 +156,7 @@
           return
         }
         if('landClose' in d||b.getAttribute('aria-expanded')==='true'){
+          kept=null
           result.hidden=true
           input.value=''
           list.replaceChildren()

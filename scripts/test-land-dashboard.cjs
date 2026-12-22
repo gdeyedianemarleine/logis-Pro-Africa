@@ -90,7 +90,12 @@ async function main(){
      assert.equal(data.opened.length,209)
    }
    report.push({service,...data})
+   // Une actualisation venue d’un collègue ne referme ni la liste ni la recherche.
+   await host.locator('input[type=search]').fill('bornage')
+   const kept=await p.evaluate(()=>{const now=()=>document.querySelector('[data-land-hub] [role=status]').textContent,a=now();render();return [a,now(),document.querySelector('[data-land-hub] input').value]})
+   assert.equal(kept[1],kept[0]);assert.equal(kept[2],'bornage')
    await host.locator('[data-land-close]').click()
+   assert.equal(await p.evaluate(()=>{render();return document.querySelector('[data-land-results]').hidden}),true)
  }
  try{
    const admin=await page(1366,'#demoButton'),manager=await page(360,'#demoAgency')
@@ -170,6 +175,7 @@ async function main(){
    await call(field,'caseFiles/'+receipt.id,null,403)
    assert.equal((await call(field,'state')).caseFiles,undefined)
    await manager.reload()
+   await manager.waitForFunction(()=>state?.service==='land')
    await manager.evaluate(()=>go('foncier'))
    await manager.click('[data-home-tab=activites]')
    await manager.click('[data-land-inbox]')
