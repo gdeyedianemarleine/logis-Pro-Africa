@@ -57,21 +57,31 @@ async function verify(browser,localURL,origin='https://gestlocatif.vercel.app'){
     })
     await demo.goto(localURL+'/#dashboard')
     await demo.click('#demoButton')
-    await demo.click('#top .menu')
     for(const domain of ['land','rental']){
-      await demo.click('#side [data-menu-domain="'+domain+'"]')
       const land=domain==='land'
+      // Changer d’espace ouvre son accueil et referme le menu du téléphone.
+      await demo.click('#top .menu')
+      await demo.click('#side [data-menu-domain="'+domain+'"]')
+      await demo.waitForFunction(home=>page===home,land?'foncier':'dashboard')
+      if(!await demo.locator('body.openNav').count())await demo.click('#top .menu')
+      // Les lots sont dans une rubrique repliée du menu foncier.
+      if(land)await demo.click('#side [data-nav-section="Aménagement & ventes"] summary')
       assert.equal(await demo.isVisible('#side [data-route=lots]'),land)
       assert.equal(await demo.isVisible('#side [data-route=payments]'),!land)
       assert.equal(await demo.isVisible('#side [data-route=contacts]'),true)
       assert.ok((await demo.textContent('#bottomNav')).includes(land?'Lots':'Loyers'))
+      await demo.evaluate(()=>toggleMenu())
     }
-    await demo.evaluate(()=>toggleMenu())
     console.log('::notice::Menus Locatif et Foncier vérifiés avec les ressources publiées et les données locales de démonstration.')
+    await demo.evaluate(()=>go('foncier'))
+    await demo.click('[data-home-tab=activites]')
     await demo.click('[data-land-all]')
     assert.equal(await demo.locator('[data-land-code]').count(),312)
     await demo.click('[data-land-close]')
+    await demo.evaluate(()=>go('dashboard'))
     await demo.click('[data-activities] [data-all]')
+    // Une agence mixte cherche d’abord dans l’espace ouvert.
+    await demo.check('.act-wide input')
     assert.equal(await demo.locator('[data-ex]').count(),500)
     assert.equal(await demo.locator('[data-geo-activity]').count(),60)
     await demo.fill('.act-browser input','EX161')
