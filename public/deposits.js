@@ -100,7 +100,7 @@ function depositView(d){
   <table style="width:100%;border-collapse:collapse;margin:12px 0">
     <tbody>
       ${row('Caution prévue au bail',d.lease.deposit)}
-      ${row('Avance sur loyers prévue au bail',advance.planned)}
+      ${row('Avance sur loyers prévue au bail · premiers mois',advance.planned)}
       ${row('Dépôt de garantie réellement versé',a.amount)}
       ${row('Avance couverte par les premiers loyers reçus',advance.paid)}
       ${row('Total des versements justifiés',total)}

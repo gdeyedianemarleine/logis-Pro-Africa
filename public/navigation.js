@@ -102,6 +102,7 @@
     recovery:'impayés relances',dues:'échéances impayés',contacts:'dossier identité client locataire bailleur',
     scanner:'numériser scan cni photo smartphone',lots:'parcelles vente terrain',properties:'logements maisons appartements',
     inspections:'entrée sortie',deposits:'dépôt garantie',maintenance:'réparation travaux ticket',
+    bilans:'bilan mensuel annuel analyse statistiques rapport occupation rentabilité',leases:'bail location louer locataire',proprietaires:'bailleur',
     statements:'reversement bailleur',accounting:'journal dépenses charges',crm:'prospect commercial',
     settings:'réglages agence',caseFiles:'visa validation pièces',reports:'imprimer exporter PDF'
   }

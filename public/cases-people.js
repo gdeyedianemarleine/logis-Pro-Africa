@@ -72,7 +72,7 @@
     if(!key(record.idType))missing.push('type')
     if(!key(record.idNumber))missing.push('numéro')
     if(!front)missing.push('recto')
-    if(key(record.idType)!=='passeport'&&!back)missing.push('verso')
+    if(!['passeport','attestation d’identité'].includes(key(record.idType))&&!back)missing.push('verso')
     if(front&&front===back)missing.push('verso distinct')
     if(missing.length)errors.push('Pièce à compléter · '+missing.join(', ')+'.')
     const expired=!!record.idExpiry&&record.idExpiry<today

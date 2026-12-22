@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Assistant « Nouvelle location » : propriétaire, bien, locataire, bail et avance en une opération (`POST /api/rentals`)
+- Encaissement de plusieurs mois choisis en une fois, un reçu par mois (`POST /api/payments/months`)
+- Affichage automatique des mois à encaisser, y compris sur la fiche du bail
+- Choix du propriétaire et de ses seuls biens libres pendant la création d’un bail
+- Pièces d’identité UEMOA (CNI, passeport, permis, attestation, carte CEDEAO, carte consulaire…) avec import recto et verso
+- Page « Bilans & analyses » mensuelle et annuelle, pour l’agence et chaque propriétaire, impression et export CSV
+- Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
+
+### Changed
+- L’avance du bail est présentée partout comme les loyers des premiers mois
+- Menu « L’essentiel » regroupant les tâches courantes de gestion locative
+
 ## [3.0.0] - 2026-12-18
 
 ### Added
