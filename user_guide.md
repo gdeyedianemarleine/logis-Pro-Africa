@@ -189,7 +189,12 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Objectifs et prévisions** (Facturation) : comparez les encaissements avec l’an passé et avec vos objectifs. L’attendu ne compte que les échéances déjà prévues.
 - **Dossiers clients** (Relation & services) : tout ce qui concerne un client sur une page. Le bouton **Dossier foncier** de sa fiche y mène aussi.
 - **Vues** : tableur, fiches, Kanban pour les registres à étapes, carte pour les parcelles, synthèse.
-- **Atelier topographique** : surfaces, conversion UTM/GPS, cheminement, partage, cubature, contrôle d’implantation.
+- **Atelier topographique** : 19 outils en quatre familles.
+  - *Terrain* : lecture de fichiers Leica GSI, Sokkia SDR, Carlson RW5, Trimble JobXML, LandXML, DXF, LAS et CSV ; station et rayonnement, nivellement, implantation et son contrôle.
+  - *Calculs* : contour, conversions, cheminement, partage, station libre et réseau par moindres carrés, intersections, relèvement, calage et raccordement circulaire.
+  - *Relief* : triangulation, courbes de niveau, surface en pente, volumes, profils en long et en travers.
+  - *Plans* : plan coté du 1/100 au 1/10 000, du A4 au A0, avec cartouche, riverains, symboles, courbes et bilan des surfaces. Imprimez à 100 %. Le plan doit être vérifié et signé par un géomètre-expert agréé.
+  Les angles sont en grades et les distances en mètres. **Reprendre un levé** charge les points du carnet ; **Enregistrer au carnet** les y range.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 
 L’indice de risque est une aide interne. L’application n’est raccordée à aucun service officiel (SIGFU, GUFH, Conservation foncière, AFOR, DGI) : ces consultations sont saisies à la main. La page **Couverture des 500 exigences** précise ce qui est disponible, partiel ou absent.

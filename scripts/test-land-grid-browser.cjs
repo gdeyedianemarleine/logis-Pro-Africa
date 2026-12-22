@@ -173,11 +173,13 @@ async function run(){
     // Atelier · chaque outil donne un résultat avec ses exemples.
     await p.evaluate(()=>go('atelier-topo'))
     for(const tab of ['contour','conversion','cheminement','division','cubature','implantation','partage']){
-      await p.click('[data-tab='+tab+']')
+      await p.evaluate(t=>landAtelier.open(t),tab)
+      await p.waitForSelector('[data-tab='+tab+'][aria-selected=true]')
       assert.equal(await p.locator('[data-out] .ls-warn').count(),0,tab+' '+await p.locator('[data-out]').innerText())
       assert.ok(await p.locator('[data-out] table').count(),tab)
       await shot(p,'07-atelier-'+tab)
     }
+    await p.click('[data-family=calcul]')
     await p.click('[data-tab=division]')
     await p.click('[data-x=parcels]')
     await saved(p)

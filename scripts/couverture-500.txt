@@ -73,55 +73,55 @@
 73 P r:foncier-carte Fiche imprimable et lien GPS. Satellite par lien externe.
 74 N -
 75 N -
-76 P points CSV, TSV et XLSX. Formats constructeur absents.
-77 N -
+76 P t:carnet CSV, TXT, RW5 et JobXML. RINEX, JOB et DC absents.
+77 P t:carnet Leica GSI et Sokkia SDR, à valider avec vos fichiers réels. Topcon RAW absent.
 78 X - Matériel et protocole du constructeur requis.
 79 N -
-80 N -
+80 P t:carnet Nuages LAS non compressés, réduits à 4 500 points. Orthomosaïques et OBJ absents.
 81 L points
-82 P t:cheminement Compensation proportionnelle, sans moindres carrés.
-83 N -
-84 N -
-85 N -
-86 N -
-87 P t:cubature Méthode des profils, sans comparaison de surfaces 3D.
-88 N -
-89 P points Codes saisis, sans dessin automatique des symboles.
-90 N -
+82 L t:reseau
+83 L t:intersection
+84 L t:nivellement
+85 P t:carnet Filtre des points bas par maille, sans classification avancée.
+86 L t:mnt
+87 L t:volumes
+88 L t:profil
+89 L t:carnet
+90 L t:station
 91 L t:implantation
 92 L points
 93 L leves
 94 P plans Référencement des plans, sans dessin d’intérieur.
-95 N -
-96 N -
+95 P t:carnet Fichiers LAS non compressés, réduits à 4 500 points.
+96 L t:mnt
 97 L leves
 98 L points
 99 L t:contour
 100 L t:implantation
 101 P t:contour Plan de projet imprimable. Modèle MCLU non fourni.
-102 P t:contour Plan de contour. Échelles normalisées absentes.
+102 P t:dessin Échelles normalisées. Plan de situation sans fond cartographique.
 103 L t:contour
 104 L t:contour
-105 P t:contour Nord et échelle graphique.
-106 P t:contour Coordonnées de l’agence, sans cartouche personnalisé.
-107 P t:division Parts égales numérotées, sans voirie automatique.
+105 P t:dessin Nord de la grille, convergence et échelles. Nord magnétique absent.
+106 P t:dessin Cartouche et agrément, sans logo du cabinet.
+107 P t:dessin Plan de plusieurs lots avec affectation. Voirie à saisir.
 108 L t:division
 109 P t:contour Zone de signatures, texte à faire valider.
-110 P plans Type de plan référencé, dessin non fourni.
+110 P t:dessin Bâti, clôtures, puits et arbres par codes. Plantations à surface absentes.
 111 P t:contour DXF avec calques. DWG absent.
 112 P g:files Lecture du DXF, sans édition.
 113 P plans Pièces référencées, sans assemblage automatique.
 114 P plans Numéro dérivé de la ligne. Contrôlé par les droits d’accès.
 115 L plans
-116 P t:contour Filigrane sur le plan de projet de l’atelier.
-117 P t:contour Impression du navigateur, sans pilotage de traceur.
+116 P t:dessin Filigrane des projets, sans lien avec le solde client.
+117 P t:dessin Impression vectorielle du A4 au A0 par le navigateur. Traceur non piloté.
 118 P parcelles Fiche imprimable sans photo.
-119 N -
-120 N -
+119 L t:dessin
+120 P t:dessin Riverains et voies saisis par côté.
 121 N -
-122 P plans Type de plan référencé, dessin non fourni.
+122 P t:dessin Plan par codes, sans nomenclature des réseaux.
 123 N -
-124 P operations Surfaces et part du village, sans insertion au plan.
+124 L t:dessin
 125 X - Traceur et pilote de l’agence requis.
 126 L dossiers
 127 P dossiers Liste interne des pièces par procédure, à valider par le juriste.
