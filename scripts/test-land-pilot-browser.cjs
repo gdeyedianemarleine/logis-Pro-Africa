@@ -23,7 +23,7 @@ async function run(width){
       const wide=async where=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),where+' déborde à '+width)
       const saved=()=>page.waitForFunction(()=>!landGrid.pending())
       const shot=n=>process.env.SHOTS?page.screenshot({animations:'disabled',path:process.env.SHOTS+'/'+width+'-'+n+'.png',fullPage:true}):null
-      assert.equal(await page.locator('[data-pilot]').count(),4)
+      assert.equal(await page.locator('[data-pilot]').count(),6)
       await wide('accueil');await shot('accueil')
 
       // 1 · Depuis le tableau de bord, une mission chevauche la mission existante.

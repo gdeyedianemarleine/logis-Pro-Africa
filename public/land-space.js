@@ -11,6 +11,9 @@
     const seen=k=>landSheets.right(k,sessionUser),asked=landPlan.requests(ctx,landFreeLots(),state.developments)
     const each=(sheet,fn)=>{if(seen(sheet))for(const r of ctx.rows(sheet))fn(r,k=>ctx.get(sheet,k,r))}
     each('parcelles',r=>{const x=ctx.risk(r);if(x.score>=50)add(2,'parcelles',r,x.flags[0])})
+    const geo=landGeo.spatial(ctx)
+    each('parcelles',r=>{const x=geo.get(r.id)?.find(f=>f.tone==='danger');if(x)add(2,'parcelles',r,x.title+' · '+x.detail)})
+    each('verifications',(r,g)=>{const s=g('suivi');if(['Discordance','Introuvable'].includes(s))add(2,'verifications',r,r.plateforme+' · '+s.toLowerCase())})
     each('dossiers',(r,g)=>{const a=g('alerte');if(a==='En retard')add(2,'dossiers',r,'Délai dépassé depuis le '+landGrid.text({type:'date'},g('echeance')));else if(a==='Proche')add(1,'dossiers',r,'Échéance le '+landGrid.text({type:'date'},g('echeance')))})
     each('ruraux',(r,g)=>{const n=g('reste');if(r.etape==='Publicité'&&n!==null&&n<=15)add(1,'ruraux',r,n?'Publicité terminée dans '+n+' j':'Publicité terminée, validation à préparer')})
     each('ventes',(r,g)=>{const v=g('exigible');if(v>0)add(2,'ventes',r,nf(v,0)+' FCFA en retard')})

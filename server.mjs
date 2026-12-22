@@ -1527,7 +1527,7 @@ async function respond(req,res,localTerminal=false){
   res.setHeader('Referrer-Policy','same-origin')
   res.setHeader('X-Frame-Options','DENY')
   res.setHeader('Permissions-Policy','camera=(self), geolocation=(self), microphone=(self)')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://nominatim.openstreetmap.org https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   const origin=req.headers.origin
   if(origin && isAllowedOrigin(origin, req)){
     res.setHeader('Access-Control-Allow-Origin', origin)

@@ -6,7 +6,7 @@
 6 X pieces Vérification consignée à la main.
 7 P ruraux Suivi des certificats, sans connexion à l’AFOR.
 8 P parcelles Principales communes proposées, liste complétée librement.
-9 N - Seuls les tableaux CSV et XLSX sont lus par le tableur.
+9 P r:foncier-cadastre GeoJSON et KML importés. Aucun export e-Cadastre XML ou PDF fourni.
 10 X pieces Avis enregistré à la main.
 11 X pieces Quitus et échéance suivis, sans contrôle en ligne.
 12 X plans Référence à saisir à la main.
@@ -29,10 +29,10 @@
 29 L parcelles
 30 L parcelles
 31 P parcelles Seuils fixes à 2 % et 5 %.
-32 P parcelles Approbation déclarée. L’îlot n’est pas comparé au plan.
-33 P parcelles Contrainte déclarée, sans couche officielle.
-34 P parcelles Contrainte déclarée, sans couche officielle.
-35 P parcelles Contrainte déclarée, sans couche officielle.
+32 P r:foncier-cadastre Doublons et approbation consignée. L’îlot n’est pas comparé au plan officiel.
+33 P r:foncier-cadastre Empiètement calculé sur vos zones, sans couche officielle.
+34 P r:foncier-cadastre Empiètement calculé sur vos zones, sans couche officielle.
+35 P r:foncier-cadastre Empiètement calculé sur vos zones, sans couche officielle.
 36 L parcelles
 37 P g:refs Filiation des parcelles suivie dans le registre cadastral.
 38 P lots Affectation Compensation, sans contrôle automatique.
@@ -42,35 +42,35 @@
 42 L parcelles
 43 P oppositions Litiges saisis à la main, sans source judiciaire.
 44 L t:implantation
-45 P parcelles Contrainte déclarée, sans données SODEFOR ou OIPR.
-46 N -
+45 P r:foncier-cadastre Empiètement calculé sur vos zones, sans données SODEFOR ou OIPR.
+46 P r:foncier-cadastre Recul saisi sur l’emprise de voie, sans barème réglementaire.
 47 N -
 48 L parcelles
 49 N -
 50 P r:audit Journal horodaté, sans certification externe.
-51 P parcelles Recherche puis carte schématique.
+51 P r:foncier-carte Recherche et centrage. La vue satellite s’ouvre dans Google Maps.
 52 P r:scanner Lecture de texte, coordonnées à vérifier et saisir.
 53 L t:conversion
 54 P t:conversion Paramètres EPSG publiés, à confirmer sur un point connu.
 55 L t:conversion
-56 P g:map OpenStreetMap et plan local. Imagerie commerciale absente.
+56 P r:foncier-carte OpenStreetMap et plan local. Satellite par lien externe.
 57 P g:topo Calage contrôlé dans le module Bornage.
 58 L t:contour
 59 L parcelles
-60 P g:map Position affichée, sans guidage vers chaque borne.
-61 P t:contour Mesures à partir des coordonnées, sans dessin sur la carte.
-62 N -
+60 L r:foncier-carte
+61 L r:foncier-carte
+62 P r:foncier-carte Prix au m² par parcelle, sans carte de chaleur des interventions.
 63 N -
 64 N -
-65 P g:files Calques importés dans le registre cadastral.
-66 P lots Filtres et recherche cartographique séparés.
+65 P r:foncier-carte Parcelles, zones et repères affichables, sans hiérarchie de calques.
+66 L r:foncier-carte
 67 P t:contour DXF, KML, GeoJSON et CSV. Shapefile et KMZ absents à l’export.
 68 P g:files Formats et tailles limités, projection à contrôler.
-69 N -
-70 N -
-71 N -
+69 L r:foncier-carte
+70 P r:foncier-carte Repères saisis ou importés, sans base publique intégrée.
+71 P r:foncier-carte Distance à vol d’oiseau vers les routes et réseaux enregistrés.
 72 N -
-73 P parcelles Fiche imprimable et lien GPS, sans vue satellite.
+73 P r:foncier-carte Fiche imprimable et lien GPS. Satellite par lien externe.
 74 N -
 75 N -
 76 P points CSV, TSV et XLSX. Formats constructeur absents.

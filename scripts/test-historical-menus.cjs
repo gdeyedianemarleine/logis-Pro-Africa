@@ -4,7 +4,7 @@ const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
 const platform='platform agencies admin subscriptions saas-plans posts security'.split(' ')
-const agency=('dashboard foncier tableur atelier-topo foncier-calendrier foncier-relances foncier-demandes foncier-objectifs foncier-clients foncier-suivi logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
+const agency=('dashboard foncier tableur atelier-topo foncier-cadastre foncier-carte foncier-calendrier foncier-relances foncier-demandes foncier-objectifs foncier-clients foncier-suivi logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
 
 async function main(){
   const server=spawn(process.execPath,['server.mjs'],{
@@ -17,7 +17,7 @@ async function main(){
     const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(15000)})
     const url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0]
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
-    for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+    await Promise.all([{width:1440,height:900},{width:390,height:844}].map(async viewport=>{
       const view=await browser.newPage({viewport,serviceWorkers:'block'})
       const openMenu=async()=>{
         if(viewport.width<600 && !await view.locator('body.openNav').count())await view.click('#top .menu')
@@ -72,7 +72,7 @@ async function main(){
       assert.deepEqual(errors,[])
       console.log('EX500 ·',viewport.width,'px ·',platform.length+agency.length,'destinations, aide, compte et déconnexion.')
       await view.close()
-    }
+    }))
   }finally{
     server.kill()
     await browser?.close()
