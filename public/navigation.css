@@ -173,3 +173,7 @@ html[data-palette]{--green:var(--studio-accent);--logis-primary:var(--studio-acc
   body.side-collapsed #side .np-domains {grid-template-columns:1fr}
   body.side-collapsed #side .np-domains span {display:none}
 }
+
+/* Couleur d’accent employée comme texte · éclaircie sur fond sombre. */
+html{--accent-text:var(--logis-primary)}
+html[data-theme=dark]{--accent-text:color-mix(in srgb,var(--studio-accent,#10b981) 45%,#d9fff4)}

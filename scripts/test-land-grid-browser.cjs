@@ -19,7 +19,8 @@ async function run(){
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
     const errors=[]
     const open=async(width,height)=>{
-      const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block'})
+      const context=await browser.newContext({viewport:{width,height},serviceWorkers:'block'})
+      const page=await context.newPage()
       page.setDefaultTimeout(12000)
       page.on('pageerror',e=>errors.push(e.message))
       await page.goto(url)
@@ -194,6 +195,38 @@ async function run(){
     console.log('3 000 points · affichage en '+Math.round(t)+' ms')
     assert.ok(t<1500)
 
+    // Fermeture pendant une coupure · la saisie reprend à l’ouverture suivante, sans doublon.
+    const recover=async(name,landed)=>{
+      const old=await open(1280,800)
+      const context=old.context()
+      await old.evaluate(()=>landGrid.open('parcelles',{mode:'grille'}))
+      await old.waitForSelector('.tb-row[data-id]')
+      const total=await old.evaluate(()=>state.landRows.length)
+      await context.route('**/api/land-rows',async route=>{
+        if(route.request().method()!=='POST')return route.continue()
+        if(landed)await route.fetch()
+        return route.abort('connectionreset')
+      })
+      await old.evaluate(name=>landGrid.add('parcelles',[{designation:name},{designation:name+' bis'}]),name)
+      await old.waitForSelector('[data-sync][data-state=off]')
+      assert.match(await old.innerText('[data-sync]'),/2 modifications en attente · conservées sur cet appareil/)
+      await old.close()
+      await context.unroute('**/api/land-rows')
+      const next=await context.newPage()
+      next.setDefaultTimeout(12000)
+      next.on('pageerror',e=>errors.push(e.message))
+      await next.goto(url)
+      await next.waitForFunction(()=>Object.keys(localStorage).every(k=>!k.startsWith('logis.tableur.v1.'))&&!landGrid.pending())
+      const check=()=>next.evaluate(name=>[state.landRows.length,state.landRows.filter(r=>r.cells.designation?.startsWith(name)&&r.id>0).length,new Set(state.landRows.map(r=>r.id)).size],name)
+      assert.deepEqual(await check(),[total+2,2,total+2])
+      await next.reload()
+      await next.waitForFunction(()=>window.state?.landRows||typeof state!=='undefined'&&state?.landRows)
+      assert.deepEqual(await check(),[total+2,2,total+2])
+      await context.close()
+    }
+    await recover('Reprise coupure',false)
+    await recover('Reprise réponse perdue',true)
+
     // Téléphone · fiches, formulaire et thème sombre.
     const m=await open(390,844)
     await m.evaluate(()=>go('foncier'))
@@ -215,6 +248,15 @@ async function run(){
     await fits(m)
     await m.evaluate(()=>toggleTheme())
     await shot(m,'13-mobile-grille-sombre')
+    // Tableaux locatifs · une fiche par ligne sur téléphone, titres de colonnes conservés.
+    await m.evaluate(()=>go('recovery'))
+    await m.waitForSelector('.lp-table td[data-label="Locataire"]')
+    assert.equal(await m.locator('.lp-table thead').first().isVisible(),false)
+    await fits(m)
+    await m.evaluate(()=>go('proprietaires'))
+    await m.waitForSelector('button.pr-owner')
+    assert.match(await m.locator('button.pr-owner').first().innerText(),/Encaissé[\s\S]*Impayé[\s\S]*Net à reverser/)
+    await fits(m)
     await m.evaluate(()=>go('atelier-topo'))
     await m.waitForSelector('.ls-topo')
     await fits(m);await shot(m,'14-mobile-atelier')

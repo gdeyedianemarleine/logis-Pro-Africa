@@ -62,3 +62,15 @@
  .land-groups [data-land-group]{grid-template-columns:1fr;gap:4px}
  .land-groups small{justify-self:start;align-self:end}
 }
+
+/* Mêmes panneaux en thème sombre. */
+[data-theme=dark] :is([data-activities],.act-browser,.act-context,.act-list){--ex-ink:var(--logis-ink);--ex-teal:#0f8a6c;--ex-line:var(--logis-border)}
+[data-theme=dark] :is([data-activities],[data-land-hub]){background:var(--logis-surface);border-color:var(--logis-border);color:var(--logis-ink)}
+[data-theme=dark] :is(.act-browser,.act-browser .act-filters,.act-context){background:var(--logis-surface-alt)}
+[data-theme=dark] :is(.act-filters :is(select,input),.act-links button,.act-grid button,[data-land-hub] :is(button,input),.land-list article){background:var(--logis-surface-alt);border-color:var(--logis-border);color:var(--logis-ink)}
+[data-theme=dark] :is(.act-head small,.act-grid button small,.act-grid b,.land-groups svg,.land-groups small,.land-list :is(small,span)){color:var(--logis-good)}
+[data-theme=dark] :is(.act-grid span,.act-browser [role=status],[data-land-hub] p){color:var(--logis-muted)}
+[data-theme=dark] .land-groups small{background:var(--tone-ok-bg)}
+[data-theme=dark] :is([data-activities] [data-all],[data-activities] form button,[data-activities] [data-register],.land-shortcuts button:last-child,[data-land-hub] [data-land-all]){background:#0f766e;border-color:#0f766e;color:#fff}
+.act-wide{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;min-height:36px}
+.act-filters .act-wide input{width:18px;height:18px;margin:0;accent-color:#0f766e}

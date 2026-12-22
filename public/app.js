@@ -22,6 +22,18 @@ function attrToData(html){
 }
 window.attrToData = attrToData
 const money=n=>Number(n).toLocaleString('fr-FR')+' FCFA'
+// accord(3,'bien(s) loué(s)') → « 3 biens loués »
+// Sur téléphone, un tableau devient une fiche par ligne · chaque cellule reprend le titre de sa colonne.
+function labelTables(){
+  for(const row of document.querySelectorAll('.lp-table>tbody>tr:not([data-labelled])')){
+    row.dataset.labelled=''
+    const heads=row.closest('table').tHead?.rows[0]?.cells||[],cells=[...row.cells]
+    if(!heads.length||cells.length!==heads.length||cells.some(c=>c.colSpan>1||c.dataset.label!==undefined))continue
+    cells.forEach((c,i)=>{c.dataset.label=heads[i].textContent.trim()})
+  }
+}
+if(typeof MutationObserver==='function')for(const id of ['content','dialog'])new MutationObserver(labelTables).observe(el(id),{childList:true,subtree:true})
+const accord=(n,words)=>n+' '+words.replace(/\((s|x|e|es)\)/g,Number(n)>1?'$1':'').replace(/\bbails\b/g,'baux')
 const today=()=>new Date().toISOString().slice(0,10)
 const displayDate=(s,options)=>new Date(s).toLocaleDateString('fr-FR',{...options,timeZone:'UTC'})
 const fmtDate=s=>displayDate(s,{day:'2-digit',month:'short',year:'numeric'})
@@ -55,12 +67,12 @@ mandates:['Mandats de gestion','sign','Nouveau mandat','Gérez les accords entre
 payments:['Paiements et reçus','wallet','Encaisser un loyer','Historique des loyers encaissés et justificatifs.'],
 dues:['Suivi des loyers','clock','Encaisser un loyer','Consultez les échéances et les soldes par locataire.'],
 cashbox:['Caisse & Clôture','cash','','Ouverture, encaissements du jour, écarts et clôture de caisse.'],
-recovery:['Recouvrement','alert','','Impayés par ancienneté, ventilation FIFO, relances et promesses.'],
+recovery:['Recouvrement','alert','','Impayés par ancienneté, relances et promesses de paiement.'],
 maintenance:['Maintenance','tools','Nouveau ticket','Déclaration d’incidents, travaux, techniciens et coûts.'],
 'logis-ai':['LOGIS AI','spark','','Assistant intelligent, prévisions financières, rentabilité et simulateurs.'],
 'patrimoine-pro':['Patrimoine & Carte','map','Ajouter un bien','Vues Grille, Tableau, Carte géographique interactive et fiches détaillées.'],
 crm:['CRM & Prospection','users','Nouveau prospect','Pipeline prospects, visites commerciales et assistant locataire 6 étapes.'],
-portals:['Portails Client','home','','Espace Propriétaire (LOGIS Owner) & Espace Locataire (LOGIS Tenant).'],
+portals:['Portails Client','home','','Consultez la situation d’un propriétaire ou d’un locataire.'],
 reports:['Documents & Rapports','file','','Documents officiels A4/A5, avis d’échéance, reçus et exports Excel.'],
 scanner:['Scanner & OCR','camera','','Terminal smartphone Android/iOS, extraction CNI/Passeport et configuration OCR.'],
 'enterprise-setup':['Entreprise & Licence','brief','','Assistant de configuration entreprise (RCCM, SYSCOHADA, numérotation) et éditions.'],
@@ -227,6 +239,7 @@ async function navigate(){
  window.logisNavigation?.visit(page)
  if(page==='lots')window.followLotQr?.()
  window.scrollTo(0,0)
+ window.landGrid?.adopt()
 }
 function bindNavigation(platform){
  const allowed=key=>!!sessionUser&&Object.hasOwn(nav,key)&&allows(key)&&(platform
@@ -275,7 +288,7 @@ function render(){
  bindNavigation(false)
  el('side').querySelector('nav').scrollTop=navTop
  const isDark=document.documentElement.getAttribute('data-theme')==='dark'
- el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" onclick="toggleMenu()">${icon('menu',22)}</button><button class="icon-btn side-toggle" aria-label="Réduire ou agrandir le menu" title="Réduire / agrandir le menu" onclick="toggleSideCollapse()">${icon('panel',20)}</button><button class="searchBar" onclick="searchAll()">${icon('search',19)}<span>Rechercher un bien, un client…</span><kbd>Ctrl K</kbd></button>
+ el('top').innerHTML=`<button class="icon-btn menu" aria-label="Menu" onclick="toggleMenu()">${icon('menu',22)}</button><button class="icon-btn side-toggle" aria-label="Réduire ou agrandir le menu" title="Réduire / agrandir le menu" onclick="toggleSideCollapse()">${icon('panel',20)}</button><button class="searchBar" aria-label="Rechercher un bien, un client" onclick="searchAll()">${icon('search',19)}<span>Rechercher un bien, un client…</span><kbd>Ctrl K</kbd></button>
  <span id="netStatusPill" class="net-pill ${navigator.onLine?'':'offline'}"><i></i>${navigator.onLine?'En ligne':'Mode local'}</span>
  <button id="themeToggleBtn" class="icon-btn theme-toggle" aria-label="Changer de thème" title="Mode sombre / clair" onclick="toggleTheme()">${icon(isDark?'sun':'moon',18)}</button>
  <button aria-label="Notifications" class="icon-btn bell" onclick="notifications()">${icon('bell',21)}${agendaRows().length||(!state.transactionOnly&&(outstanding().length||(canDelete()&&conformiteCount())))?'<i></i>':''}</button>

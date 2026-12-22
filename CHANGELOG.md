@@ -20,8 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tableur foncier : 32 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
+- Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
 
 ### Changed
+- Couleurs de texte et de statut communes aux thèmes clair et sombre, avec des contrastes lisibles sur tous les écrans
+- Page Propriétaires présentée en colonnes : biens, encaissé, impayé et net à reverser
+- Tableaux affichés en fiches et indicateurs sur deux colonnes sur téléphone
+- Les activités d’une agence mixte suivent l’espace ouvert, avec une option pour chercher dans les deux
+- Intitulés simplifiés, accords du pluriel et boutons en double retirés
 - Le tableau de bord locatif n’affiche plus les indicateurs fonciers
 - Choisir Locatif ou Foncier ouvre l’accueil de l’espace, retrouvé à la connexion suivante
 - L’avance du bail est présentée partout comme les loyers des premiers mois

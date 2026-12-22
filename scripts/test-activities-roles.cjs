@@ -51,6 +51,8 @@ async function run(){
         }
       }
       await account.click('[data-activities] [data-all]')
+      const wide=account.locator('.act-wide input')
+      if(await wide.count())await wide.check()
       const result=await account.evaluate(()=>({
         role:sessionUser.role,ids:Array.from(document.querySelectorAll('[data-ex]'),b=>b.dataset.ex),
         hasCases:!!state.caseFiles,width:document.querySelector('#dialog').scrollWidth-document.querySelector('#dialog').clientWidth
@@ -69,6 +71,7 @@ async function run(){
         await account.keyboard.press('Escape')
         await account.fill('[data-activities] form input','geo 21')
         await account.click('[data-activities] form button')
+        await account.check('.act-wide input')
         await account.click('[data-geo-activity=GEO021]')
         await account.waitForSelector('.geo560 [data-lot]')
       }

@@ -585,7 +585,6 @@
             <button class="btn" id="acc-refresh">${icon('refresh', 16)} Actualiser</button>
           </div>
           <div class="acc-exports">
-            ${canWrite('expenses') ? `<button class="btn primary" id="acc-top-add">${icon('plus', 16)} Nouvelle dépense</button>` : ''}
             <button class="btn" id="acc-csv" ${canExport()?'':'disabled'}>${icon('download', 16)} Exporter CSV (FEC / SYSCOHADA)</button>
             <button class="btn" id="acc-print">${icon('print', 16)} Imprimer / PDF</button>
           </div>
@@ -626,7 +625,6 @@
     el('acc-to').onchange = el('acc-refresh').onclick
     el('acc-csv').onclick = () => exportFecCsv(lastReport)
     el('acc-print').onclick = () => printAccountingReport(lastReport)
-    el('acc-top-add')?.addEventListener('click', () => window.openExpenseForm())
 
     root.querySelectorAll('[data-tab]').forEach(btn => {
       btn.onclick = () => {

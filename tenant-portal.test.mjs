@@ -27,7 +27,7 @@ test('Portail locataire · un règlement partiel ouvre son justificatif sans êt
   const window={}
   runInNewContext(readFileSync(new URL('./public/logis-portals.js',import.meta.url),'utf8'),{
     state,window,el:id=>id==='content'?root:null,icon:()=>'',canWrite:()=>false,esc:String,
-    fmtMonth:String,fmtDate:String,money:String,today:()=>'2026-03-11',showReceipt:id=>opened.push(id)
+    fmtMonth:String,fmtDate:String,money:String,accord:(n,t)=>n+' '+t,today:()=>'2026-03-11',showReceipt:id=>opened.push(id)
   })
   window.renderPortals()
   tab.onclick()

@@ -1,6 +1,6 @@
 /* Espace foncier · tableur, accueil et atelier. */
-:root{--tb-line:#d9e2e6;--tb-soft:#f4f8f8;--tb-pick:#0f766e;--tb-sel:#0f766e1c;--tb-ok:#0b7a55;--tb-warn:#a15c07;--tb-danger:#b91c1c;--tb-info:#1d4ed8;--tb-ok-bg:#e4f6ee;--tb-warn-bg:#fdf1d8;--tb-danger-bg:#fde8e8;--tb-info-bg:#e6eefe;--tb-mut-bg:#edf1f4;--tb-mut:#475569}
-[data-theme=dark]{--tb-line:#2a3b55;--tb-soft:#16233a;--tb-pick:#2dd4bf;--tb-sel:#2dd4bf26;--tb-ok:#6ee7b7;--tb-warn:#fcd34d;--tb-danger:#fca5a5;--tb-info:#93c5fd;--tb-ok-bg:#0d3b30;--tb-warn-bg:#46340f;--tb-danger-bg:#4c1d22;--tb-info-bg:#1b2f57;--tb-mut-bg:#22314a;--tb-mut:#cbd5e1}
+:root{--tb-line:#d9e2e6;--tb-soft:#f4f8f8;--tb-pick:#0f766e;--tb-sel:#0f766e1c;--tb-ok:var(--tone-ok);--tb-warn:var(--tone-warn);--tb-danger:var(--tone-danger);--tb-info:var(--tone-info);--tb-ok-bg:var(--tone-ok-bg);--tb-warn-bg:var(--tone-warn-bg);--tb-danger-bg:var(--tone-danger-bg);--tb-info-bg:var(--tone-info-bg);--tb-mut-bg:var(--tone-mute-bg);--tb-mut:var(--tone-mute)}
+[data-theme=dark]{--tb-line:#2a3b55;--tb-soft:#16233a;--tb-pick:#2dd4bf;--tb-sel:#2dd4bf26;--tb-ok:var(--tone-ok);--tb-warn:var(--tone-warn);--tb-danger:var(--tone-danger);--tb-info:var(--tone-info);--tb-ok-bg:var(--tone-ok-bg);--tb-warn-bg:var(--tone-warn-bg);--tb-danger-bg:var(--tone-danger-bg);--tb-info-bg:var(--tone-info-bg);--tb-mut-bg:var(--tone-mute-bg);--tb-mut:var(--tone-mute)}
 #side .navItem[hidden]{display:none}
 body[data-space=land] #side{border-top:3px solid #d4af37}
 body[data-space=rental] #side{border-top:3px solid #10b981}

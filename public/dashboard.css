@@ -87,7 +87,7 @@
   overflow-wrap: anywhere;
 }
 .dash-flow-item > span:last-child { margin-inline-start: auto; text-align: right; }
-.dash-flow-item > span:last-child small { color: var(--logis-primary); font-weight: 600; }
+.dash-flow-item > span:last-child small { color:var(--accent-text); font-weight: 600; }
 [data-theme=dark] .dash-flow-item > span:last-child small { color: #6ee7b7; }
 
 .dash-hero-nav {
@@ -125,7 +125,7 @@
 /* ── Quick Actions Bar ─────────────────────────────────────────────────── */
 #content .dash-quick-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit,minmax(130px,1fr));
+  grid-template-columns: repeat(auto-fill,minmax(178px,1fr));
   grid-template-rows: auto;
   gap: 8px;
   margin-bottom: var(--gap, 18px);
@@ -152,7 +152,7 @@
 
 .dash-quick-bar .lp-quick-btn i {
   display: inline-flex;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
 }
 
 .dash-quick-bar .lp-quick-btn:hover {
@@ -640,7 +640,7 @@
 }
 
 .dash-task span:last-child {
-  color: var(--green);
+  color:var(--accent-text);
   font-weight: 600;
   justify-content: end;
 }
@@ -709,7 +709,7 @@
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   padding: 6px 10px;
   border-radius: 8px;
   transition: background 0.15s ease;
@@ -1202,7 +1202,7 @@
 .owner-sheet th:first-child{text-align:left;white-space:normal;min-width:140px;max-width:250px}
 .owner-sheet button{padding:0;background:none;border:none;font:inherit;text-align:inherit;cursor:pointer;white-space:normal;color:inherit;overflow-wrap:anywhere}
 .owner-sheet thead th{font-size:12px;text-transform:none;letter-spacing:0;background:#064e3b;color:white;white-space:normal}
-.owner-sheet :is(tbody th,.collected){color:var(--logis-primary,#047857);font-weight:650}
+.owner-sheet :is(tbody th,.collected){color:var(--accent-text);font-weight:650}
 .owner-sheet .balance{font-weight:750}
 .owner-sheet .late{color:#ad4725}
 .owner-sheet tbody tr:hover,.owner-sheet tfoot tr{background:rgba(16,185,129,.08)}

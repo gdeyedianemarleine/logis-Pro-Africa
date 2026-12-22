@@ -6,7 +6,7 @@
    ========================================================================== */
 ;(() => {
   const PROPERTY_TYPES = ['Appartement', 'Villa', 'Studio', 'Chambre salon', 'Chambre', 'Commerce', 'Maison', 'Immeuble']
-  const STATUS_FILTERS = ['Tous', 'Occupe', 'Disponible', 'Travaux']
+  const STATUS_FILTERS = ['Tous', 'Occupé', 'Disponible', 'Travaux']
 
   // Zones cartographiques (10 communes d'Abidjan + 3 villes intérieures + Autres)
   const MAP_ZONES = [
@@ -124,7 +124,7 @@
     )
     const isOccupied = Boolean(activeLease)
     const hasTravaux = openTravauxTickets.length > 0
-    const primaryStatus = isOccupied ? 'Occupe' : hasTravaux ? 'Travaux' : 'Disponible'
+    const primaryStatus = isOccupied ? 'Occupé' : hasTravaux ? 'Travaux' : 'Disponible'
     const owner = (state.contacts || []).find(c => c.id === p.ownerId) || null
     const tenant = activeLease ? ((state.contacts || []).find(c => c.id === activeLease.tenantId) || null) : null
     const zone = resolveZone(p)
@@ -161,7 +161,7 @@
   function renderStatusBadges(meta) {
     const pills = []
     if (meta.isOccupied) {
-      pills.push('<span class="lp-pill ok">Occupe</span>')
+      pills.push('<span class="lp-pill ok">Occupé</span>')
     } else if (!meta.hasTravaux) {
       pills.push('<span class="lp-pill info">Disponible</span>')
     }
@@ -177,7 +177,7 @@
     return allMetas.filter(m => {
       const p = m.property
       if (typeFilter && p.type !== typeFilter) return false
-      if (statusFilter === 'Occupe' && !m.isOccupied) return false
+      if (statusFilter === 'Occupé' && !m.isOccupied) return false
       if (statusFilter === 'Disponible' && (m.isOccupied || m.hasTravaux)) return false
       if (statusFilter === 'Travaux' && !m.hasTravaux) return false
       if (q) {
@@ -233,7 +233,7 @@
             </div>
             <div class="lp-pat-owner">
               <span>Propriétaire : <b>${esc(m.owner?.name || 'Non attribué')}</b></span>
-              ${m.tenant ? `<span>Locataire : <b style="color:var(--logis-primary)">${esc(m.tenant.name)}</b></span>` : '<span>Locataire : <i>Aucun occupant actif</i></span>'}
+              ${m.tenant ? `<span>Locataire : <b style="color:var(--accent-text)">${esc(m.tenant.name)}</b></span>` : '<span>Locataire : <i>Aucun occupant actif</i></span>'}
             </div>
             <div class="lp-pat-actions">
               <button type="button" class="btn primary" onclick="openPropertyDossier(${p.id})">${icon('eye', 15)} Fiche complète</button>
@@ -267,7 +267,7 @@
               const p = m.property
               return `<tr>
                 <td>
-                  <b style="cursor:pointer;color:var(--logis-primary)" onclick="openPropertyDossier(${p.id})">${esc(p.name)}</b>
+                  <b style="cursor:pointer;color:var(--accent-text)" onclick="openPropertyDossier(${p.id})">${esc(p.name)}</b>
                   <small style="display:block;color:var(--logis-muted)">${esc(p.address || '—')}</small>
                 </td>
                 <td>${esc(p.type || '—')}</td>
@@ -346,7 +346,7 @@
       }
       const r = count > 0 ? Math.min(24, 15 + Math.min(count, 9)) : 12
 
-      return `<g class="lp-pat-marker" data-zone="${esc(z.id)}" tabindex="0" role="button" aria-label="${esc(z.label)} : ${count} bien(s)" onclick="window.__lpSelectZone('${z.id.replace(/'/g, "\\'")}')">
+      return `<g class="lp-pat-marker" data-zone="${esc(z.id)}" tabindex="0" role="button" aria-label="${esc(z.label)} : ${accord(count,'bien(s)')}" onclick="window.__lpSelectZone('${z.id.replace(/'/g, "\\'")}')">
         ${isSelected ? `<circle cx="${z.x}" cy="${z.y}" r="${r + 7}" fill="${fill}" fill-opacity="0.22" stroke="#D4AF37" stroke-width="2.5" stroke-dasharray="4 3"/>` : ''}
         <circle class="lp-mk-core" cx="${z.x}" cy="${z.y}" r="${r}" fill="${fill}" stroke="#FFFFFF" stroke-width="2.5"/>
         <text x="${z.x}" y="${z.y + 4}" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="700" font-family="Inter, sans-serif">${count}</text>
@@ -427,7 +427,7 @@
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px">
                 <span style="color:var(--logis-muted)">${esc(p.address || p.city || '—')}</span>
-                <strong style="color:var(--logis-primary)">${money(p.rent || 0)}</strong>
+                <strong style="color:var(--accent-text)">${money(p.rent || 0)}</strong>
               </div>
             </div>`
           }).join('') || `<div class="lp-empty" style="padding:24px 10px">
@@ -499,7 +499,7 @@
         </div>
         <div class="lp-kpi">
           <span>Taux d'occupation</span>
-          <strong style="color:var(--logis-emerald)">${occRate} %</strong>
+          <strong style="color:var(--logis-good)">${occRate} %</strong>
           <small>${occupied} occupé${occupied > 1 ? 's' : ''} sur ${total}</small>
         </div>
         <div class="lp-kpi">
@@ -622,7 +622,7 @@
       return `
         <div class="stack">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <small style="color:var(--logis-muted)">${sortedLeases.length} bail(x) enregistré(s) pour ce bien</small>
+            <small style="color:var(--logis-muted)">${accord(sortedLeases.length,'bail(s) enregistré(s)')} pour ce bien</small>
             ${canWrite() ? `<button type="button" class="btn primary" style="min-height:34px;padding:4px 12px;font-size:12.5px" onclick="closeModal();editRecord('leases')">${icon('plus', 15)} Nouveau bail</button>` : ''}
           </div>
           <div class="lp-table-wrap">
@@ -662,13 +662,13 @@
           <div class="lp-grid-3">
             <div class="lp-kpi" style="padding:14px">
               <span>Loyers encaissés</span>
-              <strong style="font-size:19px;color:var(--logis-emerald)">${money(fin.totalCollected)}</strong>
-              <small>${fin.payments.length} reçu(s)</small>
+              <strong style="font-size:19px;color:var(--logis-good)">${money(fin.totalCollected)}</strong>
+              <small>${accord(fin.payments.length,'reçu(s)')}</small>
             </div>
             <div class="lp-kpi" style="padding:14px">
               <span>Dépenses sur le bien</span>
               <strong style="font-size:19px;color:var(--logis-danger)">${money(fin.totalExpenses)}</strong>
-              <small>${fin.expenses.length} dépense(s)</small>
+              <small>${accord(fin.expenses.length,'dépense(s)')}</small>
             </div>
             <div class="lp-kpi" style="padding:14px">
               <span>Revenu net cumulé</span>
@@ -722,7 +722,7 @@
       return `
         <div class="stack">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <small style="color:var(--logis-muted)">${fin.tickets.length} ticket(s) · Coût cumulé : <b>${money(fin.totalMaintenanceCost)}</b></small>
+            <small style="color:var(--logis-muted)">${accord(fin.tickets.length,'ticket(s)')} · Coût cumulé : <b>${money(fin.totalMaintenanceCost)}</b></small>
             ${canWrite() && typeof openTicketForm === 'function' ? `<button type="button" class="btn primary" style="min-height:36px;padding:6px 12px" onclick="openTicketForm()">${icon('tools', 15)} Nouveau ticket</button>` : ''}
           </div>
           <div class="lp-table-wrap">

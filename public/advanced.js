@@ -280,7 +280,7 @@
       <div class="adv-stack">
         <div class="adv-summary-box">
           <div><span>Bien loué</span><strong>${esc(property.name)}</strong></div>
-          <div><span>Échéances impayées</span><strong>${lines.length} mois échu(s)</strong></div>
+          <div><span>Échéances impayées</span><strong>${accord(lines.length,'mois échu(s)')}</strong></div>
           <div><span>Total arriérés</span><strong>${money(totalArrears)}</strong></div>
         </div>
         <div class="adv-arrears-list">
@@ -620,11 +620,11 @@
     const html = `
       <div class="adv-analytics">
         <div class="adv-toolbar">
-          <small>Exercice cumulé ${esc(year)} (du 01/01/${esc(year)} au ${fmtDate(now)}) · ${rows.length} bien(s) · Taux d’occupation : <b>${globalOccupancy} %</b></small>
+          <small>Exercice cumulé ${esc(year)} (du 01/01/${esc(year)} au ${fmtDate(now)}) · ${accord(rows.length,'bien(s)')} · Taux d’occupation : <b>${globalOccupancy} %</b></small>
           <button type="button" class="btn" id="adv-port-csv" ${canExport()?'':'disabled'}>${icon('download', 16)} Exporter CSV</button>
         </div>
         <div class="adv-kpi-grid">
-          <div class="adv-kpi-card"><span>Loyers mensuels cumulés</span><strong>${money(totals.monthlyRent)}</strong><small>${totals.occupied} bien(s) loué(s) sur ${rows.length}</small></div>
+          <div class="adv-kpi-card"><span>Loyers mensuels cumulés</span><strong>${money(totals.monthlyRent)}</strong><small>${accord(totals.occupied,'bien(s) loué(s)')} sur ${rows.length}</small></div>
           <div class="adv-kpi-card"><span>Encaissé YTD (${esc(year)})</span><strong>${money(totals.collectedYTD)}</strong><small>Taux global : ${globalRate} %</small></div>
           <div class="adv-kpi-card"><span>Dépenses biens YTD</span><strong>${money(totals.expensesYTD)}</strong><small>Charges et travaux enregistrés</small></div>
           <div class="adv-kpi-card"><span>Revenu net YTD</span><strong>${money(totals.netIncome)}</strong><small>Encaissements − Dépenses</small></div>

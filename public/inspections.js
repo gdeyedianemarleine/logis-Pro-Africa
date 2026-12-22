@@ -55,7 +55,7 @@
       list.innerHTML=rows.map(x=>`<button class="ins-row" data-id="${x.id}">
         <span class="ins-symbol">${icon('clipboard',20)}</span>
         <span><strong>${esc(x.type)} · ${esc(dossier(x.leaseId).property.name)}</strong><small>${esc(dossier(x.leaseId).tenant.name)} · ${fmtDate(x.date)}</small></span>
-        <span>${progress(x.items)}<small>${x.items.filter(concerns).length} dégradé(s) ou manquant(s)</small></span>
+        <span>${progress(x.items)}<small>${accord(x.items.filter(concerns).length,'dégradé(s) ou manquant(s)')}</small></span>
         <span class="ins-tag ${x.status===READY?'done':''}">${x.status}</span>${icon('chevron',16)}
       </button>`).join('')||`<div class="ins-empty">${state.inspections.length?'Aucun résultat.':'Aucun état des lieux enregistré.'}</div>`
     }
@@ -95,7 +95,7 @@
       <h2>${esc(property.name)}</h2>
       <p>${esc(property.address)}, ${esc(property.city)}<br>Propriétaire · ${esc(owner.name)}<br>Locataire · ${esc(tenant.name)}</p>
       <p>Clés · ${x.keys} &nbsp; Eau · ${esc(x.water||'—')} &nbsp; Électricité · ${esc(x.electricity||'—')}</p>
-      ${compare?`<p>Entrée du ${fmtDate(entry.date)} · ${entry.keys} clé(s) · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}</p>`:x.type===OUT?'<p>Aucun état d’entrée validé.</p>':''}
+      ${compare?`<p>Entrée du ${fmtDate(entry.date)} · ${accord(entry.keys,'clé(s)')} · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}</p>`:x.type===OUT?'<p>Aucun état d’entrée validé.</p>':''}
       ${names(x.items).map(room=>`<h2>${esc(room)}</h2><table><thead><tr><th>Élément</th>${compare?'<th>Entrée</th>':''}<th>${x.type}</th></tr></thead>
       <tbody>${x.items.filter(i=>i.room===room).map(i=>{
         const old=previous(entry,i)
@@ -190,8 +190,8 @@
     const lockExitToEntry=Boolean(exiting && entry)
     const box=modal('État des lieux · '+type,`<section class="ins">
       <p><strong>${esc(leaseTitle(leaseId))}</strong></p>
-      <small>${d.property.rooms} pièce(s) · ${esc(d.property.address)}, ${esc(d.property.city)}</small>
-      ${entry?`<p class="ins-info">Entrée du ${fmtDate(entry.date)} · ${entry.keys} clé(s) · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}<br><strong>Sortie synchronisée :</strong> seuls les ${entry.items.length} élément(s) cochés à l’entrée sont affichés pour comparaison.</p>`:exiting?error('Aucune entrée validée. Justifiez son absence dans les observations avant validation. La validation de la sortie bloquera toute modification de l’entrée.'):''}
+      <small>${accord(d.property.rooms,'pièce(s)')} · ${esc(d.property.address)}, ${esc(d.property.city)}</small>
+      ${entry?`<p class="ins-info">Entrée du ${fmtDate(entry.date)} · ${accord(entry.keys,'clé(s)')} · Eau ${esc(entry.water||'—')} · Électricité ${esc(entry.electricity||'—')}<br><strong>Sortie synchronisée :</strong> seuls les ${accord(entry.items.length,'élément(s)')} cochés à l’entrée sont affichés pour comparaison.</p>`:exiting?error('Aucune entrée validée. Justifiez son absence dans les observations avant validation. La validation de la sortie bloquera toute modification de l’entrée.'):''}
       <form class="ins-fields">
         ${field('date','Date','date',`max="${today()}" required`)}${field('agent','Agent','text','required')}
         ${field('water','Index eau (m³)')}${field('electricity','Index électricité (kWh)')}
@@ -356,8 +356,8 @@
       const data={...Object.fromEntries(new FormData(form)),type,leaseId,status,items,revision:saved?.revision}
       data.keys=Number(data.keys)
       if(status===READY&&entry&&entry.keys>data.keys&&!items.some(i=>i.label==='Clés non restituées')){
-        if(confirm('Il manque '+(entry.keys-data.keys)+' clé(s). Ajouter cette différence à l’inventaire pour le devis ?')){
-          items.push({room:'Entrée',label:'Clés non restituées',condition:'Manquant',notes:(entry.keys-data.keys)+' clé(s) à vérifier.'})
+        if(confirm('Il manque '+accord((entry.keys-data.keys),'clé(s)')+'. Ajouter cette différence à l’inventaire pour le devis ?')){
+          items.push({room:'Entrée',label:'Clés non restituées',condition:'Manquant',notes:accord((entry.keys-data.keys),'clé(s)')+' à vérifier.'})
           draw()
         }
       }

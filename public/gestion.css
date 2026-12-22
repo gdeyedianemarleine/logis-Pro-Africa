@@ -121,7 +121,7 @@
 .g-btn:hover:not(:disabled) {
   background: var(--logis-surface-alt, #F1F5F9);
   border-color: #CBD5E1;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
 }
 
 .g-btn:focus-visible {
@@ -385,7 +385,7 @@
   background: none;
   border: none;
   font: inherit;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -659,10 +659,10 @@
 .client-alerts:has(strong){margin-bottom:16px;border-radius:14px;border:1px solid var(--logis-border,#d8e4ec)}
 .client-alerts strong{margin-inline-end:6px}
 .client-alerts button,.g-grid button[data-doc-status]{border-radius:10px;color:inherit;border:1px solid var(--logis-border,#d8e4ec);padding:8px 10px;font:inherit;cursor:pointer;white-space:normal;overflow-wrap:anywhere;background:var(--logis-surface-alt,#edf4fa)}
-.client-alerts b{display:inline-block;min-width:1.6em;background:#7996b728;border-radius:20px;padding:1px 5px}
+.client-alerts b{display:inline-block;flex:none;white-space:nowrap;min-width:1.6em;background:#7996b728;border-radius:20px;padding:1px 5px}
 .g-grid button[data-doc-status]{display:block;text-align:left;margin-top:5px;font-size:12px;line-height:1.4;padding:5px 8px;max-width:250px}
-.client-alerts [data-doc-filter=expired],.g-grid [data-doc-status=expired]{background:#ffebe8;color:#942818;border-color:#fbcbc4}
-.client-alerts [data-doc-filter=soon],.g-grid [data-doc-status=soon]{background:#fff3ca;color:#77440d;border-color:#f2d291}
+.client-alerts [data-doc-filter=expired],.g-grid [data-doc-status=expired]{background:var(--tone-danger-bg);color:var(--tone-danger);border-color:transparent}
+.client-alerts [data-doc-filter=soon],.g-grid [data-doc-status=soon]{background:var(--tone-warn-bg);color:var(--tone-warn);border-color:transparent}
 .g-grid [data-doc-status=valid]{background:#dcf9eb;color:#095842}
 .client-alerts [aria-pressed=true]{background:var(--studio-accent,#07576b);color:white;border-color:transparent}
 .client-alerts button:hover,.g-grid button[data-doc-status]:hover{outline:2px solid var(--studio-accent,#07576b)}

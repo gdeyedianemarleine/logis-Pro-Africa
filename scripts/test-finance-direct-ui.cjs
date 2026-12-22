@@ -159,7 +159,7 @@ async function run(){
       return Promise.all((await rows.all()).map(async tr=>(await tr.locator('td.num').allInnerTexts()).map(number)))
     }
     assert.deepEqual(await owners(),[[200000,20000,0,0,180000,180000],[100000,10000,0,0,90000,90000]])
-    await $('#acc-top-add').click()
+    await $('#heading .btn.primary').click()
     const expense='#acc-expense-form'
     await $(expense+' [name=date]').fill(date)
     await $(expense+' [name=amount]').fill('10000')

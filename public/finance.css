@@ -36,7 +36,7 @@
   border: 1px solid rgba(16, 185, 129, 0.24);
   border-radius: var(--radius-lg, 16px);
   padding: 18px 20px;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
 }
 
 .fin-stats span,
@@ -53,7 +53,7 @@
   font-weight: 700;
   letter-spacing: -0.35px;
   margin-top: 5px;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   font-variant-numeric: tabular-nums;
 }
 

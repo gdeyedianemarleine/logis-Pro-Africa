@@ -132,12 +132,62 @@
   const history=[],future=[]
   const token=()=>'tableur-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
   const pending=()=>queue.length+(sending?.ops.length||0)
+  // Chaque onglet tient son journal. Un verrou du navigateur indique qu’il est encore ouvert :
+  // sans verrou, le prochain onglet du même compte reprend la saisie laissée en attente.
+  const tab=token(),shelf='logis.tableur.v1.'
+  let kept=true
+  const mark=()=>shelf+JSON.stringify([logisNavigation.scope(sessionUser,false),tab])
+  navigator.locks?.request(shelf+tab,()=>new Promise(()=>{})).catch(()=>{})
+  function keep(){
+    if(!sessionUser||!window.logisNavigation?.scope)return
+    try{
+      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending&&{key:sending.key,ops:sending.ops},queue}))
+      else localStorage.removeItem(mark())
+      kept=true
+    }catch{kept=false}
+  }
+  let adopting=null
+  function adopt(){
+    if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks||!navigator.onLine)return
+    return adopting??=recover().catch(()=>{}).finally(()=>{adopting=null})
+  }
+  async function recover(){
+    const user=sessionUser,owner=logisNavigation.scope(user,false)
+    const names=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(shelf))
+    for(const name of names){
+      let from,id
+      try{[from,id]=JSON.parse(name.slice(shelf.length))}catch{continue}
+      if(from!==owner||id===tab)continue
+      await navigator.locks.request(shelf+id,{ifAvailable:true},async lock=>{
+        if(!lock||user!==sessionUser||pending())return
+        const saved=JSON.parse(localStorage.getItem(name)||'null')
+        if(!saved)return
+        // Même clé pour le lot déjà parti : le serveur ne l’enregistre qu’une fois.
+        temp=Math.min(temp,saved.temp||0)
+        sending=saved.sending?{...saved.sending,user}:null
+        if(sending)own.add(sending.key)
+        queue.push(...saved.queue||[])
+        ;[...(sending?.ops||[]),...queue].forEach(applyLocal)
+        keep()
+        if(!kept)return
+        localStorage.removeItem(name)
+        stamp++
+        const n=pending()
+        if(n)toast('Reprise de '+accord(n,'modification(s)')+' du tableur en attente.')
+        sync()
+        if(root?.isConnected)draw()
+        await (sending?send():flush())
+      })
+      if(pending())return
+    }
+  }
   function sync(){
+    keep()
     const node=$('[data-sync]')
     if(!node)return
     const n=pending()
     node.dataset.state=trouble?'off':n?'busy':'ok'
-    node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} non enregistrée${n>1?'s':''} · gardez cette page ouverte</span><button type="button" data-act="retry">Réessayer</button>`
+    node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} ${kept?'en attente · conservée':'non enregistrée'}${n>1?'s':''}${kept?' sur cet appareil':' · gardez cette page ouverte'}</span><button type="button" data-act="retry">Réessayer</button>`
       :n?'<i class="tb-spin"></i><span>Enregistrement…</span>':icon('check',15)+'<span>Enregistré</span>'
   }
   const local=id=>state.landRows.find(r=>r.id===id)
@@ -173,6 +223,7 @@
     if(!n){queue.shift();return flush()}
     sending={key:token(),ops:queue.splice(0,n),user:sessionUser}
     own.add(sending.key)
+    keep()
     return send()
   }
   async function send(){
@@ -207,7 +258,12 @@
       Object.assign(r,row)
       patch(row.id,later)
     })
-    if(ids.size)remap(ids)
+    if(ids.size){
+      // Après une reprise, le serveur peut avoir déjà fourni la ligne créée : une seule reste affichée.
+      const mine=new Map(state.landRows.map(r=>[r.id,r])),fresh=new Set(ids.values())
+      state.landRows=state.landRows.filter(r=>!fresh.has(r.id)||mine.get(r.id)===r)
+      remap(ids)
+    }
     sending=null
     trouble=''
     stamp++
@@ -251,8 +307,8 @@
     if(root?.isConnected)draw()
     if(queue.length)flush()
   }
-  addEventListener('online',()=>{if(sending&&trouble)send()})
-  addEventListener('beforeunload',e=>{if(pending()&&sessionUser){e.preventDefault();e.returnValue=''}})
+  addEventListener('online',()=>{if(sending&&trouble)send();else adopt()})
+  addEventListener('beforeunload',e=>{if(pending()&&sessionUser&&!kept){e.preventDefault();e.returnValue=''}})
 
   // Une action annulable = liste d’états avant/après par ligne.
   function commit(list,{track=true}={}){
@@ -1206,7 +1262,7 @@
 
   globalThis.renderTableur=renderTableur
   globalThis.landGrid={open:openSheet,
-    add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
+    adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}
 })()

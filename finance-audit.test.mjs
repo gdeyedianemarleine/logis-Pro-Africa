@@ -68,7 +68,7 @@ function documents(state){
   }
   const context={window,state,sessionUser:{name:'Test'},document:{getElementById:()=>true},
     canFinance:()=>true,canDelete:()=>false,today:()=>'2024-03-01',fmtDate:String,fmtMonth:String,
-    money:String,esc:String,icon:()=>'',closeModal(){},modal(title,body){
+    money:String,accord:(n,t)=>n+' '+t,esc:String,icon:()=>'',closeModal(){},modal(title,body){
       html=body
       return {querySelectorAll:()=>[],querySelector:()=>({})}
     }}

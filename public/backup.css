@@ -4,7 +4,7 @@
 .bk-head{display:flex;align-items:center;gap:12px}
 .bk-head h2{margin:0;font-size:16.5px}
 .bk-head small{margin-top:3px}
-.bk-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:#def6ee;color:var(--green);flex:none}
+.bk-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:#def6ee;color:var(--accent-text);flex:none}
 .bk-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .bk-form label,.bk-row label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px}
 .bk-form input,.bk-row input,.bk-row select{width:100%}

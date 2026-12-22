@@ -1,7 +1,7 @@
 /* ==========================================================================
    LOGIS PRO AFRICA V3.0 — Portails Dédiés
-   - Portail Propriétaire (LOGIS Owner)
-   - Portail Locataire (LOGIS Tenant)
+   - Portail propriétaire
+   - Portail locataire
    ========================================================================== */
 ;(() => {
   const MONTHS_FR = [
@@ -144,17 +144,17 @@
         <div class="lp-kpi accent">
           <span>Biens détenus</span>
           <strong>${props.length}</strong>
-          <small>${occupiedCount} occupé(s) · ${availableCount} disponible(s)</small>
+          <small>${accord(occupiedCount,'occupé(s)')} · ${accord(availableCount,'disponible(s)')}</small>
         </div>
         <div class="lp-kpi">
           <span>Taux d’occupation</span>
           <strong>${occupancyRate} %</strong>
           <div class="lp-bar-track" style="margin-top:4px"><div class="lp-bar-fill" style="width:${occupancyRate}%"></div></div>
-          <small>${occupiedCount} sur ${props.length} bien(s) loué(s)</small>
+          <small>${occupiedCount} sur ${accord(props.length,'bien(s) loué(s)')}</small>
         </div>
         <div class="lp-kpi">
           <span>Loyers encaissés</span>
-          <strong style="color:var(--logis-emerald)">${money(totalCollected)}</strong>
+          <strong style="color:var(--logis-good)">${money(totalCollected)}</strong>
           <small>${fmtMonth(month)} : ${money(monthCollected)}</small>
         </div>
         <div class="lp-kpi">
@@ -170,7 +170,7 @@
             <h3 style="margin:0">Patrimoine immobilier de ${esc(owner.name)}</h3>
             <small style="color:var(--logis-muted)">Situation locative active et encaissements cumulés / ${fmtMonth(month)}</small>
           </div>
-          <span class="lp-pill info">${props.length} bien(s)</span>
+          <span class="lp-pill info">${accord(props.length,'bien(s)')}</span>
         </div>
         <div class="lp-table-wrap">
           <table class="lp-table">
@@ -213,7 +213,7 @@
               <h3 style="margin:0">Reversements récents</h3>
               <small style="color:var(--logis-muted)">Total reversé : <b>${money(totalPayouts)}</b></small>
             </div>
-            <span class="lp-pill paid">${ownerPayouts.length} opération(s)</span>
+            <span class="lp-pill paid">${accord(ownerPayouts.length,'opération(s)')}</span>
           </div>
           <div class="lp-table-wrap">
             <table class="lp-table">
@@ -226,7 +226,7 @@
                     <td>${safeDate(r.date)}</td>
                     <td><b>${esc(r.reference || '#' + r.id)}</b></td>
                     <td>${esc(r.method || '—')}</td>
-                    <td><b style="color:var(--logis-emerald)">${money(r.amount || 0)}</b></td>
+                    <td><b style="color:var(--logis-good)">${money(r.amount || 0)}</b></td>
                   </tr>
                 `).join('') || '<tr><td colspan="4" style="text-align:center;padding:22px;color:var(--logis-muted)">Aucun reversement enregistré pour ce propriétaire.</td></tr>'}
               </tbody>
@@ -240,7 +240,7 @@
               <h3 style="margin:0">Dépenses sur les biens</h3>
               <small style="color:var(--logis-muted)">Total : <b>${money(totalAllExpenses)}</b> (dont charge propriétaire : ${money(ownerChargedExpenses)})</small>
             </div>
-            <span class="lp-pill warn">${ownerExpenses.length} dépense(s)</span>
+            <span class="lp-pill warn">${accord(ownerExpenses.length,'dépense(s)')}</span>
           </div>
           <div class="lp-table-wrap">
             <table class="lp-table">
@@ -424,7 +424,7 @@
             <div class="lp-grid-3">
               <div>
                 <small style="color:var(--logis-muted);display:block">Loyer mensuel</small>
-                <strong style="font-size:17px;color:var(--logis-primary)">${money(activeLease.rent || 0)}</strong>
+                <strong style="font-size:17px;color:var(--accent-text)">${money(activeLease.rent || 0)}</strong>
               </div>
               <div>
                 <small style="color:var(--logis-muted);display:block">Jour d’échéance</small>
@@ -481,7 +481,7 @@
                 <tr style="background:var(--logis-surface-alt);font-weight:700">
                   <td>Totaux ${selectedYear}</td>
                   <td>${money(ledgerTotalDue)}</td>
-                  <td style="color:var(--logis-emerald)">Total encaissé : ${money(ledgerTotalPaid)}</td>
+                  <td style="color:var(--logis-good)">Total encaissé : ${money(ledgerTotalPaid)}</td>
                   <td style="color:${ledgerTotalRemaining > 0 ? 'var(--logis-danger)' : 'var(--logis-emerald)'}">Total restant dû : ${money(ledgerTotalRemaining)}</td>
                   <td></td>
                 </tr>
@@ -502,7 +502,7 @@
               <h3 style="margin:0">${icon('receipt', 16)} Justificatifs récents</h3>
               <small style="color:var(--logis-muted)">Téléchargement et impression en 1 clic</small>
             </div>
-            <span class="lp-pill info">${tenantPayments.length} justificatif(s)</span>
+            <span class="lp-pill info">${accord(tenantPayments.length,'justificatif(s)')}</span>
           </div>
           <div class="lp-table-wrap">
             <table class="lp-table">
@@ -594,10 +594,10 @@
       <div class="lp-toolbar">
         <div class="lp-tabs" role="tablist" aria-label="Portails LOGIS PRO">
           <button type="button" role="tab" aria-selected="${portalTab === 'owner'}" class="lp-tab ${portalTab === 'owner' ? 'active' : ''}" data-portal-tab="owner">
-            ${icon('building', 15)} Portail Propriétaire (LOGIS Owner)
+            ${icon('building', 15)} Portail propriétaire
           </button>
           <button type="button" role="tab" aria-selected="${portalTab === 'tenant'}" class="lp-tab ${portalTab === 'tenant' ? 'active' : ''}" data-portal-tab="tenant">
-            ${icon('user', 15)} Portail Locataire (LOGIS Tenant)
+            ${icon('user', 15)} Portail locataire
           </button>
         </div>
         <button class="btn" type="button" data-onclick="openManual('portals')">Manuel des portails</button>

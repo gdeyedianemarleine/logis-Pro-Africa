@@ -281,7 +281,7 @@
 
 .adv-month-cell .adv-cell-btn {
   justify-self: start;
-  color: var(--green);
+  color:var(--accent-text);
   font-size: 11.5px;
   margin-top: 2px;
 }

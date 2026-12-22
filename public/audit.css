@@ -8,7 +8,7 @@
 .au-filters select{flex:1 1 175px}
 .au-filters label{flex:1 1 172px;gap:8px;color:var(--muted)}
 .au-filters input[type=date]{flex:1;min-width:0;color:var(--ink)}
-.au-filters button{padding:9px 5px;color:var(--green)}
+.au-filters button{padding:9px 5px;color:var(--accent-text)}
 .au-filters button:hover{text-decoration:underline}
 .au-results h3{background:#f5f8fa;border-block:1px solid var(--line);padding:10px 22px;font-size:13px;color:#536479}
 .au-row{display:grid;grid-template-columns:76px 145px minmax(105px,1fr) minmax(150px,1.45fr) 75px;align-items:center;gap:14px;padding:14px 22px;font-size:13px;overflow-wrap:anywhere}

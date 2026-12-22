@@ -67,12 +67,12 @@
 }
 
 .acc-tabs [role="tab"]:hover {
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   background: rgba(16, 185, 129, 0.06);
 }
 
 .acc-tabs [role="tab"][aria-selected="true"] {
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   border-bottom-color: var(--logis-emerald, #10B981);
   background: rgba(16, 185, 129, 0.1);
 }
@@ -270,7 +270,7 @@
 }
 
 .acc-pos {
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   font-weight: 600;
 }
 
@@ -324,7 +324,7 @@
 
 .acc-jnl {
   background: var(--logis-emerald-soft, #D1FAE5);
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   border-radius: 7px;
   padding: 3px 8px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -399,13 +399,13 @@
 .acc-print-head h1,
 .acc-print-head h2 {
   margin: 0 0 4px;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   font-family: var(--font-display, sans-serif);
 }
 
 .acc-print-doc h3 {
   margin: 16px 0 6px;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   font-family: var(--font-display, sans-serif);
   break-after: avoid;
 }
