@@ -210,7 +210,8 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
       const y=+now.slice(0,4),list=plan.goals(ctx,y,state.lots).filter(g=>g.goal.encaissement)
       card('foncier-objectifs','Objectifs '+y,'Encaissements',list.length?rows(list.map(g=>[g.goal.nom,short(g.cash)+' sur '+short(g.goal.encaissement)+' FCFA',tag('info',Math.round(g.cash/g.goal.encaissement*100)+' %')])):none('Aucun objectif chiffré pour cette année.'))
     }
+    landCadastre.cards({ctx,card,rows,tag,none})
     return `<div class="lpi-dash">${cards.join('')}</div>`
   }
-  globalThis.landPilot={render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
+  globalThis.landPilot={create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
 })()

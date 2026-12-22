@@ -178,6 +178,8 @@ const dessin=land('personnel',{nom:'Dessin démo · Traoré S.',fonction:'Dessin
 const gps=land('materiel',{nom:'GNSS démo 01',type:'GNSS RTK',marque:'Récepteur RTK',serie:'DEMO-0001',etat:'En stock',etalonnage:day(0,28),assurance:day(8),achat:day(-20),valeur:9500000,duree:5,agence:'Abidjan'})
 land('materiel',{nom:'Station démo 02',type:'Station totale',marque:'Station 2″',serie:'DEMO-0002',etat:'En maintenance',etalonnage:day(-1),assurance:day(3),achat:day(-40),valeur:6200000,duree:5,agence:'Abidjan'})
 const pickup=land('vehicules',{immatriculation:'DEMO 01 CI',modele:'Pick-up 4x4',km:84200,vidange:84500,assurance:day(2),visite:day(6),etat:'Disponible'})
+const square=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(p=>p.join(' ')).join('\n')
+const outlines=[square(395820,593656,25,19.94),square(395862,593698,26,23.5),square(361455,588178,23,20.04),square(361470,588189,23,21.74)]
 const plots=[
   ['Parcelle Akouédo 12','Cocody','Akouédo','Les Rosiers','4','12','ACD','ACD-DEMO-112','Conforme',500,498.6,'Oui','Aucune','Non',35000000,5.3702,-3.9402],
   ['Parcelle Akouédo 13','Cocody','Akouédo','Les Rosiers','4','13','Lettre d’attribution','LA-DEMO-13','Demandé',600,611,'Oui','Aucune','Non',42000000,5.3706,-3.9398],
@@ -186,7 +188,7 @@ const plots=[
   ['Parcelle Bingerville 21','Bingerville','Akandjé','Horizon Akandjé','6','21','ACD','ACD-DEMO-621','Conforme',400,400.8,'Oui','Aucune','Non',18000000,5.3561,-3.8721],
   ['Terrain bord de lagune','Bingerville','Eloka','Domaine Eloka','1','3','Aucun',undefined,'À faire',900,undefined,'Non','Domaine maritime ou lagunaire','À vérifier',undefined,5.3402,-3.8301]
 ].map(([designation,commune,quartier,lotissement,ilot,lot,titre,numero,controle,surface,levee,approuve,zone,litige,prix,lat,lon],i)=>
-  land('parcelles',{designation,commune,quartier,lotissement,ilot,lot,titre,numero,controle,surface,levee,approuve,zone,litige,prix,lat,lon,piece:day(-1,10),proprietaire:27+i%8}))
+  land('parcelles',{designation,commune,quartier,lotissement,ilot,lot,titre,numero,controle,surface,levee,approuve,zone,litige,prix,lat,lon,contour:outlines[i],piece:day(-1,10),proprietaire:27+i%8}))
 const files=[['ACD parcelle Akouédo 12','ACD','En instruction','GUFH',plots[0],'Cocody',-3,180],['Mutation Akouédo 13','Mutation','Déposé','Conservation foncière',plots[1],'Cocody',-4,60],
   ['Régularisation Songon 7','Régularisation','Constitution',undefined,plots[2],'Songon',undefined,undefined],['ACD Bingerville 21','ACD','Obtenu','GUFH',plots[4],'Bingerville',-9,180]]
   .map(([objet,procedure,etape,service,parcelle,commune,depot,objectif],i)=>land('dossiers',{objet,procedure,etape,service,parcelle,commune,client:27+i,ouverture:day(-10+i),depot:depot===undefined?undefined:day(depot),
@@ -213,6 +215,14 @@ const trip=land('missions',{objet:'Implantation Songon 7',dossier:files[2],parce
 land('depenses',{objet:'Carburant',nature:'Carburant',mission:trip,dossier:files[2],date:day(0),montant:45000,agent:chef,justificatif:true,etat:'À valider'})
 land('attentes',{demandeur:'Acquéreur démo · Bamba L.',telephone:'+225 05 00 00 00 51',commune:'Bingerville',surface:300,budget:15000000,date:day(-2),etat:'En attente'})
 land('attentes',{demandeur:'Coopérative démo',telephone:'+225 07 00 00 00 52',commune:'Songon',surface:1000,budget:20000000,date:day(-1),etat:'En attente'})
+land('zones',{nom:'Lagune · secteur Eloka',nature:'Domaine maritime ou lagunaire',forme:'Surface',contour:'407950 590180\n408400 590180\n408400 590480\n407950 590480',source:'Exemple fictif'})
+land('zones',{nom:'Voie projetée Akouédo',nature:'Emprise de voie',forme:'Ligne',recul:15,contour:'395700 593640\n395990 593640',source:'Exemple fictif'})
+land('zones',{nom:'Plan Les Rosiers',nature:'Lotissement approuvé',forme:'Surface',contour:'395780 593600\n395990 593600\n395990 593800\n395780 593800',source:'Exemple fictif'})
+land('reperes',{nom:'École démo',nature:'École',commune:'Cocody',lat:5.3725,lon:-3.9431,source:'Exemple fictif'})
+land('reperes',{nom:'Centre de santé démo',nature:'Hôpital',commune:'Cocody',lat:5.3661,lon:-3.9355,source:'Exemple fictif'})
+land('reperes',{nom:'Route démo',nature:'Route bitumée',commune:'Songon',lat:5.3222,lon:-4.2471,source:'Exemple fictif'})
+land('verifications',{objet:'État foncier Akouédo 12',plateforme:'Conservation foncière',parcelle:plots[0],recherche:'ACD-DEMO-112',date:day(-1,8),resultat:'Conforme',preuve:'DEMO-EF-1'})
+land('verifications',{objet:'Statut Songon 7',plateforme:'SIGFU',parcelle:plots[2],recherche:'AV-DEMO-07',date:day(-1,9),resultat:'Introuvable'})
 land('objectifs',{nom:'Agence '+now.getUTCFullYear(),annee:now.getUTCFullYear(),encaissement:12000000,lots:6,dossiers:4})
 land('stock',{article:'Borne ciment',quantite:18,seuil:25,cout:3500,agence:'Abidjan'})
 land('stock',{article:'Peinture',quantite:14,seuil:5,cout:4200,agence:'Abidjan'})

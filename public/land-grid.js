@@ -316,7 +316,7 @@
     const ops=list.map(x=>x.before===null?{op:'add',id:x.id,sheet:x.sheet,cells:{...x.after}}:x.after===null?{op:'del',id:x.id,sheet:x.sheet}
       :{op:'set',id:x.id,cells:{...x.after},was:{...x.before}})
     if(track){history.push({list});if(history.length>100)history.shift();future.length=0}
-    const open=view.order
+    const open=view?.order
     push(ops)
     if(open)for(const x of list){
       if(x.sheet!==current)continue

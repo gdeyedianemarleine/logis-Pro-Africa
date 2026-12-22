@@ -98,6 +98,18 @@
         'numero|Numéro|text','emission|Émise le|date','expiration|Expire le|date','validite|Validité|calc:tag','original|Original vu|bool','controle|Authenticité|pick:À contrôler,Demandée,Confirmée,Rejetée','note|Observations|long'],
       calc:{validite:(r,c)=>expiry(r.expiration,c)}},
 
+    {key:'verifications',group:'parcellaire',title:'Vérifications officielles',one:'une vérification',hint:'Résultat de chaque consultation faite sur un portail ou à un guichet. Un résultat consigné ne se modifie plus.',
+      cols:['objet*|Objet|text','plateforme*|Plateforme ou service|pick+:SIGFU,IDUFCI,Conservation foncière,GUFH,Mairie ou service de l’urbanisme,Journal officiel,AFOR,OGE-CI','parcelle|Parcelle|ref:parcelles','lot|Lot|ref:lots','lotissement|Lotissement|ref:developments',
+        'recherche|Référence recherchée|text','date*|Consultée le|date','resultat|Résultat|pick:En attente,Conforme,Discordance,Introuvable','valable|À refaire le|date','suivi|Suivi|calc:tag','preuve|N° du reçu ou de l’extrait|text','note|Constat|long'],
+      stage:'resultat',locked:r=>!!r.resultat&&r.resultat!=='En attente',
+      validate:r=>{if(!r.parcelle&&!r.lot&&!r.lotissement)fail('Choisissez une parcelle, un lot ou un lotissement.')},
+      calc:{suivi:(r,c)=>!r.resultat||r.resultat==='En attente'?'En attente':r.resultat!=='Conforme'?r.resultat:(r.valable||addMonths(r.date,6))<=c.today?'À refaire':'Conforme'}},
+    {key:'zones',group:'parcellaire',title:'Zones & servitudes',one:'une zone',hint:'Emprises à respecter et limites de référence. Elles servent aux contrôles automatiques et à la carte. Contour en UTM 30 Nord.',
+      cols:['nom*|Nom|text','nature*|Nature|pick:Domaine maritime ou lagunaire,Réserve administrative,Forêt classée ou parc,Bas-fond ou marécage,Talus instable,Emprise de voie,Ligne haute tension,Canalisation,Titre mère,Lotissement approuvé,Autre servitude','forme|Forme|pick:Surface,Ligne','recul|Recul à respecter (m)|num',
+        'source|Source|text','date|Date de la source|date','contour|Contour UTM (X Y par ligne)|long','note|Observations|long'],group1:'nature'},
+    {key:'reperes',group:'parcellaire',title:'Repères & équipements',one:'un repère',hint:'Écoles, hôpitaux, routes et réseaux proches, pour mesurer les distances et filtrer la carte.',
+      cols:['nom*|Nom|text','nature*|Nature|pick+:École,Hôpital,Pharmacie,Marché,Route bitumée,Arrêt de bus,Réseau électrique,Point d’eau,Lagune,Mairie','commune|Commune|pick+:'+COMMUNES,'lat*|Latitude|coord','lon*|Longitude|coord','source|Source|text','note|Observations|text'],group1:'nature'},
+
     {key:'leves',group:'topo',title:'Campagnes de levé',one:'un levé',hint:'Chaque levé est relu par le chef de brigade avant le dessin.',
       cols:['chantier*|Chantier|text','parcelle|Parcelle|ref:parcelles','dossier|Dossier|ref:dossiers','date|Date|date','methode|Méthode|pick:GNSS RTK,GNSS statique,Station totale,Drone,LiDAR,Nivellement,Ruban','systeme|Système|pick:WGS 84 / UTM 30N,WGS 84 / UTM 29N,Abidjan 1987 / UTM 30N,Abidjan 1987 / UTM 29N,Local',
         'chef|Chef de brigade|ref:personnel','materiel|Instrument|ref:materiel','points|Points levés|calc:num','hors|Hors tolérance|calc:num','etat|État|pick:Prévu,Sur le terrain,À valider,Validé,Au dessin,Livré','note|Observations|long'],
