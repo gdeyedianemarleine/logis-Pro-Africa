@@ -11,7 +11,7 @@ test('EX001 · accueil transaction, menu, raccourcis mobiles et route directe',(
     addEventListener:no,el,icon:()=>'',esc:String,navigator:{onLine:true},boot:no,sessionUser:{name:'Direction'},
     location:{hash:'#dues'},history:{replaceState(a,b,hash){sandbox.location.hash=hash}},
     document:{addEventListener:no,documentElement:{getAttribute:no}},
-    onPlatform:no,isAdmin:no,canFinance:no,canDelete:no,canWrite:()=>true,allows:()=>true,landSheets:{groups:{}},landGrid:{readable:()=>[],current:no},roleTitle:()=>'',api:no
+    onPlatform:no,isAdmin:no,canFinance:no,canDelete:no,canWrite:()=>true,allows:()=>true,landSheets:{groups:{},right:()=>true},landPilot:{has:()=>false},landGrid:{readable:()=>[],current:no},roleTitle:()=>'',api:no
   })
   sandbox.window=sandbox
   const run=js=>vm.runInContext(js,sandbox)

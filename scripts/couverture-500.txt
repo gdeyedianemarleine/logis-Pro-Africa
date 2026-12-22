@@ -188,14 +188,14 @@
 188 P ventes Désistement suivi. Transfert dans Contrôles métier.
 189 P missions Mission et observations, sans PV signé.
 190 L points
-191 P r:foncier Réalisé suivi, objectifs absents.
+191 P r:foncier-objectifs Objectif annuel par lotissement, sans découpage par mois ni par vendeur.
 192 P r:lots Partage de sélections, sans site public complet.
 193 P ventes Remise à intégrer au prix.
 194 N -
 195 P operations Marge prévisionnelle, réalisé à rapprocher.
 196 P travaux Budget et avancement, sans décompte détaillé.
 197 P lots Affectation Hors marché.
-198 P ventes Retard signalé, mise en demeure à rédiger.
+198 L r:foncier-relances
 199 P ventes Export CSV, format du ministère à fournir.
 200 N -
 201 E r:properties
@@ -371,9 +371,9 @@
 371 N -
 372 L materiel
 373 P materiel Emplacement noté en observations.
-374 N -
+374 L r:foncier-calendrier
 375 P materiel Agence modifiable et tracée.
-376 P missions Dates et conflits, sans vue calendrier.
+376 P r:foncier-calendrier Vue mensuelle par chef de brigade. Les autres membres sont saisis en texte.
 377 L personnel
 378 L missions
 379 P missions Compétences visibles, affectation manuelle.
@@ -399,7 +399,7 @@
 399 L commandes
 400 N -
 401 E r:contacts
-402 P r:contacts Fiche client et lignes foncières liées.
+402 P r:foncier-clients Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM.
 403 E r:crm
 404 N -
 405 P r:crm Relances suivies par l’équipe.
@@ -419,7 +419,7 @@
 419 N -
 420 P r:crm Origine du prospect.
 421 P r:mandates Échéances visibles.
-422 N -
+422 L r:foncier-demandes
 423 E r:contacts
 424 P r:crm Étapes suivies, sans panier moyen.
 425 X - WhatsApp Business API requis.
@@ -460,8 +460,8 @@
 460 P tableur Regroupement et mesure au choix.
 461 P tableur CSV et PDF, sans PowerPoint.
 462 X - Service de courriel requis.
-463 N -
-464 N -
+463 L r:foncier-objectifs
+464 L r:foncier-objectifs
 465 P reclamations Synthèse par état et note.
 466 L ruraux
 467 L oppositions
@@ -470,7 +470,7 @@
 470 P ruraux Synthèse et export CSV.
 471 P materiel Synthèse par agence sur certains registres.
 472 P r:foncier Alertes fixes, seuils non réglables.
-473 P materiel Synthèse par état.
+473 L r:foncier-calendrier
 474 N -
 475 N -
 476 E r:agencies

@@ -45,6 +45,11 @@ const nav={
 foncier:['Espace foncier','map','','Parcelles, dossiers, ventes et équipes de terrain en un coup d’œil.'],
 tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez tous vos registres fonciers.'],
 'atelier-topo':['Atelier topographique','pin','','Surfaces, conversions GPS, partage de terrain et contrôles.'],
+'foncier-calendrier':['Calendrier terrain','visit','','Missions, absences et conflits du mois, taux d’utilisation du matériel.'],
+'foncier-relances':['Relances des échéances','clock','','Ventes de lots en retard, lettres graduées et suivi des réponses.'],
+'foncier-demandes':['Demandes et lots libres','users','','Rapprochez la liste d’attente des lots vendables.'],
+'foncier-objectifs':['Objectifs et prévisions','pie','','Encaissements, comparaison avec l’an passé et objectifs.'],
+'foncier-clients':['Dossiers clients','file','','Parcelles, dossiers, ventes et factures d’un même client.'],
 'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
@@ -204,9 +209,11 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','lots','developments'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','lots','developments'])
+// Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
+const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
-const hiddenRental=k=>landOnly()&&k==='dashboard'?true:state?.transactionOnly?rentalRoutes.has(k):
+const hiddenRental=k=>landMoney.has(k)&&!landSheets.right('reglements',sessionUser)?true:landOnly()&&k==='dashboard'?true:state?.transactionOnly?rentalRoutes.has(k):
  state?.service==='rental'&&landRoutes.has(k)
 function go(key){
  if(hiddenRental(key))key=landOnly()?'foncier':'dashboard'
@@ -260,7 +267,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={topo:link('atelier-topo'),commercial:link('developments')+link('lots')}
+ const before={topo:link('atelier-topo'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances'),finances:link('foncier-objectifs'),moyens:link('foncier-calendrier'),suivi:link('foncier-clients')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{
@@ -310,7 +317,7 @@ function render(){
  ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${['properties','leases','patrimoine-pro'].includes(page)&&!state.transactionOnly&&canWrite('leases')?'<button class="btn" onclick="openRentalWizard()">'+icon('sign',18)+'Nouvelle location</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['foncier','tableur','atelier-topo','foncier-suivi','bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!page.startsWith('foncier-')&&!['foncier','tableur','atelier-topo','bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()
@@ -318,6 +325,7 @@ function render(){
  else if(page==='tableur')renderTableur()
  else if(page==='atelier-topo')renderAtelier()
  else if(page==='foncier-suivi')renderCouverture()
+ else if(landPilot.has(page))landPilot.render(page)
  else if(page==='backup')renderBackup()
  else if(page==='conformite')renderConformite()
  else if(page==='audit')renderAudit()

@@ -108,7 +108,7 @@
   const words=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean)
   const synonyms={
     foncier:'accueil parcelles alertes',tableur:'excel registre parcelles dossiers acd titres topographie factures missions matériel',
-    'atelier-topo':'coordonnées utm gps surface bornage plan dxf','foncier-suivi':'cahier des charges exigences',
+    'atelier-topo':'coordonnées utm gps surface bornage plan dxf','foncier-calendrier':'planning missions brigades absences utilisation matériel','foncier-relances':'retard impayés mise en demeure lettre échéancier','foncier-demandes':'liste attente acquéreur recherche terrain','foncier-objectifs':'prévision chiffre affaires comparaison année','foncier-clients':'360 historique patrimoine dossier','foncier-suivi':'cahier des charges exigences',
     dashboard:'accueil indicateurs',platform:'accueil super admin',payments:'quittance encaisser loyer justificatif',
     recovery:'impayés relances',dues:'échéances impayés',contacts:'dossier identité client locataire bailleur',
     scanner:'numériser scan cni photo smartphone',lots:'parcelles vente terrain',properties:'logements maisons appartements',

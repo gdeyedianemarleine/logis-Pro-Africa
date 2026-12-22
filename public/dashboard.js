@@ -30,13 +30,18 @@ function transactionVisits(){
  ${visits.slice(0,5).map(v=>`<button class="match" onclick="openVisit(${v.id})">${icon('visit')}${esc(names.get(v.propertyId)||'Visite #'+v.id)}<small>${fmtDate(v.date)} · ${esc(v.time)}</small></button>`).join('')||'Aucun rendez-vous planifié.'}
  <button type="button" class="btn" onclick="go('visits')">Toutes les visites</button></div>`
 }
+// Motifs qui empêchent de vendre un lot par ailleurs disponible.
+function landLotBlocks(l,projects=new Map(state.developments.map(d=>[d.id,d])),date=today()){
+ return [...logisLand.reasons(projects.get(l.developmentId),l,state.mandates||[],date),
+  ...(globalThis.logisOptionLock?.({...l,clientId:null},state.caseFiles||[],date)||[]).map(()=>'Option en cours')]
+}
+const landOpenLots=()=>state.lots.filter(l=>l.status==='Disponible'&&!l.held)
+function landFreeLots(){
+ const projects=new Map(state.developments.map(d=>[d.id,d])),date=today()
+ return landOpenLots().filter(l=>projects.has(l.developmentId)&&!landLotBlocks(l,projects,date).length)
+}
 function landMetrics(){
- const sales=state.lots.filter(l=>l.status==='Vendu')
- const projects=new Map(state.developments.map(d=>[d.id,d]))
- const date=today()
- const free=state.lots.filter(l=>l.status==='Disponible'&&!l.held&&projects.has(l.developmentId)&&
-   !logisLand.reasons(projects.get(l.developmentId),l,state.mandates||[],date).length&&
-   !globalThis.logisOptionLock?.({...l,clientId:null},state.caseFiles||[],date).length)
+ const sales=state.lots.filter(l=>l.status==='Vendu'),free=landFreeLots()
  const active=(state.prospects||[]).filter(p=>!['Converti','Perdu'].includes(p.stage))
  const metrics=[
   ['lots','Lots disponibles',free.length,'Vendables après contrôles'],

@@ -8,7 +8,7 @@
   // --- Accueil ---------------------------------------------------------------
   function alerts(ctx){
     const out=[],add=(level,sheet,row,what)=>out.push({level,sheet,id:row.id,what,name:row[landSheets.sheets[sheet].name]})
-    const seen=k=>landSheets.right(k,sessionUser)
+    const seen=k=>landSheets.right(k,sessionUser),asked=landPlan.requests(ctx,landFreeLots(),state.developments)
     const each=(sheet,fn)=>{if(seen(sheet))for(const r of ctx.rows(sheet))fn(r,k=>ctx.get(sheet,k,r))}
     each('parcelles',r=>{const x=ctx.risk(r);if(x.score>=50)add(2,'parcelles',r,x.flags[0])})
     each('dossiers',(r,g)=>{const a=g('alerte');if(a==='En retard')add(2,'dossiers',r,'Délai dépassé depuis le '+landGrid.text({type:'date'},g('echeance')));else if(a==='Proche')add(1,'dossiers',r,'Échéance le '+landGrid.text({type:'date'},g('echeance')))})
@@ -20,6 +20,7 @@
     each('materiel',(r,g)=>{const c=g('controle');if(c==='Expiré'||c==='À renouveler')add(c==='Expiré'?2:1,'materiel',r,'Étalonnage '+c.toLowerCase())})
     each('vehicules',(r,g)=>{for(const [k,n] of [['couverture','Assurance'],['technique','Visite technique']]){const c=g(k);if(c==='Expiré'||c==='À renouveler')add(c==='Expiré'?2:1,'vehicules',r,n+' '+c.toLowerCase())}})
     each('stock',(r,g)=>{if(g('alerte')==='À commander')add(1,'stock',r,nf(r.quantite||0)+' en stock')})
+    each('attentes',r=>{const hit=asked.find(x=>x.row.id===r.id);if(hit?.lots.length&&(r.etat||'En attente')==='En attente')add(1,'attentes',r,accord(hit.lots.length,'lot(s) compatible(s)'))})
     each('points',(r,g)=>{if(g('qualite')==='Rejeté')add(1,'points',r,'Point hors tolérance')})
     return out.sort((a,b)=>b.level-a.level)
   }
@@ -60,7 +61,8 @@
             <div class="ls-legend">${levels.map(l=>`<button type="button" data-sheet="parcelles" data-level="${l[0]}"><i class="${l[1]}"></i>${l[0]}<b>${l[2]}</b></button>`).join('')}</div>`:'<p class="ls-none">Ajoutez une parcelle pour calculer son indice.</p>'}</section>
           <section class="ls-panel"><header><h2>Dossiers par étape</h2><small>${files.length} au total</small></header>
             ${files.length?`<div class="ls-bars">${landSheets.sheets.dossiers.columns.find(c=>c.key==='etape').options.concat('Sans étape').filter(s=>stages.get(s)).map(s=>`<button type="button" data-sheet="dossiers" data-stage="${esc(s)}" title="${esc(s)} · ${stages.get(s)}"><span>${esc(s)}</span><i><b style="width:${stages.get(s)/max*100}%"></b></i><strong>${stages.get(s)}</strong></button>`).join('')}</div>`:'<p class="ls-none">Aucun dossier ouvert.</p>'}</section>
-      </div></div>
+      </div>
+      ${landPilot.dashboard()}</div>
       ${pane('alertes',`<section class="ls-panel"><header><h2>À traiter</h2><small>${list.length} alerte${list.length>1?'s':''}</small></header>
           ${list.length?`<ul class="ls-alerts">${list.slice(0,30).map(a=>`<li><button type="button" data-sheet="${a.sheet}" data-id="${a.id}"><i class="${a.level>1?'danger':'warn'}">${icon(a.level>1?'alert':'clock',16)}</i><span><b>${esc(a.name)}</b><small>${esc(landSheets.sheets[a.sheet].title)} · ${esc(a.what)}</small></span>${icon('right',15)}</button></li>`).join('')}</ul>${list.length>30?`<button type="button" class="ls-link" data-all>Voir les ${list.length} alertes</button>`:''}`:'<p class="ls-none">Aucune alerte dans les registres.</p>'}</section>`)}
       <div class="ls-pane" role="tabpanel" data-pane="ventes" ${homeTab==='ventes'?'':'hidden'}><section class="ls-panel"><header><h2>Commercialisation des lots</h2></header><div class="ls-kpis flat">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="ls-kpi" data-go="${route}"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>
