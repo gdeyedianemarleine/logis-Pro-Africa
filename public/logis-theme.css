@@ -1713,3 +1713,6 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
   .lp-table:has(> tbody > tr:only-child > td[colspan]) thead { display: none; }
   .lp-table:has(> tbody > tr:only-child > td[colspan]) :is(tbody, tr, td) { display: block; white-space: normal; }
 }
+
+/* Un champ ou un bouton atteint au clavier ne reste pas caché sous la barre du bas. */
+@media (max-width:760px){html{scroll-padding-bottom:96px}}

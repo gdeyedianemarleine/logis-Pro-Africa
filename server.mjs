@@ -33,6 +33,7 @@ import {expenseSchema,validateExpense,buildAccountingReport} from './accounting.
 import {logisSchema,logisNumericFields,logisDateFields,logisChoices,assignCashDesk,deskKey,validateLogis} from './logis-domain.mjs'
 import {prospectsSchema,prospectChoices,prospectNumericFields,validateProspect} from './logis-engine.mjs'
 import {createScannerNetwork,webQr} from './scanner-network.mjs'
+import './public/rent-months.js'
 import {sanitizeScannerConfig,publicScannerConfig,extractIdentity,createScannerSessionManager} from './scanner-service.mjs'
 import {EDITIONS,DEFAULT_LICENSE,sanitizeEnterpriseConfig,publicEnterpriseConfig,verifyLicenseKey} from './licensing.mjs'
 import {verifyPackageBytes,sanitizeUpdaterConfig,checkGithubUpdates,downloadAndVerifyAsset,getCurrentAppVersion,resolvePackageForPlatform,sanitizeUpdateForClient} from './updater-service.mjs'
@@ -1689,7 +1690,7 @@ async function respond(req,res,localTerminal=false){
     check(typeof data.responsable==='string'&&data.responsable.trim().length>=2&&data.responsable.trim().length<=150,'Nom du responsable requis.',422)
     check(typeof data.email==='string'&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email.trim()),'Courriel professionnel invalide.',422)
     check(typeof data.telephone==='string'&&data.telephone.trim().length>=6&&data.telephone.trim().length<=40,'Téléphone requis.',422)
-    if(data.service!==undefined)check(globalThis.servicePlans.find(data.service),'Volet inconnu.')
+    if(data.service!==undefined)check(globalThis.servicePlans.open(data.service),'Choisissez un seul domaine : locatif ou foncier.')
     check(['annuel','entreprise'].includes(data.plan),'Formule invalide.',422)
     check(['virement','cheque'].includes(data.paymentMethod),'Choisissez un virement bancaire ou un chèque.',422)
     check(data.cgu===true&&data.confidentialite===true,'Acceptez les CGU et la politique de confidentialité.',422)
@@ -1757,6 +1758,8 @@ async function respond(req,res,localTerminal=false){
     check(false,'Action terminal mobile non supportée.',404)
   }
   const user=auth.session(req)
+  // La démonstration s’ouvre dans un seul domaine à la fois.
+  const serviceOf=u=>auth.service(u.agencyId)??auth.demoSpace(req)
   check(user,'Authentification requise.',401)
   check(!req.headers['x-user-id'] || req.headers['x-user-id']===String(user.id),'Compte de session modifié.',401)
 
@@ -1793,11 +1796,21 @@ async function respond(req,res,localTerminal=false){
   }
 
   const store=storeFor(user)
+  // Une agence locative n’accède à aucune fonction foncière, et inversement, y compris par l’API.
+  const refuseForeign=(name=kind)=>check(!globalThis.servicePlans.foreign(serviceOf(user),name),
+    'Cette fonction ne fait pas partie du domaine de votre agence.',403)
+  refuseForeign()
+  const foreignFile=file=>{
+    const activity=globalThis.logisExCatalog.find(e=>e.id===file.originEx&&(!file.caseType||e.caseType===file.caseType))
+    const link=caseTools.find(file.caseType)?.link,service=serviceOf(user)
+    const domain=activity?globalThis.logisExDomain(activity,link):globalThis.servicePlans.only.land.includes(link)?'land':globalThis.servicePlans.only.rental.includes(link)?'rental':'both'
+    return ['rental','land'].includes(service)&&domain!=='both'&&domain!==service
+  }
   function checkActivityDomain(id){
       const file=store.get('caseFiles',id)
       const activity=globalThis.logisExCatalog.find(e=>e.id===file.originEx&&e.caseType===file.caseType)
       check(activity,'Activité non identifiée.',409)
-      const service=auth.service(user.agencyId)
+      const service=serviceOf(user)
       const domain=globalThis.logisExDomain(activity,caseTools.find(file.caseType).link)
       const transaction=service==='land'||store.list('caseFiles').some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
         c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
@@ -1809,7 +1822,7 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,kind):null
     const current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
-    check(auth.service(user.agencyId)!=='rental'&&can('caseFiles','write',current),'Coffre réservé à la direction habilitée.',403)
+    check(serviceOf(user)!=='rental'&&can('caseFiles','write',current),'Coffre réservé à la direction habilitée.',403)
     res.setHeader('Cache-Control','private, no-store')
     const vault=createGeoVault(store.db,store.list,{cloud})
     if(!data)return json(vault.list(current))
@@ -1828,7 +1841,7 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     const terrain=current.role==='foncier'&&current.restrictions.every(r=>['readOnly','lots','exports','delete','backup'].includes(r))
     const writable=can('caseFiles','write',current)||(terrain&&can('lots','write',current))
-    check(auth.service(user.agencyId)!=='rental'&&(terrain||can('caseFiles','read',current)),'Registre réservé aux responsables fonciers habilités.',403)
+    check(serviceOf(user)!=='rental'&&(terrain||can('caseFiles','read',current)),'Registre réservé aux responsables fonciers habilités.',403)
     if(input)check(writable&&(!terrain||['map','topo'].includes(input.kind)||(input.kind==='decision'&&input.data?.action==='resolve')),'Opération non autorisée sur le registre.',403)
     res.setHeader('Cache-Control','private, no-store')
     if(!input)return json({...store.geo.read({id:user.id,role:current.role,restrictions:current.restrictions}),writable})
@@ -2352,10 +2365,12 @@ async function respond(req,res,localTerminal=false){
     for(const lot of records.lots)if(heldByGeo.has(lot.id)){lot.held=true;lot.geoHold=true}
     for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
       lot.held=true
-    records.service=auth.service(user.agencyId)
+    records.service=serviceOf(user)
     records.landRows=records.service==='rental'?[]:store.landRows(user)
+    for(const name of Object.keys(records))if(Array.isArray(records[name])&&globalThis.servicePlans.foreign(records.service,name))records[name]=[]
+    records.caseFiles=records.caseFiles.filter(f=>!foreignFile(f))
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'
-    records.serviceRequired=!records.service&&(production||user.agencyId!==1)
+    records.serviceRequired=records.service==='both'||!records.service&&(production||user.agencyId!==1)
     records.transactionOnly=records.service==='land'||records.caseFiles.some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
       c.details.unit==='Siège'&&c.details.activity==='Transaction'&&(!c.details.closed||c.details.closed>day(Date.now())))
     if(!can('caseFiles','read',user))delete records.caseFiles
@@ -2390,7 +2405,7 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     const e=globalThis.logisExCatalog.find(x=>x.id===input.originEx&&x.caseType===input.caseType)
     const link=e?.caseType&&caseTools.find(e.caseType)?.link
-    check(globalThis.logisLandDraft(current,auth.service(user.agencyId),e,link)&&can(link,'write',current),
+    check(globalThis.logisLandDraft(current,serviceOf(user),e,link)&&can(link,'write',current),
       'Préparation foncière non autorisée.',403)
     check(input.stage==='draft'&&Object.keys(input).every(k=>['originEx','caseType','stage','linkedId','details','evidence','note','nextDate'].includes(k)),
       'Seul un nouveau brouillon est autorisé.',403)
@@ -2415,7 +2430,7 @@ async function respond(req,res,localTerminal=false){
     const input=method==='POST'?await body(req,kind):null
     const current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
-    check(auth.service(user.agencyId)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     if(!input)return json(store.landRows(current))
     const key=req.headers['idempotency-key']
     const result=store.landBatch(input.ops,key,current)
@@ -2482,6 +2497,8 @@ async function respond(req,res,localTerminal=false){
   if(method==='DELETE') check(can(kind,'del',user),'Droits insuffisants.',403)
   else check(can(kind,'write',user),'Droits insuffisants.',403)
   const data=method==='DELETE'?null:await body(req,kind)
+  // Bail d’un an renouvelable : l’échéance se déduit de la date d’entrée.
+  if(kind==='leases'&&method==='POST'&&data.end===undefined&&/^\d{4}-\d\d-\d\d$/.test(data.start)&&Number.isFinite(Date.parse(data.start)))data.end=globalThis.rentMonths.yearEnd(data.start)
   check(auth.session(req)?.id===user.id,'Session expirée.',401)
   if(data && kind==='properties' && !can('scanner','read',user))
     check(!Object.hasOwn(data,'attachments'),'Modification des pièces interdite.',403)
@@ -2494,6 +2511,7 @@ async function respond(req,res,localTerminal=false){
       'Un autre poste a modifié cette fiche. Conservez votre saisie, puis rouvrez la fiche pour comparer les changements.',409)
     delete data.expectedVersion
   }
+  if(kind==='caseFiles')check(!foreignFile(id?store.get('caseFiles',id):data),'Ce dossier ne fait pas partie du domaine de votre agence.',403)
   const instant=kind==='caseFiles'&&data?.applyOnApproval===true
   if(instant){
     const current=auth.session(req)

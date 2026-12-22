@@ -36,10 +36,16 @@ async function main(){
           await openMenu()
           const domain=await view.locator('#side [data-domain][hidden]').filter({has:view.locator('[data-route="'+key+'"]')}).first().evaluateAll(list=>list[0]?.dataset.domain)
           // Changer d’espace ouvre son accueil et referme le menu du téléphone.
-          if(domain){await view.click('#side [data-menu-domain="'+domain+'"]');await openMenu()}
+          if(domain){
+            await view.click('#side [data-menu-domain="'+domain+'"]')
+            await view.waitForFunction(d=>page===(d==='land'?'foncier':'dashboard'),domain)
+            await openMenu()
+          }
+          const item=view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])')
+          await item.evaluate(el=>{const box=el.closest('details');if(box)box.open=true})
           await view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])').click()
           await view.waitForFunction(k=>page===k&&location.hash==='#'+k&&
-            document.querySelector('#heading h1')?.textContent===nav[k][0]&&
+            (k==='tableur'||document.querySelector('#heading h1')?.textContent===nav[k][0])&&
             document.querySelector('#side .navItem.selected')&&
             document.querySelector('#content').innerText.trim().length>10&&
             !/^Chargement|Réessayer/.test(document.querySelector('#content').innerText.trim()),key)

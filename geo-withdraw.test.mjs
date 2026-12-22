@@ -1,3 +1,4 @@
+import demoLogin from './scripts/demo-login.cjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
@@ -161,7 +162,7 @@ test('Retraits GEO056 · mobile, suivi depuis la décision et relecture serveur'
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(20000)
   await page.goto(url)
-  await page.click('#demoAgency')
+  await demoLogin(page)
   await page.waitForSelector('.dash-qa-primary')
   await page.evaluate(()=>go('lots'))
   await page.click('[data-action=geo560]')

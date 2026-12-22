@@ -1,6 +1,7 @@
 // Parcours complet · nouvelle location, avance, mois multiples, biens libres, pièces, bilans.
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {createServer}=require('node:http')
 const shots=process.env.SHOTS
 ;(async()=>{
@@ -25,7 +26,7 @@ const shots=process.env.SHOTS
         return box.scrollWidth<=box.clientWidth+1
       }),true,name+' déborde · '+key)
       await page.goto(url)
-      await page.click('#demoAgency')
+      await demoLogin(page)
       await page.waitForSelector('.dash-quick-bar')
       const suffix=name==='mobile'?'9':'8'
       const image=Buffer.from((await page.evaluate(()=>{

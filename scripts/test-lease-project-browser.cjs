@@ -1,5 +1,6 @@
 // EX118 · Deux sessions locales sur base de démonstration éphémère.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -19,7 +20,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(url+'/#caseFiles')
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('[data-list]')
     const admin=await browser.newContext()
     const call=async(context,path,data,method='POST')=>{

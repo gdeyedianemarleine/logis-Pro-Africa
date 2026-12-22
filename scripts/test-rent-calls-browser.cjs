@@ -1,5 +1,6 @@
 // Avec Playwright installé et Chromium disponible : node scripts/test-rent-calls-browser.cjs
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -20,7 +21,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',err=>errors.push(err.message))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     const original=await page.evaluate(async()=>{
       const current=state.rentCalls[0]

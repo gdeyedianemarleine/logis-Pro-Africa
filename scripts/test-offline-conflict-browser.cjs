@@ -1,5 +1,6 @@
 // EX490, EX492 · deux postes, même agence, stockage réel et arbitrage après reconnexion.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -17,7 +18,7 @@ async function run(){
       p.setDefaultTimeout(15000)
       p.on('pageerror',e=>errors.push(e.message))
       await p.goto(url+'/#visits')
-      await p.click('#demoAgency')
+      await demoLogin(p)
       await p.waitForSelector('#viResults')
       if(requireCache)await p.waitForFunction(()=>navigator.serviceWorker.controller&&sessionStorage.getItem('logis_offline_session_v1'))
       return p

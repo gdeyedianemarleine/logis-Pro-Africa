@@ -205,10 +205,11 @@ function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
 const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','lots','developments'])
-const hiddenRental=k=>state?.transactionOnly?rentalRoutes.has(k):
+const landOnly=()=>state?.service==='land'
+const hiddenRental=k=>landOnly()&&k==='dashboard'?true:state?.transactionOnly?rentalRoutes.has(k):
  state?.service==='rental'&&landRoutes.has(k)
 function go(key){
- if(hiddenRental(key))key='dashboard'
+ if(hiddenRental(key))key=landOnly()?'foncier':'dashboard'
  document.body.classList.remove('openNav')
  closeModal()
  location.hash=key
@@ -256,13 +257,24 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
    return loading
  }
 }
+// Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
+function landMenu(link){
+ const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
+ const before={topo:link('atelier-topo'),commercial:link('developments')+link('lots')}
+ const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
+ const open=page==='tableur'&&landGrid.current()
+ return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{
+  const sheets=landGrid.readable().filter(d=>d.group===key).map(d=>`<button type="button" class="navItem" ${open===d.key?'aria-current="page"':''} data-land-sheet="${d.key}" title="${esc(d.title)}">${icon(symbol,17)}<span class="nav-label">${esc(d.title)}</span></button>`).join('')
+  return `<h4 data-domain="land" data-sub>${esc(name)}</h4>${before[key]||''}${sheets}${after[key]||''}`
+ }).join('')
+}
 function render(){
  if(onPlatform()){state=null;if(typeof renderBottomNav==='function')renderBottomNav();return renderPlatform()}
  const agency=state.agency[0]
  const openTickets=(state.tickets||[]).filter(t=>['Ouvert','Assigné','En cours'].includes(t.status)).length
  if(hiddenRental(page)){
-   page='dashboard'
-   history.replaceState(null,'','#dashboard')
+   page=landOnly()?'foncier':'dashboard'
+   history.replaceState(null,'','#'+page)
  }
  const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  const managementTitle=state.transactionOnly?'Gestion foncière':'Gestion locative'
@@ -278,10 +290,7 @@ function render(){
  ${['recovery','deposits','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
  <h4 data-domain="rental">Entretien des biens</h4>${link('inspections')}${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('quotes')}
  <h4 data-domain="rental">Finances & Rapports</h4>${link('cashbox')}${link('reports')}${canFinance()?link('finance'):''}` : ''}
- ${state.service!=='rental'?`<h4 data-domain="land">Espace foncier</h4>${['foncier','tableur','atelier-topo'].map(k=>link(k)).join('')}
- <h4 data-domain="land">Lotissements & cadastre</h4>${link('developments')}${link('lots')}
- ${[['refs','Registre cadastral','file'],['map','Carte GPS','map'],['topo','Bornage','pin']].map(([tab,label,symbol])=>window.canOpenGeo560?.(tab)?
- `<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:'').join('')}${link('foncier-suivi')}` : ''}
+ ${state.service!=='rental'?`<h4 data-domain="land">Espace foncier</h4>${link('foncier')}${link('tableur')}${landMenu(link)}` : ''}
  <h4>Clients & patrimoine</h4>${['contacts','properties','mandates','crm','visits'].map(k=>link(k)).join('')}
  <h4>Outils</h4>${canFinance()?link('accounting'):''}${state.caseFiles?link('caseFiles'):''}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`

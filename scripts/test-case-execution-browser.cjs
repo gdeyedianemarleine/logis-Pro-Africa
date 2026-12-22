@@ -1,6 +1,7 @@
 // Contrôle de l'interface avec données de démonstration en mémoire et API
 // d'exécution simulée. Aucune opération sur une fiche ou un scanner réel.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -21,7 +22,7 @@ async function main(){
     const errors=[],calls=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(url+'/#caseFiles')
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('[data-list]')
     const snapshot=await page.evaluate(()=>{
       const cases=[

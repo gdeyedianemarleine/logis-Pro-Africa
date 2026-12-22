@@ -1,5 +1,6 @@
 // Deux postes indépendants et deux onglets locaux. SQLite en mémoire, aucune API distante.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -18,7 +19,7 @@ async function run(){
       p.setDefaultTimeout(15000)
       p.on('pageerror',e=>errors.push(e.message))
       await p.goto(url)
-      if(login)await p.click('#demoAgency')
+      if(login)await demoLogin(p)
       await p.waitForSelector('.dash-qa-primary')
       await p.waitForFunction(()=>sessionStorage.getItem('logis_offline_session_v1'))
       await p.evaluate(()=>sessionStream.close())

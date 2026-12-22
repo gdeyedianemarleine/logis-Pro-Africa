@@ -1,5 +1,6 @@
 // EX201–220 · GPS simulé et campagnes isolées dans un profil Chromium éphémère.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -19,7 +20,7 @@ const assert=require('node:assert/strict')
       return d.message().includes('hors de la zone')?d.dismiss():d.accept()
     })
     await p.goto(url)
-    await p.click('#demoAgency')
+    await demoLogin(p)
     await p.waitForSelector('.dash-qa-primary')
     const verified=new Set()
     const ok=n=>{

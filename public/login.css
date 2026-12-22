@@ -134,7 +134,7 @@ body:not(.locked) > #login { display: none; }
 .reveal { height: 100%; padding: 0 14px; cursor: pointer; background: none; border: none; color: inherit; }
 .reveal:hover { color: var(--eda-primary); }
 
-.loginSubmit, #demoButton, #demoAgency {
+.loginSubmit, #demoButton, #demoRental, #demoLand {
   width: 100%;
   border-radius: 12px;
   min-height: 50px;
@@ -155,12 +155,12 @@ body:not(.locked) > #login { display: none; }
   box-shadow: 0 8px 20px rgba(6, 78, 59, 0.25);
 }
 .demoTypes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-#demoButton, #demoAgency {
+#demoButton, #demoRental, #demoLand {
   color: var(--eda-primary);
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
 }
-#demoButton:hover, #demoAgency:hover { background: #ecfdf5; border-color: var(--eda-secondary); }
+#demoButton:hover, #demoRental:hover, #demoLand:hover { background: #ecfdf5; border-color: var(--eda-secondary); }
 
 .loginOr { gap: 14px; font-size: 12.5px; color: #64748b; justify-content: center; margin: 16px 0; }
 .loginOr:before, .loginOr:after { content: ''; height: 1px; flex: 1; background: #e2e8f0; }

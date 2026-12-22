@@ -41,14 +41,16 @@ test('Choix du service par agence, fourchettes opposables et proforma annuelle',
   const initial=await manager('POST',route,preview)
   await manager('POST','agency-service',{service:'other'},422)
   await manager('POST','agency-service',{service:'rental',agencyId:2})
-  await manager('POST','agency-service',{service:'both'},409)
+  await manager('POST','agency-service',{service:'both'},422)
+  await manager('POST','agency-service',{service:'land'},409)
   assert.equal((await manager('GET','state')).service,'rental')
   await manager('POST',route,preview,403)
   await manager('POST',route,{...preview,action:'apply',confirmation:String(row.id),token:initial.preview.token},403)
   const agencies=(await admin('GET','admin/dashboard')).agencies
   assert.equal(agencies.find(a=>a.id===2).service,null)
+  await admin('PUT','admin/subscriptions/1',{service:'both',amount:300000,revision:agencies.find(a=>a.id===1).subscription.revision,status:'Actif',plan:'Annuel',signatory:'Direction de test'},422)
   let revision=agencies.find(a=>a.id===1).subscription.revision
-  for(const [service,min,max] of [['rental',150000,250000],['land',150000,350000],['both',250000,500000]]){
+  for(const [service,min,max] of [['rental',150000,250000],['land',150000,350000]]){
     const submit=(amount,status)=>admin('PUT','admin/subscriptions/1',{service,amount,revision,status:'Actif',plan:'Annuel',signatory:'Direction de test'},status)
     const before=(await manager('GET','state')).service
     await submit(min-1,422)

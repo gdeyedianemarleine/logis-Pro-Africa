@@ -1,6 +1,7 @@
 // Démonstration en mémoire. Les comptes et pièces de test sont préparés par API.
 // Les contrôles de visibilité, de consultation et de journal sont faits dans Chromium.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const assert=require('node:assert/strict')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
@@ -102,7 +103,7 @@ async function main(){
     await api(admin,'scanner/config',{enabled:true,keepOriginalImage:true},'PUT')
     const manager=await open(390)
     await manager.goto('/#scanner')
-    await manager.click('#demoAgency')
+    await demoLogin(manager)
     const scans=manager.getByRole('button',{name:/Scans & Pièces reçues/})
     await scans.waitFor()
     const imageDataUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='

@@ -73,15 +73,24 @@
       <div class="np-tools">${toolButtons()}</div>
     </section>`
   }
-  function group(label,open){
+  // La rubrique dépliée le reste quand l’écran se met à jour.
+  let openSub=null
+  function group(label,open,sub){
+    if(sub)open=openSub===label
     const section=document.createElement('details')
     section.className='np-group'
     section.dataset.navSection=label
+    if(sub){section.dataset.sub='';section.name='np-land'}
     section.open=open
     section.innerHTML=`<summary aria-label="${esc(label)}" title="${esc(label)}"><span>${esc(label)}</span>${icon('chevron',15)}</summary>`
     const context=current
     let previous=open
     section.addEventListener('toggle',()=>{
+      if(sub){
+        if(section.open)openSub=label
+        else if(openSub===label&&section.isConnected)openSub=null
+        return
+      }
       if(current!==context||previous===section.open)return
       previous=section.open
       const closed=new Set(context.prefs.closed)
@@ -125,7 +134,7 @@
     }))
     const draw=()=>{
       const query=words(input.value)
-      const routes=list.filter(item=>ctx.allowed(item.key)&&query.every(q=>item.terms.some(t=>t.startsWith(q))))
+      const routes=list.filter(item=>(item.sheet||ctx.allowed(item.key))&&query.every(q=>item.terms.some(t=>t.startsWith(q))))
         .sort((a,b)=>a.priority-b.priority)
       box.querySelector('[role=status]').textContent=routes.length?
         routes.length+' module'+(routes.length>1?'s':'')+' · Entrée pour ouvrir le premier':'Aucun module trouvé. Essayez un autre terme.'
@@ -136,6 +145,8 @@
     matches.onclick=e=>{
       const key=e.target.closest('[data-module]')?.dataset.module
       if(!key)return
+      const sheet=ctx===current&&ctx.modules.get(key)?.sheet
+      if(sheet){closeModal();return landGrid.open(sheet)}
       if(ctx!==current||!ctx.modules.has(key)||!ctx.allowed(key))return closeModal()
       go(key)
     }
@@ -226,13 +237,20 @@
     for(const element of [...menu.children]){
       if(element.tagName==='H4'){
         const label=element.textContent.trim()
-        section=group(label,!prefs.closed.includes(label))
+        // Sous-menus fonciers : un seul ouvert à la fois.
+        const sub=element.hasAttribute('data-sub')
+        section=group(label,!sub&&!prefs.closed.includes(label),sub)
         if(element.dataset.domain)section.dataset.domain=element.dataset.domain
         groups.push(section)
         element.replaceWith(section)
         continue
       }
       if(section)section.append(element)
+      if(element.dataset.landSheet){
+        const sheet=element.dataset.landSheet
+        element.onclick=()=>{document.body.classList.remove('openNav');landGrid.open(sheet)}
+        modules.set('registre:'+sheet,{label:element.title,symbol:'lots',group:section.dataset.navSection,sheet})
+      }
       const key=element.dataset.route||element.dataset.onclick?.match(/^go\('([A-Za-z0-9-]+)'\)$/)?.[1]
       if(key&&Object.hasOwn(routes,key)&&allowed(key)){
         const item={label:routes[key][0],symbol:routes[key][1],domain:section?.dataset.domain,group:section?.dataset.navSection||'Accueil'}

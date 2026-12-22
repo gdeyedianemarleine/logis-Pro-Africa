@@ -99,9 +99,8 @@
     if (!lease || !property || !tenant) return toast('Bail introuvable.', 'error')
 
     const isCommerce = property.type === 'Commerce'
-    const durationDays = diffDays(lease.start, lease.end)
     const defaultStart = addDays(lease.end, 1)
-    const defaultEnd = addDays(defaultStart, durationDays)
+    const defaultEnd = rentMonths.yearEnd(defaultStart)
 
     const box = modal('Renouveler le bail n° ' + lease.id, `
       <form class="adv-stack adv-form" id="adv-renew-form">
@@ -114,8 +113,8 @@
           <label>Date de début (renouvellement)
             <input type="date" name="start" required value="${esc(defaultStart)}">
           </label>
-          <label>Date de fin
-            <input type="date" name="end" required value="${esc(defaultEnd)}" min="${esc(addDays(defaultStart, 1))}">
+          <label>Échéance · 1 an, renouvelable
+            <input type="date" name="end" required readonly value="${esc(defaultEnd)}">
           </label>
         </div>
         <div class="adv-grid-3">
@@ -185,7 +184,7 @@
       syncLimits()
     }
     f.start.onchange = () => {
-      if (f.start.value) f.end.min = addDays(f.start.value, 1)
+      if (f.start.value) f.end.value = rentMonths.yearEnd(f.start.value)
     }
 
     box.querySelector('#adv-renew-cancel').onclick = closeModal

@@ -394,8 +394,9 @@
     closeEditor()
     const host=el('content')
     host.innerHTML=`<section class="tb" data-land-grid aria-label="Tableur foncier">
-      <div class="tb-groups" role="tablist" aria-label="Domaines">${Object.entries(groups).filter(([g])=>list.some(d=>d.group===g)).map(([g,[name,symbol]])=>
-        `<button type="button" role="tab" data-group="${g}" aria-selected="${g===def.group}">${icon(symbol,16)}<span>${esc(name)}</span></button>`).join('')}</div>
+      <label class="tb-theme">Rubrique<select data-theme-pick>${Object.entries(groups).filter(([g])=>list.some(d=>d.group===g)).map(([g,[name]])=>`<option value="${g}" ${g===def.group?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
+      <div class="tb-tabs" role="tablist" aria-label="Registres">${list.filter(d=>d.group===def.group).map(d=>
+        `<button type="button" role="tab" data-sheet="${d.key}" aria-selected="${d.key===current}">${esc(d.title)}<small>${rowsOf(d).length}</small></button>`).join('')}</div>
       <div class="tb-head"><div><h2>${esc(def.title)}</h2><p>${esc(def.hint)}</p></div><div class="tb-sync" data-sync role="status"></div></div>
       <div class="tb-bar">
         ${may('write')?`<button type="button" class="btn primary" data-act="new">${icon('plus',16)} <span>Ajouter ${esc(def.one)}</span></button>`:''}
@@ -413,8 +414,7 @@
       </div>
       <div class="tb-chips" data-chips></div>
       <div class="tb-body" data-body></div>
-      <div class="tb-foot"><div class="tb-tabs" role="tablist" aria-label="Registres">${list.filter(d=>d.group===def.group).map(d=>
-        `<button type="button" role="tab" data-sheet="${d.key}" aria-selected="${d.key===current}">${esc(d.title)}<small>${rowsOf(d).length}</small></button>`).join('')}</div>
+      <div class="tb-foot">
         <div class="tb-status" data-status aria-live="off"></div></div>
     </section>`
     root=host.firstElementChild
@@ -423,8 +423,16 @@
     draw()
     const tab=$('.tb-tabs [aria-selected=true]')
     if(tab)tab.parentNode.scrollLeft=tab.offsetLeft-40
-    const g=$('.tb-groups [aria-selected=true]')
-    if(g)g.parentNode.scrollLeft=g.offsetLeft-40
+    $('[data-theme-pick]').onchange=e=>openSheet(readable().find(d=>d.group===e.target.value).key)
+    // Le titre de la page et le menu suivent la rubrique ouverte.
+    const title=el('heading')?.querySelector('h1')
+    if(title){title.textContent=groups[def.group][0];document.title=groups[def.group][0]+' · LOGIS PRO AFRICA'}
+    for(const b of document.querySelectorAll('#side [data-land-sheet]')){
+      const on=b.dataset.landSheet===current
+      if(on)b.setAttribute('aria-current','page')
+      else b.removeAttribute('aria-current')
+      if(on)b.closest('details').open=true
+    }
     if(focus)$('.tb-scroll')?.focus({preventScroll:true})
   }
   function openSheet(key,{id,filter,search,mode}={}){
@@ -1262,7 +1270,7 @@
 
   globalThis.renderTableur=renderTableur
   globalThis.landGrid={open:openSheet,
-    adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}
 })()

@@ -1,5 +1,6 @@
 // Avec Playwright installé et Chromium disponible : node scripts/test-documents-browser.cjs
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -20,7 +21,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',err=>errors.push(err.message))
     await page.goto(url)
-    await page.locator('#demoAgency').click()
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     const goTo=async k=>{
       await page.evaluate(k=>go(k),k)
@@ -55,14 +56,14 @@ async function main(){
     await page.click('#crmAnalysis summary')
     assert.match(await page.innerText('[data-segment="0"]'),/93 %/)
     await page.click('[data-segment="0"]')
-    assert.equal(await page.locator('.lp-table tbody tr').count(),1)
-    assert.match(await page.innerText('.lp-table tbody'),/Fictif 25/)
+    assert.equal(await page.locator('#content .lp-table tbody tr').count(),1)
+    assert.match(await page.innerText('#content .lp-table tbody'),/Fictif 25/)
     for(const width of [320,1440]){
       await page.setViewportSize({width,height:800})
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     }
     await page.click('[data-clear-segment]')
-    assert.equal(await page.locator('.lp-table tbody tr').count(),26)
+    assert.equal(await page.locator('#content .lp-table tbody tr').count(),26)
     assert.deepEqual(errors,[])
     console.log('Accès QR direct et retour fiche, assistant, prévision et groupes CRM validés')
   }finally{await browser?.close();server.kill()}

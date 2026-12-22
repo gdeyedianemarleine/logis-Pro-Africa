@@ -1,5 +1,6 @@
 // Contrôle de l’interface QR, y compris les réponses arrivées après fermeture.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -21,10 +22,10 @@ async function main(){
     const starts=[]
     page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/scanner/sessions'))starts.push(r.url())})
     await page.goto(url)
-    await page.waitForSelector('#demoAgency')
+    await page.waitForSelector('#demoRental')
     assert.equal(await page.locator('[data-open-terminal]').count(),0)
     assert.equal(starts.length,0)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     assert.equal(starts.length,0)
     // Serveur réel : aucune session avant action, révocation par changement d’onglet et fermeture.
@@ -134,7 +135,7 @@ async function main(){
     await android.unroute('**/api/auth/me')
     await android.goto(url)
     await android.waitForSelector('#signIn [data-open-terminal]')
-    await android.click('#demoAgency')
+    await demoLogin(android)
     await android.waitForSelector('#side [data-open-terminal]',{state:'attached'})
     await android.close()
     assert.deepEqual(errors,[])

@@ -19,7 +19,7 @@
     const scope=domain(e,def?.link)
     if(mode()!=='both'&&scope!=='both'&&scope!==mode())return false
     if(e.caseType)return !!(def&&Array.isArray(state.caseFiles)&&Array.isArray(state[def.link])&&canWrite('caseFiles'))
-    const k=e.key,route=directions[k]
+    const k=e.key,route=directions[k]==='dashboard'&&mode()==='land'?'foncier':directions[k]
     if(!route||!allows(route)||hiddenRental(route))return false
     if(k==='@import')return canWrite('lots')
     if(k==='@survey')return canWrite('developments')

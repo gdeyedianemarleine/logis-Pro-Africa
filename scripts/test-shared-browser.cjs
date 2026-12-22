@@ -1,6 +1,7 @@
 // Trois clients séparés de la même agence, serveur de test en mémoire.
 // Forcer le transport de l'hébergement distant, sans le flux SSE local.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {once}=require('node:events')
 const {spawn}=require('node:child_process')
 const assert=require('node:assert/strict')
@@ -19,7 +20,7 @@ async function test(){
    p.on('pageerror',e=>errors.push(e.message))
    await p.addInitScript(base=>window.LOGIS_API_BASE=base,origin)
    await p.goto(origin)
-   await p.click('#demoAgency')
+   await demoLogin(p)
    await p.waitForSelector('.dash-qa-primary')
    await p.waitForFunction(()=>sessionStorage.getItem('logis_offline_session_v1'))
    assert.equal(await p.evaluate(()=>sessionStream instanceof EventSource),false)

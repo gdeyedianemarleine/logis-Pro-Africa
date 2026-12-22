@@ -544,6 +544,8 @@
       ${project&&!state.transactionOnly?action('project','PROJET-'+project.linkedId+'-'+project.details.application+' · Dossier n° '+project.id,'file'):''}
       <dl class="g-list">${keys.map(k=>`<div class="${k==='notes'?'g-wide':''}"><dt>${getField(r,k)?.label||computed[k]}</dt><dd>${display(r,row,k,true)}</dd></div>`).join('')}</dl>
       ${schedule?.html||''}
+      ${schedule&&propertyHistory.visible()?propertyHistory.leaseRents(row):''}
+      ${r==='properties'&&!row.mergedInto&&propertyHistory.visible()?propertyHistory.property(row):''}
       ${r==='contacts'?clientDocuments(row,editable):''}
       ${r==='contacts'&&allows('scanner')&&(row.idFrontImage||row.idBackImage)?`<details><summary>Pièce d’identité</summary><div class="g-list">${captureImages(identityFaces(row))}</div></details>`:''}
       ${r==='properties'&&allows('scanner')&&row.attachmentCount?`<div data-gallery>${action('gallery','Voir les photos et documents ('+row.attachmentCount+')','camera')}</div>`:''}
@@ -572,7 +574,7 @@
         ${r==='properties'&&rentable(row)?action('rent','Louer ce bien','sign','g-primary'):''}
         ${r==='leases'?(canWrite()?action('visit','Visite','visit')+action('remind','Relancer','alert')+action('renew','Renouveler','refresh'):'')+action('notice','Avis échéance','file')+action('timeline','Dossier 360°','dashboard')+action('exit','Caution et départ','shield'):''}
         ${r==='leases'&&canWrite('payments')?action('collect',schedule?.label||'Encaisser','wallet','g-primary'):''}
-      </div>`,780)
+      </div>`,(r==='leases'||r==='properties')&&propertyHistory.visible()?1040:780)
     if(r==='contacts'){
       for(const b of node.querySelectorAll('[data-control]'))b.onclick=()=>openClientControl(id,Number(b.dataset.control))
       for(const [key,fn] of Object.entries({
@@ -848,7 +850,13 @@
     const hint=form.querySelector('[data-stock-hint]')
     const names=new Map(state.contacts.map(c=>[c.id,c.name]))
     ownerFilter.value=''
+    // Durée d’un an renouvelable : l’échéance suit la date d’entrée. Un bail existant reste corrigeable.
     let automatic=!id&&!initial.end
+    if(automatic){
+      end.readOnly=true
+      const label=end.closest('label')?.firstChild
+      if(label?.nodeType===3)label.textContent='Échéance · 1 an, renouvelable'
+    }
     const refresh=()=>{
       if(automatic&&/^\d{4}-\d\d-\d\d$/.test(start.value))end.value=rentMonths.yearEnd(start.value)
       const from=start.value||today(),to=end.value>=from?end.value:from

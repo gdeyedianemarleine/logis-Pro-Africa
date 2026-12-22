@@ -617,6 +617,8 @@
       `
     }
 
+    if (tab === 'historique') return propertyHistory.property(p)
+
     if (tab === 'baux') {
       const sortedLeases = meta.leases.slice().sort((a, b) => String(b.start || '').localeCompare(String(a.start || '')))
       return `
@@ -851,6 +853,7 @@
           return `<tr><td>${esc(t?.name || '—')}</td><td>${safeDate(l.start)}</td><td>${safeDate(l.end)}</td><td>${money(l.rent || 0)}</td></tr>`
         }).join('') || '<tr><td colspan="4">Aucun bail</td></tr>'}
       </tbody></table>
+      ${propertyHistory.visible()?'<h2>Historique complet</h2>'+propertyHistory.property(p,{actions:false}).replace(/<details class="ph-section" >/g,'<details open>'):''}
       <script>window.onload=()=>window.print()<\/script>
     </body></html>`)
     win.document.close()
@@ -865,6 +868,7 @@
 
     const tabs = [
       ['general', 'Général'],
+      ...(propertyHistory.visible()?[['historique','Historique complet']]:[]),
       ['baux', `Baux & Occupants (${meta.leases.length})`],
       ['finances', 'Finances'],
       ['maintenance', `Maintenance (${fin.tickets.length})`],
@@ -892,12 +896,12 @@
       <div id="lp-dossier-pane">
         ${renderDossierTabContent(meta, fin, activeDossierTab)}
       </div>
-    `, 780)
+    `, 1040)
   }
 
   window.openPropertyDossier = function openPropertyDossier(propertyId) {
     activeDossierId = Number(propertyId)
-    activeDossierTab = 'general'
+    activeDossierTab = propertyHistory.visible()?'historique':'general'
     renderPropertyDossierModal(activeDossierId)
   }
 })()

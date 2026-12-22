@@ -1,3 +1,4 @@
+import demoLogin from './demo-login.cjs'
 import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 const {chromium}=createRequire(import.meta.url)('playwright')
@@ -13,7 +14,7 @@ export async function openBrowsers(url){
     await p.emulateMedia({reducedMotion:'reduce'})
     await p.goto(url+'/#dashboard')
     await p.addStyleTag({content:'*{transition:none!important;animation:none!important;backdrop-filter:none!important;box-shadow:none!important;filter:none!important}dialog::backdrop{backdrop-filter:none!important}'})
-    await p.click(selector)
+    await (selector==='#demoAgency'?demoLogin(p):p.click(selector))
     await p.waitForSelector('[data-activities] [data-all]')
     // La base est fermée et remplacée entre deux scénarios, sans flux inter-scénarios.
     await p.evaluate(()=>sessionStream?.close())

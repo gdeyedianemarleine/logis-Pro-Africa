@@ -1,6 +1,7 @@
 // Espace foncier · tableur, saisie, collage, conflits, coupure réseau et séparation des menus.
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 const {mkdirSync}=require('node:fs')
@@ -24,7 +25,7 @@ async function run(){
       page.setDefaultTimeout(12000)
       page.on('pageerror',e=>errors.push(e.message))
       await page.goto(url)
-      await page.click('#demoAgency')
+      await demoLogin(page)
       await page.waitForSelector('#side .navItem',{state:'attached'})
       return page
     }
@@ -49,7 +50,7 @@ async function run(){
     await p.click('[data-menu-domain=rental]')
     await p.waitForFunction(()=>page==='dashboard')
     await p.click('[data-menu-domain=land]')
-    await p.waitForSelector('.ls-alerts')
+    await p.waitForSelector('.ls-kpis')
     await p.click('#side [data-route=tableur]')
     await p.waitForSelector('.tb-row[data-id]')
     await shot(p,'02-tableur')
@@ -164,7 +165,7 @@ async function run(){
     // Tous les registres s’affichent.
     for(const key of await p.evaluate(()=>landGrid.readable().map(d=>d.key))){
       await p.evaluate(k=>landGrid.open(k,{mode:'grille'}),key)
-      await p.waitForSelector('.tb-foot [data-sheet='+key+'][aria-selected=true]')
+      await p.waitForSelector('.tb-tabs [data-sheet='+key+'][aria-selected=true]')
       for(const mode of await p.locator('[data-mode]:not(div)').evaluateAll(b=>b.map(x=>x.dataset.mode)))await p.click('.tb-modes [data-mode='+mode+']')
       await p.click('.tb-modes [data-mode=grille]')
     }

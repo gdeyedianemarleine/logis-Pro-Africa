@@ -14,7 +14,7 @@
     const begin=today()
     const tarifs=state.agency[0].tarifs||{}
     return {step:1,key:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),user:sessionUser,
-      start:begin,end:rentMonths.yearEnd(begin),autoEnd:true,
+      start:begin,end:rentMonths.yearEnd(begin),
       ownerId:property?String(property.ownerId):String(prefill.ownerId||''),propertyId:property?String(property.id):'',
       owner:{},property:{type:'Appartement',rooms:2,rent:tarifs.rent||''},
       tenantMode:prefill.tenantId||people('Locataire').length?'existing':'new',tenantId:String(prefill.tenantId||''),tenant:{idType:'CNI'},
@@ -44,7 +44,7 @@
     const p=w.property,layout=globalThis.propertyLayout,fixed=layout.preset(p.type).rooms
     return `<div class="lp-grid-2">
         ${input('start','Date d’entrée',w.start,'type="date" required')}
-        ${input('end','Fin du bail',w.end,'type="date" required min="'+esc(w.start)+'"')}
+        ${input('end','Échéance · 1 an, renouvelable',w.end,'type="date" required readonly')}
       </div>
       <label>Propriétaire<select data-w="ownerId" data-redraw required><option value="">Choisir un propriétaire…</option>
         ${owners.map(o=>`<option value="${o.id}" ${String(o.id)===w.ownerId?'selected':''}>${esc(o.name)} · ${stock.get(o.id)?count(stock.get(o.id),'bien libre','biens libres'):'aucun bien libre'}</option>`).join('')}
@@ -180,8 +180,7 @@
     form.addEventListener('change',e=>{
       sync(form)
       const key=e.target.dataset.w
-      if(key==='end')w.autoEnd=false
-      if(key==='start'&&w.start&&w.autoEnd)w.end=rentMonths.yearEnd(w.start)
+      if(key==='start'&&w.start)w.end=rentMonths.yearEnd(w.start)
       if(key==='ownerId')w.propertyId=w.ownerId==='new'?'new':''
       if(key==='propertyId'||key==='ownerId')w.rent=''
       if(e.target.hasAttribute('data-redraw')||key==='start'||key==='end'){

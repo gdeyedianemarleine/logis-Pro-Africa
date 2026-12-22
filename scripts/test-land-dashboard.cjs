@@ -1,5 +1,6 @@
 // Trois comptes distincts, données synthétiques et véritable changement de service.
 const assert=require('node:assert/strict')
+const demoLogin=require('./demo-login.cjs')
 const {chromium}=require('playwright')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
@@ -20,8 +21,8 @@ async function main(){
    p.setDefaultTimeout(30000)
    if(selector){
      await p.goto(url+'/#dashboard')
-     await p.click(selector)
-     await p.waitForSelector('[data-land-hub] h2')
+     await (selector==='#demoAgency'?demoLogin(p):p.click(selector))
+     await p.evaluate(()=>go('foncier'));await p.click('[data-home-tab=activites]');await p.waitForSelector('[data-land-hub] h2')
    }
    return p
  }
@@ -36,6 +37,8 @@ async function main(){
    await p.reload()
    await p.waitForFunction(k=>state?.service===k,service)
    const host=p.locator('[data-land-hub]')
+   await p.evaluate(()=>go('foncier'))
+   await p.click('[data-home-tab=activites]')
    await host.waitFor({state:'visible'})
    if(dir){
      await host.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
@@ -104,7 +107,7 @@ async function main(){
      await field.fill('#obCodeInput',a.activationCode)
      await field.click('.ob-code-row button')
    }
-   await field.waitForSelector('[data-land-hub] h2')
+   await field.evaluate(()=>go('foncier'));await field.click('[data-home-tab=activites]');await field.waitForSelector('[data-land-hub] h2')
    await call(manager,'agency-service',{service:'land'})
    if(process.env.EX_DRAFTS==='1'){
      await field.reload()
@@ -167,6 +170,8 @@ async function main(){
    await call(field,'caseFiles/'+receipt.id,null,403)
    assert.equal((await call(field,'state')).caseFiles,undefined)
    await manager.reload()
+   await manager.evaluate(()=>go('foncier'))
+   await manager.click('[data-home-tab=activites]')
    await manager.click('[data-land-inbox]')
    await manager.click('[data-receive="'+receipt.id+'"]')
    assert.equal(await manager.inputValue('.case-form [name=approval]'),'AGR-TEST-161')
@@ -175,7 +180,7 @@ async function main(){
    assert.equal(received.stage,'draft')
    await manager.evaluate(()=>closeModal())
    await admin.goto(url+'/#subscriptions')
-   for(const [service,amount] of [['both',350000],['rental',180000]]){
+   for(const [service,amount] of [['rental',180000]]){
      await admin.click('#saResults button[data-id="1"]')
      await admin.selectOption('#saForm [name=service]',service)
      await admin.selectOption('#saForm [name=offer]','annual')

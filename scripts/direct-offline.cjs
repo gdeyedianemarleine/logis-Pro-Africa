@@ -1,5 +1,6 @@
 // Contrôles de partage sur localhost uniquement, sans envoi de message.
 const assert=require('node:assert/strict')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {chromium,request}=require('playwright')
@@ -103,7 +104,7 @@ async function run(){
       return route.abort()
     })
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     // Lire le QR réellement généré au lieu de reconstruire la cible hors navigateur.
     await page.addScriptTag({path:require.resolve('jsqr')})

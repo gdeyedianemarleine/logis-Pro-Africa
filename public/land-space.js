@@ -23,6 +23,7 @@
     each('points',(r,g)=>{if(g('qualite')==='Rejeté')add(1,'points',r,'Point hors tolérance')})
     return out.sort((a,b)=>b.level-a.level)
   }
+  let homeTab='apercu'
   function renderFoncier(){
     const ctx=landGrid.ctx(),rows=ctx.rows,money=landSheets.right('factures',sessionUser)
     const plots=rows('parcelles'),files=rows('dossiers'),active=files.filter(f=>!['Obtenu','Remis','Abandonné'].includes(f.etape))
@@ -36,7 +37,10 @@
     const max=Math.max(1,...stages.values()),list=alerts(ctx),done=files.filter(f=>f.depot&&f.obtenu)
     const mean=done.length?Math.round(done.reduce((n,f)=>n+landSheets.days(f.depot,f.obtenu),0)/done.length):null
     const kpi=(sheet,label,value,detail,extra='')=>`<button type="button" class="ls-kpi" data-sheet="${sheet}" ${extra}><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`
+    const pane=(key,body)=>`<div class="ls-pane" role="tabpanel" data-pane="${key}" ${key===homeTab?'':'hidden'}>${body}</div>`
     el('content').innerHTML=`<section class="ls" aria-label="Accueil foncier">
+      <div class="ls-tabs" role="tablist" aria-label="Accueil foncier">${[['apercu','Vue d’ensemble'],['alertes','À traiter',list.length],['ventes','Commercialisation'],['activites','Activités']].map(([k,name,n])=>`<button type="button" role="tab" data-home-tab="${k}" aria-selected="${k===homeTab}">${name}${n?`<small>${n}</small>`:''}</button>`).join('')}</div>
+      <div class="ls-pane" role="tabpanel" data-pane="apercu" ${homeTab==='apercu'?'':'hidden'}>
       <nav class="ls-quick" aria-label="Actions rapides">
         <button type="button" class="btn primary" data-sheet="parcelles">${icon('lots',17)} Ouvrir le tableur</button>
         <button type="button" class="btn" data-go="atelier-topo">${icon('pin',17)} Atelier topographique</button>
@@ -51,23 +55,28 @@
         ${kpi('ventes','Échéances en retard',short(late)+' <em>FCFA</em>','Ventes de lots échelonnées')}
       </div>
       <div class="ls-cols">
-        <section class="ls-panel"><header><h2>À traiter</h2><small>${list.length} alerte${list.length>1?'s':''}</small></header>
-          ${list.length?`<ul class="ls-alerts">${list.slice(0,8).map(a=>`<li><button type="button" data-sheet="${a.sheet}" data-id="${a.id}"><i class="${a.level>1?'danger':'warn'}">${icon(a.level>1?'alert':'clock',16)}</i><span><b>${esc(a.name)}</b><small>${esc(landSheets.sheets[a.sheet].title)} · ${esc(a.what)}</small></span>${icon('right',15)}</button></li>`).join('')}</ul>${list.length>8?`<button type="button" class="ls-link" data-all>Voir les ${list.length} alertes</button>`:''}`:'<p class="ls-none">Aucune alerte dans les registres.</p>'}</section>
-        <div class="ls-stack">
           <section class="ls-panel"><header><h2>Fiabilité des parcelles</h2><small>Indice interne</small></header>
             ${plots.length?`<div class="ls-split" role="img" aria-label="${levels.map(l=>l[0]+' '+l[2]).join(', ')}">${levels.filter(l=>l[2]).map(l=>`<i class="${l[1]}" style="flex:${l[2]}" title="${l[0]} · ${l[2]}"></i>`).join('')}</div>
             <div class="ls-legend">${levels.map(l=>`<button type="button" data-sheet="parcelles" data-level="${l[0]}"><i class="${l[1]}"></i>${l[0]}<b>${l[2]}</b></button>`).join('')}</div>`:'<p class="ls-none">Ajoutez une parcelle pour calculer son indice.</p>'}</section>
           <section class="ls-panel"><header><h2>Dossiers par étape</h2><small>${files.length} au total</small></header>
             ${files.length?`<div class="ls-bars">${landSheets.sheets.dossiers.columns.find(c=>c.key==='etape').options.concat('Sans étape').filter(s=>stages.get(s)).map(s=>`<button type="button" data-sheet="dossiers" data-stage="${esc(s)}" title="${esc(s)} · ${stages.get(s)}"><span>${esc(s)}</span><i><b style="width:${stages.get(s)/max*100}%"></b></i><strong>${stages.get(s)}</strong></button>`).join('')}</div>`:'<p class="ls-none">Aucun dossier ouvert.</p>'}</section>
-        </div>
+      </div></div>
+      ${pane('alertes',`<section class="ls-panel"><header><h2>À traiter</h2><small>${list.length} alerte${list.length>1?'s':''}</small></header>
+          ${list.length?`<ul class="ls-alerts">${list.slice(0,30).map(a=>`<li><button type="button" data-sheet="${a.sheet}" data-id="${a.id}"><i class="${a.level>1?'danger':'warn'}">${icon(a.level>1?'alert':'clock',16)}</i><span><b>${esc(a.name)}</b><small>${esc(landSheets.sheets[a.sheet].title)} · ${esc(a.what)}</small></span>${icon('right',15)}</button></li>`).join('')}</ul>${list.length>30?`<button type="button" class="ls-link" data-all>Voir les ${list.length} alertes</button>`:''}`:'<p class="ls-none">Aucune alerte dans les registres.</p>'}</section>`)}
+      <div class="ls-pane" role="tabpanel" data-pane="ventes" ${homeTab==='ventes'?'':'hidden'}><section class="ls-panel"><header><h2>Commercialisation des lots</h2></header><div class="ls-kpis flat">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="ls-kpi" data-go="${route}"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>
       </div>
-      <section class="ls-panel"><header><h2>Commercialisation des lots</h2></header><div class="ls-kpis flat">${landMetrics().map(([route,label,value,detail])=>`<button type="button" class="ls-kpi" data-go="${route}"><span>${label}</span><strong>${value}</strong><small>${detail}</small></button>`).join('')}</div></section>
-      <section data-land-hub hidden aria-label="Activités foncières"></section>
+      <div class="ls-pane" role="tabpanel" data-pane="activites" ${homeTab==='activites'?'':'hidden'}><section data-land-hub hidden aria-label="Activités foncières"></section></div>
     </section>`
     el('content').firstElementChild.onclick=e=>{
       const b=e.target.closest('button')
       if(!b||b.closest('[data-land-hub]'))return
       const d=b.dataset
+      if(d.homeTab){
+        homeTab=d.homeTab
+        for(const t of el('content').querySelectorAll('[data-home-tab]'))t.setAttribute('aria-selected',String(t.dataset.homeTab===homeTab))
+        for(const p of el('content').querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==homeTab
+        return
+      }
       if(d.go)return go(d.go)
       if('all' in d){
         const box=modal('Alertes foncières',`<ul class="ls-alerts">${list.map((a,i)=>`<li><button type="button" data-i="${i}"><i class="${a.level>1?'danger':'warn'}">${icon(a.level>1?'alert':'clock',16)}</i><span><b>${esc(a.name)}</b><small>${esc(landSheets.sheets[a.sheet].title)} · ${esc(a.what)}</small></span></button></li>`).join('')}</ul>`,560)

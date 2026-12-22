@@ -1,3 +1,4 @@
+import demoLogin from './scripts/demo-login.cjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
@@ -175,7 +176,7 @@ test('Coffre · parcours mobile réel de dépôt, rapprochement puis récupérat
   page.on('pageerror',err=>errors.push(err.message))
   page.on('dialog',d=>d.accept())
   await page.goto(url)
-  await page.click('#demoAgency')
+  await demoLogin(page)
   await page.waitForSelector('.dash-qa-primary')
   await page.evaluate(()=>go('lots'))
   await page.click('[data-action=geo560]')

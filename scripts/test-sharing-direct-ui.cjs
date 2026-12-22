@@ -1,5 +1,6 @@
 // Contrôles de partage sur localhost uniquement, sans envoi de message.
 const assert=require('node:assert/strict')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {chromium,request}=require('playwright')
@@ -56,7 +57,7 @@ async function run(){
     }
     const agency=await open(1280),guest=await open(320)
     await agency.goto(url)
-    await agency.click('#demoAgency')
+    await demoLogin(agency)
     await agency.waitForSelector('.dash-qa-primary')
     await agency.goto(url+'/#contacts')
     const form=agency.locator('#dialog form')

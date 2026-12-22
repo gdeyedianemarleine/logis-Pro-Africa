@@ -1,6 +1,7 @@
 // Parcours locaux sans écriture extérieure, du programme à la demande de visa.
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 
@@ -19,7 +20,7 @@ async function run(){
       const errors=[]
       page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
       await page.goto('http://127.0.0.1:'+http.address().port)
-      await page.click('#demoAgency')
+      await demoLogin(page)
       await page.waitForSelector('#side .navItem')
       const lot=await page.evaluate(()=>{go('developments');return state.lots.filter(l=>l.status==='Disponible'&&l.price>0).at(-1)})
       const project=String(lot.developmentId)

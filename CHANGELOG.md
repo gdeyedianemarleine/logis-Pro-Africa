@@ -21,8 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
+- Fiche d’un bien : propriétaire, tous les locataires, loyers de chaque bail, historique des reçus, dépenses et états des lieux
+- Fiche d’un bail : tous les loyers, mois par mois, avec leurs reçus
+- Saisie des dates en jour / mois / année, avec avance automatique, collage et calendrier
 
 ### Changed
+- Une agence n’a accès qu’à son domaine, locatif ou foncier, dans les menus comme sur le serveur. La formule mixte n’est plus proposée
+- Bail d’un an renouvelable : l’échéance se remplit à partir de la date d’entrée
+- Espace foncier classé en rubriques, sous-menus et onglets
 - Couleurs de texte et de statut communes aux thèmes clair et sombre, avec des contrastes lisibles sur tous les écrans
 - Page Propriétaires présentée en colonnes : biens, encaissé, impayé et net à reverser
 - Tableaux affichés en fiches et indicateurs sur deux colonnes sur téléphone

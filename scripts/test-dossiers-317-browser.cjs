@@ -1,5 +1,6 @@
 // Parcours agence et second signataire sur données fictives exclusivement en mémoire.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -18,7 +19,7 @@ async function main(){
       p.setDefaultTimeout(11000)
       p.on('pageerror',e=>errors.push(e.message))
       await p.goto(url+'/#'+(admin?'caseFiles':'contacts'))
-      await p.click(admin?'#demoButton':'#demoAgency')
+      await (admin?p.click('#demoButton'):demoLogin(p))
       await p.waitForSelector(admin?'[data-list]':'.g-grid')
       return p
     }

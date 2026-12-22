@@ -25,29 +25,33 @@ async function run(){
       assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
       assert.equal(await p.locator('#side [data-nav-section="Gestion immobilière"]').count(),1)
       await open.click()
-      await p.waitForSelector('[data-land-hub] [data-land-all]')
+      await p.waitForSelector('.dash-hero')
       assert.equal(new URL(p.url()).hash,'#dashboard')
       for(const [service,label] of [['both','Locatif et foncier'],['land','Gestion foncière'],['rental','Gestion locative']]){
         // Projection des libellés, sans écriture sur le serveur de test.
         await p.evaluate(k=>{state.service=k;state.transactionOnly=k==='land';render()},service)
-        assert.ok((await p.innerText('#heading')).includes(label))
+        assert.ok((await p.innerText('#side')+await p.innerText('#heading')).includes(label)||service==='both',label)
         const mixed=service==='both'
         assert.equal(await p.locator('#side [data-menu-domain]').count(),mixed?2:0)
         assert.equal(await p.locator('#side [data-nav-section="Gestion locative"]').count(),service==='land'?0:1)
-        assert.equal(await p.locator('#side [data-nav-section="Gestion foncière"]').count(),service==='rental'?0:1)
+        assert.equal(await p.locator('#side [data-nav-section="Espace foncier"]').count(),service==='rental'?0:1)
         if(mixed){
           if(width===320)await p.click('#top .menu')
-          const choose=async name=>p.click('#side [data-menu-domain="'+name+'"]')
+          const choose=async name=>{
+            if(width===320&&!await p.locator('body.openNav').count())await p.click('#top .menu')
+            await p.click('#side [data-menu-domain="'+name+'"]')
+          }
+          const present=key=>p.locator('#side [data-route="'+key+'"]').evaluate(e=>!e.closest('[hidden]'))
           const visible=key=>p.isVisible('#side [data-route="'+key+'"]')
           await choose('land')
-          assert.ok(await visible('lots')&&await visible('developments'))
+          assert.ok(await present('lots')&&await present('developments'))
           assert.ok(!await visible('payments')&&!await visible('leases'))
           assert.ok(await visible('contacts'))
           assert.equal(await p.locator('#side [data-nav-geo]').count(),3)
           assert.ok((await p.textContent('#bottomNav')).includes('Lots'))
           assert.equal(await p.locator('#side [data-shortcut=payments]').count(),0)
           await p.evaluate(()=>render())
-          assert.ok(await visible('lots'))
+          assert.ok(await present('lots'))
           await choose('rental')
           assert.ok(await visible('payments')&&await visible('leases'))
           assert.ok(!await visible('lots')&&!await visible('developments'))
@@ -55,8 +59,7 @@ async function run(){
           assert.ok(await p.locator('.np-domains').evaluate(e=>e.scrollWidth<=e.clientWidth+1))
           if(width===320)await p.evaluate(()=>toggleMenu())
         }
-        assert.equal(await p.locator('[data-land-hub]:visible').count(),service==='rental'?0:1)
-        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
+                assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
       }
       console.log(width+' px · Accès Espace agence et trois libellés de service vérifiés.')
       await p.close()

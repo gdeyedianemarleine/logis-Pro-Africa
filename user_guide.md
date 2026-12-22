@@ -141,6 +141,12 @@ Les actions **Photo du bien** et **Numériser un document** permettent de joindr
 
 **L’avance** correspond aux loyers des premiers mois, payés d’avance. Deux mois d’avance sur un bail commençant en janvier règlent janvier et février. Le loyer suivant à encaisser est celui de mars.
 
+**Durée** : un bail dure un an, renouvelable. Choisissez la date d’entrée : l’échéance se remplit seule (entrée le 01/01/2026, échéance le 31/12/2026). Pour arrêter un bail plus tôt, modifiez sa fiche.
+
+**Dates** : tapez le jour, le mois puis l’année ; le curseur avance seul. Vous pouvez aussi coller une date ou ouvrir le calendrier.
+
+**Tous les loyers** : la fiche d’un bail liste chaque mois avec l’échéance, le montant payé, le reste et le reçu. La fiche d’un bien réunit le propriétaire, tous les locataires, les loyers de chaque bail, l’historique des reçus et les dépenses.
+
 Pour créer uniquement un bail :
 
 1. Allez dans **Gestion locative → Contrats de bail → Nouveau bail**.
@@ -168,8 +174,11 @@ Pour créer uniquement un bail :
 
 ### 3.6 Espace foncier et tableur
 
+Une agence travaille dans un seul domaine, locatif ou foncier. Les menus, les données et le serveur refusent les fonctions de l’autre domaine. Clients, biens, mandats, visites, prospects et comptabilité restent communs. Une agence restée sur l’ancienne formule mixte garde ses accès jusqu’à ce que son responsable choisisse ; les données de l’autre domaine sont conservées.
+
 Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier** en haut du menu. Chaque espace a son accueil et ses rubriques.
 
+- **Menu** : une rubrique par métier (parcellaire, topographie, dossiers, foncier rural, aménagement et ventes, facturation, expertise, équipes, relation). Chaque rubrique déplie ses registres, repris en onglets au-dessus de la grille. L’accueil a quatre onglets : vue d’ensemble, à traiter, commercialisation, activités.
 - **Tableur foncier** : 32 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX. Pendant une coupure, les modifications restent sur l’appareil et repartent à la prochaine ouverture en ligne, sans doublon.
 - **Vues** : tableur, fiches, Kanban pour les registres à étapes, carte pour les parcelles, synthèse.
 - **Atelier topographique** : surfaces, conversion UTM/GPS, cheminement, partage, cubature, contrôle d’implantation.

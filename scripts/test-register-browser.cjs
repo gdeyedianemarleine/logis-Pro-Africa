@@ -1,5 +1,6 @@
 // Exécuter avec Playwright et Chromium. La base temporaire reste en mémoire.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict')
+const demoLogin=require('./demo-login.cjs')
 ;(async()=>{
   const server=spawn(process.execPath,['server.mjs'],{cwd:require('node:path').resolve(__dirname,'..'),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DB_PATH:':memory:',NODE_ENV:'test'},stdio:['ignore','pipe','inherit']})
   let browser
@@ -12,7 +13,7 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
     const errors=[]
     p.on('pageerror',e=>errors.push(e.message))
     await p.goto(url)
-    await p.click('#demoAgency')
+    await demoLogin(p)
     await p.waitForSelector('.dash-qa-primary')
     const ids=await p.evaluate(async()=>{
       const content=fflate.zipSync({

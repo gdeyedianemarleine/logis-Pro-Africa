@@ -1,4 +1,5 @@
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -33,7 +34,7 @@ async function run(){
       account.setDefaultTimeout(10000)
       if(role==='manager'){
         await account.goto(url+'/#dashboard')
-        await account.click('#demoAgency')
+        await demoLogin(account)
       }else{
         const {code}=await post(board,'admin/users',{name:'Compte de recette',role,agencyId:1,login,password})
         await post(account,'auth/login',{login,password,code})

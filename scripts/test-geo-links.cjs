@@ -1,4 +1,5 @@
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -18,7 +19,7 @@ async function run(){
     const errors=[]
     page.on('pageerror',e=>errors.push(e.stack||e.message))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     await page.setViewportSize({width:320,height:800})
     const ui=page.locator('.geo560')

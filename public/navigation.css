@@ -177,3 +177,10 @@ html[data-palette]{--green:var(--studio-accent);--logis-primary:var(--studio-acc
 /* Couleur d’accent employée comme texte · éclaircie sur fond sombre. */
 html{--accent-text:var(--logis-primary)}
 html[data-theme=dark]{--accent-text:color-mix(in srgb,var(--studio-accent,#10b981) 45%,#d9fff4)}
+
+/* Sous-menus fonciers */
+#side .np-group[data-sub]{margin:2px 0}
+#side .np-group[data-sub] summary{text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:600;color:#fff;min-height:40px}
+#side .np-group[data-sub][open]{background:#ffffff0d;border-radius:12px;padding-bottom:4px}
+#side .np-group[data-sub] .navItem{padding-left:20px;font-size:13px}
+#side [data-land-sheet][aria-current]{background:#ffffff24;color:#fff;font-weight:700;box-shadow:inset 3px 0 #6ee7b7}
