@@ -42,7 +42,9 @@ async function main(){
       await admin.reload()
       await page.reload()
       await page.waitForFunction(k=>state?.service===k,service)
-      await page.waitForSelector('.lp-kpis')
+      await page.waitForSelector(service==='land'?'.lp-kpis':'.dash-hero')
+      // Le tableau de bord locatif ne mélange plus les indicateurs fonciers.
+      assert.equal(await page.locator('#content [data-land-hub]').count(),service==='land'?1:0)
       assert.equal(await page.locator('#content .dash-hero').count(),service==='land'?0:1)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     }

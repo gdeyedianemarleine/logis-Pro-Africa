@@ -4,7 +4,7 @@ const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
 const platform='platform agencies admin subscriptions saas-plans posts security'.split(' ')
-const agency=('dashboard logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
+const agency=('dashboard foncier tableur atelier-topo foncier-suivi logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
 
 async function main(){
   const server=spawn(process.execPath,['server.mjs'],{
@@ -35,7 +35,8 @@ async function main(){
         try{
           await openMenu()
           const domain=await view.locator('#side [data-domain][hidden]').filter({has:view.locator('[data-route="'+key+'"]')}).first().evaluateAll(list=>list[0]?.dataset.domain)
-          if(domain)await view.click('#side [data-menu-domain="'+domain+'"]')
+          // Changer d’espace ouvre son accueil et referme le menu du téléphone.
+          if(domain){await view.click('#side [data-menu-domain="'+domain+'"]');await openMenu()}
           await view.locator('#side .navItem:is([onclick="'+action+'"],[data-onclick="'+action+'"])').click()
           await view.waitForFunction(k=>page===k&&location.hash==='#'+k&&
             document.querySelector('#heading h1')?.textContent===nav[k][0]&&

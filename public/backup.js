@@ -6,6 +6,7 @@
     mandates: 'Mandats de gestion',
     developments: 'Lotissements',
     lots: 'Lots de terrain',
+    landRows: 'Registres du tableur foncier',
     payments: 'Paiements',
     agency: 'Agence',
     reconciliations: 'Rapprochements',

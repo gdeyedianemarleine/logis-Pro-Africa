@@ -30,6 +30,10 @@ const fmtMonth=s=>cap(displayDate(s+'-01',{month:'long',year:'numeric'}))
 const initial=s=>esc(s.trim().split(/\s+/).slice(0,2).map(i=>i[0]).join('').toUpperCase())
 let state,page,month=today().slice(0,7),writing=0
 const nav={
+foncier:['Espace foncier','map','','Parcelles, dossiers, ventes et équipes de terrain en un coup d’œil.'],
+tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez tous vos registres fonciers.'],
+'atelier-topo':['Atelier topographique','pin','','Surfaces, conversions GPS, partage de terrain et contrôles.'],
+'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
 agencies:['Agences','building','','Gérez les agences et leur accès à la plateforme.'],
@@ -188,8 +192,9 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','lots','developments'])
 const hiddenRental=k=>state?.transactionOnly?rentalRoutes.has(k):
- state?.service==='rental'&&['lots','developments'].includes(k)
+ state?.service==='rental'&&landRoutes.has(k)
 function go(key){
  if(hiddenRental(key))key='dashboard'
  document.body.classList.remove('openNav')
@@ -198,7 +203,7 @@ function go(key){
  if(page===key)render()
 }
 async function navigate(){
- const route=location.hash.startsWith('#lots/')?'lots':location.hash.slice(1)
+ let route=location.hash.startsWith('#lots/')?'lots':location.hash.slice(1)
  page=Object.hasOwn(nav,route)&&allows(route)?route:(isAdmin()?'platform':'dashboard')
  if(!onPlatform()&&!state){
    try{state=await api('state?photos=0');cacheCurrentState()}
@@ -215,6 +220,8 @@ async function navigate(){
      }
    }
  }
+ // Sans adresse précise, chaque compte retrouve le dernier espace utilisé.
+ if(!route&&page==='dashboard'&&state?.service!=='rental'&&(state?.transactionOnly||window.logisNavigation?.preferred?.(sessionUser)==='land'))page=route='foncier'
  closeModal()
  render()
  window.logisNavigation?.visit(page)
@@ -245,9 +252,9 @@ function render(){
    history.replaceState(null,'','#dashboard')
  }
  const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
- const managementTitle=state.transactionOnly?'Gestion foncière':state.service==='rental'?'Gestion locative':'Locatif et foncier'
+ const managementTitle=state.transactionOnly?'Gestion foncière':'Gestion locative'
  navTop=el('side').querySelector('nav')?.scrollTop||0
- el('side').innerHTML=`<button class="brand" onclick="go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
+ el('side').innerHTML=`<button class="brand" onclick="window.logisNavigation?logisNavigation.home():go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
  <button class="agency" onclick="go('settings')"><b>${icon('building',19)}</b><span>${esc(agency.name)}<small>${globalThis.servicePlans?.find(state.service)?.title||'Agence immobilière'}</small></span>${icon('chevron',15)}</button>
  <nav>${link('dashboard')}${isAdmin()?'<button class="navItem" title="Super Admin" onclick="go(\'platform\')">'+icon('admin',19)+'<span class="nav-label">Super Admin</span></button>':''}
  ${!state.transactionOnly?`<h4 data-domain="rental">L’essentiel</h4>
@@ -258,9 +265,10 @@ function render(){
  ${['recovery','deposits','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
  <h4 data-domain="rental">Entretien des biens</h4>${link('inspections')}${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('quotes')}
  <h4 data-domain="rental">Finances & Rapports</h4>${link('cashbox')}${link('reports')}${canFinance()?link('finance'):''}` : ''}
- ${state.service!=='rental'?`<h4 data-domain="land">Gestion foncière</h4>${link('developments')}${link('lots')}
+ ${state.service!=='rental'?`<h4 data-domain="land">Espace foncier</h4>${['foncier','tableur','atelier-topo'].map(k=>link(k)).join('')}
+ <h4 data-domain="land">Lotissements & cadastre</h4>${link('developments')}${link('lots')}
  ${[['refs','Registre cadastral','file'],['map','Carte GPS','map'],['topo','Bornage','pin']].map(([tab,label,symbol])=>window.canOpenGeo560?.(tab)?
- `<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:'').join('')}` : ''}
+ `<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:'').join('')}${link('foncier-suivi')}` : ''}
  <h4>Clients & patrimoine</h4>${['contacts','properties','mandates','crm','visits'].map(k=>link(k)).join('')}
  <h4>Outils</h4>${canFinance()?link('accounting'):''}${state.caseFiles?link('caseFiles'):''}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
@@ -280,10 +288,14 @@ function render(){
  ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${['properties','leases','patrimoine-pro'].includes(page)&&!state.transactionOnly&&canWrite('leases')?'<button class="btn" onclick="openRentalWizard()">'+icon('sign',18)+'Nouvelle location</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!['bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!['foncier','tableur','atelier-topo','foncier-suivi','bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
  else if(page==='accounting')renderAccounting()
+ else if(page==='foncier')renderFoncier()
+ else if(page==='tableur')renderTableur()
+ else if(page==='atelier-topo')renderAtelier()
+ else if(page==='foncier-suivi')renderCouverture()
  else if(page==='backup')renderBackup()
  else if(page==='conformite')renderConformite()
  else if(page==='audit')renderAudit()
@@ -394,6 +406,7 @@ function notifications(){
 }
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'&&sessionUser&&!el('dialog').open){e.preventDefault();searchAll()}})
 function refreshView(){
+ window.landGrid?.refreshed()
  if(page==='settings'||onPlatform())return
  if(el('dialog').open)el('dialog').addEventListener('close',render,{once:true})
  else render()
@@ -409,7 +422,7 @@ async function start(){
    let busy=false,closed=false,timer,delay=4000
    const changes=new WeakSet()
    const edited=e=>changes.add(e.target)
-   const editing=()=>el('dialog').open||[...document.querySelectorAll('#content input,#content textarea,#content select,#content [contenteditable]')]
+   const editing=()=>el('dialog').open||[...document.querySelectorAll('#content input,#content textarea,#content select,#content [contenteditable]')].filter(field=>!field.closest('[data-land-grid]'))
      .some(field=>field===document.activeElement||changes.has(field))
    const schedule=ms=>{clearTimeout(timer);if(!closed)timer=setTimeout(pull,ms)}
    async function pull(){
@@ -434,7 +447,7 @@ async function start(){
          if(sharedRevisions.has(next))sharedRevisions.set(before,sharedRevisions.get(next))
          return
        }
-       if(editing())return
+       if(editing()||window.landGrid?.busy())return
        state=next
        cacheCurrentState()
        refreshView()
@@ -469,11 +482,14 @@ async function start(){
  }
  const update=async message=>{
    if(!current()||onPlatform()||writing)return
+   // Une cellule en cours de saisie ou d’envoi passe avant l’actualisation.
+   if(window.landGrid?.busy()){clearTimeout(retry);retry=setTimeout(()=>update(message),1500);return}
    const number=++request,epoch=mutationEpoch
    clearTimeout(retry)
    try{
      const next=await api('state?photos=0')
-     if(!current()||onPlatform()||writing||number!==request||epoch!==mutationEpoch)return
+     if(!current()||onPlatform()||writing||number!==request)return
+     if(epoch!==mutationEpoch||window.landGrid?.busy()){retry=setTimeout(()=>update(message),1500);return}
      state=next
      cacheCurrentState()
      refreshView()
@@ -494,7 +510,8 @@ async function start(){
    if(onPlatform()){state=null;return}
    let event
    try{event=JSON.parse(e.data)}catch{return}
-   return update('Mise à jour · '+(nav[event?.kind]?.[0]||'Agence'))
+   if(event.origin&&window.landGrid?.sent(event.origin))return
+   return update('Mise à jour · '+((event?.kind==='landRows'?nav.tableur:nav[event?.kind])?.[0]||'Agence'))
  }
 }
 boot()

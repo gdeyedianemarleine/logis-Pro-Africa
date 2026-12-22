@@ -14,6 +14,10 @@ async function main(){
     page.setDefaultTimeout(7000)
     const errors=[]
     page.on('pageerror',err=>errors.push(err.message))
+    // Notes de version réalistes · un nom long ne doit pas élargir la page.
+    await page.route('**/api/updates/check*',r=>r.fulfill({json:{ok:true,currentVersion:'3.0.0',latestVersion:'3.1.0',updateAvailable:true,
+      releaseNotes:'Notes de version\nhttps://github.com/exemple/exemple/compare/'+'v3.0.0-'.repeat(20)+'\n'+'a'.repeat(64)+'  logis-pro-africa.apk',
+      assets:{androidApk:{name:'logis-pro-africa-release.apk',size:9e6,sha256:'f'.repeat(64)}}}}))
     await page.goto(url)
     await page.click('#demoButton',{timeout:20000})
     await page.waitForSelector('.saKpis')
@@ -28,6 +32,10 @@ async function main(){
         await page.evaluate(key=>go(key),route)
         await page.waitForFunction(key=>page===key,route)
         await page.waitForFunction(()=>document.getElementById('content').innerText.trim().length>15,null,{timeout:2500}).catch(()=>{})
+        if(route==='updates'&&await page.locator('#checkUpdatesNowBtn').count()){
+          await page.click('#checkUpdatesNowBtn')
+          await page.waitForSelector('#content .lp-sim-result')
+        }
         await page.waitForTimeout(130)
         const result=await page.evaluate(()=>{
           const root=document.querySelector('#content')

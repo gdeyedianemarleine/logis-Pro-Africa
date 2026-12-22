@@ -16,7 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Page « Bilans & analyses » mensuelle et annuelle, pour l’agence et chaque propriétaire, impression et export CSV
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
+- Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
+- Tableur foncier : 32 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
+- État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
+
 ### Changed
+- Le tableau de bord locatif n’affiche plus les indicateurs fonciers
+- Choisir Locatif ou Foncier ouvre l’accueil de l’espace, retrouvé à la connexion suivante
 - L’avance du bail est présentée partout comme les loyers des premiers mois
 - Menu « L’essentiel » regroupant les tâches courantes de gestion locative
 

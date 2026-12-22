@@ -66,8 +66,8 @@
     }
     const land = state.transactionOnly || window.logisNavigation?.domain?.()==='land'
     const items = [
-      ['dashboard', 'Accueil', 'dashboard'],
-      ['properties', 'Biens', 'building'],
+      land ? ['foncier', 'Accueil', 'dashboard'] : ['dashboard', 'Accueil', 'dashboard'],
+      land ? ['tableur', 'Tableur', 'panel'] : ['properties', 'Biens', 'building'],
       land ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
       land ? ['crm', 'Prospects', 'users'] : ['bilans', 'Bilans', 'pie'],
       ['__menu', 'Menu', 'menu']

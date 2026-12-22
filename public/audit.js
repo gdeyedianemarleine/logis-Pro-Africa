@@ -3,7 +3,7 @@
     client_links:'Partage privé',scanner_scans:'Pièce numérisée',caseFiles:'Contrôle métier',conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
     mandates:'Mandat', payments:'Paiement', expenses:'Dépense', tickets:'Maintenance', cashboxes:'Caisse', recoveries:'Recouvrement', prospects:'Prospect CRM',
     rgpd_policy:'Politique RGPD', rgpd_consents:'Consentement RGPD',
-    developments:'Lotissement', lots:'Lot',
+    developments:'Lotissement', lots:'Lot', landRows:'Tableur foncier',
     visits:'Visite', inspections:'État des lieux', quotes:'Devis', deposits:'Dépôt de garantie',
     settlements:'Décompte', returns:'Règlement de sortie'
   }

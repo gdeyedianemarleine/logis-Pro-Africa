@@ -166,6 +166,19 @@ Pour créer uniquement un bail :
 
 ---
 
+### 3.6 Espace foncier et tableur
+
+Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier** en haut du menu. Chaque espace a son accueil et ses rubriques.
+
+- **Tableur foncier** : 32 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX.
+- **Vues** : tableur, fiches, Kanban pour les registres à étapes, carte pour les parcelles, synthèse.
+- **Atelier topographique** : surfaces, conversion UTM/GPS, cheminement, partage, cubature, contrôle d’implantation.
+- **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
+
+L’indice de risque est une aide interne. L’application n’est raccordée à aucun service officiel (SIGFU, GUFH, Conservation foncière, AFOR, DGI) : ces consultations sont saisies à la main. La page **Couverture des 500 exigences** précise ce qui est disponible, partiel ou absent.
+
+---
+
 ## 4. Suivi des loyers, encaissements, quittances & impayés
 
 ### 4.1 Tableau de bord & Suivi des loyers

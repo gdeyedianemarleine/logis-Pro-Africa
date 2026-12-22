@@ -166,7 +166,60 @@ const deposits = leases.slice(0,4).map(({id,start,deposit})=>({
   id,revision:1,leaseId:id,date:start,amount:deposit,method:['Virement','Chèque','Wave','Espèces'][id-1],
   reference:'DEMO-DG-00'+id,agent
 }))
+// Registres du tableur foncier · exemples fictifs reliés entre eux.
+const landRows=[]
+const land=(sheet,cells)=>{
+  const id=landRows.length+1
+  landRows.push({id,sheet,cells:Object.fromEntries(Object.entries(cells).filter(([,v])=>v!==undefined)),createdAt:now.toISOString(),author:'Démonstration',updatedAt:now.toISOString(),editor:'Démonstration'})
+  return id
+}
+const chef=land('personnel',{nom:'Brigade démo · Kouassi A.',fonction:'Chef de brigade',telephone:'+225 07 00 00 00 41',competences:'GNSS, bornage urbain',habilitation:day(5),actif:true})
+const dessin=land('personnel',{nom:'Dessin démo · Traoré S.',fonction:'Dessinateur',telephone:'+225 05 00 00 00 42',competences:'DAO, plans de lotissement',actif:true})
+const gps=land('materiel',{nom:'GNSS démo 01',type:'GNSS RTK',marque:'Récepteur RTK',serie:'DEMO-0001',etat:'En stock',etalonnage:day(0,28),assurance:day(8),achat:day(-20),valeur:9500000,duree:5,agence:'Abidjan'})
+land('materiel',{nom:'Station démo 02',type:'Station totale',marque:'Station 2″',serie:'DEMO-0002',etat:'En maintenance',etalonnage:day(-1),assurance:day(3),achat:day(-40),valeur:6200000,duree:5,agence:'Abidjan'})
+const pickup=land('vehicules',{immatriculation:'DEMO 01 CI',modele:'Pick-up 4x4',km:84200,vidange:84500,assurance:day(2),visite:day(6),etat:'Disponible'})
+const plots=[
+  ['Parcelle Akouédo 12','Cocody','Akouédo','Les Rosiers','4','12','ACD','ACD-DEMO-112','Conforme',500,498.6,'Oui','Aucune','Non',35000000,5.3702,-3.9402],
+  ['Parcelle Akouédo 13','Cocody','Akouédo','Les Rosiers','4','13','Lettre d’attribution','LA-DEMO-13','Demandé',600,611,'Oui','Aucune','Non',42000000,5.3706,-3.9398],
+  ['Parcelle Songon 7','Songon','Songon Kassemblé','Les Rosiers','2','7','Attestation villageoise','AV-DEMO-07','À faire',500,461,'À vérifier','Aucune','Non',6500000,5.3201,-4.2502],
+  ['Parcelle Songon 7 bis','Songon','Songon Kassemblé','Les Rosiers','02','07','Attestation villageoise','AV-DEMO-31','À faire',500,undefined,'À vérifier','Aucune','Oui',6000000,5.3202,-4.2501],
+  ['Parcelle Bingerville 21','Bingerville','Akandjé','Horizon Akandjé','6','21','ACD','ACD-DEMO-621','Conforme',400,400.8,'Oui','Aucune','Non',18000000,5.3561,-3.8721],
+  ['Terrain bord de lagune','Bingerville','Eloka','Domaine Eloka','1','3','Aucun',undefined,'À faire',900,undefined,'Non','Domaine maritime ou lagunaire','À vérifier',undefined,5.3402,-3.8301]
+].map(([designation,commune,quartier,lotissement,ilot,lot,titre,numero,controle,surface,levee,approuve,zone,litige,prix,lat,lon],i)=>
+  land('parcelles',{designation,commune,quartier,lotissement,ilot,lot,titre,numero,controle,surface,levee,approuve,zone,litige,prix,lat,lon,piece:day(-1,10),proprietaire:27+i%8}))
+const files=[['ACD parcelle Akouédo 12','ACD','En instruction','GUFH',plots[0],'Cocody',-3,180],['Mutation Akouédo 13','Mutation','Déposé','Conservation foncière',plots[1],'Cocody',-4,60],
+  ['Régularisation Songon 7','Régularisation','Constitution',undefined,plots[2],'Songon',undefined,undefined],['ACD Bingerville 21','ACD','Obtenu','GUFH',plots[4],'Bingerville',-9,180]]
+  .map(([objet,procedure,etape,service,parcelle,commune,depot,objectif],i)=>land('dossiers',{objet,procedure,etape,service,parcelle,commune,client:27+i,ouverture:day(-10+i),depot:depot===undefined?undefined:day(depot),
+    recepisse:depot===undefined?undefined:'DEMO-GUF-'+(100+i),objectif,obtenu:etape==='Obtenu'?day(-2):undefined,frais:350000+i*50000,mandat:true,agent:dessin}))
+land('oppositions',{objet:'Double attribution signalée',parcelle:plots[3],nature:'Double vente',auteur:'Famille riveraine (démo)',date:day(-1,12),exposition:6000000,etat:'Ouverte'})
+land('pieces',{nom:'Attestation villageoise',nature:'Attestation villageoise',parcelle:plots[2],dossier:files[2],emission:day(-14),controle:'À contrôler'})
+land('pieces',{nom:'Certificat de localisation',nature:'Certificat de localisation',parcelle:plots[0],dossier:files[0],emission:day(-4),expiration:day(-1),original:true,controle:'Confirmée'})
+const survey=land('leves',{chantier:'Bornage Akouédo 12',parcelle:plots[0],dossier:files[0],date:day(-1,8),methode:'GNSS RTK',systeme:'WGS 84 / UTM 30N',chef,materiel:gps,etat:'Validé'})
+;[['B1',395844.12,593671.4,.012],['B2',395869.12,593671.4,.011],['B3',395869.12,593651.46,.014],['B4',395844.12,593651.46,.061]].forEach(([nom,x,y,hrms])=>
+  land('points',{nom,leve:survey,code:'BD',x,y,z:42.1,statut:'Fix',hrms,vrms:.02,pdop:1.6,borne:'Posée'}))
+land('plans',{titre:'Extrait topographique Akouédo 12',parcelle:plots[0],nature:'Extrait topographique',version:1,echelle:'1/500',date:day(-1,15),auteur:dessin,etat:'Validé'})
+const village=land('ruraux',{reference:'CF-DEMO-01',village:'Village démo',sousprefecture:'Tiassalé',type:'Individuel',demandeur:30,femme:true,surface:4.2,etape:'Publicité',operateur:'Opérateur démo',enquete:day(-3),publicite:day(-2)})
+land('ruraux',{reference:'CF-DEMO-02',village:'Village démo',sousprefecture:'Tiassalé',type:'Collectif',demandeur:31,surface:18.5,etape:'Délivré',enquete:day(-12),publicite:day(-10),delivre:day(-5),numero:'DEMO-CF-02'})
+land('cultures',{culture:'Cacao',rural:village,exploitant:'Exploitant démo',surface:2.5,plantation:now.getUTCFullYear()-12,bareme:1200000,etat:80})
+const sale=land('ventes',{reference:'VTE-DEMO-01',client:35,date:day(-6),prix:9600000,apport:2400000,mois:24,etat:'Réservation',apporteur:'Démarcheur démo',taux:3})
+const sold=land('ventes',{reference:'VTE-DEMO-02',client:36,date:day(-3),prix:7000000,apport:3500000,mois:12,etat:'Promesse'})
+const bill=land('factures',{reference:'FAC-DEMO-01',type:'Facture',client:27,dossier:files[0],prestation:'Dossier technique',date:day(-3),echeance:day(-2),ht:450000,tva:18,debours:120000,etat:'Émise'})
+land('factures',{reference:'DEV-DEMO-02',type:'Devis',client:29,dossier:files[2],prestation:'Bornage',date:day(0),ht:300000,tva:18,etat:'Envoyé'})
+land('reglements',{reference:'REG-DEMO-01',date:day(-6),vente:sale,client:35,montant:2400000,mode:'Virement'})
+land('reglements',{reference:'REG-DEMO-02',date:day(-4),vente:sale,client:35,montant:600000,mode:'Espèces'})
+land('reglements',{reference:'REG-DEMO-03',date:day(-3),vente:sold,client:36,montant:4375000,mode:'Virement'})
+land('reglements',{reference:'REG-DEMO-04',date:day(-2),facture:bill,client:27,montant:300000,mode:'Chèque'})
+const trip=land('missions',{objet:'Implantation Songon 7',dossier:files[2],parcelle:plots[2],debut:day(1,3),fin:day(1,4),chef,materiel:gps,vehicule:pickup,budget:150000,etat:'Planifiée',incident:'Aucun'})
+land('depenses',{objet:'Carburant',nature:'Carburant',mission:trip,dossier:files[2],date:day(0),montant:45000,agent:chef,justificatif:true,etat:'À valider'})
+land('stock',{article:'Borne ciment',quantite:18,seuil:25,cout:3500,agence:'Abidjan'})
+land('stock',{article:'Peinture',quantite:14,seuil:5,cout:4200,agence:'Abidjan'})
+land('comparables',{reference:'CMP-DEMO-1',commune:'Cocody',quartier:'Akouédo',type:'Terrain nu',titre:'ACD',surface:500,prix:36000000,date:day(-5),source:'Exemple fictif'})
+land('comparables',{reference:'CMP-DEMO-2',commune:'Cocody',quartier:'Akouédo',type:'Terrain nu',titre:'ACD',surface:600,prix:40800000,date:day(-8),source:'Exemple fictif'})
+land('comparables',{reference:'CMP-DEMO-3',commune:'Cocody',quartier:'Faya',type:'Terrain nu',titre:'ACD',surface:450,prix:29700000,date:day(-2),source:'Exemple fictif'})
+land('expertises',{objet:'Valeur vénale Akouédo 12',parcelle:plots[0],client:27,commune:'Cocody',type:'Terrain nu',surface:500,ajustement:2,decote:25,etat:'Brouillon'})
+land('operations',{nom:'Lotissement démo',terrain:60000000,topo:6500000,taxes:4000000,vrd:48000000,commercial:7000000,cessible:12000,village:40,prix:24000})
+
 export const seed = {
-  agency,contacts,properties,leases,mandates,payments,developments,lots,
+  agency,contacts,properties,leases,mandates,payments,developments,lots,landRows,
   visits,inspections,quotes,deposits,settlements:[]
 }

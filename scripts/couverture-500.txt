@@ -1,0 +1,500 @@
+1 X connecteurs Convention SIGFU requise. Suivi manuel des consultations.
+2 X dossiers Statut saisi à la main avec le récépissé GUFH.
+3 X g:map Couches officielles non fournies. Import local de fichiers.
+4 X parcelles Numéro et contrôle d’ACD saisis, sans interrogation officielle.
+5 X parcelles Numéro et contrôle du titre saisis, sans interrogation officielle.
+6 X pieces Vérification consignée à la main.
+7 P ruraux Suivi des certificats, sans connexion à l’AFOR.
+8 P parcelles Principales communes proposées, liste complétée librement.
+9 N - Seuls les tableaux CSV et XLSX sont lus par le tableur.
+10 X pieces Avis enregistré à la main.
+11 X pieces Quitus et échéance suivis, sans contrôle en ligne.
+12 X plans Référence à saisir à la main.
+13 P r:scanner Lecture des QR de l’application, pas des QR officiels.
+14 X - Clé publique et format du ministère non disponibles.
+15 X r:scanner Lecture des pièces, sans vérification ONECI.
+16 P dossiers Certificat d’urbanisme suivi, sans règles de constructibilité.
+17 X - Données du PDU non fournies.
+18 X parcelles Contrainte saisie à la main.
+19 X contacts Référence saisie, sans interrogation du RCCM.
+20 X - Dépend des connecteurs officiels.
+21 X t:contour Exports DXF et CSV. Format OGE-CI non communiqué.
+22 N - Aucune clé gouvernementale à conserver aujourd’hui.
+23 P courriers Journal manuel et lecture de texte séparés.
+24 P courriers Consultations saisies à la main et horodatées.
+25 P connecteurs Disponibilité saisie à la main.
+26 L parcelles
+27 L parcelles
+28 L parcelles
+29 L parcelles
+30 L parcelles
+31 P parcelles Seuils fixes à 2 % et 5 %.
+32 P parcelles Approbation déclarée. L’îlot n’est pas comparé au plan.
+33 P parcelles Contrainte déclarée, sans couche officielle.
+34 P parcelles Contrainte déclarée, sans couche officielle.
+35 P parcelles Contrainte déclarée, sans couche officielle.
+36 L parcelles
+37 P g:refs Filiation des parcelles suivie dans le registre cadastral.
+38 P lots Affectation Compensation, sans contrôle automatique.
+39 X - Registre des lotisseurs non fourni.
+40 X - Annuaire OGE-CI non fourni.
+41 L parcelles
+42 L parcelles
+43 P oppositions Litiges saisis à la main, sans source judiciaire.
+44 L t:implantation
+45 P parcelles Contrainte déclarée, sans données SODEFOR ou OIPR.
+46 N -
+47 N -
+48 L parcelles
+49 N -
+50 P r:audit Journal horodaté, sans certification externe.
+51 P parcelles Recherche puis carte schématique.
+52 P r:scanner Lecture de texte, coordonnées à vérifier et saisir.
+53 L t:conversion
+54 P t:conversion Paramètres EPSG publiés, à confirmer sur un point connu.
+55 L t:conversion
+56 P g:map OpenStreetMap et plan local. Imagerie commerciale absente.
+57 P g:topo Calage contrôlé dans le module Bornage.
+58 L t:contour
+59 L parcelles
+60 P g:map Position affichée, sans guidage vers chaque borne.
+61 P t:contour Mesures à partir des coordonnées, sans dessin sur la carte.
+62 N -
+63 N -
+64 N -
+65 P g:files Calques importés dans le registre cadastral.
+66 P lots Filtres et recherche cartographique séparés.
+67 P t:contour DXF, KML, GeoJSON et CSV. Shapefile et KMZ absents à l’export.
+68 P g:files Formats et tailles limités, projection à contrôler.
+69 N -
+70 N -
+71 N -
+72 N -
+73 P parcelles Fiche imprimable et lien GPS, sans vue satellite.
+74 N -
+75 N -
+76 P points CSV, TSV et XLSX. Formats constructeur absents.
+77 N -
+78 X - Matériel et protocole du constructeur requis.
+79 N -
+80 N -
+81 L points
+82 P t:cheminement Compensation proportionnelle, sans moindres carrés.
+83 N -
+84 N -
+85 N -
+86 N -
+87 P t:cubature Méthode des profils, sans comparaison de surfaces 3D.
+88 N -
+89 P points Codes saisis, sans dessin automatique des symboles.
+90 N -
+91 L t:implantation
+92 L points
+93 L leves
+94 P plans Référencement des plans, sans dessin d’intérieur.
+95 N -
+96 N -
+97 L leves
+98 L points
+99 L t:contour
+100 L t:implantation
+101 P t:contour Plan de projet imprimable. Modèle MCLU non fourni.
+102 P t:contour Plan de contour. Échelles normalisées absentes.
+103 L t:contour
+104 L t:contour
+105 P t:contour Nord et échelle graphique.
+106 P t:contour Coordonnées de l’agence, sans cartouche personnalisé.
+107 P t:division Parts égales numérotées, sans voirie automatique.
+108 L t:division
+109 P t:contour Zone de signatures, texte à faire valider.
+110 P plans Type de plan référencé, dessin non fourni.
+111 P t:contour DXF avec calques. DWG absent.
+112 P g:files Lecture du DXF, sans édition.
+113 P plans Pièces référencées, sans assemblage automatique.
+114 P plans Numéro dérivé de la ligne. Contrôlé par les droits d’accès.
+115 L plans
+116 P t:contour Filigrane sur le plan de projet de l’atelier.
+117 P t:contour Impression du navigateur, sans pilotage de traceur.
+118 P parcelles Fiche imprimable sans photo.
+119 N -
+120 N -
+121 N -
+122 P plans Type de plan référencé, dessin non fourni.
+123 N -
+124 P operations Surfaces et part du village, sans insertion au plan.
+125 X - Traceur et pilote de l’agence requis.
+126 L dossiers
+127 P dossiers Liste interne des pièces par procédure, à valider par le juriste.
+128 L dossiers
+129 L dossiers
+130 L dossiers
+131 L dossiers
+132 L dossiers
+133 P dossiers Mise en valeur consignée en observations.
+134 L dossiers
+135 L dossiers
+136 P dossiers Suivi du dossier, sans gestion d’enquête publique.
+137 P dossiers Montant global par dossier et débours détaillés.
+138 L dossiers
+139 L dossiers
+140 L dossiers
+141 P dossiers Référence saisie en observations.
+142 L pieces
+143 P missions Convocation et présence saisies à la main.
+144 P r:caseFiles Courriers du module Contrôles métier, modèles limités.
+145 P dossiers Agent affecté, sans suivi de déplacement.
+146 P dossiers Filtre par client et parcelle, sans dossier parent.
+147 P dossiers Durée moyenne par commune dans Synthèse.
+148 L dossiers
+149 L dossiers
+150 P pieces Emplacement et référence, fichier dans le coffre cadastral.
+151 P ruraux Étapes suivies. Conformité à valider avec l’AFOR.
+152 P ruraux Dossier de délimitation, sans tracé officiel.
+153 L ayants
+154 L ayants
+155 L ruraux
+156 P ruraux Dates de l’enquête, PV à classer dans Pièces.
+157 P ruraux Étape Constat, sans formulaire guidé.
+158 P ayants Présence et date de signature. Aucune empreinte biométrique.
+159 L ruraux
+160 L oppositions
+161 L ruraux
+162 L cultures
+163 L agraires Clauses à faire valider.
+164 P parcelles Zone décrite en observations.
+165 P ruraux Surfaces importantes acceptées, sans découpage en blocs.
+166 P cultures Barème saisi par l’agence.
+167 N -
+168 L ayants
+169 L ruraux
+170 P ruraux Fiche imprimable, modèle officiel absent.
+171 P ruraux Export CSV, format du bailleur de fonds à fournir.
+172 L ruraux
+173 N -
+174 P ruraux Opérateur saisi, sans contrôle d’agrément.
+175 L ruraux
+176 L developments
+177 E r:lots
+178 P lots Prix, surface et statut. Orientation absente.
+179 P lots Prix par lot, sans grille automatique.
+180 L operations
+181 P pieces Quittance et attestation classées à la main.
+182 P ventes Date d’option suivie. Expiration automatique dans les options de lots.
+183 L ventes
+184 P r:caseFiles Projets de documents, sans validation notariale.
+185 L travaux
+186 L operations
+187 P ventes Commission calculée par vente.
+188 P ventes Désistement suivi. Transfert dans Contrôles métier.
+189 P missions Mission et observations, sans PV signé.
+190 L points
+191 P r:foncier Réalisé suivi, objectifs absents.
+192 P r:lots Partage de sélections, sans site public complet.
+193 P ventes Remise à intégrer au prix.
+194 N -
+195 P operations Marge prévisionnelle, réalisé à rapprocher.
+196 P travaux Budget et avancement, sans décompte détaillé.
+197 P lots Affectation Hors marché.
+198 P ventes Retard signalé, mise en demeure à rédiger.
+199 P ventes Export CSV, format du ministère à fournir.
+200 N -
+201 E r:properties
+202 P r:properties Immeuble et unités, sans hiérarchie complète.
+203 E r:inspections
+204 E r:inspections
+205 P r:leases Modèles de baux à faire valider par un juriste.
+206 E r:deposits
+207 P r:payments Quittances et messages préparés. Envoi à confirmer par l’utilisateur.
+208 P r:leases Avenants suivis, sans indexation automatique.
+209 E r:recovery
+210 E r:statements
+211 E r:maintenance
+212 N -
+213 N -
+214 N -
+215 P r:accounting Dépenses suivies, sans gestion de contrat.
+216 P r:inspections Relevés dans l’état des lieux.
+217 N -
+218 N -
+219 P r:portals Aperçu des espaces depuis l’agence.
+220 P r:portals Paiement en ligne non branché.
+221 E r:bilans
+222 N -
+223 E r:mandates
+224 P r:recovery Contentieux suivi, sans dossier d’expulsion complet.
+225 E r:properties
+226 P expertises Calculs indicatifs, conformité IVS non certifiée.
+227 L comparables
+228 P expertises Ajustement global en pourcentage.
+229 P expertises Capitalisation, sans actualisation DCF.
+230 P expertises Bâti déprécié et bilan d’opération.
+231 P expertises Note imprimable à signer par l’expert.
+232 N -
+233 P t:partage Parts pondérées, sans tirage au sort ni droit successoral.
+234 P cultures Cultures et bâti calculés séparément.
+235 P expertises Taux de vétusté saisi par l’expert.
+236 P expertises À intégrer au coût neuf.
+237 P expertises Ajustement saisi par l’expert.
+238 P expertises Valeur par comparaison et liquidation.
+239 P comparables Synthèse par mois.
+240 P factures Honoraires saisis, sans barème.
+241 N -
+242 P expertises Étapes Brouillon, En relecture, Validée.
+243 N -
+244 N -
+245 L expertises
+246 P operations Une ligne par scénario.
+247 L expertises
+248 P expertises Liste et synthèse des évaluations.
+249 N -
+250 P r:backup Export et sauvegarde, durée à organiser par l’agence.
+251 P r:lots QR sur les lots et reçus, sans signature cryptographique.
+252 N -
+253 X - Prestataire de signature qualifiée requis.
+254 P plans Empreinte saisie, sans autorité d’horodatage.
+255 N -
+256 P r:backup Sauvegardes chiffrées et HTTPS, sans chiffrement de bout en bout.
+257 P r:settings Double facteur disponible selon le compte.
+258 E r:admin
+259 N -
+260 P r:audit Modifications tracées, consultations non tracées.
+261 N -
+262 P r:security Connexions limitées, sans alerte de téléchargement massif.
+263 P r:caseFiles Double visa sur les dossiers métier.
+264 P r:backup Sauvegarde à lancer ou programmer hors application.
+265 P r:backup Restauration testée, sans plan de reprise automatisé.
+266 P r:conformite Outils RGPD et ARTCI, démarches à la charge de l’agence.
+267 E r:conformite
+268 N -
+269 P r:settings Session expirée côté serveur, délai non réglable ici.
+270 N -
+271 N -
+272 P r:security Sessions et limitation des connexions, sans OAuth2.
+273 N -
+274 P plans Comparaison d’empreintes à faire à la main.
+275 P g:files Coffre des pièces cadastrales.
+276 P factures Devis chiffré, grille tarifaire absente.
+277 X factures Barème OGE-CI non fourni.
+278 P factures TVA calculée, mentions fiscales à contrôler.
+279 X factures Agrément et accès FNE de la DGI requis.
+280 X reglements Contrat avec un agrégateur requis. Paiement constaté à la main.
+281 X - Contrat avec un prestataire de paiement requis.
+282 X - Dépend du prestataire de paiement.
+283 P r:finance Rapprochement manuel.
+284 L ventes
+285 L depenses
+286 L factures
+287 P factures Avoirs et remises. Pénalités à saisir.
+288 L factures
+289 L missions
+290 P depenses Validation suivie, photo du reçu dans Scanner.
+291 E r:cashbox
+292 N -
+293 L commandes
+294 P temps Temps et frais par dossier, marge à rapprocher.
+295 L r:foncier
+296 P r:accounting Journal SYSCOHADA, format Sage non certifié.
+297 P r:payments Reçus locatifs avec QR.
+298 N -
+299 L missions
+300 P r:accounting TVA et synthèse, AIRSI absent.
+301 P r:sync-cloud Consultation et certaines créations. Le tableur exige la connexion.
+302 P r:sync-cloud File d’attente pour certaines créations.
+303 P g:map Zone enregistrable, volume limité.
+304 P missions Ordre imprimable, sans notification.
+305 L parcelles
+306 P r:scanner Photo compressée, sans filigrane GPS.
+307 N -
+308 N -
+309 P r:caseFiles Dossier interne, sans formulaire tactile dédié.
+310 P r:inspections Signature disponible dans les états des lieux.
+311 E r:scanner
+312 N -
+313 P vehicules Kilométrage saisi à la main.
+314 L missions
+315 N -
+316 P r:settings Thèmes clair et sombre, sans mode plein soleil.
+317 X - Matériel et protocole du constructeur requis.
+318 P g:map Position et contours, précision du téléphone.
+319 P r:lots Mesure GPS indicative.
+320 N -
+321 P temps Durée saisie à la main.
+322 E r:scanner
+323 P r:updates Application web et Android. iOS à valider sur appareil.
+324 P tableur Affichage limité aux lignes visibles.
+325 E r:visits
+326 P r:portals Aperçu depuis l’agence, sans espace client foncier autonome.
+327 P dossiers Kanban interne.
+328 N -
+329 N -
+330 X - Prestataire de paiement requis.
+331 N -
+332 N -
+333 N -
+334 N -
+335 N -
+336 N -
+337 N -
+338 P r:visits Rendez-vous pris par l’agence.
+339 L reclamations Note saisie par l’agence.
+340 X - WhatsApp Business, SMS et courriel à souscrire.
+341 P r:crm Partage de sélections de biens.
+342 P r:settings Manuel intégré, sans FAQ publique.
+343 N -
+344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
+345 N -
+346 N -
+347 P courriers Échanges saisis à la main.
+348 N -
+349 P r:settings Interface en français.
+350 P r:audit Actions des comptes internes.
+351 L materiel
+352 L materiel
+353 N -
+354 L materiel
+355 P materiel État et affectation, sans liste d’accessoires.
+356 L materiel
+357 P materiel Date et emplacement consignés.
+358 N -
+359 L entretiens
+360 L stock
+361 L stock
+362 L vehicules
+363 L missions
+364 P personnel Date d’habilitation, sans contrôle ANAC.
+365 P materiel Amortissement linéaire, sans rentabilité.
+366 L missions
+367 L entretiens
+368 L materiel
+369 L materiel
+370 P materiel État Prêté, sans calcul de location.
+371 N -
+372 L materiel
+373 P materiel Emplacement noté en observations.
+374 N -
+375 P materiel Agence modifiable et tracée.
+376 P missions Dates et conflits, sans vue calendrier.
+377 L personnel
+378 L missions
+379 P missions Compétences visibles, affectation manuelle.
+380 N -
+381 L temps
+382 P absences Conflits signalés, remplacement manuel.
+383 P personnel Journaliers recensés, sans paie.
+384 N -
+385 N - Données sensibles volontairement exclues du tableur.
+386 L absences
+387 N -
+388 L leves
+389 P leves Colonnes du Kanban, sans seuil d’alerte.
+390 P personnel Colonne Agence, sans cloisonnement.
+391 P personnel Annuaire, sans organigramme.
+392 N -
+393 L stock
+394 N -
+395 N -
+396 N -
+397 P r:settings Manuel de l’application.
+398 P personnel Fonction Stagiaire.
+399 L commandes
+400 N -
+401 E r:contacts
+402 P r:contacts Fiche client et lignes foncières liées.
+403 E r:crm
+404 N -
+405 P r:crm Relances suivies par l’équipe.
+406 P r:crm Étapes et filtres, sans segments enregistrés.
+407 X - Fournisseur SMS, courriel ou WhatsApp requis.
+408 P ventes Apporteur et commission par vente.
+409 X - Accès aux plateformes publicitaires requis.
+410 L marches
+411 L reclamations
+412 P reclamations Note moyenne dans Synthèse, sans enquête envoyée.
+413 X - Fournisseur de messagerie requis.
+414 P r:crm Comparaison assistée des clients.
+415 P r:properties Indivision suivie dans les dossiers.
+416 N -
+417 P courriers Compte rendu saisi à la main.
+418 L marches
+419 N -
+420 P r:crm Origine du prospect.
+421 P r:mandates Échéances visibles.
+422 N -
+423 E r:contacts
+424 P r:crm Étapes suivies, sans panier moyen.
+425 X - WhatsApp Business API requis.
+426 P r:scanner Lecture de texte locale, contrôle humain nécessaire.
+427 N -
+428 X - Fournisseur d’IA et base juridique validée requis.
+429 P expertises Médiane des comparables, sans modèle prédictif.
+430 N -
+431 X - Imagerie et modèle requis.
+432 P r:visits Dictée vocale du navigateur, sans synthèse.
+433 X - WhatsApp Business et fournisseur d’IA requis.
+434 P dossiers Durée moyenne observée, sans prédiction.
+435 X - Fournisseur d’IA requis.
+436 N -
+437 N -
+438 P t:division Parts égales, sans optimisation.
+439 P ventes Retards signalés, sans prédiction.
+440 P parcelles Écarts de surface, titres et doublons par règles.
+441 P g:map Tournée par distance.
+442 P comparables Médiane au m² par commune.
+443 N -
+444 N -
+445 P travaux Retard et budget signalés par règles.
+446 P r:scanner Champs préremplis depuis une pièce.
+447 P tableur Recherche par mots et filtres, sans langage naturel.
+448 N -
+449 N -
+450 N -
+451 L r:foncier
+452 L r:foncier
+453 P factures Synthèse par prestation, chiffre d’affaires seulement.
+454 P dossiers Synthèse par commune, frais et durées.
+455 P temps Heures moyennes par personne.
+456 P r:crm Conversion suivie, coût absent.
+457 P r:accounting Résultat et balance de l’agence.
+458 P dossiers Durée moyenne par service dans Synthèse.
+459 N -
+460 P tableur Regroupement et mesure au choix.
+461 P tableur CSV et PDF, sans PowerPoint.
+462 X - Service de courriel requis.
+463 N -
+464 N -
+465 P reclamations Synthèse par état et note.
+466 L ruraux
+467 L oppositions
+468 L temps
+469 L parcelles
+470 P ruraux Synthèse et export CSV.
+471 P materiel Synthèse par agence sur certains registres.
+472 P r:foncier Alertes fixes, seuils non réglables.
+473 P materiel Synthèse par état.
+474 N -
+475 N -
+476 E r:agencies
+477 N - SQLite est conservé. Aucune migration vers PostGIS.
+478 N -
+479 P tableur Interface réactive sans React ni TypeScript.
+480 P r:sync-cloud Application Android et web, sans React Native.
+481 E -
+482 N -
+483 N -
+484 P - Dépend de l’hébergement choisi.
+485 E -
+486 P - Hébergement à choisir par l’agence.
+487 P - Compression et affichage progressif.
+488 P - Déploiement Vercel, interruption non mesurée.
+489 N -
+490 P - Développement et production.
+491 L tableur 5 000 lignes par fichier, CSV ou XLSX.
+492 N -
+493 N -
+494 P - Essais unitaires et navigateur, sans campagne de charge complète.
+495 L tableur
+496 L tableur
+497 E r:settings
+498 P r:saas-plans Services locatif, foncier ou complet.
+499 E r:platform
+500 E r:backup

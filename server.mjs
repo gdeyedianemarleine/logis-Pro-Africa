@@ -6,6 +6,7 @@ import {applyCase,applicationHandler,digest} from './case-applications.mjs'
 import {createGeoVault,hasGeoVault} from './geo-vault.mjs'
 import './public/property-layout.js'
 import {register} from './geo-register.mjs'
+import {landSheets} from './land-sheets.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -63,7 +64,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
+  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -183,7 +184,9 @@ const schema = {
   ...expenseSchema,
   ...logisSchema,
   ...prospectsSchema,
-  ...workflow
+  ...workflow,
+  // Lignes du tableur foncier · colonnes et contrôles dans public/land-schema.js
+  landRows:'sheet cells'
 }
 const kinds = Object.keys(schema)
 const adminKinds = ['backup', 'conformite', 'rgpd', 'audit', 'accounting', 'finance']
@@ -361,6 +364,7 @@ const selectById = db.prepare('SELECT data FROM records WHERE kind=? AND id=?')
 const save = db.prepare('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data')
 const list = kind => selectAll.all(kind).map(r => JSON.parse(r.data))
 const geo=register(db,list)
+const land=landSheets(db,list)
 function get(kind, id) {
   const result = selectById.get(kind,String(id))
   check(result, 'Enregistrement introuvable.', 404)
@@ -977,6 +981,7 @@ function writeMutation(kind,id,data,key,actor,sameTransfer,role,userId){
   return result
 }
 function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
+  check(kind!=='landRows','Utilisez le tableur foncier.',405)
   const old = id ? get(kind,id) : null
   if(kind==='contacts' && old && (!data||data.role&&old.role!==data.role))
     check(!list('properties').some(p=>p.ownerHistory?.some(h=>h.from===old.id||h.to===old.id)),'Contact lié à une mutation de bailleur.',409)
@@ -1022,6 +1027,8 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
       const n=list(k).filter(x=>links.some(fk=>x[fk]===old.id)).length
       if(n)uses.push(n+' '+(usageNames[k]?.[n>1?1:0]??(n>1?'dossiers liés':'dossier lié')))
     }
+    const landUses=['contacts','lots','developments'].includes(kind)?land.uses(kind,old.id).length:0
+    if(landUses)uses.push(landUses+(landUses>1?' lignes du tableur foncier':' ligne du tableur foncier'))
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
@@ -1407,6 +1414,8 @@ function validateWorkflow(kind,r,old,data) {
     }),
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
+    landBatch:(...args)=>transaction(()=>land.batch(...args)),
+    landRows:land.visible,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -2344,6 +2353,7 @@ async function respond(req,res,localTerminal=false){
     for(const lot of records.lots)if(lot.status==='Disponible' && logisOptionLock(lot,records.caseFiles,new Date().toISOString().slice(0,10)).length)
       lot.held=true
     records.service=auth.service(user.agencyId)
+    records.landRows=records.service==='rental'?[]:store.landRows(user)
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'
     records.serviceRequired=!records.service&&(production||user.agencyId!==1)
     records.transactionOnly=records.service==='land'||records.caseFiles.some(c=>c.caseType==='branchLicense'&&c.stage==='approved'&&
@@ -2398,6 +2408,20 @@ async function respond(req,res,localTerminal=false){
       broadcast(user.agencyId,{kind:'caseFiles',method})
     }
     return json({id:result.row.id,originEx:e.id,replay:!!result.replay})
+  }
+  if(kind==='land-rows'||kind==='landRows'){
+    check(pathname==='/api/land-rows','Ressource introuvable.',404)
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(auth.service(user.agencyId)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(!input)return json(store.landRows(current))
+    const key=req.headers['idempotency-key']
+    const result=store.landBatch(input.ops,key,current)
+    // L’onglet à l’origine de l’écriture reconnaît sa clé et ne recharge pas tout.
+    if(!result.replay)broadcast(user.agencyId,{kind:'landRows',method,origin:key})
+    return json(result)
   }
   if(pathname==='/api/lots/import' && method==='POST'){
     check(can('lots','write',user),'Import de lots interdit.',403)

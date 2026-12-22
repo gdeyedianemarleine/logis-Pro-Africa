@@ -174,6 +174,15 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 | `PUT \| PATCH /api/:kind/:id` | `agent` / `manager` / `superadmin`* | Mise à jour (`405` sur `payments`, `reconciliations`, `payouts` ; `agency` réservé `manager`/`superadmin`) |
 | `DELETE /api/:kind/:id` | `manager` / `superadmin` | Suppression avec vérification d’intégrité référentielle (`405` sur `agency`, `payments`, `reconciliations`, `payouts`) |
 
+### 4.4 Registres fonciers (`/api/land-rows`)
+
+- `GET` renvoie les lignes que le rôle peut lire. `POST` reçoit `{ops:[…]}`, 1 000 opérations au plus : `add` (`sheet`, `cells`), `set` (`id`, `cells`, `was`), `del` (`id`).
+- Le lot est atomique et exige `Idempotency-Key`. `was` porte l’ancienne valeur de chaque cellule : une différence répond 409 sans rien écrire.
+- `public/land-schema.js` décrit registres, colonnes, droits et calculs. Le navigateur et `land-sheets.mjs` partagent ce fichier. Une colonne ajoutée là apparaît dans la grille, le formulaire, l’import et l’export.
+- Les registres marqués `final` (règlements) refusent modification et suppression.
+- Les lignes sont stockées dans `records` sous `landRows` et suivent sauvegarde, restauration et audit. Le service `rental` reçoit 403.
+- Après modification de `scripts/couverture-500.txt`, lancez `node scripts/couverture-500.mjs`.
+
 ---
 
 ## 5. Mécanismes de sécurité

@@ -1645,3 +1645,8 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
 .analysis-cards button:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--logis-emerald);box-shadow:inset 4px 0 var(--logis-emerald)}
 .analysis-cards button small{font-weight:650;color:var(--logis-muted)}
 .analysis-cards button strong{font-size:1rem}
+
+/* Une longue réponse technique reste dans la largeur du téléphone. */
+.lp-sim-result{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.lp-sim-result :is(p,span,strong,code,div,li,a){min-width:0;overflow-wrap:anywhere}
+.lp-sim-result pre{white-space:pre-wrap;overflow-wrap:anywhere}
