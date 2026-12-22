@@ -27,6 +27,12 @@ async function run(width){
     const shot=n=>process.env.SHOTS?page.screenshot({animations:'disabled',path:process.env.SHOTS+'/'+width+'-'+n+'.png',fullPage:true}):null
     await wide('accueil');await shot('accueil')
 
+    // Un import doit fonctionner sans avoir ouvert le tableur auparavant.
+    await page.evaluate(()=>landCadastre.import());await page.setInputFiles('[type=file]',{name:'ecole.geojson',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({type:'Feature',properties:{nom:'Essai direct'},geometry:{type:'Point',coordinates:[-3.9,5.4]}}))})
+    await page.selectOption('[name=nature]','École');await page.click('.lca-import form .primary');await saved()
+    assert.ok(await page.evaluate(()=>state.landRows.some(r=>r.sheet==='reperes'&&r.cells.nom==='Essai direct')))
+    await page.evaluate(()=>{landMap.reset();landCadastre.show('parcelles',null);go('foncier')});await page.waitForSelector('[data-pilot=foncier-cadastre]')
+
     // Contrôle d’un terrain : chevauchement calculé et portail indiqué.
     await page.click('[data-pilot=foncier-cadastre] [data-go]')
     await page.waitForSelector('[data-list] article');await wide('liste');await shot('liste')
