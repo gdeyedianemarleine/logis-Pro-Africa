@@ -211,6 +211,9 @@ land('reglements',{reference:'REG-DEMO-03',date:day(-3),vente:sold,client:36,mon
 land('reglements',{reference:'REG-DEMO-04',date:day(-2),facture:bill,client:27,montant:300000,mode:'Chèque'})
 const trip=land('missions',{objet:'Implantation Songon 7',dossier:files[2],parcelle:plots[2],debut:day(1,3),fin:day(1,4),chef,materiel:gps,vehicule:pickup,budget:150000,etat:'Planifiée',incident:'Aucun'})
 land('depenses',{objet:'Carburant',nature:'Carburant',mission:trip,dossier:files[2],date:day(0),montant:45000,agent:chef,justificatif:true,etat:'À valider'})
+land('attentes',{demandeur:'Acquéreur démo · Bamba L.',telephone:'+225 05 00 00 00 51',commune:'Bingerville',surface:300,budget:15000000,date:day(-2),etat:'En attente'})
+land('attentes',{demandeur:'Coopérative démo',telephone:'+225 07 00 00 00 52',commune:'Songon',surface:1000,budget:20000000,date:day(-1),etat:'En attente'})
+land('objectifs',{nom:'Agence '+now.getUTCFullYear(),annee:now.getUTCFullYear(),encaissement:12000000,lots:6,dossiers:4})
 land('stock',{article:'Borne ciment',quantite:18,seuil:25,cout:3500,agence:'Abidjan'})
 land('stock',{article:'Peinture',quantite:14,seuil:5,cout:4200,agence:'Abidjan'})
 land('comparables',{reference:'CMP-DEMO-1',commune:'Cocody',quartier:'Akouédo',type:'Terrain nu',titre:'ACD',surface:500,prix:36000000,date:day(-5),source:'Exemple fictif'})
@@ -218,6 +221,7 @@ land('comparables',{reference:'CMP-DEMO-2',commune:'Cocody',quartier:'Akouédo',
 land('comparables',{reference:'CMP-DEMO-3',commune:'Cocody',quartier:'Faya',type:'Terrain nu',titre:'ACD',surface:450,prix:29700000,date:day(-2),source:'Exemple fictif'})
 land('expertises',{objet:'Valeur vénale Akouédo 12',parcelle:plots[0],client:27,commune:'Cocody',type:'Terrain nu',surface:500,ajustement:2,decote:25,etat:'Brouillon'})
 land('operations',{nom:'Lotissement démo',terrain:60000000,topo:6500000,taxes:4000000,vrd:48000000,commercial:7000000,cessible:12000,village:40,prix:24000})
+land('missions',{objet:'Bornage Akouédo 12',dossier:files[0],parcelle:plots[0],debut:day(-1,8),fin:day(-1,11),chef,materiel:gps,vehicule:pickup,etat:'Terminée',incident:'Aucun'})
 
 export const seed = {
   agency,contacts,properties,leases,mandates,payments,developments,lots,landRows,

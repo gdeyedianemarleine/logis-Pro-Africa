@@ -179,7 +179,12 @@ Une agence travaille dans un seul domaine, locatif ou foncier. Les menus, les do
 Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier** en haut du menu. Chaque espace a son accueil et ses rubriques.
 
 - **Menu** : une rubrique par métier (parcellaire, topographie, dossiers, foncier rural, aménagement et ventes, facturation, expertise, équipes, relation). Chaque rubrique déplie ses registres, repris en onglets au-dessus de la grille. L’accueil a quatre onglets : vue d’ensemble, à traiter, commercialisation, activités.
-- **Tableur foncier** : 32 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX. Pendant une coupure, les modifications restent sur l’appareil et repartent à la prochaine ouverture en ligne, sans doublon.
+- **Tableur foncier** : 34 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX. Pendant une coupure, les modifications restent sur l’appareil et repartent à la prochaine ouverture en ligne, sans doublon.
+- **Calendrier terrain** (Équipes & matériel) : touchez un jour pour planifier une mission. Le rouge signale une personne, un véhicule ou un instrument déjà pris. L’onglet *Utilisation du matériel* donne la part des jours occupés.
+- **Relances des échéances** (Aménagement & ventes) : l’application calcule les échéances impayées et prépare un rappel, une relance ou une mise en demeure. Relisez, imprimez, puis choisissez **Consigner l’envoi**. Rien n’est envoyé automatiquement.
+- **Demandes et lots libres** (Aménagement & ventes) : enregistrez les recherches de terrain. Les lots compatibles s’affichent, avec le contrôle à lever s’ils ne sont pas encore vendables. Proposer un lot ne le réserve pas.
+- **Objectifs et prévisions** (Facturation) : comparez les encaissements avec l’an passé et avec vos objectifs. L’attendu ne compte que les échéances déjà prévues.
+- **Dossiers clients** (Relation & services) : tout ce qui concerne un client sur une page. Le bouton **Dossier foncier** de sa fiche y mène aussi.
 - **Vues** : tableur, fiches, Kanban pour les registres à étapes, carte pour les parcelles, synthèse.
 - **Atelier topographique** : surfaces, conversion UTM/GPS, cheminement, partage, cubature, contrôle d’implantation.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.

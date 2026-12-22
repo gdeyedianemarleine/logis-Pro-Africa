@@ -17,12 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
 - Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
-- Tableur foncier : 32 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Tableur foncier : 34 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
 - Fiche d’un bien : propriétaire, tous les locataires, loyers de chaque bail, historique des reçus, dépenses et états des lieux
 - Fiche d’un bail : tous les loyers, mois par mois, avec leurs reçus
+- Calendrier terrain : missions, absences et conflits du mois, taux d’utilisation des instruments, véhicules et chefs de brigade
+- Relances des échéances de vente : rappel, relance puis mise en demeure, lettre modifiable, envoi consigné dans les courriers
+- Demandes et lots libres : liste d’attente rapprochée des lots vendables, avec le motif des lots bloqués
+- Objectifs et prévisions : encaissements par mois, comparaison à période égale avec l’an passé, montants attendus et objectifs
+- Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
+- Quatre encarts sur l’accueil foncier et cinq entrées dans les rubriques du menu
 - Saisie des dates en jour / mois / année, avec avance automatique, collage et calendrier
 
 ### Changed

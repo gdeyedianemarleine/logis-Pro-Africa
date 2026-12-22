@@ -447,6 +447,7 @@
     if(page==='tableur')renderTableur();else go('tableur')
     if(id)setTimeout(()=>{if(page==='tableur'&&current===key&&byId(def,id))openForm(id)},60)
   }
+  function focusOn(key){current=key;def=all[key];view=viewOf(key)}
   function draw(){
     if(!root?.isConnected||!def)return
     const body=$('[data-body]')
@@ -1270,6 +1271,10 @@
 
   globalThis.renderTableur=renderTableur
   globalThis.landGrid={open:openSheet,
+    // Saisie depuis un autre écran, sans le quitter.
+    create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
+    edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
+    set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
     current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}

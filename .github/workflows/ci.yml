@@ -86,6 +86,7 @@ jobs:
           node scripts/test-scanner-browser.cjs
           node scripts/test-property-capture-browser.cjs
           node scripts/test-land-grid-browser.cjs
+          node scripts/test-land-pilot-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs
 

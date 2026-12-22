@@ -567,6 +567,7 @@
         ${r==='developments'&&state.service!=='rental'&&canWrite('developments')?action('survey','Plan et bornage','map'):''}
         ${r==='developments'&&state.caseFiles?action('works','Avancement technique','file'):''}
         ${r==='properties'&&state.tickets?action('maintenanceBook','Carnet d’entretien','file'):''}
+        ${r==='contacts'&&state.service!=='rental'?action('landClient','Dossier foncier','map'):''}
         ${r==='contacts'&&state.caseFiles&&canWrite('caseFiles')&&canExport()?action('share','Partage privé','shield'):''}
         ${r==='developments'?action('simulate','Simuler un découpage','lots'):''}
         ${r==='developments'&&canWrite('lots')&&remainingArea(row)>0?action('newLot','Ajouter un lot','plus'):''}
@@ -637,6 +638,8 @@
     }
     if(r==='developments')node.querySelector('[data-action=simulate]').onclick=()=>openLandSimulation(row,remainingArea(row))
     if(newLot)newLot.onclick=()=>editRecord('lots',null,{developmentId:id})
+    const landClient=node.querySelector('[data-action=landClient]')
+    if(landClient)landClient.onclick=()=>landPilot.client(id)
     if(editable)node.querySelector('[data-action=edit]').onclick=()=>editRecord(r,id)
     if(r==='contacts'&&canDelete()){
       if(canExport())node.querySelector('[data-action=rgpd-export]').onclick=()=>exportContactRgpd(id)

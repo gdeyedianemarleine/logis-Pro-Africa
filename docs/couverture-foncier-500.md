@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 105 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 111 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 221 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 219 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 38 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 110 | Aucun développement livré |
+| Non réalisé | 106 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -239,14 +239,14 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 188 | Gestion des désistements, annulations et transferts/cessions de lots entre clients. | Partiel | Désistement suivi. Transfert dans Contrôles métier. |
 | 189 | Suivi de la remise physique des clés / présentation officielle du lot sur le terrain avec PV signé. | Partiel | Mission et observations, sans PV signé. |
 | 190 | Gestion de l'inventaire des bornes physiques posées vs bornes arrachées/à remplacer. | Disponible |  |
-| 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Partiel | Réalisé suivi, objectifs absents. |
+| 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Partiel | Objectif annuel par lotissement, sans découpage par mois ni par vendeur. |
 | 192 | Microsite public / Catalogue en ligne généré automatiquement pour présenter les lots disponibles aux acheteurs (y compris la diaspora). | Partiel | Partage de sélections, sans site public complet. |
 | 193 | Gestion des campagnes de promotion et remises exceptionnelles (ex: paiement cash -10%). | Partiel | Remise à intégrer au prix. |
 | 194 | Gestion des groupements / mutuelles d'acquisition de terrains (entreprises, coopératives). | Non réalisé |  |
 | 195 | Calcul automatique de la marge nette prévisionnelle vs réelle de l'opération de lotissement. | Partiel | Marge prévisionnelle, réalisé à rapprocher. |
 | 196 | Suivi des dossiers de viabilisation (plans d'exécution, attachements de travaux, décomptes entrepreneurs). | Partiel | Budget et avancement, sans décompte détaillé. |
 | 197 | Gestion des réserves foncières stratégiques conservées par le promoteur. | Partiel | Affectation Hors marché. |
-| 198 | Alerte de retard de paiement d'échéance avec procédure de mise en demeure graduée. | Partiel | Retard signalé, mise en demeure à rédiger. |
+| 198 | Alerte de retard de paiement d'échéance avec procédure de mise en demeure graduée. | Disponible |  |
 | 199 | Export des listes de bénéficiaires conformes aux formats exigés par le Ministère pour l'approbation finale. | Partiel | Export CSV, format du ministère à fournir. |
 | 200 | Intégration de visites virtuelles 3D / Drone 360° directement rattachées aux lots sur le plan interactif. | Non réalisé |  |
 
@@ -457,14 +457,14 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 371 | Audit périodique d'inventaire physique par scan mobile. | Non réalisé |  |
 | 372 | Alertes automatiques de fin de contrat d'assurance du matériel contre le vol et la casse. | Disponible |  |
 | 373 | Fiches techniques et manuels d'utilisation PDF rattachés directement à chaque appareil. | Partiel | Emplacement noté en observations. |
-| 374 | Statistiques de taux d'utilisation du parc (identifier les appareils sous-utilisés ou sur-sollicités). | Non réalisé |  |
+| 374 | Statistiques de taux d'utilisation du parc (identifier les appareils sous-utilisés ou sur-sollicités). | Disponible |  |
 | 375 | Transferts de matériel inter-agences (ex: transfert d'un GPS RTK entre l'agence d'Abidjan et celle de Yamoussoukro ou San-Pédro). | Partiel | Agence modifiable et tracée. |
 
 ## 16. Équipes et planning
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 376 | Calendrier collaboratif de planification des brigades terrain (Chef de brigade, Opérateurs, Porte-mires, Chauffeurs). | Partiel | Dates et conflits, sans vue calendrier. |
+| 376 | Calendrier collaboratif de planification des brigades terrain (Chef de brigade, Opérateurs, Porte-mires, Chauffeurs). | Partiel | Vue mensuelle par chef de brigade. Les autres membres sont saisis en texte. |
 | 377 | Visualisation de la charge de travail de chaque employé et détection automatique des surcharges ou disponibilités. | Disponible |  |
 | 378 | Génération automatique des Ordres de Mission (OM) PDF signés avec itinéraire, matériel, véhicule et budget alloué. | Disponible |  |
 | 379 | Affectation intelligente des missions selon la compétence (ex: drone, rural, urbain) et la proximité géographique. | Partiel | Compétences visibles, affectation manuelle. |
@@ -495,7 +495,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
 | 401 | Base de données unifiée de tous les contacts : particuliers, entreprises, promoteurs, notaires, banques, collectivités, chefferies villageoises. | Déjà présent |  |
-| 402 | Historique 360° sur la fiche client : tous ses terrains, ses dossiers, ses devis, ses factures, ses appels et ses messages. | Partiel | Fiche client et lignes foncières liées. |
+| 402 | Historique 360° sur la fiche client : tous ses terrains, ses dossiers, ses devis, ses factures, ses appels et ses messages. | Partiel | Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM. |
 | 403 | Pipeline commercial (CRM) pour suivre les prospects : Nouveau lead → Qualification → Visite terrain → Devis envoyé → Négociation → Gagné / Perdu. | Déjà présent |  |
 | 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Non réalisé |  |
 | 405 | Gestion des relances programmées (tâches automatiques de rappel de devis non signés). | Partiel | Relances suivies par l’équipe. |
@@ -515,7 +515,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 419 | Génération automatique des propositions techniques et financières pour les marchés publics (AFOR, ministères, mairies). | Non réalisé |  |
 | 420 | Analyse des canaux d'acquisition les plus rentables (bouche-à-oreille, notaires, réseaux sociaux, site web). | Partiel | Origine du prospect. |
 | 421 | Rappel automatique des échéances de renouvellement des contrats de gestion locative ou d'entretien. | Partiel | Échéances visibles. |
-| 422 | Gestion des listes d'attente pour des zones très demandées (ex: alerte dès qu'un lot se libère à Cocody ou Bingerville). | Non réalisé |  |
+| 422 | Gestion des listes d'attente pour des zones très demandées (ex: alerte dès qu'un lot se libère à Cocody ou Bingerville). | Disponible |  |
 | 423 | Export sécurisé des contacts (restreint par rôle pour éviter le vol de fichier client). | Déjà présent |  |
 | 424 | Tableau de bord des ventes : taux de transformation devis → commande, panier moyen, chiffre d'affaires par commercial. | Partiel | Étapes suivies, sans panier moyen. |
 | 425 | Intégration native avec WhatsApp Business pour transformer une conversation client en ticket/dossier en un clic. | Service externe requis | WhatsApp Business API requis. |
@@ -566,8 +566,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 460 | Constructeur de rapports personnalisés (glisser-déposer des métriques et filtres). | Partiel | Regroupement et mesure au choix. |
 | 461 | Exportation automatique des rapports en PDF, Excel, CSV, PowerPoint. | Partiel | CSV et PDF, sans PowerPoint. |
 | 462 | Envoi programmé de rapports par email (ex: synthèse hebdomadaire chaque lundi à 8h00 aux associés). | Service externe requis | Service de courriel requis. |
-| 463 | Graphiques comparatifs Année N vs Année N-1 (saisonnalité des commandes). | Non réalisé |  |
-| 464 | Suivi des objectifs annuels et prévisions de chiffre d'affaires (Forecast). | Non réalisé |  |
+| 463 | Graphiques comparatifs Année N vs Année N-1 (saisonnalité des commandes). | Disponible |  |
+| 464 | Suivi des objectifs annuels et prévisions de chiffre d'affaires (Forecast). | Disponible |  |
 | 465 | Tableau de bord dédié au taux de satisfaction client et motifs de réclamations. | Partiel | Synthèse par état et note. |
 | 466 | Suivi des indicateurs RSE / Impact (nombre de femmes sécurisées en foncier rural, hectares de forêts préservés). | Disponible |  |
 | 467 | Suivi des risques et contentieux en cours (exposition financière potentielle des dossiers litigieux). | Disponible |  |
@@ -576,7 +576,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 470 | Reporting spécifique pour les bailleurs de fonds et partenaires institutionnels (format standardisé). | Partiel | Synthèse et export CSV. |
 | 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Synthèse par agence sur certains registres. |
 | 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Alertes fixes, seuils non réglables. |
-| 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Partiel | Synthèse par état. |
+| 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
 | 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Non réalisé |  |
 | 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Non réalisé |  |
 
