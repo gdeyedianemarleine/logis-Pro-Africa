@@ -683,11 +683,11 @@ function receive(r,token,payload,sameTransfer) {
 // mois dans la transaction, sans déplacer une somme vers un autre mois.
 function arrears(data,key,user) {
   check(typeof key==='string' && key.length>0 && key.length<=128,'Clé d’encaissement requise.',400)
-  const {leaseId,date,method,reference,amount,allocations}=data
+  const {leaseId,date,method,reference,amount,allocations,ahead}=data
   check(Number.isSafeInteger(leaseId)&&leaseId>0,'Bail requis.')
   check(Number.isSafeInteger(amount)&&amount>0 && Array.isArray(allocations) &&
     allocations.length>0 && allocations.length<=600,'Ventilation invalide.')
-  const payload=JSON.stringify({leaseId,date,method,reference,amount,allocations,actor:user.id})
+  const payload=JSON.stringify({leaseId,date,method,reference,amount,allocations,ahead:ahead===true||undefined,actor:user.id})
   const existing=db.prepare("SELECT payload,recordId FROM idempotency_keys WHERE kind='payments' AND token=?").get(key)
   if(existing){
     check(existing.payload===payload,'Cette clé a déjà servi à un autre versement.',409)
@@ -705,7 +705,7 @@ function arrears(data,key,user) {
   while(remaining>0){
     const month=cursor.toISOString().slice(0,7)
     const due=month+'-'+String(lease.dueDay).padStart(2,'0')
-    check(lease.start<=today && due<=today && covers(lease,month),'Les arriérés ont changé. Actualisez la ventilation.',409)
+    check((ahead===true || lease.start<=today && due<=today) && covers(lease,month),'Les arriérés ont changé. Actualisez la ventilation.',409)
     cursor.setUTCMonth(cursor.getUTCMonth()+1)
     const applied=Math.min(remaining,rentDue(terms,lease,month)-(paid.get(month)||0))
     if(applied<=0)continue
