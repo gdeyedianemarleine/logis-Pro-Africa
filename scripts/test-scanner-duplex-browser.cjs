@@ -1,6 +1,7 @@
 // CHROMIUM_PATH=/usr/bin/chromium node scripts/test-scanner-duplex-browser.cjs
 // Deux profils Chromium indépendants, un serveur local en mémoire, deux images synthétiques.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {resolve}=require('node:path')
@@ -24,7 +25,7 @@ async function run(){
       page.on('pageerror',err=>errors.push(err.message))
     }
     await pc.goto(url)
-    await pc.click('#demoAgency')
+    await demoLogin(pc)
     await pc.waitForSelector('.dash-qa-primary')
     const faces=await pc.evaluate(()=>['#b6222f','#2265bc'].map((color,index)=>{
       const canvas=document.createElement('canvas')

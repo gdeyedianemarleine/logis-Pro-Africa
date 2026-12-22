@@ -1,6 +1,7 @@
 // Avec Playwright installé et Chromium disponible : node scripts/test-documents-browser.cjs
 const {chromium}=require('playwright')
 const {spawn}=require('node:child_process')
+const demoLogin=require('./demo-login.cjs')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
 
@@ -20,12 +21,12 @@ async function main(){
     const errors=[]
     page.on('pageerror',err=>errors.push(err.message))
     await page.goto(url)
-    await page.locator('#demoAgency').click()
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     const dates=await page.evaluate(()=>{
       const l=state.leases[0]
       const other=state.properties.find(p=>p.id!==l.propertyId)
-      editRecord('leases',null,{tenantId:l.tenantId,propertyId:other.id,start:l.end,end:'2099-12-31'})
+      editRecord('leases',null,{tenantId:l.tenantId,propertyId:other.id,start:l.end})
       return {id:l.id,start:l.start,end:l.end,after:new Date(Date.parse(l.end)+86400000).toISOString().slice(0,10)}
     })
     const warning=page.locator('dialog[open] [data-occupancy]')

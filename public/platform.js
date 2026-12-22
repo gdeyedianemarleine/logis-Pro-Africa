@@ -132,8 +132,8 @@ function overview({agencies:rows,events,failures,sessions,demo,workstations=[],p
 function edit(a){
  const sub=a.subscription
  const box=modal('Abonnement · '+a.name,`<form id="saForm" class="stack">
- <label>Volet installé<select name="service">
- ${a.service?'':'<option value="">Forfait historique · 200 000 FCFA par an</option>'}
+ <label>Domaine de l’agence<select name="service">
+ ${a.service&&a.service!=='both'?'':`<option value="">${a.service?'Locatif et foncier · domaine à choisir':'Forfait historique · 200 000 FCFA par an'}</option>`}
  ${Object.entries(servicePlans.plans).map(([key,p])=>`<option value="${key}" ${key===a.service?'selected':''}>${p.title}</option>`).join('')}
  </select></label><small id="saScope"></small>
  <label>Offre<select name="offer">
@@ -154,12 +154,12 @@ function edit(a){
  function refresh(){
    const annual=fields.offer.value==='annual'
    const validate=annual&&fields.status.value==='Actif'
-   const scope=servicePlans.find(fields.service.value)
+   const chosen=fields.service.value||a.service,scope=servicePlans.find(chosen)
    fields.plan.readOnly=annual
    fields.amount.readOnly=annual&&!scope
    fields.amount.min=annual&&scope?scope.min:0
    fields.amount.max=annual&&scope?scope.max:10000000000
-   box.querySelector('#saScope').textContent=scope?'Installation annuelle · '+servicePlans.range(fields.service.value):''
+   box.querySelector('#saScope').textContent=scope?'Installation annuelle · '+servicePlans.range(chosen):''
    if(annual){
      fields.plan.value='Annuel'
      if(!scope)fields.amount.value=200000

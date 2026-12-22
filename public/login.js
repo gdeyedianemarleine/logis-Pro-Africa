@@ -202,7 +202,7 @@ async function loginPage(demo){
  <div role="alert" id="loginError" hidden></div>
  <button type="submit" class="btn primary loginSubmit">Se connecter ${icon('arrow',20)}</button>
  ${window.scannerTerminalEntry?.()||''}
- ${demo?`<div class="loginOr">Explorer la démo</div><div class="demoTypes"><button type="button" id="demoAgency" class="btn">${icon('building',18)} Agence</button><button type="button" id="demoButton" class="btn">${icon('admin',18)} Super Admin</button></div>`:''}
+ ${demo?`<div class="loginOr">Explorer la démo</div><div class="demoTypes"><button type="button" id="demoRental" class="btn">${icon('home',18)} Agence locative</button><button type="button" id="demoLand" class="btn">${icon('map',18)} Agence foncière</button><button type="button" id="demoButton" class="btn">${icon('admin',18)} Super Admin</button></div>`:''}
  </form>
  <div class="loginContactBar">
   <span>${icon('mail',14)} ${esc(b.email||'')}</span>
@@ -244,7 +244,7 @@ async function loginPage(demo){
  const buttons=document.querySelectorAll('#signIn button,.desktopChoice [data-space]')
  buttons.forEach(b=>b.disabled=true)
  try{
- const payload={login:values.login,password:values.password}
+ const payload={login:values.login,password:values.password,...(values.space?{space:values.space}:{})}
  if(values.code&&values.code.trim())payload.code=values.code.trim()
  if(values.otp&&values.otp.trim())payload.otp=values.otp.trim()
  const result=await api('auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
@@ -257,7 +257,7 @@ async function loginPage(demo){
  }
  }
  form.onsubmit=e=>{e.preventDefault();submit(Object.fromEntries(new FormData(form)))}
- if(demo)el('demoAgency').onclick=()=>submit({otp:form.elements.otp.value,login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'})
+ if(demo)for(const [id,space] of [['demoRental','rental'],['demoLand','land']])el(id).onclick=()=>submit({space,otp:form.elements.otp.value,login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'})
  if(demo)el('demoButton').onclick=()=>submit({otp:form.elements.otp.value,login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
 }
 async function boot(){

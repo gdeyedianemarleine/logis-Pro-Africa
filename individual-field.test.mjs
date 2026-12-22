@@ -1,3 +1,4 @@
+import './public/service-plan.js'
 // Tests indépendants des règles de terrain et de confidentialité.
 // Les échanges API passent par l’application en mémoire, sans port ni données de production.
 import test from 'node:test'
@@ -96,7 +97,7 @@ test('EX499 · le CSV exporté ne contient ni nom, ni téléphone, ni libellé d
     reviewSector:i?'Autre':secret,assignee:secret,evidence:secret}))
   const context={window:{},el:()=>root,document:{getElementById:()=>root,createElement:()=>({click(){download=this.download}})},
     Blob,URL:{createObjectURL:blob=>{output=blob;return 'blob:local'}},setTimeout(){},
-    state:{caseFiles:rows,contacts:[{id:11,name:secret}]},caseTools,logisCases,esc:String,today:()=>today,canWrite:()=>true,canExport:()=>true}
+    servicePlans:globalThis.servicePlans,state:{caseFiles:rows,contacts:[{id:11,name:secret}]},caseTools,logisCases,esc:String,today:()=>today,canWrite:()=>true,canExport:()=>true}
   runInNewContext(read('cases-ui.js'),context)
   context.window.renderCaseFiles()
   nodes['[data-sector]'].value=secret.toUpperCase()

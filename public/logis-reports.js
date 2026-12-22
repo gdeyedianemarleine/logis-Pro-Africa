@@ -1054,7 +1054,7 @@
           </thead>
           <tbody>
             ${rowsHtml || '<tr><td colspan="7">Aucun encaissement sur cette période.</td></tr>'}
-            ${expTotal > 0 ? `<tr><td colspan="5">Dépenses imputées au propriétaire (${ownerExpenses.length} pièce(s))</td><td class="num">− ${money(expTotal)}</td><td class="num">—</td></tr>` : ''}
+            ${expTotal > 0 ? `<tr><td colspan="5">Dépenses imputées au propriétaire (${accord(ownerExpenses.length,'pièce(s)')})</td><td class="num">− ${money(expTotal)}</td><td class="num">—</td></tr>` : ''}
             <tr class="total-row">
               <td colspan="3">TOTAUX PÉRIODE</td>
               <td class="num">${money(grossTotal)}</td>
@@ -1280,7 +1280,7 @@
         <div class="kpi-box"><small>Taux d'occupation</small><strong>${data.rate} %</strong></div>
         <div class="kpi-box"><small>Biens loués / Total</small><strong>${data.occupiedCount} / ${data.totalCount}</strong></div>
         <div class="kpi-box"><small>Loyers actifs / mois</small><strong>${money(data.activeRentTotal)}</strong></div>
-        <div class="kpi-box warn"><small>Vacance (${data.vacantCount} bien(s))</small><strong>${money(data.vacantLossTotal)}</strong></div>
+        <div class="kpi-box warn"><small>Vacance (${accord(data.vacantCount,'bien(s)')})</small><strong>${money(data.vacantLossTotal)}</strong></div>
       </div>
 
       <table>
@@ -1630,12 +1630,12 @@
         <div class="lp-kpi accent">
           <span>Taux d'occupation</span>
           <strong>${occ.rate} %</strong>
-          <small>${occ.occupiedCount} loué(s) · ${occ.vacantCount} disponible(s)</small>
+          <small>${accord(occ.occupiedCount,'loué(s)')} · ${accord(occ.vacantCount,'disponible(s)')}</small>
         </div>
         <div class="lp-kpi">
           <span>Impayés cumulés</span>
           <strong>${money(unpaid.totalBalance)}</strong>
-          <small>${unpaid.rows.length} bail(s) en retard</small>
+          <small>${accord(unpaid.rows.length,'bail(s)')} en retard</small>
         </div>
         <div class="lp-kpi">
           <span>Cautions détenues (Tiers)</span>
@@ -1763,7 +1763,7 @@
                 <h3>6. Rapport des impayés</h3>
                 <p style="font-size:12.5px;color:var(--logis-muted)">Liste complète des loyers en retard avec ancienneté (0–30j, 31–60j, 61–90j, >90j).</p>
               </div>
-              <span class="lp-pill ${unpaid.rows.length ? 'danger' : 'ok'}">${unpaid.rows.length} dossier(s)</span>
+              <span class="lp-pill ${unpaid.rows.length ? 'danger' : 'ok'}">${accord(unpaid.rows.length,'dossier(s)')}</span>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13px;padding:10px 12px;background:var(--logis-surface-alt);border-radius:10px">
               <span>Solde impayé total</span>
@@ -1786,7 +1786,7 @@
               <span class="lp-pill ok">${occ.rate} % occupé</span>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13px;padding:10px 12px;background:var(--logis-surface-alt);border-radius:10px">
-              <span>${occ.occupiedCount} loué(s) · ${occ.vacantCount} libre(s)</span>
+              <span>${accord(occ.occupiedCount,'loué(s)')} · ${accord(occ.vacantCount,'libre(s)')}</span>
               <strong>${money(occ.activeRentTotal)} / mois</strong>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">

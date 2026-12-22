@@ -6,6 +6,7 @@
     mandates: 'Mandats de gestion',
     developments: 'Lotissements',
     lots: 'Lots de terrain',
+    landRows: 'Registres du tableur foncier',
     payments: 'Paiements',
     agency: 'Agence',
     reconciliations: 'Rapprochements',
@@ -736,7 +737,7 @@
         const sample = rows.slice(0, 10)
         csvPreview.innerHTML = `
           <div class="stack">
-            <p><strong>${rows.length} ligne(s) détectée(s)</strong> · Aperçu des ${sample.length} première(s) ligne(s) :</p>
+            <p><strong>${accord(rows.length,'ligne(s) détectée(s)')}</strong> · Aperçu des ${accord(sample.length,'première(s) ligne(s)')} :</p>
             ${rows.length > 1000 ? '<div class="bk-warn">Maximum 1 000 lignes par importation. Découpez votre fichier si nécessaire.</div>' : ''}
             <div class="tableWrap">
               <table class="bk-table">
@@ -766,7 +767,7 @@
             const errors = res.errors || []
             csvResult.innerHTML = `
               <div class="${errors.length && !res.imported ? 'bk-warn' : 'bk-ok'}">
-                <strong>Importation terminée :</strong> ${esc(res.imported)} ligne(s) importée(s), ${esc(errors.length)} erreur(s).
+                <strong>Importation terminée :</strong> ${accord(esc(res.imported),'ligne(s) importée(s)')}, ${accord(esc(errors.length),'erreur(s)')}.
               </div>
               ${errors.length ? `
                 <div class="tableWrap bk-errors">
@@ -782,7 +783,7 @@
             if (res.imported > 0) {
               state = await api('state?photos=0')
               window.cacheLogisState?.()
-              toast(`${res.imported} fiche(s) importée(s)`)
+              toast(`${accord(res.imported,'fiche(s) importée(s)')}`)
             } else {
               toast('Aucune ligne importée', 'error')
             }

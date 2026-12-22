@@ -5,6 +5,7 @@ const {readFileSync}=require('node:fs')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const done=new Set()
 function pass(id){
   assert.ok(!done.has(id))
@@ -86,7 +87,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
     await page.goto(base)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-hero')
     await page.evaluate(()=>go('lots'))
     await page.selectOption('#content [data-project]',String(project.id))

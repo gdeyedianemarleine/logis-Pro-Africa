@@ -33,7 +33,7 @@
   const option=(v,label,selected)=>`<option value="${esc(String(v))}" ${String(v)===String(selected)?'selected':''}>${esc(label)}</option>`
   const metrics=m=>Object.entries(m||{}).map(([k,v])=>`<div><small>${esc(k)}</small><strong>${esc(String(v??'—'))}</strong></div>`).join('')
   const sorted=()=>[...logisCases].sort((a,b)=>a.module-b.module)
-  const choices=()=>Object.entries(modules).map(([k,name])=>`<optgroup label="${esc(name)}">${sorted().filter(d=>d.module===+k).map(d=>option(d.id,d.title)).join('')}</optgroup>`).join('')
+  const choices=()=>Object.entries(modules).map(([k,name])=>`<optgroup label="${esc(name)}">${sorted().filter(d=>d.module===+k&&!servicePlans.foreign(state?.service,d.link)).map(d=>option(d.id,d.title)).join('')}</optgroup>`).filter(g=>g.includes('<option')).join('')
   const field=([key,label,type,optional],value)=>`<label>${esc(label)}${optional?' (facultatif)':' *'}
     ${Array.isArray(type)?`<select name="${key}"><option value="">Choisir…</option>${type.map(v=>option(v,v,value)).join('')}</select>`:
     `<input name="${key}" type="${type==='decimal'?'number':type}" step="${type==='decimal'?'any':'1'}" maxlength="500" value="${esc(String(value??''))}">`}</label>`

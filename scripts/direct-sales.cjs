@@ -1,5 +1,6 @@
 // Recette CRM locale. Aucun cliché personnel et aucune connexion à un service tiers.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 const {readFile}=require('node:fs/promises')
@@ -48,7 +49,7 @@ async function run(){
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto('http://127.0.0.1:'+server.address().port+'/#dashboard')
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('[data-activities] [data-all]')
     const panel=page.locator('#prospectPanel')
     async function open(code){

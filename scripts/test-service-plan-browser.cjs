@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 async function main(){
@@ -16,7 +17,7 @@ async function main(){
     page.on('pageerror',e=>errors.push(e.message))
     for(const name of ["inscription","tarifs_saas"])assert.equal((await page.request.get(url+"/"+name+".html?plan=annuel&service=land")).status(),404)
     await page.goto(url+'/#dashboard')
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-hero')
     await page.evaluate(()=>{window.chooseAgencyService()})
     await page.check('[name=service][value=rental]')
@@ -31,7 +32,7 @@ async function main(){
     admin.on('pageerror',e=>errors.push(e.message))
     await admin.goto(url+'/#subscriptions')
     await admin.click('#demoButton')
-    for(const [service,price] of [['land','310000'],['both','450000']]){
+    for(const [service,price] of [['land','310000'],['rental','200000']]){
       await admin.click('#saResults button[data-id="1"]')
       await admin.selectOption('#saForm [name=service]',service)
       await admin.selectOption('#saForm [name=offer]','annual')
@@ -42,7 +43,9 @@ async function main(){
       await admin.reload()
       await page.reload()
       await page.waitForFunction(k=>state?.service===k,service)
-      await page.waitForSelector('.lp-kpis')
+      await page.waitForSelector(service==='land'?'.ls-tabs':'.dash-hero')
+      // Le tableau de bord locatif ne mélange plus les indicateurs fonciers.
+      assert.equal(await page.locator('#content [data-land-hub]').count(),service==='land'?1:0)
       assert.equal(await page.locator('#content .dash-hero').count(),service==='land'?0:1)
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     }

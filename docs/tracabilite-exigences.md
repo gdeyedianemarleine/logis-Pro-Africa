@@ -279,26 +279,26 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 
 | ID | Priorité | Exigence | Critère de recette | Référence | Emplacements |
 |---|---|---|---|---|---|
-| EX201 | P2 | Capturer un point GPS | Le rayon de précision est visible | Dédiée | [individual-field.test.mjs L122](../individual-field.test.mjs#L122) |
-| EX202 | P2 | Saisir les coordonnées projetées | Le système de référence est obligatoire | Dédiée | [individual-field.test.mjs L135](../individual-field.test.mjs#L135) |
-| EX203 | P2 | Importer un contour GeoJSON | Un anneau non fermé est signalé | Dédiée | [individual-field.test.mjs L145](../individual-field.test.mjs#L145) |
+| EX201 | P2 | Capturer un point GPS | Le rayon de précision est visible | Dédiée | [individual-field.test.mjs L123](../individual-field.test.mjs#L123) |
+| EX202 | P2 | Saisir les coordonnées projetées | Le système de référence est obligatoire | Dédiée | [individual-field.test.mjs L136](../individual-field.test.mjs#L136) |
+| EX203 | P2 | Importer un contour GeoJSON | Un anneau non fermé est signalé | Dédiée | [individual-field.test.mjs L146](../individual-field.test.mjs#L146) |
 | EX204 | P2 | Charger un fichier KML | Les objets incompatibles figurent au rapport | Individuelle | [survey.test.mjs L24](../survey.test.mjs#L24) · [test-survey-browser.cjs L56](../scripts/test-survey-browser.cjs#L56) |
-| EX205 | P2 | Transformer les coordonnées | Les valeurs sources restent consultables | Dédiée | [individual-field.test.mjs L152](../individual-field.test.mjs#L152) |
-| EX206 | P2 | Repérer les axes inversés | Un point hors zone attendue exige confirmation | Dédiée | [individual-field.test.mjs L164](../individual-field.test.mjs#L164) |
-| EX207 | P2 | Numéroter les bornes | Deux bornes du même relevé ne partagent pas un code | Dédiée | [individual-field.test.mjs L173](../individual-field.test.mjs#L173) |
-| EX208 | P2 | Calculer les distances de côtés | Chaque longueur est exprimée en mètres | Dédiée | [individual-field.test.mjs L181](../individual-field.test.mjs#L181) |
-| EX209 | P2 | Calculer l’aire projetée | Un rectangle de 20 sur 25 m donne 500 m² | Dédiée | [individual-field.test.mjs L188](../individual-field.test.mjs#L188) |
-| EX210 | P2 | Détecter un contour croisé | Un polygone en papillon est refusé | Dédiée | [individual-field.test.mjs L197](../individual-field.test.mjs#L197) |
+| EX205 | P2 | Transformer les coordonnées | Les valeurs sources restent consultables | Dédiée | [individual-field.test.mjs L153](../individual-field.test.mjs#L153) |
+| EX206 | P2 | Repérer les axes inversés | Un point hors zone attendue exige confirmation | Dédiée | [individual-field.test.mjs L165](../individual-field.test.mjs#L165) |
+| EX207 | P2 | Numéroter les bornes | Deux bornes du même relevé ne partagent pas un code | Dédiée | [individual-field.test.mjs L174](../individual-field.test.mjs#L174) |
+| EX208 | P2 | Calculer les distances de côtés | Chaque longueur est exprimée en mètres | Dédiée | [individual-field.test.mjs L182](../individual-field.test.mjs#L182) |
+| EX209 | P2 | Calculer l’aire projetée | Un rectangle de 20 sur 25 m donne 500 m² | Dédiée | [individual-field.test.mjs L189](../individual-field.test.mjs#L189) |
+| EX210 | P2 | Détecter un contour croisé | Un polygone en papillon est refusé | Dédiée | [individual-field.test.mjs L198](../individual-field.test.mjs#L198) |
 | EX211 | P2 | Identifier les chevauchements | Une frontière commune seule ne déclenche aucun conflit | Individuelle | [survey.test.mjs L42](../survey.test.mjs#L42) |
-| EX212 | P2 | Vérifier l’inclusion dans la parcelle mère | Une saillie hors limite est quantifiée | Dédiée | [individual-field.test.mjs L201](../individual-field.test.mjs#L201) |
-| EX213 | P2 | Mesurer les vides entre lots | Les espaces non classés apparaissent sur le plan | Dédiée | [individual-field.test.mjs L212](../individual-field.test.mjs#L212) |
-| EX214 | P2 | Photographier une borne | Le cliché est rattaché au sommet choisi | Dédiée | [individual-field.test.mjs L220](../individual-field.test.mjs#L220) |
-| EX215 | P2 | Déclarer une borne disparue | Une tâche de réimplantation est créée | Dédiée | [individual-field.test.mjs L229](../individual-field.test.mjs#L229) |
-| EX216 | P2 | Comparer deux campagnes | Les bornes déplacées affichent leur écart | Dédiée | [individual-field.test.mjs L239](../individual-field.test.mjs#L239) |
-| EX217 | P2 | Valider un relevé professionnel | Une capture mobile reste indicative avant visa | Dédiée | [individual-field.test.mjs L246](../individual-field.test.mjs#L246) |
-| EX218 | P2 | Afficher un fond local autorisé | Le contour reste visible sans Internet | Dédiée | [individual-field.test.mjs L253](../individual-field.test.mjs#L253) |
-| EX219 | P2 | Générer un plan de repérage | Échelle, nord, date et mention indicative figurent ensemble | Dédiée | [individual-field.test.mjs L263](../individual-field.test.mjs#L263) |
-| EX220 | P2 | Anonymiser une carte publique | Les noms des détenteurs sont absents des métadonnées | Dédiée | [individual-field.test.mjs L271](../individual-field.test.mjs#L271) |
+| EX212 | P2 | Vérifier l’inclusion dans la parcelle mère | Une saillie hors limite est quantifiée | Dédiée | [individual-field.test.mjs L202](../individual-field.test.mjs#L202) |
+| EX213 | P2 | Mesurer les vides entre lots | Les espaces non classés apparaissent sur le plan | Dédiée | [individual-field.test.mjs L213](../individual-field.test.mjs#L213) |
+| EX214 | P2 | Photographier une borne | Le cliché est rattaché au sommet choisi | Dédiée | [individual-field.test.mjs L221](../individual-field.test.mjs#L221) |
+| EX215 | P2 | Déclarer une borne disparue | Une tâche de réimplantation est créée | Dédiée | [individual-field.test.mjs L230](../individual-field.test.mjs#L230) |
+| EX216 | P2 | Comparer deux campagnes | Les bornes déplacées affichent leur écart | Dédiée | [individual-field.test.mjs L240](../individual-field.test.mjs#L240) |
+| EX217 | P2 | Valider un relevé professionnel | Une capture mobile reste indicative avant visa | Dédiée | [individual-field.test.mjs L247](../individual-field.test.mjs#L247) |
+| EX218 | P2 | Afficher un fond local autorisé | Le contour reste visible sans Internet | Dédiée | [individual-field.test.mjs L254](../individual-field.test.mjs#L254) |
+| EX219 | P2 | Générer un plan de repérage | Échelle, nord, date et mention indicative figurent ensemble | Dédiée | [individual-field.test.mjs L264](../individual-field.test.mjs#L264) |
+| EX220 | P2 | Anonymiser une carte publique | Les noms des détenteurs sont absents des métadonnées | Dédiée | [individual-field.test.mjs L272](../individual-field.test.mjs#L272) |
 
 ## Montage du lotissement · EX221 à EX240
 
@@ -354,24 +354,24 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 
 | ID | Priorité | Exigence | Critère de recette | Référence | Emplacements |
 |---|---|---|---|---|---|
-| EX261 | P2 | Découper les travaux en tronçons | Chaque tronçon dessert une liste de lots | Dédiée | [individual-field.test.mjs L290](../individual-field.test.mjs#L290) |
-| EX262 | P2 | Suivre le débroussaillage | La surface exécutée ne dépasse pas la surface prévue sans visa | Dédiée | [individual-field.test.mjs L295](../individual-field.test.mjs#L295) |
-| EX263 | P2 | Mesurer le terrassement | Les volumes validés sont exprimés en m³ | Dédiée | [individual-field.test.mjs L304](../individual-field.test.mjs#L304) |
-| EX264 | P2 | Pointer les mètres de voirie | Deux attachements identiques ne doublent pas le cumul | Dédiée | [individual-field.test.mjs L313](../individual-field.test.mjs#L313) |
-| EX265 | P2 | Contrôler le drainage | Un défaut de caniveau ouvre une réserve localisée | Dédiée | [individual-field.test.mjs L321](../individual-field.test.mjs#L321) |
-| EX266 | P2 | Suivre l’adduction d’eau | Le réseau de rue ne vaut pas branchement individuel | Dédiée | [individual-field.test.mjs L327](../individual-field.test.mjs#L327) |
-| EX267 | P2 | Suivre l’électrification | La pose des poteaux ne vaut pas mise en service | Dédiée | [individual-field.test.mjs L332](../individual-field.test.mjs#L332) |
+| EX261 | P2 | Découper les travaux en tronçons | Chaque tronçon dessert une liste de lots | Dédiée | [individual-field.test.mjs L291](../individual-field.test.mjs#L291) |
+| EX262 | P2 | Suivre le débroussaillage | La surface exécutée ne dépasse pas la surface prévue sans visa | Dédiée | [individual-field.test.mjs L296](../individual-field.test.mjs#L296) |
+| EX263 | P2 | Mesurer le terrassement | Les volumes validés sont exprimés en m³ | Dédiée | [individual-field.test.mjs L305](../individual-field.test.mjs#L305) |
+| EX264 | P2 | Pointer les mètres de voirie | Deux attachements identiques ne doublent pas le cumul | Dédiée | [individual-field.test.mjs L314](../individual-field.test.mjs#L314) |
+| EX265 | P2 | Contrôler le drainage | Un défaut de caniveau ouvre une réserve localisée | Dédiée | [individual-field.test.mjs L322](../individual-field.test.mjs#L322) |
+| EX266 | P2 | Suivre l’adduction d’eau | Le réseau de rue ne vaut pas branchement individuel | Dédiée | [individual-field.test.mjs L328](../individual-field.test.mjs#L328) |
+| EX267 | P2 | Suivre l’électrification | La pose des poteaux ne vaut pas mise en service | Dédiée | [individual-field.test.mjs L333](../individual-field.test.mjs#L333) |
 | EX268 | P2 | Tracer les accès provisoires | Le chemin fermé disparaît des itinéraires proposés | Individuelle | [cases-property.test.mjs L161](../cases-property.test.mjs#L161) · [property-reports.test.mjs L113](../property-reports.test.mjs#L113) |
-| EX269 | P2 | Planifier les dépendances de chantier | Une boucle entre tâches est refusée | Dédiée | [individual-field.test.mjs L337](../individual-field.test.mjs#L337) |
-| EX270 | P2 | Enregistrer un arrêt pour intempéries | Le retard imputé apparaît séparément | Dédiée | [individual-field.test.mjs L345](../individual-field.test.mjs#L345) |
-| EX271 | P2 | Comparer des devis à quantités égales | Les postes absents sont marqués non chiffrés | Dédiée | [individual-field.test.mjs L351](../individual-field.test.mjs#L351) |
-| EX272 | P2 | Attacher les ordres de service | Les travaux supplémentaires exigent une référence | Dédiée | [individual-field.test.mjs L361](../individual-field.test.mjs#L361) |
-| EX273 | P2 | Valider une situation de travaux | Le payable exclut le cumul déjà réglé | Dédiée | [individual-field.test.mjs L367](../individual-field.test.mjs#L367) |
-| EX274 | P2 | Calculer la retenue conventionnelle | 5 % sur 1 million donne 50 000 si convenu | Dédiée | [individual-field.test.mjs L374](../individual-field.test.mjs#L374) |
-| EX275 | P2 | Ventiler les coûts par surface | Deux lots de 300 et 600 reçoivent un et deux tiers | Dédiée | [individual-field.test.mjs L380](../individual-field.test.mjs#L380) |
-| EX276 | P2 | Réceptionner avec réserves | La réception provisoire n’efface aucun défaut | Dédiée | [individual-field.test.mjs L392](../individual-field.test.mjs#L392) |
-| EX277 | P2 | Lever une réserve de chantier | La preuve datée accompagne la levée | Dédiée | [individual-field.test.mjs L398](../individual-field.test.mjs#L398) |
-| EX278 | P2 | Libérer la retenue après visa | Le versement répété est refusé | Dédiée | [individual-field.test.mjs L405](../individual-field.test.mjs#L405) |
+| EX269 | P2 | Planifier les dépendances de chantier | Une boucle entre tâches est refusée | Dédiée | [individual-field.test.mjs L338](../individual-field.test.mjs#L338) |
+| EX270 | P2 | Enregistrer un arrêt pour intempéries | Le retard imputé apparaît séparément | Dédiée | [individual-field.test.mjs L346](../individual-field.test.mjs#L346) |
+| EX271 | P2 | Comparer des devis à quantités égales | Les postes absents sont marqués non chiffrés | Dédiée | [individual-field.test.mjs L352](../individual-field.test.mjs#L352) |
+| EX272 | P2 | Attacher les ordres de service | Les travaux supplémentaires exigent une référence | Dédiée | [individual-field.test.mjs L362](../individual-field.test.mjs#L362) |
+| EX273 | P2 | Valider une situation de travaux | Le payable exclut le cumul déjà réglé | Dédiée | [individual-field.test.mjs L368](../individual-field.test.mjs#L368) |
+| EX274 | P2 | Calculer la retenue conventionnelle | 5 % sur 1 million donne 50 000 si convenu | Dédiée | [individual-field.test.mjs L375](../individual-field.test.mjs#L375) |
+| EX275 | P2 | Ventiler les coûts par surface | Deux lots de 300 et 600 reçoivent un et deux tiers | Dédiée | [individual-field.test.mjs L381](../individual-field.test.mjs#L381) |
+| EX276 | P2 | Réceptionner avec réserves | La réception provisoire n’efface aucun défaut | Dédiée | [individual-field.test.mjs L393](../individual-field.test.mjs#L393) |
+| EX277 | P2 | Lever une réserve de chantier | La preuve datée accompagne la levée | Dédiée | [individual-field.test.mjs L399](../individual-field.test.mjs#L399) |
+| EX278 | P2 | Libérer la retenue après visa | Le versement répété est refusé | Dédiée | [individual-field.test.mjs L406](../individual-field.test.mjs#L406) |
 | EX279 | P2 | Calculer le coût de revient par lot | Les coûts partagés ne sont comptés qu’une fois | Individuelle | [property-reports.test.mjs L165](../property-reports.test.mjs#L165) · [cases-property.test.mjs L79](../cases-property.test.mjs#L79) |
 | EX280 | P2 | Publier l’avancement technique | Le rapport distingue mesuré, validé et payé | Individuelle | [property-reports.test.mjs L21](../property-reports.test.mjs#L21) |
 
@@ -604,35 +604,35 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 
 | ID | Priorité | Exigence | Critère de recette | Référence | Emplacements |
 |---|---|---|---|---|---|
-| EX461 | P2 | Définir les pièces par opération | Une vente et un bail ont des listes différentes | Dédiée | [individual-field.test.mjs L413](../individual-field.test.mjs#L413) |
+| EX461 | P2 | Définir les pièces par opération | Une vente et un bail ont des listes différentes | Dédiée | [individual-field.test.mjs L414](../individual-field.test.mjs#L414) |
 | EX462 | P2 | Numériser un document multipage | Le lecteur conserve l’ordre validé | Individuelle | [document-packet.test.mjs L13](../document-packet.test.mjs#L13) |
 | EX463 | P2 | Détecter une copie identique | Le même fichier est signalé sans dévoiler un autre client | Individuelle | [document-packet.test.mjs L23](../document-packet.test.mjs#L23) |
-| EX464 | P2 | Extraire une référence par OCR | Un résultat incertain attend une confirmation humaine | Dédiée | [individual-field.test.mjs L423](../individual-field.test.mjs#L423) |
-| EX465 | P2 | Gérer les originaux au coffre | Le casier est visible aux seuls dépositaires | Dédiée | [individual-field.test.mjs L469](../individual-field.test.mjs#L469) |
+| EX464 | P2 | Extraire une référence par OCR | Un résultat incertain attend une confirmation humaine | Dédiée | [individual-field.test.mjs L424](../individual-field.test.mjs#L424) |
+| EX465 | P2 | Gérer les originaux au coffre | Le casier est visible aux seuls dépositaires | Dédiée | [individual-field.test.mjs L470](../individual-field.test.mjs#L470) |
 | EX466 | P2 | Enregistrer un prêt d’original | La date de retour attendue apparaît au registre | Individuelle | [cases-agency.test.mjs L57](../cases-agency.test.mjs#L57) · [document-packet.test.mjs L65](../document-packet.test.mjs#L65) |
 | EX467 | P2 | Contrôler les versions signées | Le remplacement crée une nouvelle version | Individuelle | [document-packet.test.mjs L34](../document-packet.test.mjs#L34) |
-| EX468 | P2 | Expurger un dossier de partage | La copie masque les données non autorisées | Dédiée | [individual-field.test.mjs L484](../individual-field.test.mjs#L484) |
-| EX469 | P2 | Partager par lien révocable | Après révocation le téléchargement échoue | Dédiée | [individual-field.test.mjs L495](../individual-field.test.mjs#L495) |
-| EX470 | P2 | Ouvrir l’espace propriétaire | Un mandant ne consulte que ses relevés autorisés | Dédiée | [individual-field.test.mjs L508](../individual-field.test.mjs#L508) |
-| EX471 | P2 | Ouvrir l’espace acheteur | La progression financière est séparée des formalités | Dédiée | [individual-field.test.mjs L521](../individual-field.test.mjs#L521) |
-| EX472 | P2 | Ouvrir l’espace locataire | Un ancien locataire ne voit aucun document du suivant | Dédiée | [individual-field.test.mjs L541](../individual-field.test.mjs#L541) |
-| EX473 | P2 | Recevoir des pièces en ligne | Un fichier non contrôlé reste en quarantaine | Dédiée | [individual-field.test.mjs L555](../individual-field.test.mjs#L555) |
+| EX468 | P2 | Expurger un dossier de partage | La copie masque les données non autorisées | Dédiée | [individual-field.test.mjs L485](../individual-field.test.mjs#L485) |
+| EX469 | P2 | Partager par lien révocable | Après révocation le téléchargement échoue | Dédiée | [individual-field.test.mjs L496](../individual-field.test.mjs#L496) |
+| EX470 | P2 | Ouvrir l’espace propriétaire | Un mandant ne consulte que ses relevés autorisés | Dédiée | [individual-field.test.mjs L509](../individual-field.test.mjs#L509) |
+| EX471 | P2 | Ouvrir l’espace acheteur | La progression financière est séparée des formalités | Dédiée | [individual-field.test.mjs L522](../individual-field.test.mjs#L522) |
+| EX472 | P2 | Ouvrir l’espace locataire | Un ancien locataire ne voit aucun document du suivant | Dédiée | [individual-field.test.mjs L542](../individual-field.test.mjs#L542) |
+| EX473 | P2 | Recevoir des pièces en ligne | Un fichier non contrôlé reste en quarantaine | Dédiée | [individual-field.test.mjs L556](../individual-field.test.mjs#L556) |
 | EX474 | P2 | Vérifier une référence de reçu par QR | La réponse publique ne divulgue aucune identité | Individuelle | [lot-qr.test.mjs L57](../lot-qr.test.mjs#L57) · [integration.test.mjs L555](../integration.test.mjs#L555) |
-| EX475 | P2 | Paramétrer la langue des rappels | Un modèle absent revient au français validé | Dédiée | [individual-field.test.mjs L582](../individual-field.test.mjs#L582) |
-| EX476 | P2 | Préparer un message WhatsApp | La prévisualisation masque les numéros de pièces | Dédiée | [individual-field.test.mjs L600](../individual-field.test.mjs#L600) |
-| EX477 | P2 | Suivre une demande d’accès aux données | L’identité est vérifiée avant remise | Dédiée | [individual-field.test.mjs L618](../individual-field.test.mjs#L618) |
-| EX478 | P2 | Documenter les finalités de traitement | Chaque catégorie possède une durée à valider | Dédiée | [individual-field.test.mjs L625](../individual-field.test.mjs#L625) |
+| EX475 | P2 | Paramétrer la langue des rappels | Un modèle absent revient au français validé | Dédiée | [individual-field.test.mjs L583](../individual-field.test.mjs#L583) |
+| EX476 | P2 | Préparer un message WhatsApp | La prévisualisation masque les numéros de pièces | Dédiée | [individual-field.test.mjs L601](../individual-field.test.mjs#L601) |
+| EX477 | P2 | Suivre une demande d’accès aux données | L’identité est vérifiée avant remise | Dédiée | [individual-field.test.mjs L619](../individual-field.test.mjs#L619) |
+| EX478 | P2 | Documenter les finalités de traitement | Chaque catégorie possède une durée à valider | Dédiée | [individual-field.test.mjs L626](../individual-field.test.mjs#L626) |
 | EX479 | P2 | Purger à échéance après visa | Les pièces sous conservation obligatoire sont exclues | Individuelle | [document-purge.test.mjs L17](../document-purge.test.mjs#L17) · [cases-agency.test.mjs L243](../cases-agency.test.mjs#L243) |
-| EX480 | P2 | Tenir le registre des incidents de confidentialité | Les mesures prises sont horodatées | Dédiée | [individual-field.test.mjs L635](../individual-field.test.mjs#L635) |
+| EX480 | P2 | Tenir le registre des incidents de confidentialité | Les mesures prises sont horodatées | Dédiée | [individual-field.test.mjs L636](../individual-field.test.mjs#L636) |
 
 ## Reprise, synchronisation et tableaux de bord · EX481 à EX500
 
 | ID | Priorité | Exigence | Critère de recette | Référence | Emplacements |
 |---|---|---|---|---|---|
-| EX481 | P1 | Inventorier les registres JSON | Le rapport rapproche volumes et fichiers manquants | Dédiée | [individual-field.test.mjs L30](../individual-field.test.mjs#L30) |
-| EX482 | P1 | Préserver les identifiants anciens | Une table de correspondance retrouve chaque dossier repris | Dédiée | [individual-field.test.mjs L42](../individual-field.test.mjs#L42) |
+| EX481 | P1 | Inventorier les registres JSON | Le rapport rapproche volumes et fichiers manquants | Dédiée | [individual-field.test.mjs L31](../individual-field.test.mjs#L31) |
+| EX482 | P1 | Préserver les identifiants anciens | Une table de correspondance retrouve chaque dossier repris | Dédiée | [individual-field.test.mjs L43](../individual-field.test.mjs#L43) |
 | EX483 | P1 | Importer les listes Excel d’agence | Les références texte gardent les zéros initiaux | Individuelle | [test-register-browser.cjs L26](../scripts/test-register-browser.cjs#L26) · [lot-import.test.mjs L10](../lot-import.test.mjs#L10) |
-| EX484 | P1 | Mettre en quarantaine les lignes ambiguës | Aucune affectation arbitraire de propriétaire | Dédiée | [individual-field.test.mjs L53](../individual-field.test.mjs#L53) |
+| EX484 | P1 | Mettre en quarantaine les lignes ambiguës | Aucune affectation arbitraire de propriétaire | Dédiée | [individual-field.test.mjs L54](../individual-field.test.mjs#L54) |
 | EX485 | P1 | Rejouer une reprise interrompue | Les lignes déjà importées ne sont pas dupliquées | Individuelle | [cases-agency.test.mjs L198](../cases-agency.test.mjs#L198) |
 | EX486 | P1 | Comparer les soldes avant bascule | Un seul franc inexpliqué bloque la validation | Individuelle | [cases-agency.test.mjs L89](../cases-agency.test.mjs#L89) |
 | EX487 | P1 | Restaurer un instantané de test | Les documents liés se rouvrent avec leurs dossiers | Individuelle | [cases-agency.test.mjs L205](../cases-agency.test.mjs#L205) · [document-packet.test.mjs L65](../document-packet.test.mjs#L65) |
@@ -645,7 +645,7 @@ Les critères reprennent le catalogue LOGIS_PRO_AFRICA_500. Les tests de supplé
 | EX494 | P1 | Mesurer la vitesse d’écoulement | Les annulations sont isolées des ventes confirmées | Individuelle | [cases-sales.test.mjs L196](../cases-sales.test.mjs#L196) |
 | EX495 | P1 | Afficher le délai moyen de mutation | Les dossiers ouverts sont exclus et dénombrés | Individuelle | [cases-agency.test.mjs L114](../cases-agency.test.mjs#L114) |
 | EX496 | P1 | Mesurer le taux de recouvrement | Un dénominateur nul affiche non applicable | Individuelle | [test-dashboard-browser.cjs L96](../scripts/test-dashboard-browser.cjs#L96) · [cases-agency.test.mjs L123](../cases-agency.test.mjs#L123) |
-| EX497 | P1 | Prévoir les entrées sur 90 jours | Les promesses restent séparées des règlements confirmés | Dédiée | [individual-field.test.mjs L63](../individual-field.test.mjs#L63) |
-| EX498 | P1 | Comparer les antennes à périmètre constant | Le filtre de période s’applique aux deux séries | Dédiée | [individual-field.test.mjs L75](../individual-field.test.mjs#L75) |
-| EX499 | P1 | Exporter une synthèse anonymisée | Les noms et téléphones sont absents du fichier | Dédiée | [individual-field.test.mjs L90](../individual-field.test.mjs#L90) |
+| EX497 | P1 | Prévoir les entrées sur 90 jours | Les promesses restent séparées des règlements confirmés | Dédiée | [individual-field.test.mjs L64](../individual-field.test.mjs#L64) |
+| EX498 | P1 | Comparer les antennes à périmètre constant | Le filtre de période s’applique aux deux séries | Dédiée | [individual-field.test.mjs L76](../individual-field.test.mjs#L76) |
+| EX499 | P1 | Exporter une synthèse anonymisée | Les noms et téléphones sont absents du fichier | Dédiée | [individual-field.test.mjs L91](../individual-field.test.mjs#L91) |
 | EX500 | P1 | Contrôler la non-régression des anciens menus | Chaque entrée historique possède une destination testée | Individuelle | [test-historical-menus.cjs L1](../scripts/test-historical-menus.cjs#L1) |

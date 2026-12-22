@@ -7,6 +7,8 @@
    - Centre de synchronisation & mode hors-ligne (window.renderSyncCenter)
    ========================================================================== */
 ;(() => {
+  // Chargé avant l’application, ce module garde sa propre règle d’accord.
+  const accord = (n, words) => n + ' ' + words.replace(/\(s\)/g, n > 1 ? 's' : '')
   const DB_NAME = 'logis_pro_offline_v1'
   const DB_VERSION = 1
   const STORE_SNAPSHOTS = 'snapshots'
@@ -779,11 +781,11 @@
     }
 
     if (syncedCount > 0 && errorCount === 0) {
-      notify(`LOGIS Cloud : ${syncedCount} opération(s) synchronisée(s) avec succès.`)
+      notify(`LOGIS Cloud : ${accord(syncedCount,'opération(s) synchronisée(s)')} avec succès.`)
     } else if (syncedCount > 0 && errorCount > 0) {
-      notify(`Synchronisation partielle : ${syncedCount} réussie(s), ${errorCount} en erreur.`, 'error')
+      notify(`Synchronisation partielle : ${accord(syncedCount,'réussie(s)')}, ${errorCount} en erreur.`, 'error')
     } else if (errorCount > 0) {
-      notify(`Échec de synchronisation sur ${errorCount} opération(s). Les données locales sont préservées.`, 'error')
+      notify(`Échec de synchronisation sur ${accord(errorCount,'opération(s)')}. Les données locales sont préservées.`, 'error')
     }
 
     return { synced: syncedCount, errors: errorCount, total: pending.length }
@@ -873,7 +875,7 @@
       const pending=rows.filter(i=>i.status==='pending').length
       const age=oldestFailure(rows)
       root.innerHTML=`
-        <p>${pending?pending+' opération(s) en attente d’envoi automatique.':'Aucune opération en attente d’envoi automatique.'}</p>
+        <p>${pending?accord(pending,'opération(s)')+' en attente d’envoi automatique.':'Aucune opération en attente d’envoi automatique.'}</p>
         ${age?'<strong>'+esc(age)+'</strong>':''}
         ${rows.map(i=>`<section style="overflow-wrap:anywhere">
           <b>${esc(i.label)}</b> ${outboxStatusPill(i.status)}
@@ -883,7 +885,7 @@
           ${i.conflict?'<button class="btn" data-compare="'+Number(i.id)+'">Comparer les versions</button>':''}
           ${i.status==='intent'?'<button class="btn" data-discard="'+Number(i.id)+'">Retirer cette intention locale</button>':''}
         </section>`).join('')}
-        <small>${all.length-rows.length} opération(s) synchronisée(s) dans l’historique local.</small>`
+        <small>${accord(all.length-rows.length,'opération(s) synchronisée(s)')} dans l’historique local.</small>`
       root.onclick=async e=>{
         if(!stillActive(owner))return
         const action=e.target.closest('button')?.dataset
@@ -906,7 +908,7 @@
     const button=document.createElement('button')
     button.className='btn'
     button.type='button'
-    button.textContent=rows.length+' opération(s) locale(s) · '+(oldestFailure(rows)||'Voir la synchronisation')
+    button.textContent=accord(rows.length,'opération(s) locale(s)')+' · '+(oldestFailure(rows)||'Voir la synchronisation')
     button.onclick=showMySync
     container.append(button)
   }
@@ -938,7 +940,7 @@
     for (const item of syncedItems) {
       await deleteOutboxItem(item.id)
     }
-    notify(`${syncedItems.length} opération(s) synchronisée(s) retirée(s) de l’historique local.`)
+    notify(`${accord(syncedItems.length,'opération(s) synchronisée(s) retirée(s)')} de l’historique local.`)
     refreshSyncCenterIfOpen()
     return syncedItems.length
   }
@@ -1062,8 +1064,8 @@
           </div>
           <div class="lp-kpi">
             <span>Opérations synchronisées</span>
-            <strong style="color:var(--logis-emerald)">${syncedCount}</strong>
-            <small>Sur ${outbox.length} opération(s) dans le journal local</small>
+            <strong style="color:var(--logis-good)">${syncedCount}</strong>
+            <small>Sur ${accord(outbox.length,'opération(s)')} dans le journal local</small>
           </div>
         </div>
 

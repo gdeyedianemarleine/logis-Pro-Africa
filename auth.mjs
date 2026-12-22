@@ -142,6 +142,8 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   }
   const findSession=db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.userId
     JOIN agencies a ON a.id=u.agencyId WHERE s.token=? AND s.expires>? AND u.active=1 AND a.active=1`)
+  const demoSpaces=new Map()
+  const demoSpace=req=>demoSpaces.get(token(req))??null
   const session=req=>publicUser(findSession.get(token(req),Date.now()))
   function requireAdmin(req) {
     const actor=session(req)
@@ -290,6 +292,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       db.prepare('DELETE FROM limits WHERE bucket=?').run(bucket)
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(token(req),Date.now())
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(secret),u.id,expiresAt)
+      if(!production&&u.agencyId===1&&['rental','land'].includes(data.space))demoSpaces.set(digest(secret),data.space)
       log(u.login,'Connexion',u.login)
       return publicUser(current)
     })
@@ -504,7 +507,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return Boolean(account?.active && agency(account.agencyId)?.active &&
       !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
   }
-  return {handle,session,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  return {handle,session,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

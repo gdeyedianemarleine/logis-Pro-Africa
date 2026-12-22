@@ -1,6 +1,7 @@
 // Tests Chromium sur serveur démo en mémoire. Les contrôles de l'atelier sont
 // injectés dans la vue uniquement, aucun partage ou message n'est envoyé.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {readFileSync}=require('node:fs')
@@ -22,7 +23,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('#side .navItem')
     await page.evaluate(()=>go('crm'))
     await page.getByText('Atelier de prospection',{exact:true}).first().waitFor()

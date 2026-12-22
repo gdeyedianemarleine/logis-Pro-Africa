@@ -5,6 +5,7 @@ const {mock}=require('node:test')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 
 async function run(){
   const day=new Date().toISOString().slice(0,10)
@@ -32,10 +33,11 @@ async function run(){
     await page.clock.setFixedTime(new Date(midnight))
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto('http://127.0.0.1:'+server.address().port)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     const route=name=>page.click('#side [data-route="'+name+'"]')
     const activity=async code=>{
-      if(!page.url().endsWith('#dashboard'))await route('dashboard')
+      if(!page.url().endsWith('#foncier'))await route('foncier')
+      await page.click('[data-home-tab=activites]')
       await page.fill('[data-land-hub] input','EX'+code)
       await page.click('[data-land-code=EX'+code+']')
     }
@@ -76,7 +78,7 @@ async function run(){
       await action('edit')
       await form.waitFor()
     }
-    await page.waitForSelector('[data-land-hub] h2')
+    await page.evaluate(()=>go('foncier'));await page.click('[data-home-tab=activites]');await page.waitForSelector('[data-land-hub] h2')
     await route('mandates')
     await page.waitForSelector('#content .g-tools')
     await add()

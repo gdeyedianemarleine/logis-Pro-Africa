@@ -1,5 +1,6 @@
 // Avec Playwright installé et Chromium disponible : node scripts/test-update-browser.cjs
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -22,7 +23,7 @@ async function main(){
     await page.addInitScript(()=>{window.Capacitor={Plugins:{LogisUpdate:{version:async()=>({version:'3.0.0'}), install:async (d)=>{window.requested=d}}}}})
     await page.route('**/api/updates/check*',route=>route.fulfill({json:{ok:true,currentVersion:'3.1.0',latestVersion:'3.1.0',updateAvailable:false,assets:{androidApk:{name:'logis-pro-africa-release.apk',sha256:'f'.repeat(64)}}}}))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     const banner = page.locator('#updateBanner')
     await banner.waitFor()
     assert.equal(await banner.locator('button').innerText(), 'Mettre à jour')
@@ -56,7 +57,7 @@ async function main(){
       }}}
     })
     await ios.goto(url)
-    await ios.click('#demoAgency')
+    await demoLogin(ios)
     await ios.waitForSelector('#updateBanner a[href="https://apps.apple.com/app/id12345"]')
     assert.equal(await ios.locator('#updateBanner a').innerText(), 'Mettre à jour')
     await ios.close()
@@ -69,7 +70,7 @@ async function main(){
       assets:{windowsSetup:{name:'LogisProAfrica_Setup.exe',sha256:'a'.repeat(64)}}
     }}))
     await windows.goto(url)
-    await windows.click('#demoAgency')
+    await demoLogin(windows)
     await windows.waitForSelector('#updateBanner a[download]')
     assert.equal(await windows.locator('#updateBanner a').getAttribute('href'), '/api/downloads/package?os=Windows&arch=64')
     available = false

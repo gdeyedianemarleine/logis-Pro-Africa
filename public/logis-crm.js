@@ -437,7 +437,7 @@
       const box = modal(`Client (${c.role}) créé avec succès`, `
         <div class="stack" style="gap:16px">
           <div style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid var(--logis-emerald)">
-            <span style="color:var(--logis-emerald)">${icon('tick', 26)}</span>
+            <span style="color:var(--logis-good)">${icon('tick', 26)}</span>
             <div>
               <strong style="font-size:15px">${esc(c.name)}</strong>
               <div style="font-size:12.5px;color:var(--logis-muted)">Fiche ${esc(c.role.toLowerCase())} enregistrée (#${c.id}) · ${esc(c.phone)}</div>
@@ -993,7 +993,7 @@
                   </div>
                 </td>
               </tr>`
-            }).join('') || `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--logis-muted)">Aucun prospect trouvé pour ce filtre.</td></tr>`}
+            }).join('') || `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--logis-muted)">${prospects.length?'Aucun prospect pour ce filtre.':'Aucun prospect enregistré. Ajoutez-en un avec « Nouveau prospect ».'}</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -1054,12 +1054,12 @@
         <div class="lp-kpi">
           <span>Visites planifiées</span>
           <strong style="color:var(--logis-warning)">${visites}</strong>
-          <small>${reservations} réservation(s) en cours</small>
+          <small>${accord(reservations,'réservation(s)')} en cours</small>
         </div>
         <div class="lp-kpi">
           <span>Taux de conversion</span>
-          <strong style="color:var(--logis-emerald)">${convRate} %</strong>
-          <small>${convertis} converti(s) sur ${total} prospect(s)</small>
+          <strong style="color:var(--logis-good)">${convRate} %</strong>
+          <small>${accord(convertis,'converti(s)')} sur ${accord(total,'prospect(s)')}</small>
         </div>
       </div>
 
@@ -1067,12 +1067,12 @@
         <summary><strong>Analyse commerciale · ${model.groups.length} groupes à suivre</strong></summary>
         <p>${model.trained?'Estimation de conversion par canal et type de bien.':'Historique insuffisant pour estimer la conversion.'}
         ${model.used} dossiers clôturés exploitables, dont ${model.converted} conversions.
-        ${model.unknown?model.unknown+' prospect(s) actif(s) sans canal ou type renseigné.':''}</p>
+        ${model.unknown?accord(model.unknown,'prospect(s) actif(s)')+' sans canal ou type renseigné.':''}</p>
         <small>Modèle bayésien local sur les dossiers convertis et perdus. Minimum de 20 dossiers, dont 5 de chaque issue, et 3 exemples de chaque caractéristique. Ces estimations servent à organiser le suivi commercial. Elles ne déterminent aucune décision de location ou de crédit.</small>
         <div class="analysis-cards">
           ${model.groups.map((g,i)=>`<button type="button" data-segment="${i}" aria-pressed="${segment?.source===g.source&&segment?.type===g.type}">
             <small>${g.score===null?'Estimation indisponible':'Estimation · '+g.score+' %'}</small>
-            <strong>${esc(g.source)} · ${esc(g.type)}</strong>Voir ${g.active} prospect(s) en cours</button>`).join('')||'<p>Aucun groupe actif renseigné.</p>'}
+            <strong>${esc(g.source)} · ${esc(g.type)}</strong>Voir ${accord(g.active,'prospect(s)')} en cours</button>`).join('')||'<p>Aucun groupe actif renseigné.</p>'}
         </div>
         ${segment?'<button type="button" class="btn" data-clear-segment>Retirer le filtre commercial</button>':''}
       </details>
@@ -1091,7 +1091,6 @@
             </button>
             <button type="button" class="btn" onclick="openProspectTools()">Atelier de prospection</button>
             ${!state.transactionOnly && canWrite('contacts') ? `<button type="button" class="btn" onclick="openTenantWizard()">${icon('user', 16)} Assistant Locataire (6 étapes)</button>` : ''}
-            ${canWrite('prospects') ? `<button type="button" class="btn primary" onclick="openProspectForm()">${icon('plus', 17)} Nouveau prospect</button>` : ''}
           </div>
         </div>
 

@@ -66,8 +66,8 @@
     }
     const land = state.transactionOnly || window.logisNavigation?.domain?.()==='land'
     const items = [
-      ['dashboard', 'Accueil', 'dashboard'],
-      ['properties', 'Biens', 'building'],
+      land ? ['foncier', 'Accueil', 'dashboard'] : ['dashboard', 'Accueil', 'dashboard'],
+      land ? ['tableur', 'Tableur', 'panel'] : ['properties', 'Biens', 'building'],
       land ? ['lots', 'Lots', 'lots'] : ['dues', 'Loyers', 'wallet'],
       land ? ['crm', 'Prospects', 'users'] : ['bilans', 'Bilans', 'pie'],
       ['__menu', 'Menu', 'menu']
@@ -174,7 +174,7 @@
       <div class="lp-kpis">
         <div class="lp-kpi accent"><span>Tickets actifs</span><strong>${openCount}</strong><small>Ouverts, assignés ou en cours</small></div>
         <div class="lp-kpi"><span>Urgences en cours</span><strong style="color:var(--logis-danger)">${urgentCount}</strong><small>Priorité urgente non clôturée</small></div>
-        <div class="lp-kpi"><span>Interventions terminées</span><strong style="color:var(--logis-emerald)">${doneCount}</strong><small>Sur ${tickets.length} ticket(s) au total</small></div>
+        <div class="lp-kpi"><span>Interventions terminées</span><strong style="color:var(--logis-good)">${doneCount}</strong><small>Sur ${accord(tickets.length,'ticket(s)')} au total</small></div>
         <div class="lp-kpi"><span>Budget travaux</span><strong>${money(totalCost)}</strong><small>Coût réel ou estimé cumulé</small></div>
       </div>
 
@@ -191,7 +191,6 @@
                 `<option value="${pr}" ${ticketFilterPriority === pr ? 'selected' : ''}>Priorité : ${pr}</option>`
               ).join('')}
             </select>
-            ${canWrite() ? `<button type="button" class="btn primary" onclick="openTicketForm()">${icon('plus', 17)} Nouveau ticket</button>` : ''}
           </div>
         </div>
 
@@ -223,7 +222,7 @@
                     </div>
                   </td>
                 </tr>`
-              }).join('') || '<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--logis-muted)">Aucun ticket de maintenance enregistré pour ce filtre.</td></tr>'}
+              }).join('') || '<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--logis-muted)">'+(state.maintenance?.length?'Aucun ticket pour ce filtre.':'Aucun ticket enregistré. Signalez un incident avec « Nouveau ticket ».')+'</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -387,7 +386,7 @@
       const gross=checked.reduce((s,f)=>s+f.details.gross,0)
       const fees=checked.reduce((s,f)=>s+f.details.fees,0)
       root.querySelector('[data-operator-total]').textContent=checked.length?
-        checked.length+' ligne(s) visée(s) · Brut '+money(gross)+' · Frais '+money(fees)+' · Net '+money(gross-fees):''
+        accord(checked.length,'ligne(s) visée(s)')+' · Brut '+money(gross)+' · Frais '+money(fees)+' · Net '+money(gross-fees):''
       journal.innerHTML=rows.map(p=>{
         const file=archives.get(p.id)
         return `<div class="lp-sim-row" style="flex-wrap:wrap;overflow-wrap:anywhere"><span>${esc(p.method)} · ${fmtDate(p.date)} · ${esc(p.receipt)}</span><b>${money(p.amount)}</b>
@@ -440,8 +439,8 @@
             await save('caseFiles',item,null,crypto.randomUUID())
             added++
           }
-          message.textContent=added+' contrôle(s) soumis. '+duplicates.length+' doublon(s) ignoré(s). '+duplicates.slice(0,5).join(', ')
-        }catch(error){message.textContent=added+' contrôle(s) soumis. '+error.message}
+          message.textContent=accord(added,'contrôle(s)')+' soumis. '+accord(duplicates.length,'doublon(s) ignoré(s)')+'. '+duplicates.slice(0,5).join(', ')
+        }catch(error){message.textContent=accord(added,'contrôle(s)')+' soumis. '+error.message}
         finally{button.disabled=false}
       }
     }
@@ -465,10 +464,10 @@
 
     el('content').innerHTML = `
       <div class="lp-kpis">
-        <div class="lp-kpi accent"><span>Encaissements du jour (${fmtDate(now)})</span><strong>${money(totalToday)}</strong><small>${todayPayments.length} reçu(s) émis aujourd’hui</small></div>
+        <div class="lp-kpi accent"><span>Encaissements du jour (${fmtDate(now)})</span><strong>${money(totalToday)}</strong><small>${accord(todayPayments.length,'reçu(s)')} émis aujourd’hui</small></div>
         <div class="lp-kpi"><span>Espèces reçues</span><strong>${money(byMethod['Espèces'])}</strong><small>Caisse physique du jour</small></div>
         <div class="lp-kpi"><span>Anciens paiements mobiles</span><strong style="color:var(--logis-info)">${money(totalMobile)}</strong><small>Service désactivé</small></div>
-        <div class="lp-kpi"><span>Décaissements / Dépenses</span><strong style="color:var(--logis-warning)">${money(totalExp)}</strong><small>${todayExpenses.length} sortie(s) enregistrée(s)</small></div>
+        <div class="lp-kpi"><span>Décaissements / Dépenses</span><strong style="color:var(--logis-warning)">${money(totalExp)}</strong><small>${accord(todayExpenses.length,'sortie(s) enregistrée(s)')}</small></div>
       </div>
 
       <div class="lp-grid-2" style="margin-bottom:20px">
@@ -623,7 +622,7 @@
         <label>Montant physique compté en caisse (FCFA)
           <input type="number" name="countedBalance" id="countedInput" min="0" step="1" required value="${Math.max(0,expected)}">
         </label>
-        <div id="variancePreview" style="font-weight:600;font-size:13px;color:var(--logis-emerald)">Écart estimé : 0 FCFA (Caisse équilibrée)</div>
+        <div id="variancePreview" style="font-weight:600;font-size:13px;color:var(--logis-good)">Écart estimé : 0 FCFA (Caisse équilibrée)</div>
         <label>Justification / Notes de clôture
           <textarea name="notes" rows="2" placeholder="Justification éventuelle en cas d’écart…">${esc(b.notes || '')}</textarea>
         </label>
@@ -715,7 +714,7 @@
 
     el('content').innerHTML = `
       <div class="lp-kpis">
-        <div class="lp-kpi accent"><span>Total impayés à recouvrer</span><strong>${money(totalArrears)}</strong><small>${arrears.length} dossier(s) en retard</small></div>
+        <div class="lp-kpi accent"><span>Total impayés à recouvrer</span><strong>${money(totalArrears)}</strong><small>${accord(arrears.length,'dossier(s)')} en retard</small></div>
         <div class="lp-kpi"><span>Retard 0 – 30 jours</span><strong>${money(buckets['0-30j'])}</strong><small>Relance amiable</small></div>
         <div class="lp-kpi"><span>Retard 31 – 90 jours</span><strong style="color:var(--logis-warning)">${money(buckets['31-60j'] + buckets['61-90j'])}</strong><small>Promesse ou mise en demeure</small></div>
         <div class="lp-kpi"><span>Critique (+90 jours)</span><strong style="color:var(--logis-danger)">${money(buckets['+90j'])}</strong><small>Risque contentieux</small></div>
@@ -725,7 +724,7 @@
         <div class="lp-toolbar">
           <div>
             <h2>Portefeuille des impayés par ancienneté</h2>
-            <small>Ventilation automatique FIFO disponible sur chaque dossier</small>
+            <small>« Répartir » règle les mois les plus anciens en premier.</small>
           </div>
           <div class="lp-tabs">
             ${['Tous', '0-30j', '31-60j', '61-90j', '+90j'].map(b =>
@@ -741,19 +740,19 @@
             </thead>
             <tbody>
               ${filtered.map(a => `<tr>
-                <td><b>${esc(a.tenant.name || '—')}</b><small>${esc(a.tenant.phone || '')}</small></td>
+                <td><b>${esc(a.tenant.name || '—')}</b><small class="lp-nowrap">${esc(a.tenant.phone || '')}</small></td>
                 <td>${esc(a.property.name || '—')}</td>
-                <td>${a.unpaidMonths.length} mois<small>${a.unpaidMonths.map(u => u.month).join(', ')}</small></td>
-                <td>${statusPill(a.maxDaysLate > 60 ? 'Urgente' : a.maxDaysLate > 30 ? 'Haute' : 'Normale')} <small>${a.maxDaysLate} jour(s)</small></td>
-                <td><b style="color:var(--logis-danger)">${money(a.totalDue)}</b></td>
+                <td>${a.unpaidMonths.length} mois<small>${a.unpaidMonths.slice(0, 3).map(u => fmtMonth(u.month)).join(', ')}${a.unpaidMonths.length > 3 ? ' + ' + (a.unpaidMonths.length - 3) : ''}</small></td>
+                <td>${statusPill(a.maxDaysLate > 60 ? 'Urgente' : a.maxDaysLate > 30 ? 'Haute' : 'Normale')} <small>${accord(a.maxDaysLate,'jour(s)')}</small></td>
+                <td class="lp-nowrap"><b style="color:var(--logis-danger)">${money(a.totalDue)}</b></td>
                 <td>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    ${canWrite('payments') ? `<button type="button" class="btn primary" style="min-height:34px;padding:5px 10px" onclick="openFifoModal(${a.lease.id})">Ventiler FIFO</button>` : ''}
+                  <div class="lp-row-actions">
+                    ${canWrite('payments') ? `<button type="button" class="btn primary" style="min-height:34px;padding:5px 10px" onclick="openFifoModal(${a.lease.id})">Répartir</button>` : ''}
                     ${canWrite() ? `<button type="button" class="btn" style="min-height:34px;padding:5px 10px" onclick="openRecoveryForm(${a.lease.id})">Relancer / Promesse</button>` : ''}
-                    <button type="button" class="icon-btn" title="Lettre de relance A4" onclick="printReminderLetter(${a.lease.id})">${icon('print', 16)}</button>
+                    <button type="button" class="icon-btn" title="Lettre de relance A4" aria-label="Lettre de relance pour ${esc(a.tenant.name || 'ce locataire')}" onclick="printReminderLetter(${a.lease.id})">${icon('print', 16)}</button>
                   </div>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--logis-emerald)">Aucun loyer impayé dans cette tranche. Excellent recouvrement !</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--logis-good)">Aucun loyer impayé dans cette tranche. Excellent recouvrement !</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -792,7 +791,7 @@
     if (!state.agency[0]?.phone) return collect(leaseId)
     const item = computeAllArrears().find(a => a.lease.id === leaseId)
     if (!item) return toast('Aucun arriéré sur ce bail.')
-    const box = modal(`Encaissement & Ventilation FIFO — ${item.tenant.name}`, `
+    const box = modal(`Répartir un versement — ${item.tenant.name}`, `
       <form id="fifoForm" class="stack">
         <div class="lp-sim-result">
           <div class="lp-sim-row"><span>Bien</span><strong>${esc(item.property.name)}</strong></div>
@@ -1005,7 +1004,7 @@
     if (q.includes('impay') || q.includes('retard') || q.includes('recouvr')) {
       if (!arrears.length) return 'Bonne nouvelle : aucun impayé exigible détecté à ce jour.'
       const top = arrears.slice(0, 4).map(a => `• <b>${esc(a.tenant.name)}</b> (${esc(a.property.name)}) : <b>${money(a.totalDue)}</b> (${a.maxDaysLate} j de retard)`).join('<br>')
-      return `<b>Analyse IA Recouvrement :</b> ${arrears.length} dossier(s) présentent un total de <b>${money(totalArrears)}</b> d’impayés.<br>${top}`
+      return `<b>Analyse IA Recouvrement :</b> ${accord(arrears.length,'dossier(s)')} présentent un total de <b>${money(totalArrears)}</b> d’impayés.<br>${top}`
     }
     if (q.includes('occup') || q.includes('vacan') || q.includes('disponib')) {
       const vacant = props.filter(p => !occupiedIds.has(p.id))
@@ -1015,11 +1014,11 @@
       const in60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)
       const expiring = activeLeases.filter(l => l.end <= in60)
       return expiring.length
-        ? `<b>Analyse IA Contrats :</b> ${expiring.length} contrat(s) à échéance dans les 60 prochains jours : ${expiring.map(l => `Bail #${l.id} (fin ${fmtDate(l.end)})`).join(', ')}.`
+        ? `<b>Analyse IA Contrats :</b> ${accord(expiring.length,'contrat(s)')} à échéance dans les 60 prochains jours : ${expiring.map(l => `Bail #${l.id} (fin ${fmtDate(l.end)})`).join(', ')}.`
         : '<b>Analyse IA Contrats :</b> Aucun bail actif n’expire dans les 60 prochains jours.'
     }
     if (q.includes('mainten') || q.includes('ticket') || q.includes('travaux') || q.includes('panne')) {
-      return `<b>Analyse IA Maintenance :</b> ${tickets.filter(t => ['Ouvert', 'Assigné', 'En cours'].includes(t.status)).length} ticket(s) actif(s), dont <b>${urgentTickets.length} urgent(s)</b>.`
+      return `<b>Analyse IA Maintenance :</b> ${accord(tickets.filter(t => ['Ouvert', 'Assigné', 'En cours'].includes(t.status)).length,'ticket(s) actif(s)')}, dont <b>${accord(urgentTickets.length,'urgent(s)')}</b>.`
     }
     if (q.includes('previs') || q.includes('encais') || q.includes('revenu') || q.includes('rentab')) {
       const {months,ratio}=agencyAnalysis.forecast(state,now)
@@ -1028,10 +1027,10 @@
         Prévision nette des règlements déjà reçus · ${estimate(ratio===null?null:months.reduce((s,t)=>s+t.expected,0))}`
     }
     return `<b>Synthèse LOGIS AI (${fmtMonth(month)}) :</b><br>
-      • Patrimoine : <b>${units}</b> unité(s), occupation <b>${occRate} %</b><br>
+      • Patrimoine : <b>${accord(units,'unité(s)')}</b>, occupation <b>${occRate} %</b><br>
       • Encaissements du mois : <b>${money(monthPaid)}</b><br>
-      • Impayés cumulés : <b>${money(totalArrears)}</b> (${arrears.length} dossier(s))<br>
-      • Maintenance : <b>${urgentTickets.length}</b> urgence(s) en cours.<br>
+      • Impayés cumulés : <b>${money(totalArrears)}</b> (${accord(arrears.length,'dossier(s)')})<br>
+      • Maintenance : <b>${accord(urgentTickets.length,'urgence(s)')}</b> en cours.<br>
       <small>Astuce : demandez « impayés », « taux d’occupation », « baux expirants », « prévisions » ou « tickets ».</small>`
   }
 
@@ -1078,7 +1077,7 @@
           <span class="lp-pill ok">Moteur analytique local actif</span>
         </div>
         <form id="aiQueryForm" class="ai-prompt-bar">
-          <input id="aiQueryInput" type="search" placeholder="Posez une question : ex. « Qui a des impayés ? », « Taux d’occupation », « Baux expirants »…">
+          <input id="aiQueryInput" type="search" aria-label="Question sur votre agence" placeholder="Posez une question : ex. « Qui a des impayés ? », « Taux d’occupation », « Baux expirants »…">
           <button type="submit" class="btn gold">Analyser</button>
         </form>
         <div class="ai-chips">
@@ -1124,7 +1123,7 @@
                 ${forecast.map(f => `<tr>
                   <td><b>${fmtMonth(f.month)}</b></td>
                   <td>${money(f.due)}</td>
-                  <td style="color:var(--logis-emerald);font-weight:700">${estimate(f.expected)}</td>
+                  <td style="color:var(--logis-good);font-weight:700">${estimate(f.expected)}</td>
                   <td>${money(f.remaining)}</td>
                 </tr>`).join('')}
               </tbody>

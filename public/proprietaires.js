@@ -114,26 +114,21 @@
         results.innerHTML = '<div class="pr-empty"><p class="pr-hint">Aucun propriétaire trouvé.</p></div>'
         return
       }
-      results.innerHTML = filtered.map(o=>{
-        const props = propertyOf(o.id)
-        const stats = summarizePayments(o.id)
-        const rentStatus = computeOwnerRentStatus(o.id)
-        return `<button class="pr-owner" data-owner="${o.id}">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap">
-            <div style="flex:1;min-width:180px">
-              <strong>${esc(o.name)}</strong>
-              <small style="color:#68788b;display:block">${esc(o.phone||(o.email?'• '+o.email:''))}</small>
-              ${o.address?`<div style="font-size:12.5px;color:#68788b">${esc(o.address)}${o.city?esc(', '+o.city):''}</div>`:''}
-            </div>
-            <div style="text-align:right;font-size:13px;line-height:1.5">
-              <div style="color:#0f172a"><strong>${quantity(props)}</strong> bien(s) · Mandat global <strong>${stats.commissionRate}</strong></div>
-              <div style="color:#059669">Encaissés : <strong>${money(stats.total)}</strong></div>
-              <div style="color:${rentStatus.unpaidTotal>0?'#dc2626':'#64748b'}">Non encaissés : <strong>${money(rentStatus.unpaidTotal)}</strong></div>
-              ${stats.toReverse>0?`<div style="color:#064E3B">Net à reverser : <strong>${money(stats.toReverse)}</strong></div>`:''}
-            </div>
-          </div>
-        </button>`
-      }).join('')
+      const cell=(label,value,tone='')=>`<span class="pr-cell ${tone}"><small>${label}</small><strong>${value}</strong></span>`
+      results.innerHTML = '<div class="pr-owner pr-owner-head" aria-hidden="true"><span>Propriétaire</span><span>Biens</span><span>Encaissé</span><span>Impayé</span><span>Net à reverser</span><span></span></div>'+
+        filtered.map(o=>{
+          const stats = summarizePayments(o.id)
+          const {unpaidTotal} = computeOwnerRentStatus(o.id)
+          const place=[o.address,o.city].filter(Boolean).join(', ')
+          return `<button type="button" class="pr-owner" data-owner="${o.id}">
+            <span class="pr-who"><b>${initial(o.name)}</b><span><strong>${esc(o.name)}</strong><small>${esc(o.phone||o.email||'Coordonnées à compléter')}</small>${place?`<small>${esc(place)}</small>`:''}</span></span>
+            ${cell('Biens',quantity(propertyOf(o.id))+(stats.commissionRate==='Aucun'?'':` <em>Mandat ${stats.commissionRate}</em>`))}
+            ${cell('Encaissé',money(stats.total),'good')}
+            ${cell('Impayé',money(unpaidTotal),unpaidTotal?'bad':'')}
+            ${cell('Net à reverser',money(Math.max(0,stats.toReverse)))}
+            ${icon('chevron',16)}
+          </button>`
+        }).join('')
     }
     draw()
 
@@ -248,7 +243,7 @@
             ${ownerRecord.email?`<div><strong>E-mail</strong><br><a href="mailto:${esc(ownerRecord.email)}">${esc(ownerRecord.email)}</a></div>`:''}
             ${ownerRecord.phone?`<div><strong>Téléphone</strong><br>${esc(ownerRecord.phone)}</div>`:''}
             ${ownerRecord.address?`<div><strong>Adresse</strong><br>${esc(ownerRecord.address)}${ownerRecord.city?esc(', '+ownerRecord.city):''}</div>`:''}
-            <div><strong>Patrimoine · ${quantity(properties)} bien(s)</strong>
+            <div><strong>Patrimoine · ${accord(quantity(properties),'bien(s)')}</strong>
               ${[...counts].map(([type,n])=>`<div>${esc(type)} · ${n}</div>`).join('')}
               <div>Mandat global en cours · ${stats.commissionRate}</div>
               ${stats.pendingMandat?`<div>Sans mandat à l’encaissement · ${money(stats.pendingMandat)}</div>`:''}
@@ -262,7 +257,7 @@
             <h3>Biens immobiliers</h3>
             ${properties.length ? properties.map(pr=>{
         const st = propertyStatus(pr)
-        const details=[pr.unitCount>1?pr.unitCount+' unités':'',pr.salons?pr.salons+' salon(s)':'',pr.bedrooms?pr.bedrooms+' ch.':'',pr.kitchens?pr.kitchens+' cuis.':'',pr.bathrooms?pr.bathrooms+' douche(s)':'',pr.terraces?pr.terraces+' terr.':''].filter(Boolean).join(' · ')
+        const details=[pr.unitCount>1?pr.unitCount+' unités':'',pr.salons?accord(pr.salons,'salon(s)'):'',pr.bedrooms?pr.bedrooms+' ch.':'',pr.kitchens?pr.kitchens+' cuis.':'',pr.bathrooms?pr.bathrooms+' douche(s)':'',pr.terraces?pr.terraces+' terr.':''].filter(Boolean).join(' · ')
         return `<div style="margin-bottom:8px;padding:8px;background:#f7f9fc;border-radius:6px">
           <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px">
             <div style="flex:1">

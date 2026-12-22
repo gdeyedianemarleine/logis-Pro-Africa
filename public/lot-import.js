@@ -17,7 +17,7 @@
   const usages=['Commercialisable','Espace vert','Équipement collectif','Compensation','Hors marché']
   const required=['number','area','price']
   const template=['blockCode','number','area','price','phaseCode','usageType','idufci','cadastralRef','reference'].map(k=>names[k][0]).join(';')
-  function csv(source){
+  function csv(source,max=limit){
     const text=source.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')
     const first=text.split('\n',1)[0]
     const sep=/^sep=([;,\t])$/i.exec(first)
@@ -37,7 +37,7 @@
         cell='';closed=false
         if(char==='\n'){
           if(cells.some(Boolean))rows.push({line:start,cells})
-          if(rows.length>limit+1)fail('Ligne '+start+' · maximum de 200 lots par fichier.')
+          if(rows.length>max+1)fail('Ligne '+start+' · maximum de '+max+' lignes par fichier.')
           cells=[];start=++line
         }
       }else if(closed){
@@ -53,7 +53,7 @@
 
   // Lecture ciblée des seules parties XML nécessaires du classeur XLSX.
   // Aucune macro, formule, relation externe ou référence réseau n'est exécutée.
-  async function xlsx(buffer){
+  async function xlsx(buffer,max=limit){
     const view=new DataView(buffer),u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true)
     const decode=bytes=>new TextDecoder('utf-8',{fatal:true}).decode(bytes)
     const files=new Map()
@@ -115,15 +115,15 @@
         cells[index]=value.trim()
       }
       if(cells.some(Boolean))rows.push({line,cells})
-      if(rows.length>limit+1)fail('Ligne '+line+' · maximum de 200 lots par fichier.')
+      if(rows.length>max+1)fail('Ligne '+line+' · maximum de '+max+' lignes par fichier.')
     }
     return rows
   }
-  async function read(file){
+  async function read(file,max=limit){
     if(!file.size||file.size>bytesLimit)fail('Choisissez un fichier non vide de 2 Mo maximum.')
     const bytes=await file.arrayBuffer()
     if(/\.xlsx$/i.test(file.name)){
-      try{return await xlsx(bytes)}
+      try{return await xlsx(bytes,max)}
       catch(e){
         if(e instanceof TypeError||e instanceof RangeError)fail('Classeur illisible. Enregistrez-le au format CSV UTF-8.')
         throw e
@@ -134,7 +134,7 @@
     try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
     catch{source=new TextDecoder('windows-1252').decode(bytes)}
     if(source.includes('\0'))fail('Réenregistrez le fichier au format CSV UTF-8.')
-    return csv(source)
+    return csv(source,max)
   }
 
   function preview(records,project,stock){

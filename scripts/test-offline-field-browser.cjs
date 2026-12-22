@@ -1,5 +1,6 @@
 // Exécuter avec Playwright et Chromium. La base temporaire reste en mémoire.
 const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict')
+const demoLogin=require('./demo-login.cjs')
 ;(async()=>{
   const server=spawn(process.execPath,['server.mjs'],{cwd:require('node:path').resolve(__dirname,'..'),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DB_PATH:':memory:',NODE_ENV:'test'},stdio:['ignore','pipe','inherit']})
   const fs=require('node:fs')
@@ -15,8 +16,8 @@ const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{on
       page.setDefaultTimeout(30000)
       page.on('pageerror',e=>errors.push(e.message))
       await page.goto(url)
-      await page.waitForSelector('#demoAgency,.dash-qa-primary')
-      if(await page.locator('#demoAgency').isVisible())await page.click('#demoAgency')
+      await page.waitForSelector('#demoRental,.dash-qa-primary')
+      if(await page.locator('#demoRental').isVisible())await demoLogin(page)
       await page.waitForSelector('.dash-qa-primary')
       await page.waitForFunction(()=>navigator.serviceWorker?.controller?.state==='activated',null,{timeout:45000})
       return page

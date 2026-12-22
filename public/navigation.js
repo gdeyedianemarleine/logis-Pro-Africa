@@ -69,19 +69,28 @@
     if(!current)return ''
     return `<section class="np-board panel" aria-label="Mes raccourcis">
       <div class="np-heading"><strong>Mes raccourcis</strong><button type="button" data-customize-nav>${icon('settings',15)} Personnaliser</button></div>
-      <div class="np-links" data-nav-links>${items()}</div>
+      <div class="np-links" data-nav-links>${items(true)}</div>
       <div class="np-tools">${toolButtons()}</div>
     </section>`
   }
-  function group(label,open){
+  // La rubrique dépliée le reste quand l’écran se met à jour.
+  let openSub=null
+  function group(label,open,sub){
+    if(sub)open=openSub===label
     const section=document.createElement('details')
     section.className='np-group'
     section.dataset.navSection=label
+    if(sub){section.dataset.sub='';section.name='np-land'}
     section.open=open
     section.innerHTML=`<summary aria-label="${esc(label)}" title="${esc(label)}"><span>${esc(label)}</span>${icon('chevron',15)}</summary>`
     const context=current
     let previous=open
     section.addEventListener('toggle',()=>{
+      if(sub){
+        if(section.open)openSub=label
+        else if(openSub===label&&section.isConnected)openSub=null
+        return
+      }
       if(current!==context||previous===section.open)return
       previous=section.open
       const closed=new Set(context.prefs.closed)
@@ -93,11 +102,13 @@
     return section
   }
   function refresh(){
-    document.querySelectorAll('[data-nav-links]').forEach(node=>node.innerHTML=items(!!node.closest('#side')))
+    document.querySelectorAll('[data-nav-links]').forEach(node=>node.innerHTML=items(true))
   }
   // Recherche locale des écrans affichés au compte courant, sans données client.
   const words=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean)
   const synonyms={
+    foncier:'accueil parcelles alertes',tableur:'excel registre parcelles dossiers acd titres topographie factures missions matériel',
+    'atelier-topo':'coordonnées utm gps surface bornage plan dxf','foncier-suivi':'cahier des charges exigences',
     dashboard:'accueil indicateurs',platform:'accueil super admin',payments:'quittance encaisser loyer justificatif',
     recovery:'impayés relances',dues:'échéances impayés',contacts:'dossier identité client locataire bailleur',
     scanner:'numériser scan cni photo smartphone',lots:'parcelles vente terrain',properties:'logements maisons appartements',
@@ -123,7 +134,7 @@
     }))
     const draw=()=>{
       const query=words(input.value)
-      const routes=list.filter(item=>ctx.allowed(item.key)&&query.every(q=>item.terms.some(t=>t.startsWith(q))))
+      const routes=list.filter(item=>(item.sheet||ctx.allowed(item.key))&&query.every(q=>item.terms.some(t=>t.startsWith(q))))
         .sort((a,b)=>a.priority-b.priority)
       box.querySelector('[role=status]').textContent=routes.length?
         routes.length+' module'+(routes.length>1?'s':'')+' · Entrée pour ouvrir le premier':'Aucun module trouvé. Essayez un autre terme.'
@@ -134,6 +145,8 @@
     matches.onclick=e=>{
       const key=e.target.closest('[data-module]')?.dataset.module
       if(!key)return
+      const sheet=ctx===current&&ctx.modules.get(key)?.sheet
+      if(sheet){closeModal();return landGrid.open(sheet)}
       if(ctx!==current||!ctx.modules.has(key)||!ctx.allowed(key))return closeModal()
       go(key)
     }
@@ -166,21 +179,24 @@
     const choices=[...new Set(groups.filter(g=>g.isConnected).map(g=>g.dataset.domain).filter(Boolean))]
     if(!choices.length)return
     const ctx=current
-    const active=groups.find(g=>g.querySelector('.selected'))?.dataset.domain
+    const active=groups.find(g=>g.querySelector('.selected'))?.dataset.domain||(choices.length>1&&['dashboard','properties'].includes(page)?'rental':undefined)
     const preferred=active||ctx.prefs.domain||(user.role==='foncier'?'land':'rental')
     const bar=document.createElement('div')
     if(choices.length>1){
       bar.className='np-domains'
       bar.setAttribute('role','group')
-      bar.setAttribute('aria-label','Menu de gestion')
+      bar.setAttribute('aria-label','Espace de travail')
       bar.innerHTML=choices.map(key=>{
-        const [title,name,symbol]=key==='land'?['Gestion foncière','Foncier','map']:['Gestion locative','Locatif','home']
+        const [title,name,symbol]=key==='land'?['Espace gestion foncière','Foncier','map']:['Espace gestion locative','Locatif','home']
         return `<button type="button" data-menu-domain="${key}" aria-label="${title}" title="${title}">${glyph(symbol)}<span>${name}</span></button>`
       }).join('')
       menu.prepend(bar)
     }
     function select(domain){
       ctx.domain=domain
+      document.body.dataset.space=domain
+      // Le tableau de bord et les biens loués restent dans l’espace locatif.
+      if(choices.length>1)for(const b of menu.querySelectorAll('[data-route=dashboard],[data-route=properties]'))b.hidden=domain==='land'
       for(const group of groups)group.hidden=!!group.dataset.domain&&group.dataset.domain!==domain
       for(const btn of bar.children)btn.setAttribute('aria-pressed',String(btn.dataset.menuDomain===domain))
     }
@@ -197,6 +213,7 @@
       save()
       refresh()
       window.renderBottomNav?.()
+      go(ctx.domain==='land'?'foncier':'dashboard')
     }
     for(const button of menu.querySelectorAll('[data-nav-geo]'))button.onclick=()=>{
       const tab=button.dataset.navGeo
@@ -220,13 +237,20 @@
     for(const element of [...menu.children]){
       if(element.tagName==='H4'){
         const label=element.textContent.trim()
-        section=group(label,!prefs.closed.includes(label))
+        // Sous-menus fonciers : un seul ouvert à la fois.
+        const sub=element.hasAttribute('data-sub')
+        section=group(label,!sub&&!prefs.closed.includes(label),sub)
         if(element.dataset.domain)section.dataset.domain=element.dataset.domain
         groups.push(section)
         element.replaceWith(section)
         continue
       }
       if(section)section.append(element)
+      if(element.dataset.landSheet){
+        const sheet=element.dataset.landSheet
+        element.onclick=()=>{document.body.classList.remove('openNav');landGrid.open(sheet)}
+        modules.set('registre:'+sheet,{label:element.title,symbol:'lots',group:section.dataset.navSection,sheet})
+      }
       const key=element.dataset.route||element.dataset.onclick?.match(/^go\('([A-Za-z0-9-]+)'\)$/)?.[1]
       if(key&&Object.hasOwn(routes,key)&&allowed(key)){
         const item={label:routes[key][0],symbol:routes[key][1],domain:section?.dataset.domain,group:section?.dataset.navSection||'Accueil'}
@@ -327,7 +351,10 @@
     }
     draw()
   }
-  globalThis.logisNavigation={mount,visit,dashboard,rank,read,scope,domain:()=>current?.domain}
+  // Espace ouvert au retour sur l’application.
+  const preferred=user=>read(scope(user,false)).domain||(user.role==='foncier'?'land':'rental')
+  const home=()=>go(current?.domain==='land'?'foncier':'dashboard')
+  globalThis.logisNavigation={mount,preferred,home,visit,dashboard,rank,read,scope,domain:()=>current?.domain}
   if(typeof document!=='undefined')document.addEventListener('click',event=>{
     const button=event.target.closest('button[data-shortcut],button[data-customize-nav],button[data-nav-tool]')
     if(!current||!button||!button.closest('#side,.np-board'))return

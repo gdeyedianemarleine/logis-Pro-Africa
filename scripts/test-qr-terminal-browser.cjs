@@ -2,6 +2,7 @@
 // Profils de navigation indépendants et un serveur éphémère. Le pont Capacitor est simulé,
 // mais les deux QR sont lus dans les pixels rendus et les routes API sont réelles.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const jsQR=require('jsqr')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
@@ -124,7 +125,7 @@ async function main(){
     }
     const pc=await profile(false)
     await pc.goto(url)
-    await pc.click('#demoAgency')
+    await demoLogin(pc)
     await pc.locator('.dash-qa-primary').waitFor()
 
     // Le navigateur ouvre directement le QR réel. La fermeture côté poste

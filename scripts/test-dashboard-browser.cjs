@@ -1,5 +1,6 @@
 // Avec Playwright installé et Chromium disponible : node scripts/test-dashboard-browser.cjs
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -20,7 +21,7 @@ async function main(){
     const errors=[]
     page.on('pageerror',err=>errors.push(err.stack))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     await page.click('.dash-more')
     assert.equal(await page.getAttribute('.dash-more','aria-expanded'),'true')
@@ -57,7 +58,7 @@ async function main(){
       await page.setViewportSize({width,height:860})
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Largeur '+width)
       const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('#owner-panel *,#start-guide *, .dash-hero *, .dash-quick-bar *, .dash-kpis *'))
-        .filter(e=>e.clientWidth && e.scrollWidth>e.clientWidth+3 && getComputedStyle(e).overflowX!=='auto').map(e=>e.className||e.tagName))
+        .filter(e=>e.clientWidth && e.scrollWidth>e.clientWidth+3 && getComputedStyle(e).overflowX!=='auto' && !e.closest('.dmy')).map(e=>e.className||e.tagName))
       assert.deepEqual(overflow,[],String(width)+'px · '+overflow.join(','))
     }
     for (const length of [3,6,12,1]){

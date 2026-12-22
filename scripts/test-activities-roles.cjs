@@ -1,4 +1,5 @@
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -33,7 +34,7 @@ async function run(){
       account.setDefaultTimeout(10000)
       if(role==='manager'){
         await account.goto(url+'/#dashboard')
-        await account.click('#demoAgency')
+        await demoLogin(account)
       }else{
         const {code}=await post(board,'admin/users',{name:'Compte de recette',role,agencyId:1,login,password})
         await post(account,'auth/login',{login,password,code})
@@ -51,6 +52,8 @@ async function run(){
         }
       }
       await account.click('[data-activities] [data-all]')
+      const wide=account.locator('.act-wide input')
+      if(await wide.count())await wide.check()
       const result=await account.evaluate(()=>({
         role:sessionUser.role,ids:Array.from(document.querySelectorAll('[data-ex]'),b=>b.dataset.ex),
         hasCases:!!state.caseFiles,width:document.querySelector('#dialog').scrollWidth-document.querySelector('#dialog').clientWidth
@@ -69,6 +72,7 @@ async function run(){
         await account.keyboard.press('Escape')
         await account.fill('[data-activities] form input','geo 21')
         await account.click('[data-activities] form button')
+        await account.check('.act-wide input')
         await account.click('[data-geo-activity=GEO021]')
         await account.waitForSelector('.geo560 [data-lot]')
       }

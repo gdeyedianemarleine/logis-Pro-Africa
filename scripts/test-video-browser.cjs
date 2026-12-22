@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 async function main(){
@@ -27,7 +28,7 @@ async function main(){
     let requested=false
     page.on('request',req=>{if(req.url().endsWith('/formation.mp4'))requested=true})
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     const button=page.locator('.np-board [data-nav-tool=video]')
     await button.waitFor()
     assert.equal(requested,false)

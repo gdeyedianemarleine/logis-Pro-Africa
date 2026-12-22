@@ -70,8 +70,8 @@ export function platformStore(db,{write,log,agency,production,day}){
  const setService=(id,key)=>db.prepare('INSERT OR REPLACE INTO agency_services VALUES(?,?)').run(id,key)
  const chooseService=(user,key)=>write(()=>{
    requireValue(['manager','superadmin'].includes(user.role),'Responsable requis.',403)
-   requireValue(globalThis.servicePlans.find(key),'Choisissez le volet de votre agence.')
-   requireValue(!service(user.agencyId),'Service déjà choisi. Contactez la plateforme pour le modifier.',409)
+   requireValue(globalThis.servicePlans.open(key),'Choisissez le domaine de votre agence : locatif ou foncier.')
+   requireValue([null,'both'].includes(service(user.agencyId)),'Service déjà choisi. Contactez la plateforme pour le modifier.',409)
    setService(user.agencyId,key)
    log(user.login,'Installation · '+globalThis.servicePlans.find(key).title,agency(user.agencyId).name)
    return {service:key}
@@ -99,7 +99,7 @@ export function platformStore(db,{write,log,agency,production,day}){
    const scope=globalThis.servicePlans.find(selected)
    requireValue(!selected||scope,'Volet de service inconnu.')
    if(requested!==undefined){
-     requireValue(scope,'Sélectionnez un volet.')
+     requireValue(globalThis.servicePlans.open(requested),'Choisissez un seul domaine : locatif ou foncier.')
      setService(id,requested)
    }
    const annual=plan==='Annuel'

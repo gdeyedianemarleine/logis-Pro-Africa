@@ -1,5 +1,6 @@
 // Formulaire mobile réel, promesse fictive injectée dans la copie en mémoire du profil.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -19,7 +20,7 @@ async function run(){
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto(url)
-    await page.click('#demoAgency')
+    await demoLogin(page)
     await page.waitForSelector('.dash-qa-primary')
     const id=await page.evaluate(()=>{
       const row=state.lots.find(l=>l.status==='Disponible')

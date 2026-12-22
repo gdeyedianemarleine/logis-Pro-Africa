@@ -7,6 +7,7 @@ const {mkdtemp,readFile,rm}=require('node:fs/promises')
 const {tmpdir}=require('node:os')
 const {join,resolve}=require('node:path')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 
 async function run(){
  const data=await mkdtemp(join(tmpdir(),'logis-spaces-'))
@@ -73,7 +74,7 @@ async function run(){
    await checkOpen(page)
    await page.click('[data-space=local]')
    await page.reload()
-   await page.click('#demoAgency')
+   await demoLogin(page)
    await page.waitForSelector('.dash-qa-primary')
    await page.click('[data-desktop-space]')
    await checkOpen(page.locator('#dialog'))

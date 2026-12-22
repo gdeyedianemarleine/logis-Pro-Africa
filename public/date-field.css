@@ -1,0 +1,17 @@
+/* Date en trois cases, avec le calendrier d’origine réduit à son bouton. */
+.dmy{display:inline-flex;align-items:center;gap:0;min-width:0;width:100%;max-width:100%;min-height:42px;box-sizing:border-box;padding:0 4px 0 10px;border:1px solid var(--logis-border,#cbd5e1);border-radius:10px;background:var(--logis-surface,#fff);color:var(--logis-ink,#162438);font-size:15px;font-weight:500}
+.dmy:focus-within{border-color:var(--logis-good,#047857);box-shadow:0 0 0 3px color-mix(in srgb,var(--logis-good,#047857) 22%,transparent)}
+.dmy.bad{border-color:var(--logis-danger,#dc2626)}
+.dmy.locked{background:var(--logis-bg,#f1f5f9)}
+.dmy>i{font-style:normal;color:var(--logis-muted,#64748b);flex:none}
+.dmy.dmy.dmy>input[type=text]{all:unset;box-sizing:border-box;flex:none;width:2.1em;padding:8px 0;text-align:center;font:inherit;color:inherit;font-variant-numeric:tabular-nums;cursor:text}
+.dmy.dmy.dmy>input.dmy-a{width:3.1em}
+.dmy.dmy.dmy>input[type=text]::placeholder{color:var(--logis-muted,#64748b);opacity:.85;font-size:.86em}
+.dmy.dmy.dmy>input[type=text]:focus{background:var(--tone-ok-bg,#d1fae5);border-radius:5px}
+.dmy.dmy.dmy>input[type=date]{position:relative;flex:none;width:38px;min-width:0;height:36px;min-height:0;margin:0 0 0 auto;padding:0;border:0;background:none;box-shadow:none;color:transparent;font-size:0;cursor:pointer}
+.dmy>input[type=date]::-webkit-datetime-edit{display:none}
+.dmy>input[type=date]::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:18px;height:18px;margin:auto;padding:0;cursor:pointer}
+[data-theme=dark] .dmy>input[type=date]{color-scheme:dark}
+.dmy.locked>input[type=date]{visibility:hidden}
+@media (max-width:760px){.dmy{min-height:46px;font-size:16px}.dmy.dmy.dmy>input[type=text]{min-height:44px}}
+@media print{.dmy{border:0}.dmy>input[type=date]{display:none}}

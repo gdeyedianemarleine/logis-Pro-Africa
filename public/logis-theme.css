@@ -15,13 +15,26 @@
   --logis-surface-alt: #F1F5F9;
   --logis-border: #E2E8F0;
   --logis-ink: #0F172A;
-  --logis-muted: #64748B;
-  --logis-danger: #EF4444;
-  --logis-warning: #F59E0B;
+  --logis-muted: #526075;
+  --logis-danger: #DC2626;
+  --logis-warning: #B45309;
+  --logis-good: #047857;
+  --tone-ok: #0B7A55;
+  --tone-ok-bg: #E4F6EE;
+  --tone-warn: #94530A;
+  --tone-warn-bg: #FDF1D8;
+  --tone-danger: #B91C1C;
+  --tone-danger-bg: #FDE8E8;
+  --tone-info: #1D4ED8;
+  --tone-info-bg: #E6EEFE;
+  --tone-mute: #475569;
+  --tone-mute-bg: #EDF1F4;
+  --tone-violet: #5B47B0;
+  --tone-violet-bg: #ECE9FF;
   --logis-info: #2563EB;
   --green: #064E3B;
   --ink: #0F172A;
-  --muted: #64748B;
+  --muted: #526075;
   --line: #E2E8F0;
   --side: 256px;
   --radius-lg: 16px;
@@ -386,7 +399,7 @@ main {
 
 .theme-toggle:hover {
   border-color: var(--logis-emerald);
-  color: var(--logis-primary);
+  color:var(--accent-text);
 }
 
 .net-pill {
@@ -450,7 +463,7 @@ main {
 
 .btn:hover {
   background: var(--logis-surface-alt);
-  color: var(--logis-primary);
+  color:var(--accent-text);
   border-color: #CBD5E1;
 }
 
@@ -684,7 +697,7 @@ main {
 
 .lp-quick-btn:hover {
   border-color: var(--logis-emerald);
-  color: var(--logis-primary);
+  color:var(--accent-text);
   transform: translateY(-1px);
 }
 
@@ -693,7 +706,7 @@ main {
   height: 28px;
   border-radius: 8px;
   background: var(--logis-emerald-soft);
-  color: var(--logis-primary);
+  color:var(--accent-text);
   display: inline-grid;
   place-items: center;
 }
@@ -959,7 +972,7 @@ main {
   padding-top: 8px;
   font-size: 16px;
   font-weight: 700;
-  color: var(--logis-primary);
+  color:var(--accent-text);
 }
 
 /* ==========================================================================
@@ -998,7 +1011,7 @@ body.locked #bottomNav {
     padding: 6px 2px;
   }
   #bottomNav button.active {
-    color: var(--logis-primary);
+    color:var(--accent-text);
     background: rgba(16, 185, 129, 0.12);
   }
   #bottomNav button.active svg {
@@ -1021,13 +1034,29 @@ body.locked #bottomNav {
   --logis-surface-alt: #18253A;
   --logis-border: #24344D;
   --logis-ink: #F1F5F9;
-  --logis-muted: #94A3B8;
+  --logis-muted: #A3B1C6;
+  --logis-danger: #F87171;
+  --logis-warning: #FBBF24;
+  --logis-good: #34D399;
+  --logis-info: #60A5FA;
+  --tone-ok: #6EE7B7;
+  --tone-ok-bg: #0D3B30;
+  --tone-warn: #FCD34D;
+  --tone-warn-bg: #46340F;
+  --tone-danger: #FCA5A5;
+  --tone-danger-bg: #4C1D22;
+  --tone-info: #93C5FD;
+  --tone-info-bg: #1B2F57;
+  --tone-mute: #CBD5E1;
+  --tone-mute-bg: #22314A;
+  --tone-violet: #C4B5FD;
+  --tone-violet-bg: #33285E;
   --logis-row-hover: rgba(16, 185, 129, 0.09);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
   --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.62);
   --ink: #F1F5F9;
-  --muted: #94A3B8;
+  --muted: #A3B1C6;
   --line: #24344D;
   --green: #10B981;
 }
@@ -1411,7 +1440,7 @@ body.locked #bottomNav {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
-  color: var(--logis-primary);
+  color:var(--accent-text);
 }
 .saPlanCard ul {
   margin: 0;
@@ -1476,7 +1505,7 @@ main, #workspace, #content, .panel, .lp-card, .g-panel, .saPanel, .pr-panel, .in
     min-height: 44px;
     justify-content: center;
   }
-  .lp-grid-2, .lp-grid-3, .lp-kpis, .saKpis, .saGraphs, .dpStats,
+  .lp-grid-2, .lp-grid-3, .saKpis, .saGraphs, .dpStats,
   .ob-checklist, .ob-stepper, .demoTypes, .ins-fields {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -1645,3 +1674,45 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
 .analysis-cards button:is(:hover,:focus-visible,[aria-pressed=true]){border-color:var(--logis-emerald);box-shadow:inset 4px 0 var(--logis-emerald)}
 .analysis-cards button small{font-weight:650;color:var(--logis-muted)}
 .analysis-cards button strong{font-size:1rem}
+
+/* Une longue réponse technique reste dans la largeur du téléphone. */
+.lp-sim-result{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.lp-sim-result :is(p,span,strong,code,div,li,a){min-width:0;overflow-wrap:anywhere}
+.lp-sim-result pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Sur téléphone, deux indicateurs par ligne laissent voir la liste. */
+@media (max-width: 760px) {
+  .lp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; margin-bottom: 14px; }
+  .lp-kpis > .lp-kpi { padding: 12px 13px; gap: 3px; min-width: 0; }
+  .lp-kpis > .lp-kpi strong { font-size: clamp(15px, 4.7vw, 20px); overflow-wrap: anywhere; }
+  .lp-kpis > .lp-kpi :is(span, small) { font-size: 12px; line-height: 1.35; }
+  .lp-kpis > .lp-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+.lp-nowrap{white-space:nowrap}
+.lp-row-actions{display:flex;gap:6px;align-items:center}
+.lp-row-actions .btn{min-height:36px;padding:5px 11px!important;white-space:nowrap}
+@media(max-width:760px){
+  .lp-row-actions{flex-wrap:wrap}
+  /* Les liens d’action gardent une hauteur suffisante au doigt. */
+  :is(.g-link,.lr-v3-receipt-link,.ai-chip,.dash-receipt-btn,.dash-flow-link,.icon-btn){min-height:36px;min-width:36px}
+}
+
+/* Fiches de tableau sur téléphone */
+@media (max-width: 760px) {
+  .lp-table:has(td[data-label]) { min-width: 0; width: 100%; }
+  .lp-table:has(td[data-label]) td > * { min-width: 0; }
+  .lp-table:has(td[data-label]) td[data-label]:not([data-label=""]) { flex-wrap: wrap; }
+  .lp-table:has(td[data-label]) td:has(> b + small, > strong + small, > b + br) { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr); }
+  .lp-table:has(td[data-label]) td:has(> b + small, > strong + small, > b + br) > :not(:first-child) { grid-column: 2; }
+  .lp-table:has(td[data-label]) td:has(> b + small, > strong + small, > b + br) > br { display: none; }
+  .lp-table:has(td[data-label]) td.lp-empty, .lp-table:has(td[data-label]) td[colspan] { display: block; text-align: center; }
+}
+@media (max-width: 760px) {
+  .lp-table:has(> tbody > tr:only-child > td[colspan]) { display: block; min-width: 0; }
+  .lp-table:has(> tbody > tr:only-child > td[colspan]) thead { display: none; }
+  .lp-table:has(> tbody > tr:only-child > td[colspan]) :is(tbody, tr, td) { display: block; white-space: normal; }
+}
+
+/* Un champ ou un bouton atteint au clavier ne reste pas caché sous la barre du bas. */
+@media (max-width:760px){html{scroll-padding-bottom:96px}}

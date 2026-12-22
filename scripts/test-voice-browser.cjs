@@ -1,6 +1,7 @@
 // CHROMIUM_PATH=/usr/bin/chromium node scripts/test-voice-browser.cjs
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {resolve}=require('node:path')
@@ -27,7 +28,7 @@ async function run(){
       }
     })
     await p.goto(url)
-    await p.click('#demoAgency')
+    await demoLogin(p)
     await p.waitForSelector('.dash-qa-primary')
     p.on('request',r=>{if(r.method()!=='GET'&&/\/api\/(visits|conformite|payments)/.test(r.url()))writes.push(r.method())})
     const open=()=>p.evaluate(()=>openVoice())

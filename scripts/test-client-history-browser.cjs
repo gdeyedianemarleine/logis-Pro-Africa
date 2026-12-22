@@ -1,5 +1,6 @@
 // EX034 · EX035 · Deux profils distincts et une base SQLite locale jetable.
 const {chromium}=require('playwright')
+const demoLogin=require('./demo-login.cjs')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -34,7 +35,7 @@ async function main(){
       page.setDefaultTimeout(6500)
       page.on('pageerror',e=>errors.push(e.message))
       await page.goto(url+'/#'+(manager?'contacts':'caseFiles'))
-      await page.click(manager?'#demoAgency':'#demoButton')
+      await (manager?demoLogin(page):page.click('#demoButton'))
       await page.waitForSelector(manager?'[data-action=match]':'[data-list]')
       return page
     }

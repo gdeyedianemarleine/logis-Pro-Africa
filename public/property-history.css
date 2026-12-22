@@ -1,0 +1,22 @@
+.ph,.ph-section{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.ph-section{display:block;border:1px solid var(--logis-border);border-radius:12px;padding:0 14px;margin:0}
+.ph-section>summary{cursor:pointer;font-weight:700;padding:13px 0;min-height:20px}
+.ph-section[open]{padding-bottom:14px}
+.ph{margin-top:14px}
+[data-lease-rents]{margin-top:14px}
+.ph-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 12px}
+.ph>.ph-figures{margin:0}
+.ph-figures div{background:var(--logis-bg);border-radius:10px;padding:10px 12px}
+.ph-figures dt,.ph-list dt{font-size:12px;color:var(--logis-muted);font-weight:500}
+.ph-figures dd{margin:3px 0 0;font-size:17px;font-weight:700}
+.ph-figures .ok{color:var(--logis-good)}.ph-figures .danger{color:var(--logis-danger)}
+.ph-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 18px;margin:0}
+.ph-list dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.ph-table td,.ph-table th{padding:9px 8px;font-size:13px}
+.ph-pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--tone-mute-bg);color:var(--tone-mute)}
+.ph-pill.ok{background:var(--tone-ok-bg);color:var(--tone-ok)}.ph-pill.warn{background:var(--tone-warn-bg);color:var(--tone-warn)}
+.ph-pill.danger{background:var(--tone-danger-bg);color:var(--tone-danger)}.ph-pill.info{background:var(--tone-info-bg);color:var(--tone-info)}
+.ph-link{border:0;background:none;padding:4px 0;min-height:28px;color:var(--accent-text);font:inherit;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.ph-receipts{display:inline-flex;flex-wrap:wrap;gap:2px 10px;align-items:center}
+.ph-none{color:var(--logis-muted);margin:0}.ph-plain{margin:0;padding-left:18px}
+@media(max-width:760px){.ph-section{padding-inline:10px}.ph-link{min-height:40px}.ph-receipts{justify-content:flex-end}.ph-figures{grid-template-columns:1fr 1fr}}

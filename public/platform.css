@@ -66,7 +66,7 @@
 .saLink {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   transition: color 0.16s ease;
 }
 
@@ -120,7 +120,7 @@
 
 .saBarList button:hover,
 .saLegend button:hover {
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
 }
 
 @keyframes grow {
@@ -241,7 +241,7 @@
 .saName b,
 .saEvent i {
   background: var(--logis-emerald-soft, #D1FAE5);
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   display: grid;
   place-items: center;
   border-radius: 10px;
@@ -406,7 +406,7 @@
   min-height: 48px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--logis-primary, #064E3B);
+  color:var(--accent-text);
   border-radius: 11px;
   border-color: rgba(6, 78, 59, 0.25);
   background: rgba(16, 185, 129, 0.06);

@@ -19,7 +19,7 @@
     const scope=domain(e,def?.link)
     if(mode()!=='both'&&scope!=='both'&&scope!==mode())return false
     if(e.caseType)return !!(def&&Array.isArray(state.caseFiles)&&Array.isArray(state[def.link])&&canWrite('caseFiles'))
-    const k=e.key,route=directions[k]
+    const k=e.key,route=directions[k]==='dashboard'&&mode()==='land'?'foncier':directions[k]
     if(!route||!allows(route)||hiddenRental(route))return false
     if(k==='@import')return canWrite('lots')
     if(k==='@survey')return canWrite('developments')
@@ -30,11 +30,19 @@
     return true
   }
   const catalogue=()=>logisExCatalog.filter(accessible)
+  // Une agence mixte ne voit que les opérations de l’espace ouvert.
+  const space=()=>mode()==='both'?window.logisNavigation?.domain?.()||'both':mode()
+  const inSpace=e=>{
+    const here=space()
+    if(here==='both')return true
+    const scope=domain(e,e.caseType&&caseTools.find(e.caseType)?.link)
+    return scope==='both'||scope===here
+  }
   // Garder le catalogue de gestion strict pour les écrans qui lisent les dossiers.
   // La recherche inclut aussi les dépôts sans lecture et les outils GEO autorisés.
-  function dashboardEntries(){
-    const rows=catalogue(),land=window.logisLandDashboard
-    if(!land||mode()==='rental')return rows
+  function dashboardEntries(here=false){
+    const rows=here?catalogue().filter(inSpace):catalogue(),land=window.logisLandDashboard
+    if(!land||(here?space():mode())==='rental')return rows
     for(const e of land.catalogue()){
       if(e.geo){
         if(land.access(e))rows.push({...e,module:26,criterion:'Registre cadastral interne'})
@@ -144,29 +152,33 @@
     }
     go(directions[e.key])
   }
-  function browse(query='',module=0){
-    const user=sessionUser,rows=dashboardEntries(),names=moduleNames(rows)
+  function browse(query='',module=0,wide=true){
+    const user=sessionUser,everything=dashboardEntries(),near=dashboardEntries(true),names=moduleNames(everything)
+    let rows=wide?everything:near
     const box=modal('Activités de l’agence',`<section class="act-browser">
       <div class="act-filters"><input type="search" aria-label="Rechercher une activité" placeholder="Nom, code EX ou GEO, critère…" value="${esc(query)}">
       <select aria-label="Catégorie d’activité"><option value="0">Tous les modules</option>
-      ${[...names].map(([k,v])=>'<option value="'+k+'">'+esc(v)+'</option>').join('')}</select></div>
+      ${[...names].map(([k,v])=>'<option value="'+k+'">'+esc(v)+'</option>').join('')}</select>${near.length<everything.length?`<label class="act-wide"><input type="checkbox" ${wide?'checked':''}> Locatif et foncier</label>`:''}</div>
       <p role="status"></p><div class="act-grid"></div></section>`,1040)
-    const input=box.querySelector('input'),category=box.querySelector('select'),results=box.querySelector('.act-grid')
+    const input=box.querySelector('input'),category=box.querySelector('select'),results=box.querySelector('.act-grid'),both=box.querySelector('.act-wide input')
     category.value=String(module)
     const draw=()=>{
       query=input.value;module=Number(category.value)
+      wide=both?both.checked:true
+      rows=wide?everything:near
       const terms=normalizeQuery(query.trim()).split(/\s+/)
       const filtered=rows.filter(e=>(!module||module===e.module)&&matches(e,terms))
-      box.querySelector('[role=status]').textContent=filtered.length+' activité(s) · '+serviceTitles[mode()]+' · '+roleTitle()
+      box.querySelector('[role=status]').textContent=accord(filtered.length,'activité(s)')+' · '+serviceTitles[wide?mode():space()]+' · '+roleTitle()
       results.innerHTML=filtered.map(e=>`<button type="button" ${e.geo?'data-geo-activity':'data-ex'}="${e.id}"><small>${esc(e.group)} · ${e.id}</small><strong>${esc(e.title)}</strong><span>${esc(e.criterion)}</span>
-        <b>${e.draftOnly?'Préparer pour la direction':e.caseType?'Ouvrir le contrôle':'Accéder à l’outil'} →</b></button>`).join('')||'<p>Aucune activité autorisée ne correspond à ces critères.</p>'
+        <b>${e.draftOnly?'Préparer pour la direction':e.caseType?'Ouvrir le contrôle':'Accéder à l’outil'} →</b></button>`).join('')||'<p>Aucune activité autorisée ne correspond à ces critères.'+(wide?'':' Cochez « Locatif et foncier » pour chercher dans les deux espaces.')+'</p>'
     }
     results.onclick=async ev=>{
       const b=ev.target.closest('[data-ex],[data-geo-activity]')
       if(!b||user!==sessionUser)return
-      try{await launch(rows.find(x=>x.id===(b.dataset.ex||b.dataset.geoActivity)),()=>browse(query,module))}catch(err){toast(err.message,'error')}
+      try{await launch(rows.find(x=>x.id===(b.dataset.ex||b.dataset.geoActivity)),()=>browse(query,module,wide))}catch(err){toast(err.message,'error')}
     }
     input.oninput=category.onchange=draw
+    if(both)both.onchange=draw
     draw()
     input.focus()
   }
@@ -174,23 +186,23 @@
     const host=document.querySelector('[data-activities]')
     if(!host||!sessionUser||!state)return
     window.logisLandDashboard?.mount()
-    const rows=dashboardEntries(),names=moduleNames(rows),role=sessionUser.role
-    const favorites=[...new Set([...(suggestions[role]||[]),...(mode()==='land'?[11,12,13]:[6,19,20]),...names.keys()])].filter(n=>names.has(n)).slice(0,4)
-    const geo=mode()!=='rental'&&window.canOpenGeo560?.()
+    const rows=dashboardEntries(true),names=moduleNames(rows),role=sessionUser.role
+    const favorites=[...new Set([...(suggestions[role]||[]),...(space()==='land'?[11,12,13]:[6,19,20]),...names.keys()])].filter(n=>names.has(n)).slice(0,4)
+    const geo=space()!=='rental'&&window.canOpenGeo560?.()
     const byCode=new Map(rows.map(e=>[e.id,e.caseType]))
     const types=new Set(rows.map(e=>e.caseType).filter(Boolean))
     const pending=(state.caseFiles||[]).filter(r=>r.stage==='review'&&
       (r.originEx?byCode.get(r.originEx)===r.caseType:types.has(r.caseType)))
     const busy=pending.length
     host.innerHTML=`<div class="act-head"><div><small>${esc(roleTitle())} · ${moduleCodes(names.size)}</small>
-      <h2>${serviceTitles[mode()]}</h2></div><button type="button" data-all>Toutes mes activités (${rows.length}) →</button></div>
+      <h2>${serviceTitles[space()]}</h2></div><button type="button" data-all>Toutes mes activités (${rows.length}) →</button></div>
       <form class="act-filters"><input type="search" aria-label="Chercher dans mes activités" placeholder="Activité, code EX ou GEO…"><button>Rechercher</button></form>
       <div class="act-links">${window.logisApplications?.shortcut()||''}${geo?'<button type="button" data-register>Carte & registre cadastral</button>':''}
       ${favorites.map(k=>'<button type="button" data-group="'+k+'">'+esc(names.get(k))+'</button>').join('')}
       ${busy?'<button type="button" data-review>Visas attendus · '+busy+'</button>':''}</div>`
-    host.querySelector('[data-all]').onclick=()=>browse()
-    host.querySelector('form').onsubmit=e=>{e.preventDefault();browse(host.querySelector('input').value)}
-    host.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>browse('',Number(b.dataset.group)))
+    host.querySelector('[data-all]').onclick=()=>browse('',0,false)
+    host.querySelector('form').onsubmit=e=>{e.preventDefault();browse(host.querySelector('input').value,0,false)}
+    host.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>browse('',Number(b.dataset.group),false))
     host.querySelector('[data-effects]')?.addEventListener('click',()=>logisApplications.open())
     const map=host.querySelector('[data-register]')
     if(map)map.onclick=()=>openGeo560()

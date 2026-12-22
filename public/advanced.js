@@ -99,9 +99,8 @@
     if (!lease || !property || !tenant) return toast('Bail introuvable.', 'error')
 
     const isCommerce = property.type === 'Commerce'
-    const durationDays = diffDays(lease.start, lease.end)
     const defaultStart = addDays(lease.end, 1)
-    const defaultEnd = addDays(defaultStart, durationDays)
+    const defaultEnd = rentMonths.yearEnd(defaultStart)
 
     const box = modal('Renouveler le bail n° ' + lease.id, `
       <form class="adv-stack adv-form" id="adv-renew-form">
@@ -114,8 +113,8 @@
           <label>Date de début (renouvellement)
             <input type="date" name="start" required value="${esc(defaultStart)}">
           </label>
-          <label>Date de fin
-            <input type="date" name="end" required value="${esc(defaultEnd)}" min="${esc(addDays(defaultStart, 1))}">
+          <label>Échéance · 1 an, renouvelable
+            <input type="date" name="end" required readonly value="${esc(defaultEnd)}">
           </label>
         </div>
         <div class="adv-grid-3">
@@ -185,7 +184,7 @@
       syncLimits()
     }
     f.start.onchange = () => {
-      if (f.start.value) f.end.min = addDays(f.start.value, 1)
+      if (f.start.value) f.end.value = rentMonths.yearEnd(f.start.value)
     }
 
     box.querySelector('#adv-renew-cancel').onclick = closeModal
@@ -280,7 +279,7 @@
       <div class="adv-stack">
         <div class="adv-summary-box">
           <div><span>Bien loué</span><strong>${esc(property.name)}</strong></div>
-          <div><span>Échéances impayées</span><strong>${lines.length} mois échu(s)</strong></div>
+          <div><span>Échéances impayées</span><strong>${accord(lines.length,'mois échu(s)')}</strong></div>
           <div><span>Total arriérés</span><strong>${money(totalArrears)}</strong></div>
         </div>
         <div class="adv-arrears-list">
@@ -620,11 +619,11 @@
     const html = `
       <div class="adv-analytics">
         <div class="adv-toolbar">
-          <small>Exercice cumulé ${esc(year)} (du 01/01/${esc(year)} au ${fmtDate(now)}) · ${rows.length} bien(s) · Taux d’occupation : <b>${globalOccupancy} %</b></small>
+          <small>Exercice cumulé ${esc(year)} (du 01/01/${esc(year)} au ${fmtDate(now)}) · ${accord(rows.length,'bien(s)')} · Taux d’occupation : <b>${globalOccupancy} %</b></small>
           <button type="button" class="btn" id="adv-port-csv" ${canExport()?'':'disabled'}>${icon('download', 16)} Exporter CSV</button>
         </div>
         <div class="adv-kpi-grid">
-          <div class="adv-kpi-card"><span>Loyers mensuels cumulés</span><strong>${money(totals.monthlyRent)}</strong><small>${totals.occupied} bien(s) loué(s) sur ${rows.length}</small></div>
+          <div class="adv-kpi-card"><span>Loyers mensuels cumulés</span><strong>${money(totals.monthlyRent)}</strong><small>${accord(totals.occupied,'bien(s) loué(s)')} sur ${rows.length}</small></div>
           <div class="adv-kpi-card"><span>Encaissé YTD (${esc(year)})</span><strong>${money(totals.collectedYTD)}</strong><small>Taux global : ${globalRate} %</small></div>
           <div class="adv-kpi-card"><span>Dépenses biens YTD</span><strong>${money(totals.expensesYTD)}</strong><small>Charges et travaux enregistrés</small></div>
           <div class="adv-kpi-card"><span>Revenu net YTD</span><strong>${money(totals.netIncome)}</strong><small>Encaissements − Dépenses</small></div>

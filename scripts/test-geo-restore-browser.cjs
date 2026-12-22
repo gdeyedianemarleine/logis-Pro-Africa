@@ -21,6 +21,8 @@ async function main(){
     p.setDefaultTimeout(30000)
     await p.goto(url+'/#dashboard')
     await p.click('#demoButton')
+    await p.waitForSelector('#side .navItem',{state:'attached'})
+    await p.evaluate(()=>go('foncier'));await p.click('[data-home-tab=activites]')
     await p.fill('[data-land-hub] input','geo 60')
     await p.click('[data-land-code=GEO060]')
     await p.waitForSelector('#bk-verify-form')

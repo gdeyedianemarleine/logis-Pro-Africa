@@ -18,6 +18,11 @@ async function main(){
     await page.click('#demoButton')
     await page.waitForSelector("[data-activities] [data-all]")
     await page.click('[data-activities] [data-all]')
+    // Une agence mixte ouvre d’abord les opérations de l’espace courant.
+    const near=await page.locator('[data-ex]').count()
+    assert.ok(near>100&&near<500,String(near))
+    assert.equal(await page.locator('[data-geo-activity]').count(),0)
+    await page.check('.act-wide input')
     const count=await page.locator('[data-ex]').count()
     assert.equal(count,500)
     assert.equal(await page.locator('[data-geo-activity]').count(),60)
