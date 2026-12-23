@@ -47,6 +47,7 @@ tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez
 'atelier-topo':['Atelier topographique','pin','','Levés, calculs, modèle de terrain, profils, volumes et plans cotés.'],
 'foncier-cadastre':['Contrôle cadastral','shield','','Vérification des terrains, lots et lotissements, et consultations officielles.'],
 'foncier-carte':['Carte foncière','map','','Situation, mesures, proximité et guidage vers les bornes.'],
+'foncier-environnement':['Environnement du terrain','route','','Commune, voies, eau, réseaux, bâtiments et équipements proches, d’après des données ouvertes.'],
 'foncier-calendrier':['Calendrier terrain','visit','','Missions, absences et conflits du mois, taux d’utilisation du matériel.'],
 'foncier-relances':['Relances des échéances','clock','','Ventes de lots en retard, lettres graduées et suivi des réponses.'],
 'foncier-demandes':['Demandes et lots libres','users','','Rapprochez la liste d’attente des lots vendables.'],
@@ -228,7 +229,7 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-direction','lots','developments'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-environnement','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-direction','lots','developments'])
 // Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
 const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
@@ -286,7 +287,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={parcellaire:link('foncier-cadastre')+link('foncier-carte'),topo:link('atelier-topo')+link('foncier-preuves'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
+ const before={parcellaire:link('foncier-cadastre')+link('foncier-carte')+link('foncier-environnement'),topo:link('atelier-topo')+link('foncier-preuves'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{

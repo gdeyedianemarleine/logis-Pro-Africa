@@ -197,11 +197,11 @@
       calc:{suivi:(r,c)=>r.recu?'Répondu':late(r.reponse,r.recu,c)?'À relancer':r.reponse?'En attente':''}},
 
     {key:'ruraux',group:'rural',title:'Certificats fonciers',one:'un certificat',hint:'Suivi selon la loi n° 98-750. La publicité dure trois mois, à confirmer avec l’AFOR et la sous-préfecture.',
-      cols:['reference*|Référence|text','village|Village|text','sousprefecture|Sous-préfecture|text','type|Type|pick:Individuel,Collectif,Immatriculation,Bail emphytéotique,Délimitation de territoire','demandeur|Demandeur|ref:contacts','femme|Femme bénéficiaire|bool','surface|Surface (ha)|num','etape|Étape|pick:Demande,Enquête,Constat,Publicité,Validation CGFR,Signature,Délivré,Immatriculation,Rejeté',
+      cols:['reference*|Référence|text','village|Village|pick+','sousprefecture|Sous-préfecture|pick+','type|Type|pick:Individuel,Collectif,Immatriculation,Bail emphytéotique,Délimitation de territoire','demandeur|Demandeur|ref:contacts','femme|Femme bénéficiaire|bool','surface|Surface (ha)|num','etape|Étape|pick:Demande,Enquête,Constat,Publicité,Validation CGFR,Signature,Délivré,Immatriculation,Rejeté',
         'operateur|Opérateur agréé|text','enquete|Enquête ouverte le|date','publicite|Publicité débutée le|date','fin|Fin de publicité|calc:date','reste|Jours restants|calc:num','oppositions|Oppositions ouvertes|calc:num','delivre|Délivré le|date','numero|N° de certificat|text','note|Observations|long'],
       stage:'etape',calc:{fin:ruralEnd,reste:(r,c)=>r.publicite?Math.max(0,days(c.today,ruralEnd(r))):null,oppositions:(r,c)=>(c.index('oppositions','rural').get(r.id)||[]).filter(o=>o.etat!=='Levée').length}},
     {key:'ayants',group:'rural',title:'Ayants droit & comités',one:'une personne',hint:'Membres de famille, mandataires, comités villageois et autorités.',
-      cols:['nom*|Nom complet|text','qualite|Qualité|pick:Ayant droit,Mandataire de famille,Héritier,Chef de village,Notable,Membre CVGFR,Président CGFR,Sous-préfet,Témoin,Riverain','rural|Dossier rural|ref:ruraux','village|Village|text','telephone|Téléphone|text','sexe|Sexe|pick:F,M','parts|Parts|num','present|Présent au constat|bool','signature|PV signé le|date','note|Observations|text']},
+      cols:['nom*|Nom complet|text','qualite|Qualité|pick:Ayant droit,Mandataire de famille,Héritier,Chef de village,Notable,Membre CVGFR,Président CGFR,Sous-préfet,Témoin,Riverain','rural|Dossier rural|ref:ruraux','village|Village|pick+','telephone|Téléphone|text','sexe|Sexe|pick:F,M','parts|Parts|num','present|Présent au constat|bool','signature|PV signé le|date','note|Observations|text']},
     {key:'cultures',group:'rural',title:'Cultures & indemnités',one:'une culture',hint:'Indemnité indicative · surface × barème retenu × taux d’état. Saisissez le barème officiel applicable.',
       cols:['culture*|Culture|pick+:Cacao,Hévéa,Palmier à huile,Anacarde,Café,Teck,Coco,Banane plantain,Manioc','rural|Dossier rural|ref:ruraux','parcelle|Parcelle|ref:parcelles','exploitant|Exploitant|text','surface|Surface (ha)|num','plantation|Année de plantation|num','age|Âge (ans)|calc:num','bareme|Barème (FCFA/ha)|money','etat|Taux d’état (%)|num','indemnite|Indemnité indicative|calc:money','note|Observations|text'],
       calc:{age:(r,c)=>r.plantation?Math.max(0,Number(c.today.slice(0,4))-r.plantation):null,indemnite:r=>r.surface&&r.bareme?Math.round(r.surface*r.bareme*(has(r.etat)?r.etat:100)/100):null}},
@@ -377,7 +377,7 @@
       const [name,label,...rest]=spec.split('|'),[type,options]=[rest.join('|').split(':')[0],rest.join('|').split(':').slice(1).join(':')]
       const col={key:name.replace('*',''),label,type:type.replace('+',''),required:name.endsWith('*')}
       if(type.endsWith('+'))col.open=true
-      if(col.type==='pick')col.options=options.split(',')
+      if(col.type==='pick')col.options=options.split(',').filter(Boolean)
       if(col.type==='ref')col.ref=options
       if(col.type==='calc'){col.calc=true;col.format=options;col.type=options==='date'?'date':['tag','text'].includes(options)?'text':'num'}
       return Object.freeze(col)

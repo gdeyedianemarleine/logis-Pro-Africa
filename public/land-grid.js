@@ -595,7 +595,8 @@
   function choices(col){
     if(col.type==='pick'){
       const extra=col.open?[...new Set(rowsOf(def).map(r=>r[col.key]).filter(v=>v&&!col.options.includes(v)))]:[]
-      return [...col.options,...extra].map(v=>({v,label:v}))
+      const own=[...col.options,...extra],known=new Set(own.map(plain))
+      return [...own.map(v=>({v,label:v})),...(window.landRef?.suggest(col)||[]).filter(o=>!known.has(plain(o.v)))]
     }
     return [...refMap(col.ref).values()].reverse()
   }
@@ -603,7 +604,8 @@
   // Liste filtrable commune à la grille et au formulaire.
   function combo(input,col,pick){
     hidePop()
-    const list=choices(col),box=document.createElement('div')
+    let list=choices(col)
+    const box=document.createElement('div')
     pop=box
     box.className='tb-pop tb-combo'
     box.setAttribute('role','listbox')
@@ -612,7 +614,7 @@
     input.setAttribute('aria-controls','tb-list')
     input.setAttribute('aria-expanded','true')
     ;(input.closest('dialog')||document.body).append(box)
-    let hits=[],at=0,typed=false
+    let hits=[],at=0,typed=false,moved=false
     const place=()=>{
       const r=input.getBoundingClientRect(),h=Math.min(280,box.scrollHeight)
       box.style.left=Math.max(6,Math.min(r.left,innerWidth-Math.max(r.width,240)-6))+'px'
@@ -630,15 +632,19 @@
     const mark=()=>{[...box.children].forEach((n,i)=>n.setAttribute?.('aria-selected',String(i===at)));box.children[at]?.scrollIntoView?.({block:'nearest'});input.setAttribute('aria-activedescendant','tb-o'+at)}
     box.onpointerdown=e=>{e.preventDefault();const o=e.target.closest('[data-i]');if(o)pick(hits[+o.dataset.i])}
     show()
+    // Les noms de lieux arrivent à la première ouverture ; sans eux, la liste de l’agence suffit.
+    if(window.landRef?.field(col)&&!landRef.data)landRef.load().then(()=>{if(pop===box){list=choices(col);show()}},()=>{})
     return {
-      input(){typed=true;show()},
-      key(e){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();at=(at+(e.key==='ArrowDown'?1:-1)+hits.length)%(hits.length||1);mark();return true}return false},
+      input(){typed=true;moved=false;show()},
+      key(e){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();moved=true;at=(at+(e.key==='ArrowDown'?1:-1)+hits.length)%(hits.length||1);mark();return true}return false},
       // Une valeur libre est gardée si elle ne commence aucun choix de la liste.
       choice(){
         const t=plain(input.value)
         if(typed&&!t)return {v:null,label:''}
-        if(!typed||!col.open)return hits[at]||null
-        return hits.find(o=>plain(o.label)===t)||(plain(hits[at]?.label).startsWith(t)?hits[at]:null)
+        if(!typed||!col.open)return hits[at]?.ref&&!moved&&hits[at].label!==input.value?null:hits[at]||null
+        // Un lieu du référentiel ne remplace jamais une saisie libre sans un choix explicite.
+        if(moved&&hits[at])return hits[at]
+        return hits.find(o=>plain(o.label)===t)||(hits[at]&&!hits[at].ref&&plain(hits[at].label).startsWith(t)?hits[at]:null)
       },
       typed:()=>typed
     }

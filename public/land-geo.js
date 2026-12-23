@@ -212,6 +212,9 @@
         const [lon,lat]=lonlat(s.at)
         const off=s.closed&&s.marked?gap({pts:[s.at],closed:false},s):0
         add(!country(lon,lat)||off>20?'danger':'ok','Position',!country(lon,lat)?'En dehors de la Côte d’Ivoire':off>20?'Le point GPS est à '+nf(off)+' m du contour':lat.toFixed(6)+', '+lon.toFixed(6)+(s.closed?'':' · contour à relever'))
+        // Comparaison avec les limites ouvertes, quand elles sont chargées. Jamais bloquante.
+        const place=country(lon,lat)?globalThis.landRef?.check(row.commune,lon,lat):null
+        if(place)add(place.tone,place.title,place.detail)
       }
       const found=spatial(ctx).get(row.id)||[],zones=ctx.rows('zones').length
       out.push(...found)
