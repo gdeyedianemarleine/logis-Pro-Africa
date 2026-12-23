@@ -1,6 +1,7 @@
 import {attachLaws,restoreLaws} from './assistant.mjs'
 import {attachCourier,restoreCourier} from './courier.mjs'
 import {attachVote,restoreVote} from './land-vote.mjs'
+import {attachTrade,restoreTrade} from './land-trade.mjs'
 import {attachPay,restorePay} from './pay-online.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
@@ -683,6 +684,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachCourier(db,data)
     attachPay(db,data)
     attachVote(db,data)
+    attachTrade(db,data)
     attachLaws(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
@@ -819,6 +821,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreCourier(db,envelope.data.courier)
       restorePay(db,envelope.data.pay)
       restoreVote(db,envelope.data.votes)
+      restoreTrade(db,envelope.data.trade)
       restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
