@@ -140,13 +140,14 @@
 
   const CHECKS=[['bornes','Bornes photographiées'],['points','Points contrôlés'],['voisins','Riverains vus'],['proces','PV signé'],['materiel','Matériel compté'],['croquis','Croquis fait'],['site','Site laissé propre']]
   const worked=r=>{const a=clock(r.arrivee),b=clock(r.depart);return a===null||b===null?null:Math.round(Math.max(0,b-a-num(r.pause))/6)/10}
+  const promo=(r,c)=>(c.index('ventes','campagne').get(r.id)||[]).filter(v=>v.etat!=='Désistement')
   const defs=[
     {key:'parcelles',group:'parcellaire',title:'Parcelles & vérification',one:'une parcelle',hint:'Contrôle des lots, îlots et titres. L’indice de risque aide à la revue, il ne certifie aucun droit.',
       cols:['designation*|Désignation|text','indice|Risque|calc:score','niveau|Niveau|calc:tag','commune|Commune|pick+:'+COMMUNES,'quartier|Quartier|text','lotissement|Lotissement|text','ilot|Îlot|text','lot|Lot|text','section|Section / IDUFCI|text',
         'proprietaire|Propriétaire|ref:contacts','titre|Nature du titre|pick:'+TITRES,'numero|N° du titre|text',
         'controle|Contrôle du titre|pick:À faire,Demandé,Conforme,Non conforme','surface|Surface déclarée (m²)|num','levee|Surface levée (m²)|num','ecart|Écart|calc:pct',
         'approuve|Lotissement approuvé|pick:'+OUI,'zone|Contrainte|pick:Aucune,Bas-fond ou marécage,Talus instable,Domaine maritime ou lagunaire,Réserve administrative,Forêt classée ou parc,Emprise de voie,Ligne haute tension',
-        'litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','reference|Réf. dossier|text','note|Observations|long'],
+        'facade|Façade|pick:Nord,Nord-est,Est,Sud-est,Sud,Sud-ouest,Ouest,Nord-ouest','litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','reference|Réf. dossier|text','note|Observations|long'],
       group1:'niveau',geo:true,report:'diligence',
       calc:{indice:(r,c)=>c.risk(r).score,niveau:(r,c)=>riskLabel(c.risk(r)),ecart:r=>has(r.surface)&&has(r.levee)&&r.surface?(r.levee-r.surface)/r.surface*100:null,
         prixm2:r=>r.prix&&(r.levee||r.surface)?Math.round(r.prix/(r.levee||r.surface)):null}},
@@ -209,7 +210,7 @@
       cols:['objet*|Objet|text','type|Type|pick:Bail rural,Métayage,Planter-partager,Bail emphytéotique','proprietaire|Propriétaire|ref:contacts','exploitant|Exploitant|text','surface|Surface (ha)|num','debut|Début|date','fin|Fin|date','statut|Validité|calc:tag','redevance|Redevance annuelle|money','partage|Part du propriétaire (%)|num','note|Clauses|long'],calc:{statut:(r,c)=>expiry(r.fin,c,90)}},
 
     {key:'ventes',group:'commercial',title:'Ventes échelonnées',one:'une vente',hint:'Échéancier mensuel calculé. L’encaissé provient du registre Règlements.',
-      cols:['reference*|Référence|text','client|Acquéreur|ref:contacts','lot|Lot|ref:lots','date|Date|date','prix|Prix (FCFA)|money','apport|Apport (FCFA)|money','mois|Mensualités|num','mensualite|Mensualité|calc:money','encaisse|Encaissé|calc:money','solde|Solde|calc:money','exigible|En retard|calc:money','paiement|Paiement|calc:tag','etat|Contrat|pick:Option,Réservation,Promesse,Vente définitive,Désistement','expiration|Option jusqu’au|date','apporteur|Apporteur|text','taux|Commission (%)|num','commission|Commission|calc:money','note|Observations|long'],
+      cols:['reference*|Référence|text','client|Acquéreur|ref:contacts','lot|Lot|ref:lots','date|Date|date','prix|Prix (FCFA)|money','apport|Apport (FCFA)|money','mois|Mensualités|num','mensualite|Mensualité|calc:money','encaisse|Encaissé|calc:money','solde|Solde|calc:money','exigible|En retard|calc:money','paiement|Paiement|calc:tag','campagne|Campagne de remise|ref:campagnes','public|Prix public (FCFA)|money','etat|Contrat|pick:Option,Réservation,Promesse,Vente définitive,Désistement','expiration|Option jusqu’au|date','apporteur|Apporteur|text','taux|Commission (%)|num','commission|Commission|calc:money','note|Observations|long'],
       stage:'etat',report:'echeancier',calc:{mensualite:r=>schedule(r)[0]?.amount??null,encaisse:(r,c)=>sumBy(c,'reglements','vente',r.id,'montant'),solde:(r,c)=>num(r.prix)-sumBy(c,'reglements','vente',r.id,'montant'),
         exigible:(r,c)=>r.etat==='Désistement'?0:Math.max(0,saleDue(r,c)-sumBy(c,'reglements','vente',r.id,'montant')),
         paiement:(r,c)=>{const p=sumBy(c,'reglements','vente',r.id,'montant');return r.etat==='Désistement'?'Annulé':r.prix&&p>=r.prix?'Soldé':saleDue(r,c)>p?'En retard':'À jour'},commission:r=>r.prix&&r.taux?Math.round(r.prix*r.taux/100):null}},
@@ -267,6 +268,13 @@
     {key:'depenses',group:'finances',title:'Frais & débours',one:'des frais',hint:'Frais de mission et avances payées pour le compte des clients.',finance:true,
       cols:['objet*|Objet|text','nature|Nature|pick:Débours client,Carburant,Péage,Hébergement,Per diem,Main-d’œuvre,Location,Sous-traitance,Fournitures,Autre','dossier|Dossier|ref:dossiers','mission|Mission|ref:missions','date|Date|date','montant|Montant (FCFA)|money','agent|Payé par|ref:personnel','justificatif|Justificatif reçu|bool','etat|État|pick:À valider,Validé,Refusé,Remboursé','note|Observations|text'],stage:'etat'},
 
+    {key:'grilles',group:'commercial',title:'Prix des lots',one:'une règle de prix',hint:'Prix au m² et majorations par lotissement. Une ligne avec un îlot passe avant la ligne générale du lotissement.',
+      cols:['nom*|Règle|text','lotissement*|Lotissement|ref:developments','ilot|Îlot, vide pour tous|text','base*|Prix au m² (FCFA)|money','angle|Lot d’angle (%)|num','voie|Bordure de grande voie (%)|num','arrondi|Arrondi (FCFA)|money','actif|Actif|bool','note|Observations|text'],
+      validate:r=>{for(const k of ['angle','voie'])if(has(r[k])&&(r[k]<-90||r[k]>300))fail('Majoration attendue entre -90 et 300 %.')}},
+    {key:'campagnes',group:'commercial',title:'Campagnes de remise',one:'une campagne',hint:'Remises limitées dans le temps. Le serveur contrôle les dates, le paiement, le plafond et le prix de chaque vente rattachée.',
+      cols:['nom*|Campagne|text','lotissement|Lotissement, vide pour tous|ref:developments','debut*|Début|date','fin*|Fin|date','remise*|Remise (%)|num','condition|Condition|pick:Paiement comptant,Tous les paiements','plafond|Nombre de lots au maximum|num','suivi|Suivi|calc:tag','ventes|Ventes rattachées|calc:num','accordee|Remises accordées|calc:money','note|Conditions|long'],
+      validate:r=>{if(r.fin<r.debut)fail('La fin précède le début de la campagne.');if(!(r.remise>0&&r.remise<=90))fail('Remise attendue entre 0 et 90 %.')},
+      calc:{suivi:(r,c)=>r.debut>c.today?'À venir':r.fin<c.today?'Terminée':r.plafond&&promo(r,c).length>=r.plafond?'Complète':'En cours',ventes:(r,c)=>promo(r,c).length,accordee:(r,c)=>promo(r,c).reduce((n,v)=>n+Math.max(0,num(v.public)-num(v.prix)),0)}},
     {key:'tarifs',group:'finances',title:'Grille tarifaire',one:'un tarif',hint:'Vos prix HT. Le simulateur d’honoraires additionne le forfait et les quantités, sans descendre sous le minimum.',
       cols:['prestation*|Prestation|text','zone|Zone|pick:Toutes,Abidjan,Intérieur,Rural','forfait|Forfait (FCFA)|money','m2|Par m² (FCFA)|num','hectare|Par hectare (FCFA)|money','lot|Par lot (FCFA)|money','borne|Par borne (FCFA)|money','km|Par km (FCFA)|money','minimum|Minimum (FCFA)|money','actif|Actif|bool','note|Conditions|text']},
     {key:'garanties',group:'finances',title:'Retenues de garantie',one:'une retenue',hint:'Retenues sur marchés publics ou travaux, libérables après le délai de garantie.',finance:true,
