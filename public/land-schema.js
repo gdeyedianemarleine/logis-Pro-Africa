@@ -288,20 +288,22 @@
     {key:'comparables',group:'expertise',title:'Transactions comparables',one:'une transaction',hint:'Références de prix observées par l’agence. Notez toujours la source.',
       cols:['reference*|Référence|text','commune|Commune|pick+:'+COMMUNES,'quartier|Quartier|text','type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','titre|Titre|pick:'+TITRES,'surface|Surface (m²)|num','prix|Prix (FCFA)|money','prixm2|Prix au m²|calc:money','date|Date|date','source|Source|text','note|Observations|text'],calc:{prixm2:r=>r.prix&&r.surface?Math.round(r.prix/r.surface):null}},
     {key:'expertises',group:'expertise',title:'Évaluations',one:'une évaluation',hint:'La comparaison utilise le prix médian de la commune et du type choisis. Le rapport doit être signé par l’expert compétent.',
-      cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','commune|Commune|pick+:'+COMMUNES,'type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','surface|Surface (m²)|num','references|Comparables|calc:num','median|Prix médian au m²|calc:money','ajustement|Ajustement (%)|num','cstanding|Coefficient standing (%)|num','cvetuste|Coefficient vétusté (%)|num','cemplacement|Coefficient emplacement (%)|num','cvue|Coefficient vue (%)|num','ctitre|Coefficient titre (%)|num','titre|Titre du bien|pick:'+TITRES,'effet|Effet du titre appliqué (%)|calc:num','coefficient|Coefficient global|calc:num','comparaison|Par comparaison|calc:money','loyer|Loyer annuel net|money','taux|Taux de capitalisation (%)|num','capitalisation|Par capitalisation|calc:money','bati|Surface bâtie (m²)|num','construction|Coût neuf au m²|money','vetuste|Vétusté (%)|num','remplacement|Bâti déprécié|calc:money','equipements|Aménagements dépréciés|calc:money','terrain|Valeur du terrain nu (FCFA)|money','cout|Par le coût|calc:money','retenue|Valeur retenue par l’expert (FCFA)|money','marche|Valeur de marché|calc:money','assurable|Valeur assurable|calc:money','decote|Décote vente forcée (%)|num','liquidation|Valeur de liquidation|calc:money','conteste|Contre-expertise de|ref:expertises','divergence|Écart avec ce rapport|calc:pct','auteur|Rapport établi par|ref:personnel','relecteur|Relu par|ref:personnel','agrement|N° d’agrément du relecteur|text','relule|Relu le|date','avis|Avis du relecteur|long','portefeuille|Portefeuille|ref:portefeuilles','date|Date de valeur|date','etat|État|pick:Brouillon,En relecture,Validée','note|Hypothèses|long'],
+      cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','commune|Commune|pick+:'+COMMUNES,'type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','surface|Surface (m²)|num','references|Comparables|calc:num','median|Prix médian au m²|calc:money','ajustement|Ajustement (%)|num','cstanding|Coefficient standing (%)|num','cvetuste|Coefficient vétusté (%)|num','cemplacement|Coefficient emplacement (%)|num','cvue|Coefficient vue (%)|num','ctitre|Coefficient titre (%)|num','titre|Titre du bien|pick:'+TITRES,'effet|Effet du titre appliqué (%)|calc:num','coefficient|Coefficient global|calc:num','comparaison|Par comparaison|calc:money','loyer|Loyer annuel net|money','taux|Taux de capitalisation (%)|num','capitalisation|Par capitalisation|calc:money','bati|Surface bâtie (m²)|num','construction|Coût neuf au m²|money','vetuste|Vétusté (%)|num','remplacement|Bâti déprécié|calc:money','equipements|Aménagements dépréciés|calc:money','terrain|Valeur du terrain nu (FCFA)|money','cout|Par le coût|calc:money','retenue|Valeur retenue par l’expert (FCFA)|money','marche|Valeur de marché|calc:money','assurable|Valeur assurable|calc:money','decote|Décote vente forcée (%)|num','liquidation|Valeur de liquidation|calc:money','conteste|Contre-expertise de|ref:expertises','divergence|Écart avec ce rapport|calc:pct','auteur|Rapport établi par|ref:personnel','relecteur|Relu par|ref:personnel','agrement|N° d’agrément du relecteur|text','relule|Relu le|date','avis|Avis du relecteur|long','portefeuille|Portefeuille|ref:portefeuilles','date|Date de valeur|date','etat|État|pick:Brouillon,En relecture,Validée','gel|Valeurs enregistrées|calc:tag','remplace|Remplace le rapport|ref:expertises','note|Hypothèses|long'],
       validate:r=>{if(r.relecteur&&r.relecteur===r.auteur)fail('La relecture revient à une autre personne que l’auteur.');if(r.etat==='Validée'&&r.relecteur&&(!r.relule||!r.agrement))fail('Indiquez la date de relecture et le n° d’agrément du relecteur.')},
-      locked:r=>r.etat==='Validée'&&!!r.relecteur,unlock:{etat:['En relecture']},
+      locked:r=>r.etat==='Validée'&&(!!r.instantane||!!r.relecteur),sealed:r=>!!r.instantane,unlock:{etat:['En relecture']},free:['portefeuille'],
       stage:'etat',report:'expertise',calc:(()=>{
         const peers=(r,c)=>c.index('comparables',x=>x.prix&&x.surface?plain(x.commune)+'/'+x.type:null).get(plain(r.commune)+'/'+r.type)||[]
         const mid=(r,c)=>{const v=peers(r,c).map(x=>x.prix/x.surface).sort((a,b)=>a-b),n=v.length;return n?Math.round(n%2?v[(n-1)/2]:(v[n/2-1]+v[n/2])/2):null}
         const value=(r,c)=>{const m=mid(r,c);return m&&r.surface?Math.round(m*r.surface*(1+num(r.ajustement)/100)*factor(r,c)):null}
         const fitted=(r,c,k)=>(c.index('amenagements','expertise').get(r.id)||[]).reduce((n,a)=>n+num(c.get('amenagements',k,a)),0)
         const built=r=>r.bati&&r.construction?Math.round(r.bati*r.construction*(1-num(r.vetuste)/100)):null,income=r=>r.loyer&&r.taux?Math.round(r.loyer/r.taux*100):null
-        const cost=(r,c)=>{const b=built(r),f=fitted(r,c,'valeur');return b===null&&!f?null:num(r.terrain)+num(b)+f},market=(r,c)=>r.retenue||value(r,c)||income(r)||cost(r,c)||null
-        return {references:(r,c)=>peers(r,c).length,median:mid,comparaison:value,capitalisation:r=>r.loyer&&r.taux?Math.round(r.loyer/r.taux*100):null,
+        const cost=(r,c)=>{const b=built(r),f=fitted(r,c,'valeur');return b===null&&!f?null:num(r.terrain)+num(b)+f},market=(r,c)=>r.instantane?r.instantane.valeurs.marche:r.retenue||value(r,c)||income(r)||cost(r,c)||null
+        // Une évaluation validée rend les valeurs enregistrées ce jour-là, jamais un nouveau calcul.
+        const kept=o=>({...Object.fromEntries(Object.entries(o).map(([k,fn])=>[k,(r,c)=>r.instantane?r.instantane.valeurs[k]??null:fn(r,c)])),gel:(r,c)=>r.etat!=='Validée'?'':!r.instantane?'Non figées':valuationDrift(r,c).length?'Figées, sources modifiées':'Figées'})
+        return kept({references:(r,c)=>peers(r,c).length,median:mid,comparaison:value,capitalisation:r=>r.loyer&&r.taux?Math.round(r.loyer/r.taux*100):null,
           remplacement:r=>r.bati&&r.construction?Math.round(r.bati*r.construction*(1-num(r.vetuste)/100)):null,effet:titleEffect,coefficient:(r,c)=>Math.round((1+num(r.ajustement)/100)*factor(r,c)*1e4)/1e4,equipements:(r,c)=>fitted(r,c,'valeur')||null,cout:cost,marche:market,assurable:(r,c)=>{const n=num(r.bati)*num(r.construction)+fitted(r,c,'neuf');return n?Math.round(n):null},
           liquidation:(r,c)=>{const v=market(r,c);return v&&has(r.decote)?Math.round(v*(1-r.decote/100)):null},
-          divergence:(r,c)=>{const first=r.conteste&&r.conteste!==r.id&&c.rows('expertises').find(x=>x.id===r.conteste),a=first&&market(first,c),b=market(r,c);return a&&b?(b-a)/a*100:null}}})()},
+          divergence:(r,c)=>{const first=r.conteste&&r.conteste!==r.id&&c.rows('expertises').find(x=>x.id===r.conteste),a=first&&market(first,c),b=market(r,c);return a&&b?(b-a)/a*100:null}})})()},
     {key:'droits',group:'expertise',title:'Usufruit & emphytéose',one:'une évaluation de droit',hint:'Valeur indicative d’un droit démembré ou d’un bail de longue durée. Saisissez le barème fiscal ou le taux applicable.',
       cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','droit*|Droit évalué|pick:Usufruit,Nue-propriété,Droit du preneur emphytéotique,Droit du bailleur emphytéotique','pleine|Valeur en pleine propriété (FCFA)|money','bareme|Part de l’usufruit au barème (%)|num','redevance|Redevance annuelle (FCFA)|money','loyer|Valeur locative annuelle (FCFA)|money','annees|Années restantes|num','taux|Taux d’actualisation (%)|num','valeur|Valeur du droit|calc:money','etat|État|pick:Brouillon,En relecture,Validée','note|Hypothèses|long'],
       stage:'etat',calc:{valeur:r=>{
@@ -408,6 +410,33 @@
     else for(const [m,n] of [['Ouverture d’enquête','PV d’ouverture signé'],['Constat d’existence continue et paisible','constat signé'],['Clôture d’enquête','PV de clôture signé']])if(!pv.includes(m))out.push(n)
     if(!has(r.publicite))out.push('publicité');else if(ruralEnd(r)>c.today)out.push('fin de la publicité')
     if((c.index('oppositions','rural').get(r.id)||[]).some(o=>o.etat!=='Levée'))out.push('oppositions à lever')
+    return out
+  }
+  // --- Instantané d’une évaluation validée · calculé par le serveur, relu par tous les écrans ------------------
+  const FROZEN=['references','median','effet','coefficient','comparaison','capitalisation','remplacement','equipements','cout','marche','assurable','liquidation','divergence']
+  const pickOf=(row,keys)=>Object.fromEntries(keys.map(k=>[k,row[k]??null]))
+  function valuationSources(r,c){
+    const plot=c.rows('parcelles').find(p=>p.id===r.parcelle),titre=r.titre||plot?.titre||null,byId=(a,b)=>a.id-b.id
+    return {
+      saisie:Object.fromEntries(sheets.expertises.inputs.filter(k=>k.key!=='portefeuille'&&has(r[k.key])).map(k=>[k.key,r[k.key]])),
+      comparables:c.rows('comparables').filter(x=>x.prix&&x.surface&&plain(x.commune)===plain(r.commune)&&x.type===r.type).map(x=>pickOf(x,['id','reference','quartier','date','surface','prix'])).sort(byId),
+      decotes:c.rows('decotes').filter(d=>d.titre===titre).map(d=>pickOf(d,['id','titre','decote','justification','date'])).sort(byId),
+      amenagements:(c.index('amenagements','expertise').get(r.id)||[]).map(a=>({...pickOf(a,['id','designation','quantite','unitaire','vetuste','source']),neuf:c.get('amenagements','neuf',a),valeur:c.get('amenagements','valeur',a)})).sort(byId),
+      parcelle:plot?pickOf(plot,['id','designation','titre','numero','surface','levee','commune']):null
+    }
+  }
+  function valuationSnapshot(r,c,now){
+    const live={...r};delete live.instantane
+    const plot=c.rows('parcelles').find(p=>p.id===r.parcelle),risk=plot&&c.risk(plot)
+    return {version:1,date:now,valeurs:Object.fromEntries(FROZEN.map(k=>[k,c.get('expertises',k,live)??null])),coefficients:{...Object.fromEntries(COEFS.map(([k])=>[k,k==='ctitre'?titleEffect(live,c):r[k]??null])),ajustement:r.ajustement??null,decote:r.decote??null},...valuationSources(live,c),controle:risk?{niveau:riskLabel(risk),points:risk.flags}:null}
+  }
+  const snapshotText=s=>{const {empreinte,...rest}=s;return JSON.stringify(rest)}
+  const SOURCES=[['saisie','fiche'],['comparables','comparables'],['decotes','grille des décotes'],['amenagements','aménagements'],['parcelle','parcelle']]
+  function valuationDrift(r,c){
+    if(!r.instantane)return []
+    const now=valuationSources(r,c),out=SOURCES.filter(([k])=>JSON.stringify(now[k])!==JSON.stringify(r.instantane[k])).map(x=>x[1])
+    const first=r.conteste&&c.rows('expertises').find(x=>x.id===r.conteste)
+    if(first){const a=c.get('expertises','marche',first),b=r.instantane.valeurs.marche,gap=a&&b?(b-a)/a*100:null;if(gap!==(r.instantane.valeurs.divergence??null))out.push('rapport contesté')}
     return out
   }
   const COEFS=[['cstanding','Standing'],['cvetuste','Vétusté'],['cemplacement','Emplacement'],['cvue','Vue'],['ctitre','Titre']]
@@ -659,5 +688,5 @@
     }
     return ctx
   }
-  globalThis.landSheets=Object.freeze({required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
+  globalThis.landSheets=Object.freeze({valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
 })()

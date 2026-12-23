@@ -343,7 +343,7 @@
     if(!may('write'))return 'Lecture seule pour votre rôle.'
     if(!row)return ''
     if(def.final)return 'Écriture définitive. Saisissez une annulation motivée.'
-    if(def.locked?.(row)&&!(def.unlock?.[col.key]&&['manager','superadmin'].includes(sessionUser.role)))return 'Ligne validée et verrouillée. Créez une nouvelle version.'
+    if(def.locked?.(row)&&!def.free?.includes(col.key)&&!(!def.sealed?.(row)&&def.unlock?.[col.key]&&['manager','superadmin'].includes(sessionUser.role)))return 'Ligne validée et verrouillée. Créez une nouvelle version.'
     return ''
   }
   function change(entries){
@@ -841,6 +841,7 @@
     if(!may('write')||def.native||def.final)return toast('Duplication indisponible pour ce registre.')
     const list=ids.map(id=>({...local(id)?.cells})).filter(c=>Object.keys(c).length)
     if(def.key==='plans')for(const c of list){c.version=(c.version||1)+1;c.etat='Brouillon';delete c.empreinte}
+    if(def.key==='expertises')for(const c of list)if(c.etat==='Validée'){c.etat='Brouillon';delete c.instantane}
     addMany(list)
     toast(list.length>1?list.length+' lignes dupliquées':'Ligne dupliquée')
   }
@@ -1127,7 +1128,7 @@
     if(def.native)return id?showRecord(def.key,id):editRecord(def.key)
     const d=def,row=id===null?{...view.draft,...preset}:byId(d,id)
     if(!row)return
-    const readonly=!may('write')||id!==null&&(d.final||d.locked?.(row)&&!d.unlock)
+    const readonly=!may('write')||id!==null&&(d.final||d.locked?.(row)&&!d.unlock&&!d.free)
     const meta=id===null?null:local(id),values={}
     const locked=c=>id!==null&&!!editable(row,c)
     const flags=d.key==='parcelles'&&id!==null?ctx().risk(row):null
