@@ -60,6 +60,17 @@ async function run(width){
     },{endpoint:'http://127.0.0.1:'+relay.address().port+'/x',p256dh:ec.getPublicKey('base64url')})
     await tab(page,'appareil');await page.click('[data-join]');await page.click('[data-try]');await page.getByText('Accepté par le service').waitFor();assert.equal(pushes[0]['content-encoding'],'aes128gcm');await look(page,'notifications')
     await page.click('[data-leave]');await page.getByText('Aucun appareil.').waitFor()
+
+    // 3 · Assistant : recherche sans modèle, puis serveur compatible local et réponse citée. Texte fictif, écrit pour l’essai.
+    await page.evaluate(()=>go('assistant-ia'));await tab(page,'brouillon');await page.getByText('Aucun modèle installé').waitFor();await look(page,'assistant-sans-modele')
+    await tab(page,'bibliotheque');await page.setInputFiles('input[type=file]',{name:'reglement.txt',mimeType:'text/plain',buffer:Buffer.from('Règlement fictif pour essai\nArticle 1. Les plans d’essai sont rangés dans l’armoire verte.\nArticle 2. Une réclamation d’essai est déposée dans un délai de 17 jours ouvrés.')})
+    await page.waitForFunction(()=>document.querySelector('[name=body]')?.value.includes('Article 2'));await page.fill('[name=source]','Texte écrit pour l’essai');await page.click('form[data-keep=import] .primary');await page.getByText('3 passages').waitFor();await look(page,'assistant-textes')
+    await tab(page,'textes');await page.fill('[name=question]','Quel délai pour une réclamation ?');await page.keyboard.press('Enter');await page.locator('mark').first().waitFor();assert.match(await page.textContent('.as-passage'),/17 jours ouvrés/);await look(page,'assistant-recherche')
+    let said='Le délai est de 17 jours ouvrés [1].';const llm=createServer((q,r)=>{q.resume();q.on('end',()=>r.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({choices:[{message:{content:said}}]})))});llm.listen(0,'127.0.0.1');await once(llm,'listening');llm.unref()
+    await tab(page,'modele');await page.fill('[name=url]','http://127.0.0.1:'+llm.address().port+'/v1');await page.fill('[name=model]','modele-essai');await page.click('form[data-keep=model] .primary');await page.click('[data-check]');await page.getByText('Répond',{exact:true}).waitFor();await look(page,'assistant-modele')
+    await tab(page,'textes');await page.click('button[value=answer]');await page.getByText('Réponse à vérifier').waitFor();await page.click('[data-see="1"]');await look(page,'assistant-reponse')
+    await tab(page,'brouillon');await page.fill('[name=q]','Awa Essai');await page.click('form[data-keep=find] button');await page.click(`[data-pick="contacts:${person}"]`);await page.fill('[name=wish]','Remercier le client');said='Bonjour Awa Essai, merci. Total 999 000 FCFA.'
+    await page.click('form[data-keep=draft] .primary');await page.getByText('Données transmises à').waitFor();assert.ok(!(await page.textContent('#content')).includes('0700000099'));await look(page,'assistant-donnees');await page.click('[data-write]');await page.getByText('999000').waitFor();await look(page,'assistant-brouillon')
     //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}

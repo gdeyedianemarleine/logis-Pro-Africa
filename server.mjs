@@ -11,6 +11,7 @@ import {landOpen} from './land-open.mjs'
 import {secretBox} from './outbound.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
+import {createAssistant} from './assistant.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -69,7 +70,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='courier' ? 256 : ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='courier' ? 256 : ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1437,6 +1438,7 @@ function validateWorkflow(kind,r,old,data) {
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
+  store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
   store.account = () => null
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
     contact:()=>{const mail=get('agency',1)?.email,site=store.courier.siteUrl();return mail?'mailto:'+mail:site.startsWith('https:')?site:null},
@@ -2546,6 +2548,20 @@ async function respond(req,res,localTerminal=false){
     check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     if(['test','deliver'].includes(data.action))hitLimit(req,'courier',30)
     return json(await store.courier.manage(data,current))
+  }
+  // Assistant · textes importés et modèle réglés par la direction ; chacun interroge selon ses droits.
+  if(pathname==='/api/assistant'||pathname==='/api/assistant-query'){
+    check(method==='POST'||method==='GET'&&kind==='assistant','Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    if(!data)return json(store.assistant.overview())
+    if(kind==='assistant-query'){
+      hitLimit(req,'assistant',['answer','draft'].includes(data.action)?20:120)
+      return json(await store.assistant.query(data,current))
+    }
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('readOnly'),'Action réservée à la direction.',403)
+    if(data.action==='test')hitLimit(req,'assistant',20)
+    return json(await store.assistant.manage(data,current))
   }
   // Notifications de l’appareil · chaque compte gère les siens.
   if(pathname==='/api/push'){
