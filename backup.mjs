@@ -3,6 +3,8 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
 import { attachGeoVault, hasGeoVault, planGeoVaultRestore, verifyGeoVault } from './geo-vault.mjs'
 import { createRentCalls } from './rent-calls.mjs'
+import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
+import { attachFiles, restoreFiles } from './land-files.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
@@ -51,6 +53,8 @@ function restoreSeals(db,rows){
 }
 function attachGeo(db,data){
   attachSeals(db,data)
+  attachAnchors(db,data)
+  attachFiles(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
   const events=geoRows(db)
   if(events.length)data.geo560={events,control:witnessGeo(events,data.records.lots||[])}
@@ -796,8 +800,10 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
-      for(const t of ['open_partners','open_log','open_files','open_queue'])if(hasTable(t))db.exec('DELETE FROM '+t)
+      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
+      restoreAnchors(db,envelope.data.openAnchors)
+      restoreFiles(db,envelope.data.landFiles,agencyId)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
         const events=envelope.data.stockEvents

@@ -91,6 +91,7 @@ jobs:
           node scripts/test-surveyor-browser.cjs
           node scripts/test-land-desk-browser.cjs
           node scripts/test-land-open-browser.cjs
+          node scripts/test-land-tech-browser.cjs
           node scripts/test-land-suite-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs

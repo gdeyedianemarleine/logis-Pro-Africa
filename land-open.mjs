@@ -429,5 +429,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {portal,verify,publicPage,exported,overview,manage,access,read,push,openapi,notify,flush,forget}
+  return {portal,verify,publicPage,exported,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }
