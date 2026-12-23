@@ -1,5 +1,6 @@
 import {platformStore} from './platform-store.mjs'
 import {accessPolicy} from './access-policy.mjs'
+import {planModules} from './plan-modules.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
@@ -426,7 +427,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     log(actor,'Création du compte',id)
     return {user:publicUser(user(result.lastInsertRowid)),code}
   }
-  const platform=platformStore(db,{write,log,agency,production,day})
+  const platform=platformStore(db,{write,log,agency,production,day}),modules=planModules(db,{log})
   // Only populate an untouched demo. No seed data in existing customer registries.
   if(!production && db.prepare('SELECT COUNT(*) n FROM agencies').get().n===1 &&
      db.prepare('SELECT COUNT(*) n FROM users').get().n===1 && !db.prepare('SELECT 1 FROM subscriptions').get()){
@@ -562,6 +563,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const actor=requireAdmin(req)
     if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname)||/^\/api\/admin\/workstations(\/[1-9]\d*\/(generate-code|revoke))?$/.test(pathname))
       return platform.route(pathname,method,actor,data,clientFor)
+    if(pathname==='/api/admin/modules'){check(['GET','PUT'].includes(method),'Méthode non autorisée.',405);return method==='GET'?modules.list():write(()=>modules.set(actor,data))}
     if (pathname==='/api/admin/overview' && method==='GET') return {
       restrictionLabels,
       users:db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser),
@@ -635,7 +637,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return d?d.label+' · '+d.id.slice(0,6):deviceLabel(req)
   }
   const teamLeads=agencyId=>db.prepare("SELECT id,restrictions FROM users WHERE agencyId=? AND active=1 AND role IN ('manager','superadmin')").all(agencyId).filter(u=>!JSON.parse(u.restrictions||'[]').includes('readOnly'))
-  return {place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  return {modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

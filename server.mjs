@@ -14,6 +14,7 @@ import {landFiles} from './land-files.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
 import {readClient,QUOTA} from './api-access.mjs'
+import {MODULES,actionModule} from './plan-modules.mjs'
 import {landGuard} from './land-guard.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
@@ -1458,6 +1459,7 @@ function validateWorkflow(kind,r,old,data) {
     getUpdaterConfig, setUpdaterConfig
   }
   store.leads = () => []
+  store.modulesOff = () => []
   store.guard = landGuard(db,{leads:()=>store.leads(),account:id=>store.account(id),host:{
     apply:landApply,dry:(ops,key,user)=>land.batch(ops,key,user),atomic:transaction,
     may:(kind,user)=>check(kind==='landFiles'?globalThis.landSheets.right('pieces',user,'del'):kinds.includes(kind)&&can(kind,'del',user),'Suppression non autorisée pour ce compte.',403),
@@ -1497,7 +1499,7 @@ function storeFor(user){
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
     store.service=()=>auth.service(id)
-    store.leads=()=>auth.leads(id)
+    store.leads=()=>auth.leads(id);store.modulesOff=()=>auth.modulesOff(id)
     store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
   }
@@ -1554,11 +1556,11 @@ const rentTimer=!cloud&&setInterval(()=>{
 },60000).unref()
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
-const settle=async store=>{const sent=Promise.all([store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
   try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
-  store.courier.tick().catch(()=>console.warn('Messages différés'))
+  if(!store.modulesOff().includes('messagerie'))store.courier.tick().catch(()=>console.warn('Messages différés'))
 }},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
@@ -1660,8 +1662,9 @@ async function respond(req,res,localTerminal=false){
     return res.end('Référence '+row.receipt+' confirmée')
   }
   // --- Accès extérieurs au service foncier · voir land-open.mjs
-  const outside=agencyId=>{
-    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental','Accès indisponible.',404)
+  // Un module fermé par la formule ferme aussi ses adresses publiques.
+  const outside=(agencyId,module)=>{
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),'Accès indisponible.',404)
     return storeFor({agencyId})
   }
   if(pathname==='/api/portal'){
@@ -1669,7 +1672,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'portal',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Accès indisponible ou code incorrect.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails')
     const {changed,...result}=store.open.portal(data)
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
@@ -1679,7 +1682,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'public-page',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const store=outside(Number(data.token.split('.')[0])),page=store.open.publicPage(data)
+    const store=outside(Number(data.token.split('.')[0]),'portails'),page=store.open.publicPage(data)
     return json(data.tarif===undefined?{...page,formulaire:store.contact.active()}:page)
   }
   if(pathname==='/api/public-contact'){
@@ -1687,7 +1690,7 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind)
     hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),result=store.contact.receive(data)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails'),result=store.contact.receive(data)
     if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
@@ -1703,7 +1706,7 @@ async function respond(req,res,localTerminal=false){
       const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
       const secret=/^lp[at]_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
       check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401)
-      const agencyId=Number(secret[1]),store=outside(agencyId),key=store.open.access(secret[0])
+      const agencyId=Number(secret[1]),store=outside(agencyId,'api'),key=store.open.access(secret[0])
       const data=['POST','PUT'].includes(method)?(check(/^application\/(geo\+)?json(?:;|$)/i.test(req.headers['content-type']||''),'Format GeoJSON requis.',415),await body(req,kind)):undefined
       const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
       const out=store.ogc.handle({key,method,path:pathname.split('/').slice(4).map(decodeURIComponent),query:url.searchParams,headers:req.headers,data,base:(secure?'https://':'http://')+req.headers.host+'/api/v1/ogc'})
@@ -1729,7 +1732,7 @@ async function respond(req,res,localTerminal=false){
       hitLimit(req,'oauth',30)
       res.setHeader('Pragma','no-cache')
       try{
-        const ask=readClient(req.headers,(await rawBody(req,'oauth')).toString()),store=outside(ask.agencyId)
+        const ask=readClient(req.headers,(await rawBody(req,'oauth')).toString()),store=outside(ask.agencyId,'api')
         return json(rest[0]==='token'?store.open.api.issue(ask):store.open.api.revoke(ask))
       }catch(e){
         if(!e.status)throw e
@@ -1740,7 +1743,7 @@ async function respond(req,res,localTerminal=false){
     }
     const secret=/^Bearer (lp[at]_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
     check(secret,'Clé requise : Authorization: Bearer lpa_…',401)
-    const agencyId=Number(secret[2]),store=outside(agencyId),key=store.open.access(secret[1])
+    const agencyId=Number(secret[2]),store=outside(agencyId,'api'),key=store.open.access(secret[1])
     const used=store.open.api.used(key),note=(route,sheet,lines)=>store.open.api.note(key,{route,sheet,lines,ip:clientIp(req)})
     res.setHeader('X-RateLimit-Limit',String(QUOTA));res.setHeader('X-RateLimit-Remaining',String(Math.max(0,QUOTA-1-used)))
     if(used>=QUOTA)res.setHeader('Retry-After','60')
@@ -1807,7 +1810,7 @@ async function respond(req,res,localTerminal=false){
     if(pathname!=='/api/cron/backup'){
       let count=0
       for(const {agencyId} of auth.initializedAgencies()){
-        const {courier}=storeFor({agencyId})
+        const {courier,modulesOff}=storeFor({agencyId});if(modulesOff().includes('messagerie'))continue
         count+=pathname.endsWith('/envoi')?(await courier.dispatch()).sent:courier.prepare().count
       }
       return json({ok:true,count})
@@ -2018,6 +2021,12 @@ async function respond(req,res,localTerminal=false){
   }
 
   const store=storeFor(user)
+  const shutModules=auth.modulesOff(user.agencyId),needs=module=>check(!shutModules.includes(module),'Module fermé par votre formule · '+MODULES[module]+'. Contactez LOGIS PRO AFRICA.',403)
+  if(kind==='assistant'||kind==='assistant-query')needs('assistant')
+  if(kind==='courier'&&method!=='GET')needs('messagerie')
+  if(kind==='land-earth'||kind==='land-around')needs('cartes')
+  // Les fichiers déjà déposés restent lisibles et supprimables.
+  if(kind==='land-files'&&method==='POST'&&!id)needs('fichiers')
   // Une agence locative n’accède à aucune fonction foncière, et inversement, y compris par l’API.
   const refuseForeign=(name=kind)=>check(!globalThis.servicePlans.foreign(serviceOf(user),name),
     'Cette fonction ne fait pas partie du domaine de votre agence.',403)
@@ -2602,6 +2611,7 @@ async function respond(req,res,localTerminal=false){
       lot.held=true
     records.service=serviceOf(user)
     records.landRows=records.service==='rental'?[]:store.landRows(user)
+    if(shutModules.length)records.modulesOff=shutModules
     if(records.service!=='rental')records.landGuard={trace:store.guard.on('trace'),waiting:store.guard.waiting(user)}
     for(const name of Object.keys(records))if(Array.isArray(records[name])&&globalThis.servicePlans.foreign(records.service,name))records[name]=[]
     records.caseFiles=records.caseFiles.filter(f=>!foreignFile(f))
@@ -2668,6 +2678,7 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
+    if(data&&actionModule(data.action))needs(actionModule(data.action))
     if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
     if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json(store.chain.verify())}

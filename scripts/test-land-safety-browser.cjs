@@ -60,6 +60,13 @@ async function run(width){
     // 3 · Journal contrôlé et exporté.
     await page.evaluate(()=>landShare.tab('securite'));await page.click('[data-journalcheck]');await page.getByText('Aucune altération trouvée').waitFor();await page.locator('[data-trace]').check();await page.getByText('Ouvertures de fiches notées').waitFor();await look(page,'journal')
     const [file]=await Promise.all([page.waitForEvent('download'),page.click('[data-journalexport]')]);assert.match(file.suggestedFilename(),/^journal-.*\.json$/)
+    // 4 · Clé à jetons courts, journal des appels, modules par formule.
+    await page.evaluate(()=>landShare.tab('logiciels'));await page.click('[data-key]');await page.fill(box+'[name=label]','ERP essai');await page.locator(box+'[name=court]').check();await page.locator(box+'[name=scope][value=parcelles]').check();await page.click(box+'button.primary');await page.waitForSelector(box+'[data-secret]')
+    const secret=await page.inputValue(box+'[data-secret]'),client=/lpa-1-\d+/.exec(await page.locator(box).innerText())[0];await page.evaluate(()=>closeModal())
+    const token=(await (await fetch(base+'/api/v1/oauth/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:client,client_secret:secret})})).json()).access_token
+    assert.equal((await fetch(base+'/api/v1/parcelles?limit=2',{headers:{Authorization:'Bearer '+token}})).status,200)
+    await page.click('[data-calls]');await page.locator(box).getByText('jeton court').waitFor();await look(page,'appels');await page.evaluate(()=>closeModal());await look(page,'logiciels')
+    await root.goto(base);await root.waitForFunction(()=>typeof sessionUser!=='undefined'&&sessionUser);await root.evaluate(()=>go('saas-plans'));await root.waitForSelector('[data-plan]');await look(root,'modules')
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }

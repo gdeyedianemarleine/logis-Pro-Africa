@@ -312,7 +312,7 @@ function render(){
    page=landOnly()?'foncier':'dashboard'
    history.replaceState(null,'','#'+page)
  }
- const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
+ const shut={messagerie:'messagerie','assistant-ia':'assistant'},link=(k,badge='')=>hiddenRental(k)||state.modulesOff?.includes(shut[k])?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  const managementTitle=state.transactionOnly?'Gestion foncière':'Gestion locative'
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="window.logisNavigation?logisNavigation.home():go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
