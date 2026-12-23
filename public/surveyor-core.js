@@ -576,6 +576,8 @@
   // Reconnaît le format d’après l’extension puis le contenu.
   function parse(name,text){
     const ext=/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()||'',head=text.slice(0,3000)
+    if(/RINEX VERSION \/ TYPE/.test(head))fail('Fichier RINEX. Ouvrez-le dans Récepteur GNSS, Post-traitement.')
+    if(/^AC10\d\d/.test(head))fail('Fichier DWG. Enregistrez-le en DXF depuis votre logiciel, puis chargez le DXF.')
     const out=/^CO,Nikon RAW data format/m.test(head)?['Nikon RAW',nikon(text)]:/_\+[^_]*_ \?\+\d{8}[mf]/.test(head)?['Topcon GTS',topcon(text)]:ext==='gsi'||/^\*?11\d{4}\+/m.test(head)?['Leica GSI',gsi(text)]:/^00NMSDR/m.test(head)||ext==='sdr'?['Sokkia SDR',sdr(text)]:ext==='rw5'||/^(JB|MO),/m.test(head)?['Carlson RW5',rw5(text)]:
       /<JOBFile/.test(head)||ext==='jxl'?['Trimble JobXML',jobxml(text)]:/<(\w+:)?LandXML/.test(head)?['LandXML',landxml(text)]:ext==='dxf'?['DXF',dxfPoints(text)]:['Texte',{points:landCore.readPoints(text),shots:[],stations:[]}]
     const r=out[1]

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {gunzipSync} from 'node:zlib'
 import './public/land-core.js'
 import './public/surveyor-core.js'
 import './public/plan-cloud.js'
@@ -49,4 +50,8 @@ test('Topcon GTS et Nikon RAW · mesures, unités et contrôle de la distance r�
 test('Leica GSI · blocs écrits sur une seule ligne',()=>{
   const r=surveyCore.parse('a.gsi','110001+00000100 21.102+10000000 22.102+10000000 31..00+00005000 110002+00000101 21.102+20000000 22.102+10000000 31..00+00006000')
   assert.deepEqual(r.shots.map(s=>[s.name,s.hz,s.d]),[['100',100,5],['101',200,6]])
+})
+test('RINEX et DWG · orientation claire, sans lecture hasardeuse',()=>{
+  const rinex=gunzipSync(readFileSync(new URL('./fixtures/gnss/30400920.05o.gz',import.meta.url))).toString('latin1')
+  assert.throws(()=>surveyCore.parse('30400920.05o',rinex),/Récepteur GNSS/);assert.throws(()=>surveyCore.parse('plan.dwg','AC1032\0\0'),/DXF/)
 })
