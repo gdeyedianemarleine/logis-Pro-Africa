@@ -27,10 +27,12 @@
         <td><span class="ph-receipts">${(byMonth.get(m.month)||[]).map(p=>actions?receiptButton(p):esc(p.receipt)).join('')}${actions&&m.balance&&m.kind!=='next'&&canWrite('payments')?`<button type="button" class="ph-link" onclick="collectMonth(${lease.id},'${m.month}')">Encaisser</button>`:byMonth.has(m.month)?'':'—'}</span></td></tr>`).join('')}
     </tbody></table></div>`
   }
+  // Dernière révision appliquée à ce jour. Le bail garde son loyer d’origine.
+  const revised=lease=>(state.rentRevisions||[]).filter(r=>r.leaseId===lease.id&&r.revisionState==='Appliquée'&&r.revisedFrom<=today()).sort((x,y)=>y.revisedFrom.localeCompare(x.revisedFrom))[0]
   function leaseRents(lease,closed){
-    const s=summary(lease)
+    const s=summary(lease),now=revised(lease)
     return `<details class="ph-section" data-lease-rents ${closed?'':'open'}><summary>Tous les loyers du bail (${s.rows.length} mois)</summary>
-      <dl class="ph-figures"><div><dt>Total du bail</dt><dd>${money(s.due)}</dd></div><div><dt>Encaissé</dt><dd class="ok">${money(s.paid)}</dd></div>
+      <dl class="ph-figures">${now?`<div data-rent-now><dt>Loyer actuel</dt><dd>${money(now.newRent)}<small>Révisé le ${fmtDate(now.revisedFrom)} · ${money(lease.rent)} à l’origine</small></dd></div>`:''}<div><dt>Total du bail</dt><dd>${money(s.due)}</dd></div><div><dt>Encaissé</dt><dd class="ok">${money(s.paid)}</dd></div>
         <div><dt>En retard</dt><dd class="${s.late?'danger':''}">${money(s.late)}</dd></div><div><dt>Reste à courir</dt><dd>${money(s.rest)}</dd></div></dl>
       ${rents(lease)}</details>`
   }
@@ -55,7 +57,7 @@
         ${row('Mandat',mandate?'Du '+fmtDate(mandate.start)+' au '+fmtDate(mandate.end)+' · commission '+esc(String(mandate.commission))+' %':'Aucun mandat en cours')}
         ${(p.ownerHistory||[]).map(h=>row('Ancien propriétaire',esc(contact(h.from)?.name||'Fiche n° '+h.from)+' · jusqu’au '+esc(fmtDate(h.effective)))).join('')}</dl>`)}
       ${block('Tous les locataires ('+leases.length+' ba'+(leases.length>1?'ux':'il')+')',leases.length?`<div class="lp-table-wrap"><table class="lp-table ph-table" data-tenants><thead><tr><th>Locataire</th><th>Téléphone</th><th>Période</th><th>Loyer</th><th>Dépôt</th><th>Encaissé</th><th>En retard</th><th>Bail</th></tr></thead><tbody>
-        ${leases.map(l=>{const t=contact(l.tenantId),s=sums.get(l.id);return `<tr><td>${person(t,'Locataire')}</td><td>${esc(t?.phone||'—')}</td><td>${fmtDate(l.start)} au ${fmtDate(l.end)}</td><td>${money(l.rent)}</td><td>${money(l.deposit||0)}</td><td>${money(s.paid)}</td><td>${money(s.late)}</td>
+        ${leases.map(l=>{const t=contact(l.tenantId),s=sums.get(l.id);return `<tr><td>${person(t,'Locataire')}</td><td>${esc(t?.phone||'—')}</td><td>${fmtDate(l.start)} au ${fmtDate(l.end)}</td><td>${money(revised(l)?.newRent??l.rent)}</td><td>${money(l.deposit||0)}</td><td>${money(s.paid)}</td><td>${money(s.late)}</td>
           <td><span class="ph-receipts">${pill(...phase(l))}${actions?`<button type="button" class="ph-link" onclick="openHistoryRecord('leases',${l.id})">Bail n° ${l.id}</button>`:' n° '+l.id}</span></td></tr>`}).join('')}</tbody></table></div>`:none('Ce bien n’a pas encore été loué.'))}
       ${leases.map((l,i)=>block('Loyers · '+esc(contact(l.tenantId)?.name||'Locataire')+' · '+fmtDate(l.start)+' au '+fmtDate(l.end),rents(l,{actions}),l===shown)).join('')}
       ${block('Historique des reçus ('+receipts.length+')',receipts.length?`<div class="lp-table-wrap"><table class="lp-table ph-table" data-receipts><thead><tr><th>Reçu</th><th>Date</th><th>Locataire</th><th>Mois réglé</th><th>Mode</th><th>Montant</th></tr></thead><tbody>

@@ -63,6 +63,22 @@ async function run(){
       await shot('bail')
       const pay=page.locator('dialog[open] [data-lease-rents] .ph-link',{hasText:'Encaisser'})
       if(await pay.count()){await pay.first().click();await page.waitForSelector('dialog[open] [name=amount]')}
+      // Une révision appliquée change le loyer actuel, le loyer d’origine reste indiqué.
+      const revised=await page.evaluate(async first=>{
+        const send=(path,method,data)=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),from=today().slice(0,8)+'01',done=()=>state.rentRevisions.find(r=>r.revisionState==='Appliquée')
+        closeModal()
+        if(first){
+          const l=state.leases.find(l=>l.start<from&&l.end>today()&&!state.payments.some(p=>p.leaseId===l.id&&p.month>=from.slice(0,7)))
+          const r=await send('rentRevisions','POST',{leaseId:l.id,newRent:l.rent+7000,revisedFrom:from,revisionState:'Préparée',noticeDays:0,legalRef:'Clause de révision du bail'})
+          await send('rentRevisions/'+r.id,'PUT',{revisionState:'Notifiée',noticeOn:from});await send('rentRevisions/'+r.id,'PUT',{revisionState:'Appliquée'})
+          Object.assign(state,await api('state'))
+        }
+        const l=state.leases.find(l=>l.id===done().leaseId);showRecord('leases',l.id)
+        return [money(l.rent+7000),money(l.rent)]
+      },width===1440)
+      const plain=t=>t.replace(/\s/g,' '),rent=plain(await page.locator('dialog[open] [data-rent-now]').innerText())
+      for(const v of revised)assert.ok(rent.includes(plain(v)),rent)
+      await page.locator('dialog[open] [data-rent-now]').scrollIntoViewIfNeeded();await shot('revision')
     }
     assert.deepEqual(errors,[])
     console.log('Historique du bien et loyers du bail vérifiés à 1440 et 390 px.')
