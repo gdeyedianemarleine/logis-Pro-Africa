@@ -260,6 +260,27 @@ async function loginPage(demo){
  if(demo)for(const [id,space] of [['demoRental','rental'],['demoLand','land']])el(id).onclick=()=>submit({space,otp:form.elements.otp.value,login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'})
  if(demo)el('demoButton').onclick=()=>submit({otp:form.elements.otp.value,login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
 }
+// Ordre de la direction · retire les copies hors ligne et les saisies en attente, puis le confirme au serveur.
+async function eraseDevice(){
+ try{
+  const names=new Set(['logis_pro_offline_v1','logis_releves_v1','logisLocalSurvey'])
+  for(const d of await indexedDB.databases?.()||[])if(d.name)names.add(d.name)
+  for(const name of names)await new Promise((ok,no)=>{
+   const r=indexedDB.deleteDatabase(name),stop=setTimeout(()=>no(Error('Base occupée')),6000)
+   r.onsuccess=()=>{clearTimeout(stop);ok()};r.onerror=()=>{clearTimeout(stop);no(r.error)}
+  })
+  const keep=['logis_device','logis_api_base'].map(k=>[k,localStorage.getItem(k)])
+  localStorage.clear();sessionStorage.clear()
+  for(const [k,v] of keep)if(v!==null)localStorage.setItem(k,v)
+  if(window.caches)for(const k of await caches.keys())await caches.delete(k)
+  await api('auth/device-wiped',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+  el('login').innerHTML='<div class="stack loginRetry" style="max-width:480px;margin:15vh auto 0;padding:24px" role="status"><strong>Appareil effacé</strong>Les données locales ont été retirées à la demande de la direction. Cet appareil ne peut plus ouvrir l’espace de l’agence.</div>'
+ }catch(err){
+  console.error('Effacement',err)
+  el('login').innerHTML='<div class="stack loginRetry" style="max-width:480px;margin:15vh auto 0;padding:24px" role="alert"><strong>Effacement incomplet</strong>Fermez les autres onglets de l’application, puis réessayez.<button class="btn" onclick="location.reload()">Réessayer</button></div>'
+ }
+ return false
+}
 async function boot(){
  const terminal=window.scannerTerminalEntry?.()||''
  if(terminal)el('login').innerHTML='<div class="stack loginRetry">Ouverture de votre espace…'+terminal+'</div>'
@@ -279,6 +300,7 @@ async function boot(){
    toast('Mode local · Copie enregistrée sur cet appareil. Les opérations en attente seront envoyées automatiquement.')
    return
  }
+ if(identity.wipe&&!await eraseDevice())return
  if(identity.user)await openApp(identity.user,identity.expiresAt)
  else {
    window.logisOffline?.forgetSession()

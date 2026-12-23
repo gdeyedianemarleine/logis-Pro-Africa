@@ -7,6 +7,7 @@ import {createGeoVault,hasGeoVault} from './geo-vault.mjs'
 import './public/property-layout.js'
 import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
+import {landOpen} from './land-open.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -65,7 +66,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : 128
+  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1033,7 +1034,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts')db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1415,7 +1416,11 @@ function validateWorkflow(kind,r,old,data) {
     }),
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
-    landBatch:(...args)=>transaction(()=>land.batch(...args)),
+    landBatch:(ops,key,user)=>transaction(()=>{
+      const result=land.batch(ops,key,user)
+      if(!result.replay)store.open.notify(ops,result.rows)
+      return result
+    }),
     landRows:land.visible,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
@@ -1425,6 +1430,7 @@ function validateWorkflow(kind,r,old,data) {
     getUpdaterConfig, setUpdaterConfig
   }
   store.rgpd = createRgpd(db, {get,list,check})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
   return store
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
@@ -1495,6 +1501,9 @@ const rentTimer=!cloud&&setInterval(()=>{
   }catch{console.warn('Appels de loyer différés. Nouvelle tentative dans une minute.')}
 },60000).unref()
 let backupTimer, closed=false
+// Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
+const settle=async store=>{const sent=store.open.flush().catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values())settle(store)},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
   const store=storeFor({agencyId})
@@ -1533,7 +1542,7 @@ async function respond(req,res,localTerminal=false){
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key, X-User-Id')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key, X-User-Id, X-Logis-Device')
     res.setHeader('Vary', 'Origin')
   }
   const url=new URL(req.url,'http://localhost')
@@ -1586,6 +1595,53 @@ async function respond(req,res,localTerminal=false){
     }
     if(rejectedChecks(issuer.list('caseFiles')).has(Number(row.id)))return res.end('Référence '+row.receipt+' · Chèque rejeté · Ne vaut pas quittance')
     return res.end('Référence '+row.receipt+' confirmée')
+  }
+  // --- Accès extérieurs au service foncier · voir land-open.mjs
+  const outside=agencyId=>{
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental','Accès indisponible.',404)
+    return storeFor({agencyId})
+  }
+  if(pathname==='/api/portal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'portal',60)
+    const data=await body(req,kind)
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Accès indisponible ou code incorrect.',404)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId)
+    const {changed,...result}=store.open.portal(data)
+    if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
+    return json(result)
+  }
+  if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
+    hitLimit(req,'verify-document',60)
+    check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
+    return json(outside(Number(id.split('.')[0])).open.verify(id))
+  }
+  if(kind==='v1'){
+    hitLimit(req,'api',240)
+    const secret=/^Bearer (lpa_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
+    check(secret,'Clé requise : Authorization: Bearer lpa_…',401)
+    const agencyId=Number(secret[2]),store=outside(agencyId),key=store.open.access(secret[1])
+    const now=Date.now(),bucket='key:'+agencyId+':'+key.id,recent=(publicHits.get(bucket)||[]).filter(t=>t>now-60000)
+    res.setHeader('X-RateLimit-Limit','120');res.setHeader('X-RateLimit-Remaining',String(Math.max(0,119-recent.length)))
+    if(recent.length>=120)res.setHeader('Retry-After','60')
+    check(recent.length<120,'Quota de 120 appels par minute atteint.',429)
+    publicHits.set(bucket,[...recent,now])
+    if(id==='openapi.json'&&method==='GET')return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))
+    check(id&&!rest.length&&['GET','POST'].includes(method),'Ressource introuvable.',404)
+    if(method==='POST'){
+      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+      const saved=store.open.push(key,id,await body(req,kind),req.headers['idempotency-key'])
+      if(!saved.rejoue)broadcast(agencyId,{kind:'landRows',method})
+      await settle(store)
+      return json(saved)
+    }
+    const q=url.searchParams,page=store.open.read(key,id,{limit:q.get('limit'),after:q.get('after'),since:q.get('since')})
+    if(q.get('format')!=='csv')return json(page)
+    const cols=['id','modifie',...globalThis.landSheets.sheets[id].columns.map(c=>c.key)]
+    const cell=v=>{const s=v===null||v===undefined?'':String(v);return '"'+(typeof v==='string'&&/^[=+\-@\t\r]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'}
+    res.setHeader('Content-Type','text/csv; charset=utf-8')
+    if(page.suivant)res.setHeader('X-Suivant',String(page.suivant))
+    return res.end([cols.join(','),...page.donnees.map(r=>cols.map(c=>cell(r[c])).join(','))].join('\r\n'))
   }
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
@@ -2424,6 +2480,19 @@ async function respond(req,res,localTerminal=false){
     }
     return json({id:result.row.id,originEx:e.id,replay:!!result.replay})
   }
+  if(pathname==='/api/open'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
+    check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
+    if(!data)return json({...store.open.overview(lead),...(lead?auth.devices.list(current,req):{})})
+    check(!limits.includes('readOnly')&&(lead||data.action==='seal'),'Action réservée à la direction habilitée.',403)
+    if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
+    return json(store.open.manage(data,current))
+  }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)
     check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
@@ -2435,7 +2504,7 @@ async function respond(req,res,localTerminal=false){
     const key=req.headers['idempotency-key']
     const result=store.landBatch(input.ops,key,current)
     // L’onglet à l’origine de l’écriture reconnaît sa clé et ne recharge pas tout.
-    if(!result.replay)broadcast(user.agencyId,{kind:'landRows',method,origin:key})
+    if(!result.replay){broadcast(user.agencyId,{kind:'landRows',method,origin:key});await settle(store)}
     return json(result)
   }
   if(pathname==='/api/lots/import' && method==='POST'){
@@ -2532,6 +2601,7 @@ return {respond,close(){
   clearInterval(scanTimer)
   clearInterval(heartbeat)
   clearInterval(rentTimer)
+  clearInterval(hookTimer)
   clearTimeout(backupTimer)
   for(const store of agencies.values())store.close()
   auth.close()

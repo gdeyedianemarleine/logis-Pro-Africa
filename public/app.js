@@ -56,6 +56,8 @@ tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez
 'foncier-terrain':['Journée terrain','pin','','Mission du jour, pointage, contrôles avant départ, messages et alerte.'],
 'foncier-equipe':['Équipe et matériel','users','','Activité, rapport de la semaine, inventaire, éléments de paie et notes.'],
 'foncier-calculs':['Calculs et aides','spark','','Honoraires, devises, flux actualisés, partage, recherche, résumés et exports.'],
+'foncier-acces':['Accès externes','users','','Portails partenaires, documents vérifiables, logiciels et appareils.'],
+'foncier-images':['Analyse d’images','file','','Documents, factures, contrôles de scan, plans papier et orthophotos.'],
 'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
@@ -124,10 +126,19 @@ function cacheCurrentState(){
 window.cacheLogisState=cacheCurrentState
 const sharedRevisions=new WeakMap()
 let mutationEpoch=0
+// Identifiant aléatoire de cet appareil, utile à son blocage ou à son effacement par la direction.
+function deviceId(){
+ try{
+  let id=localStorage.getItem('logis_device')
+  if(!/^[a-f0-9]{32}$/.test(id||'')){id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');localStorage.setItem('logis_device',id)}
+  return id
+ }catch{return ''}
+}
 async function api(path,options){
  if(options?.method&&options.method!=='GET')mutationEpoch++
  const headers=new Headers(options?.headers)
  if(sessionUser)headers.set('X-User-Id',sessionUser.id)
+ if(/^(auth\/(login|me|change-password|device-wiped)|open)$/.test(path)){const id=deviceId();if(id)headers.set('X-Logis-Device',id)}
  const base=(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
  let r
  try{r=await fetch(base+'/api/'+path,{credentials:'include',...options,headers})}
@@ -215,7 +226,7 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','lots','developments'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','lots','developments'])
 // Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
 const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
@@ -273,7 +284,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={parcellaire:link('foncier-cadastre')+link('foncier-carte'),topo:link('atelier-topo'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')}
+ const before={parcellaire:link('foncier-cadastre')+link('foncier-carte'),topo:link('atelier-topo'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{

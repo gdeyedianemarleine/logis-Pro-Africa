@@ -343,6 +343,8 @@
       cols:['objet*|Entretien|text','personne*|Personne|ref:personnel','date|Date|date','qualite10|Qualité du travail sur 10|num','delais10|Respect des délais sur 10|num','equipe10|Travail en équipe sur 10|num','moyenne|Moyenne|calc:num','objectifs|Objectifs fixés|long','formation|Formation souhaitée|text','prochain|Prochain entretien|date','etat|État|pick:Prévu,Réalisé,Partagé'],
       stage:'etat',calc:{moyenne:r=>{const v=[r.qualite10,r.delais10,r.equipe10].filter(has);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null}}},
 
+    {key:'echanges',group:'suivi',title:'Échanges partenaires',one:'un échange',hint:'Demandes et messages reçus par les portails. Votre réponse s’affiche sur le portail du partenaire.',
+      cols:['objet*|Objet|text','partenaire|Partenaire|text','profil|Profil|pick+:Notaire,Banque,Diaspora,Client,Promoteur','acces|N° d’accès|num','type|Type|pick:Demande,Message,Message du cabinet','nature|Nature|text','parcelle|Parcelle|ref:parcelles','dossier|Dossier|ref:dossiers','texte|Message|long','date|Date|date','etat|État|pick:Nouveau,En cours,Traité,Refusé','reponse|Réponse visible par le partenaire|long'],stage:'etat'},
     {key:'messages',team:true,group:'suivi',title:'Messages des dossiers',one:'un message',hint:'Échanges entre le terrain et le bureau. Un message envoyé ne se modifie plus.',final:true,
       cols:['texte*|Message|long','mission|Mission|ref:missions','dossier|Dossier|ref:dossiers','parcelle|Parcelle|ref:parcelles','date*|Date|date','heure|Heure|text'],
       validate:r=>{times('heure')(r);if(!r.mission&&!r.dossier&&!r.parcelle)fail('Rattachez le message à une mission, un dossier ou une parcelle.')}},

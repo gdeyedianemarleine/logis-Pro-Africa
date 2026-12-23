@@ -246,10 +246,10 @@
 246 P operations Une ligne par scénario.
 247 L expertises
 248 P expertises Liste et synthèse des évaluations.
-249 N -
+249 P r:foncier-acces QR vérifiable et horodaté par le serveur, sans certification externe.
 250 P r:backup Export et sauvegarde, durée à organiser par l’agence.
-251 P r:lots QR sur les lots et reçus, sans signature cryptographique.
-252 N -
+251 P r:foncier-acces QR à créer document par document, sans pose automatique ni signature cryptographique.
+252 P r:foncier-acces Page publique sans aperçu du document.
 253 X - Prestataire de signature qualifiée requis.
 254 P plans Empreinte saisie, sans autorité d’horodatage.
 255 N -
@@ -267,8 +267,8 @@
 267 E r:conformite
 268 L r:foncier-calculs
 269 P r:settings Session expirée côté serveur, délai non réglable ici.
-270 N -
-271 N -
+270 L r:foncier-acces Liste par navigateur, pas par numéro de série.
+271 P r:foncier-acces Effacement quand l’appareil ouvre l’application avec Internet.
 272 P r:security Sessions et limitation des connexions, sans OAuth2.
 273 N -
 274 P plans Comparaison d’empreintes à faire à la main.
@@ -323,31 +323,31 @@
 323 P r:updates Application web et Android. iOS à valider sur appareil.
 324 P tableur Affichage limité aux lignes visibles.
 325 E r:visits
-326 P r:portals Aperçu depuis l’agence, sans espace client foncier autonome.
-327 P dossiers Kanban interne.
-328 N -
-329 N -
+326 L r:foncier-acces
+327 L r:foncier-acces
+328 L r:foncier-acces Images et PDF, 700 Ko par fichier.
+329 P r:foncier-acces Le cabinet dépose chaque fichier sur le portail, 700 Ko au maximum.
 330 X - Prestataire de paiement requis.
-331 N -
-332 N -
-333 N -
-334 N -
-335 N -
-336 N -
-337 P messages Échanges internes, sans accès du client ni du notaire.
-338 P r:visits Rendez-vous pris par l’agence.
+331 L r:foncier-acces
+332 L r:foncier-acces
+333 L r:foncier-acces Alertes issues des registres du cabinet.
+334 L r:foncier-acces
+335 L r:foncier-acces
+336 P r:foncier-acces Suivi en français ou anglais. Paiement international, procuration électronique et vidéos non inclus.
+337 L echanges
+338 P r:foncier-acces Demande de rendez-vous, sans choix de créneau.
 339 L reclamations Note saisie par l’agence.
 340 X - WhatsApp Business, SMS et courriel à souscrire.
-341 P r:crm Partage de sélections de biens.
+341 L r:foncier-acces
 342 P r:settings Manuel intégré, sans FAQ publique.
 343 P r:foncier-calculs Simulateur interne, absent d’un portail public.
 344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
 345 N -
 346 N -
 347 P courriers Échanges saisis à la main.
-348 N -
-349 P r:settings Interface en français.
-350 P r:audit Actions des comptes internes.
+348 P r:foncier-acces Texte agrandi et page unique sur le portail.
+349 P r:foncier-acces Portail en français et anglais, application en français.
+350 L r:foncier-acces
 351 L materiel
 352 L materiel
 353 P r:foncier-equipe Étiquettes QR et saisie du code. La photo du QR dépend du navigateur.
@@ -424,17 +424,17 @@
 424 P r:crm Étapes suivies, sans panier moyen.
 425 X - WhatsApp Business API requis.
 426 P r:scanner Lecture de texte locale, contrôle humain nécessaire.
-427 N -
+427 P r:foncier-images Zones recopiées, compression inégale et logiciel de retouche. Polices non comparées.
 428 X - Fournisseur d’IA et base juridique validée requis.
 429 P expertises Médiane des comparables, sans modèle prédictif.
-430 N -
+430 P r:foncier-images Lignes en DXF par calcul local. Texte et symboles non interprétés.
 431 X - Imagerie et modèle requis.
 432 P r:visits Dictée vocale du navigateur, sans synthèse.
 433 X - WhatsApp Business et fournisseur d’IA requis.
 434 P r:foncier-calculs Médiane et 8 dossiers sur 10, sans modèle prédictif.
 435 X - Fournisseur d’IA requis.
-436 N -
-437 N -
+436 P r:foncier-images Nature proposée par lecture du texte, à confirmer.
+437 P r:foncier-images Limite par teinte homogène à partir d’un point touché, à confirmer au levé.
 438 P t:division Parts égales, sans optimisation.
 439 P ventes Retards signalés, sans prédiction.
 440 P parcelles Écarts de surface, titres et doublons par règles.
@@ -446,7 +446,7 @@
 446 P r:scanner Champs préremplis depuis une pièce.
 447 P r:foncier-calculs Phrases simples sur les terrains, par règles.
 448 P r:foncier-equipe Signaux par règles, sans apprentissage.
-449 N -
+449 P r:foncier-images Total, date, numéro et fournisseur proposés, à relire.
 450 L r:foncier-calculs
 451 L r:foncier
 452 L r:foncier
@@ -472,10 +472,10 @@
 472 P seuils Sept seuils réglables.
 473 L r:foncier-calendrier
 474 N -
-475 N -
+475 P r:foncier-acces Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs.
 476 E r:agencies
 477 N - SQLite est conservé. Aucune migration vers PostGIS.
-478 N -
+478 P r:foncier-acces REST documenté en OpenAPI, sans GraphQL.
 479 P tableur Interface réactive sans React ni TypeScript.
 480 P r:sync-cloud Application Android et web, sans React Native.
 481 E -
@@ -489,8 +489,8 @@
 489 N -
 490 P - Développement et production.
 491 L tableur 5 000 lignes par fichier, CSV ou XLSX.
-492 N -
-493 N -
+492 L r:foncier-acces
+493 P r:foncier-acces Clés, HTTPS et quota par serveur. Quota global non garanti sur Vercel.
 494 P - Essais unitaires et navigateur, sans campagne de charge complète.
 495 L tableur
 496 L tableur
