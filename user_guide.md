@@ -161,6 +161,11 @@ Pour créer uniquement un bail :
    - **Bail à usage d’habitation** : cliquez sur **Document** pour ouvrir le projet de bail personnalisable (champs éditables surlignés avant impression/PDF).
    - **Bail à usage professionnel (OHADA) :** Si le bien est de type **`Commerce`**, le plafond des 2 mois de dépôt/avance est levé à la saisie du bail, **mais aucun modèle imprimable de bail professionnel OHADA n’est intégré dans la version `0.5.0`**. Lors du clic sur *Document*, ImmoVia affiche un avertissement invitant à faire rédiger un bail professionnel conforme au droit OHADA (AUDCG) par un conseil juridique.
 
+#### Séjours meublés et revenus des propriétaires
+
+- **Locations meublées** : enregistrez le tarif de base du bien puis ses saisons, et choisissez une date libre. L’application refuse deux séjours aux mêmes dates et un séjour pendant un bail. Les paiements des séjours ne rejoignent pas la caisse ni la comptabilité.
+- **Revenus des propriétaires** : choisissez la personne et l’année, puis saisissez les règles confirmées par votre fiscaliste. L’application ne fournit aucun taux et ne dépose aucune déclaration.
+
 ### 3.5 Lotissements & Lots de terrain (`Foncier`)
 
 1. **Lotissements :** Créez une opération foncière dans **Foncier → Lotissements → Nouveau lotissement** (Nom, Commune ou ville, Surface totale en m², Propriétaire, Référence foncière facultative).
@@ -218,6 +223,9 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression se fait dans l’application.
 - **Preuves de date** (Accès externes) : l’application envoie une empreinte brouillée, jamais le document. La preuve est complète quand l’écran affiche *Ancré*, après plusieurs heures.
 - **Fichiers volumineux** (Accès externes) : disponibles si votre hébergeur a configuré un stockage. Ils ne figurent pas dans la sauvegarde, qui n’en garde que la liste.
+- **Messagerie** : réglez le serveur de courriel de l’agence et envoyez un essai. Enregistrez l’accord de chaque client avant de lui écrire. Chaque campagne contient un lien de désinscription. Rien ne part par défaut.
+- **Assistant et textes** : importez un texte avec sa source, puis posez une question. L’application affiche le passage exact. Un modèle libre installé par l’agence peut rédiger une réponse citée ou un brouillon à relire.
+- **Formulaire public** (Accès externes) : fermé par défaut. Ouvert, il ajoute les demandes de terrain au registre, avec l’accord de la personne.
 - **Seuils d’alerte** et **Documents signalés** : fixez vos propres seuils et tenez la liste interne des numéros douteux. Une parcelle qui porte un numéro signalé voit son risque relevé.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 

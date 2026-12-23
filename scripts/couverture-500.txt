@@ -214,12 +214,12 @@
 214 P assemblees Convocation, présence, votes saisis et projet de PV. Aucun vote en ligne.
 215 L contrats
 216 P r:inspections Relevés dans l’état des lieux.
-217 N -
+217 P r:fiscal-bailleurs État préparatoire en espace locatif. Taux et références à saisir, aucune déclaration.
 218 P contrats Assurances et alertes, sans gestion des sinistres.
 219 P r:portals Aperçu des espaces depuis l’agence.
 220 P r:portals Paiement en ligne non branché.
 221 E r:bilans
-222 N -
+222 L r:meubles En espace locatif. Paiements des séjours non repris en caisse ni en comptabilité.
 223 E r:mandates
 224 P r:recovery Contentieux suivi, sans dossier d’expulsion complet.
 225 E r:properties
@@ -337,7 +337,7 @@
 337 L echanges
 338 L r:foncier-acces
 339 L reclamations Note saisie par l’agence.
-340 X - WhatsApp Business, SMS et courriel à souscrire.
+340 P r:messagerie Courriel et notifications. WhatsApp et SMS exigent un contrat.
 341 L r:foncier-acces
 342 L r:foncier-acces
 343 L r:foncier-acces
@@ -404,13 +404,13 @@
 404 P r:foncier-direction Répartition calculée, validée par un responsable.
 405 P r:crm Relances suivies par l’équipe.
 406 P r:crm Étapes et filtres, sans segments enregistrés.
-407 X - Fournisseur SMS, courriel ou WhatsApp requis.
+407 P r:messagerie Campagnes par courriel seulement, avec accord et désinscription.
 408 P ventes Apporteur et commission par vente.
-409 X - Accès aux plateformes publicitaires requis.
+409 P r:foncier-acces Formulaire du site. Réseaux sociaux par lien, sans import des publicités.
 410 L marches
 411 L reclamations
 412 P reclamations Note moyenne dans Synthèse, sans enquête envoyée.
-413 X - Fournisseur de messagerie requis.
+413 L r:messagerie Au client ayant donné son accord. En ligne, envoi manuel ou une fois par jour.
 414 P r:crm Comparaison assistée des clients.
 415 P r:properties Indivision suivie dans les dossiers.
 416 P r:foncier-direction Clients localisés par leur terrain, sans les prospects.
@@ -425,14 +425,14 @@
 425 X - WhatsApp Business API requis.
 426 P r:scanner Lecture de texte locale, contrôle humain nécessaire.
 427 P r:foncier-images Zones recopiées, compression inégale et logiciel de retouche. Polices non comparées.
-428 X - Fournisseur d’IA et base juridique validée requis.
+428 P r:assistant-ia Brouillon rédigé par un modèle libre à installer, jamais essayé avec un vrai modèle.
 429 P expertises Médiane des comparables, sans modèle prédictif.
 430 P r:foncier-images Lignes en DXF par calcul local. Texte et symboles non interprétés.
 431 P r:foncier-imagerie Changements repérés par indices entre deux dates, sans modèle d’IA, clôtures ni surveillance automatique.
 432 P r:visits Dictée vocale du navigateur, sans synthèse.
-433 X - WhatsApp Business et fournisseur d’IA requis.
+433 P r:foncier-acces Page publique et formulaire permanents, sans robot WhatsApp.
 434 P r:foncier-calculs Médiane et 8 dossiers sur 10, sans modèle prédictif.
-435 X - Fournisseur d’IA requis.
+435 P r:assistant-ia Recherche dans vos textes importés. Réponse rédigée selon le modèle installé.
 436 P r:foncier-images Nature proposée par lecture du texte, à confirmer.
 437 P r:foncier-images Limite par teinte homogène à partir d’un point touché, à confirmer au levé.
 438 P t:division Parts égales, sans optimisation.
@@ -459,7 +459,7 @@
 459 P r:foncier-direction Activité du cabinet par commune, sans données des confrères.
 460 P tableur Regroupement et mesure au choix.
 461 P tableur CSV et PDF, sans PowerPoint.
-462 X - Service de courriel requis.
+462 L r:messagerie Heure exacte sur serveur permanent seulement.
 463 L r:foncier-objectifs
 464 L r:foncier-objectifs
 465 P reclamations Synthèse par état et note.

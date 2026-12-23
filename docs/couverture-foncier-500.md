@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 183 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 186 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 251 | Une partie fonctionne, la limite est indiquée |
-| Service externe requis | 35 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 5 | Aucun développement livré |
+| Partiel | 258 | Une partie fonctionne, la limite est indiquée |
+| Service externe requis | 27 | Convention, matériel ou contrat à obtenir |
+| Non réalisé | 3 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -270,12 +270,12 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 214 | Organisation des Assemblées Générales (AG) : convocations, feuilles de présence, votes électroniques et PV d'AG. | Partiel | Convocation, présence, votes saisis et projet de PV. Aucun vote en ligne. |
 | 215 | Gestion des contrats de prestataires d'immeuble (gardiennage, nettoyage, ascenseur, groupe électrogène, piscine). | Disponible |  |
 | 216 | Suivi des compteurs individuels (CIE prépayé/postpayé, SODECI, gaz) lors des entrées/sorties. | Partiel | Relevés dans l’état des lieux. |
-| 217 | Calcul et déclaration des impôts locatifs (impôt sur le revenu foncier et impôt sur le patrimoine foncier). | Non réalisé |  |
+| 217 | Calcul et déclaration des impôts locatifs (impôt sur le revenu foncier et impôt sur le patrimoine foncier). | Partiel | État préparatoire en espace locatif. Taux et références à saisir, aucune déclaration. |
 | 218 | Gestion des assurances multirisques immeuble et loyers impayés avec alertes de renouvellement. | Partiel | Assurances et alertes, sans gestion des sinistres. |
 | 219 | Portail dédié aux propriétaires-bailleurs pour suivre la rentabilité nette de leur patrimoine en temps réel. | Partiel | Aperçu des espaces depuis l’agence. |
 | 220 | Portail dédié aux locataires pour payer leur loyer par Mobile Money et télécharger leurs quittances. | Partiel | Paiement en ligne non branché. |
 | 221 | Suivi du taux de vacance locative et du rendement locatif brut/net par immeuble. | Déjà présent |  |
-| 222 | Gestion des locations saisonnières / meublées (calendrier de réservation et tarification à la nuitée). | Non réalisé |  |
+| 222 | Gestion des locations saisonnières / meublées (calendrier de réservation et tarification à la nuitée). | Disponible | En espace locatif. Paiements des séjours non repris en caisse ni en comptabilité. |
 | 223 | Gestion des mandats de gestion locative et alertes avant échéance de renouvellement. | Déjà présent |  |
 | 224 | Suivi des litiges locatifs et procédures d'expulsion (dossier avocat/huissier/tribunal). | Partiel | Contentieux suivi, sans dossier d’expulsion complet. |
 | 225 | Historique financier et technique complet de chaque bien depuis sa mise en gestion. | Déjà présent |  |
@@ -418,7 +418,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Disponible |  |
 | 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Disponible |  |
 | 339 | Module de parrainage et satisfaction client (notation automatique après clôture de chaque dossier). | Disponible | Note saisie par l’agence. |
-| 340 | Notifications multicanales personnalisables à chaque changement d'étape (WhatsApp Business API, SMS, Email, Push). | Service externe requis | WhatsApp Business, SMS et courriel à souscrire. |
+| 340 | Notifications multicanales personnalisables à chaque changement d'étape (WhatsApp Business API, SMS, Email, Push). | Partiel | Courriel et notifications. WhatsApp et SMS exigent un contrat. |
 | 341 | Partage temporaire et sécurisé d'un dossier avec un tiers (ex: un avocat ou acheteur potentiel) via lien expirant. | Disponible |  |
 | 342 | FAQ interactive intégrée expliquant aux clients les démarches foncières en Côte d'Ivoire (combien de temps pour un ACD, etc.). | Disponible |  |
 | 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Disponible |  |
@@ -500,13 +500,13 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Partiel | Répartition calculée, validée par un responsable. |
 | 405 | Gestion des relances programmées (tâches automatiques de rappel de devis non signés). | Partiel | Relances suivies par l’équipe. |
 | 406 | Segmentation avancée des clients (ex: VIP, Diaspora, Promoteurs, Clients inactifs depuis 1 an, Propriétaires terriens). | Partiel | Étapes et filtres, sans segments enregistrés. |
-| 407 | Campagnes SMS / WhatsApp / Email groupées pour annoncer de nouveaux lotissements ou des rappels d'échéances. | Service externe requis | Fournisseur SMS, courriel ou WhatsApp requis. |
+| 407 | Campagnes SMS / WhatsApp / Email groupées pour annoncer de nouveaux lotissements ou des rappels d'échéances. | Partiel | Campagnes par courriel seulement, avec accord et désinscription. |
 | 408 | Gestion des apporteurs d'affaires et démarcheurs avec suivi des prospects apportés et des commissions dues. | Partiel | Apporteur et commission par vente. |
-| 409 | Capture automatique des leads depuis le site web du cabinet, Facebook Ads, Instagram ou WhatsApp Business. | Service externe requis | Accès aux plateformes publicitaires requis. |
+| 409 | Capture automatique des leads depuis le site web du cabinet, Facebook Ads, Instagram ou WhatsApp Business. | Partiel | Formulaire du site. Réseaux sociaux par lien, sans import des publicités. |
 | 410 | Suivi des motifs de perte de devis (prix, délai, concurrent, financement) pour ajuster la stratégie. | Disponible |  |
 | 411 | Gestion des litiges clients / réclamations avec système de tickets et suivi des délais de résolution. | Disponible |  |
 | 412 | Notation et suivi du NPS (Net Promoter Score) après chaque livraison de dossier. | Partiel | Note moyenne dans Synthèse, sans enquête envoyée. |
-| 413 | Envoi automatique de messages de fidélisation (vœux de fin d'année, anniversaire, alertes sur les nouvelles lois foncières). | Service externe requis | Fournisseur de messagerie requis. |
+| 413 | Envoi automatique de messages de fidélisation (vœux de fin d'année, anniversaire, alertes sur les nouvelles lois foncières). | Disponible | Au client ayant donné son accord. En ligne, envoi manuel ou une fois par jour. |
 | 414 | Détection automatique des doublons de contacts et fusion assistée. | Partiel | Comparaison assistée des clients. |
 | 415 | Gestion des comptes familiaux et indivisions (relier plusieurs membres d'une même famille à un patrimoine commun). | Partiel | Indivision suivie dans les dossiers. |
 | 416 | Cartographie des clients et prospects sur la carte pour organiser les tournées commerciales. | Partiel | Clients localisés par leur terrain, sans les prospects. |
@@ -526,14 +526,14 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 426 | OCR & IA Vision pour documents fonciers : lecture automatique d'un extrait topo scanné (coordonnées X/Y, numéros de bornes, superficie, lot, îlot, nom du géomètre). | Partiel | Lecture de texte locale, contrôle humain nécessaire. |
 | 427 | Détection IA d'anomalies visuelles sur les attestations et plans scannés (ratures suspectes, police incohérente, tampon dupliqué). | Partiel | Zones recopiées, compression inégale et logiciel de retouche. Polices non comparées. |
-| 428 | Assistant IA juridique et réglementaire : réponses instantanées basées sur le Code de la Construction, la Loi foncière rurale et les arrêtés du MCLU. | Service externe requis | Fournisseur d’IA et base juridique validée requis. |
+| 428 | Assistant IA juridique et réglementaire : réponses instantanées basées sur le Code de la Construction, la Loi foncière rurale et les arrêtés du MCLU. | Partiel | Brouillon rédigé par un modèle libre à installer, jamais essayé avec un vrai modèle. |
 | 429 | Estimation automatique de la valeur immobilière par IA (prédiction de prix au m² selon la zone, la proximité des infrastructures et l'historique). | Partiel | Médiane des comparables, sans modèle prédictif. |
 | 430 | Vectorisation IA des vieux plans papier : conversion automatique d'un plan scanné en lignes/polygones exploitables en DAO. | Partiel | Lignes en DXF par calcul local. Texte et symboles non interprétés. |
 | 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Partiel | Changements repérés par indices entre deux dates, sans modèle d’IA, clôtures ni surveillance automatique. |
 | 432 | Synthèse vocale / Transcription IA des enregistrements audio de PV de palabre et réunions de bornage en comptes rendus structurés. | Partiel | Dictée vocale du navigateur, sans synthèse. |
-| 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Service externe requis | WhatsApp Business et fournisseur d’IA requis. |
+| 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Partiel | Page publique et formulaire permanents, sans robot WhatsApp. |
 | 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | Médiane et 8 dossiers sur 10, sans modèle prédictif. |
-| 435 | Rédaction assistée par IA des mémoires techniques, courriers administratifs, rapports d'expertise et mises en demeure. | Service externe requis | Fournisseur d’IA requis. |
+| 435 | Rédaction assistée par IA des mémoires techniques, courriers administratifs, rapports d'expertise et mises en demeure. | Partiel | Recherche dans vos textes importés. Réponse rédigée selon le modèle installé. |
 | 436 | Classification automatique et nommage intelligent de tout document uploadé (reconnaît si c'est une CNI, une LA, un ACD ou un reçu). | Partiel | Nature proposée par lecture du texte, à confirmer. |
 | 437 | Extraction automatique des limites d'une parcelle à partir d'une orthophoto drone haute résolution. | Partiel | Limite par teinte homogène à partir d’un point touché, à confirmer au levé. |
 | 438 | Optimisation IA du découpage de lotissement (propose plusieurs plans de morcellement maximisant la surface cessible). | Partiel | Parts égales, sans optimisation. |
@@ -565,7 +565,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 459 | Cartographie stratégique des parts de marché et zones de croissance du cabinet. | Partiel | Activité du cabinet par commune, sans données des confrères. |
 | 460 | Constructeur de rapports personnalisés (glisser-déposer des métriques et filtres). | Partiel | Regroupement et mesure au choix. |
 | 461 | Exportation automatique des rapports en PDF, Excel, CSV, PowerPoint. | Partiel | CSV et PDF, sans PowerPoint. |
-| 462 | Envoi programmé de rapports par email (ex: synthèse hebdomadaire chaque lundi à 8h00 aux associés). | Service externe requis | Service de courriel requis. |
+| 462 | Envoi programmé de rapports par email (ex: synthèse hebdomadaire chaque lundi à 8h00 aux associés). | Disponible | Heure exacte sur serveur permanent seulement. |
 | 463 | Graphiques comparatifs Année N vs Année N-1 (saisonnalité des commandes). | Disponible |  |
 | 464 | Suivi des objectifs annuels et prévisions de chiffre d'affaires (Forecast). | Disponible |  |
 | 465 | Tableau de bord dédié au taux de satisfaction client et motifs de réclamations. | Partiel | Synthèse par état et note. |

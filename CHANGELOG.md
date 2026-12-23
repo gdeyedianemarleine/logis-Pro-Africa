@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Récepteur GNSS : lecture directe NMEA 0183, seuils de refus et enregistrement au carnet
 - Post-traitement RINEX 2 et 3 sur l’appareil avec RTKLIB
 - Visites 360° des parcelles et des lots, avec points d’intérêt
+- Messagerie par le serveur de courriel de l’agence : accords, modèles, campagnes, messages d’étape, synthèse et désinscription
+- Notifications Web Push par appareil, sans donnée personnelle
+- Assistant et textes : recherche avec le passage exact, brouillons par un modèle libre installé par l’agence
+- Formulaire public de demande de terrain, relié au registre des demandes
+- Espace locatif : séjours meublés par saison et état préparatoire des revenus des propriétaires
 - Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
 - Copropriétés : état de division, tantièmes, appels de fonds, assemblées, votes, assurances et contrats
 - Journée terrain : pointage, contrôles avant départ, messages et alerte au cabinet
@@ -77,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Choisir Locatif ou Foncier ouvre l’accueil de l’espace, retrouvé à la connexion suivante
 - L’avance du bail est présentée partout comme les loyers des premiers mois
 - Menu « L’essentiel » regroupant les tâches courantes de gestion locative
+
+### Fixed
+- Registre cadastral : la saisie suivante n’est plus perdue juste après un enregistrement
+- Tableur foncier : une ligne ajoutée hors ligne reste affichée au retour du réseau
+- Image Docker : tous les modules du serveur sont copiés
 
 ## [3.0.0] - 2026-12-18
 
