@@ -27,8 +27,16 @@
     }
     return root
   }
+  // Les limites administratives arrivent après le premier affichage, sans couper une recherche en cours.
+  let asked=false
+  function limits(){
+    if(asked||landRef.data)return
+    asked=true
+    landRef.load().then(()=>{if(page==='foncier-cadastre'&&!el('dialog').open&&memory.tab!=='import'&&!document.activeElement?.matches('.lpi input'))render()},()=>{asked=false})
+  }
   function render(){
     if(memory.tab==='import')return importer()
+    limits()
     const d=data(),k=memory.tab,row=memory.id&&rowsOf(d,k).find(r=>r.id===memory.id)
     if(row)return sheet(d,k,row)
     memory.id=null

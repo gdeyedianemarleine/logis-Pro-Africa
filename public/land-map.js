@@ -3,7 +3,7 @@
   const geo=landGeo,nf=(v,d=0)=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:d})
   const far=m=>m>=1000?nf(m/1000,2)+' km':nf(m,m<20?1:0)+' m'
   const can=(sheet,perm='read')=>landSheets.right(sheet,sessionUser,perm)
-  const first=()=>({view:null,sel:null,mode:'voir',pts:[],base:false,color:'risque',hide:{},filter:{q:'',area:'',price:'',nature:'',radius:'1000'},me:null})
+  const first=()=>({view:null,sel:null,mode:'voir',pts:[],base:false,color:'risque',hide:{limites:true,lieux:true},filter:{q:'',area:'',price:'',nature:'',radius:'1000'},me:null})
   let m=first(),watch=null,sizes=null,root=null,svg=null
   const steps=['#cfe8e1','#8fcdbd','#4aa892','#1b7f6b','#0b5344']
 
@@ -42,22 +42,48 @@
 
   // --- Dessin -------------------------------------------------------------------
   const path=(pts,closed)=>'M'+pts.map(p=>screen(p).map(n=>n.toFixed(1)).join(' ')).join('L')+(closed?'Z':'')
+  // Limites ouvertes et villages · affichés à la demande, sous les terrains, jamais modifiables.
+  let borders=null
+  function limits(){
+    const d=landRef.data
+    if(!d||m.hide.limites)return []
+    if(borders?.from!==d){
+      const around=d.arcs.map(()=>[])
+      d.limites.sousPrefectures.forEach(([,region,rings])=>rings.flat().forEach(n=>around[n<0?~n:n].push(region)))
+      borders={from:d,list:d.arcs.map((pts,i)=>({pts,box:landRef.box(pts),major:around[i].length<2||around[i][0]!==around[i][1]}))}
+    }
+    return borders.list
+  }
+  function reference(view,label){
+    const d=landRef.data,z=m.view.z,wide=[view[0]-.05,view[1]-.05,view[2]+.05,view[3]+.05]
+    if(!d)return ''
+    const seen=limits().filter(a=>(a.major||z>=8)&&geo.near(a.box,wide)),way=list=>list.map(a=>path(a.pts)).join('')
+    const areas=!m.hide.limites&&z>=8.5?d.sp.filter(s=>geo.near(s.box,view)):[]
+    const communes=m.hide.limites||z<10?[]:d.communes.filter(c=>geo.near(c.box,view))
+    const places=m.hide.lieux||z<9?[]:d.lieux.filter(l=>l.lon>=view[0]&&l.lon<=view[2]&&l.lat>=view[1]&&l.lat<=view[3]&&z>=({Ville:0,'Petite ville':0,Village:11,Quartier:13}[l.type]??12)).slice(0,400)
+    return `<g class="ref" aria-hidden="true"><path d="${way(seen.filter(a=>!a.major))}"/><path class="major" d="${way(seen.filter(a=>a.major))}"/><path class="town" d="${communes.flatMap(c=>c.polys.flat()).map(r=>path(r,true)).join('')}"/>
+      ${places.map(l=>{const [x,y]=screen([l.lon,l.lat]);return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`+label([l.lon,l.lat],l.nom)}).join('')}
+      ${[...communes,...areas].map(s=>{const at=[(Math.max(s.box[0],view[0])+Math.min(s.box[2],view[2]))/2,(Math.max(s.box[1],view[1])+Math.min(s.box[3],view[3]))/2],own=s.polys?s.polys.some(r=>landRef.inPoly(at,r)):landRef.inPoly(at,s.rings);return own?label(at,(s.polys?'Commune · ':'S/P ')+s.nom):''}).join('')}</g>`
+  }
   function draw(){
     if(!svg?.isConnected)return
     const ctx=landGrid.ctx(),[w,h]=size(),list=plots(ctx),cut=m.color==='prix'?classes(list):[],view=[...world([0,h]),...world([w,0])]
     const seen=s=>{const pts=ring(s);return geo.near(geo.bbox(pts),view,.002)}
     const names=[],label=(p,text)=>{const [x,y]=screen(p),t=text.length>26?text.slice(0,25)+'…':text,wide=t.length*6.6+10;if(names.some(n=>Math.abs(n[1]-y)<15&&x<n[0]+n[2]&&n[0]<x+wide))return '';names.push([x,y,wide]);return `<text x="${(x+9).toFixed(1)}" y="${(y+4).toFixed(1)}">${esc(t)}</text>`}
     svg.setAttribute('viewBox','0 0 '+w+' '+h)
-    svg.innerHTML=(m.hide.zones?'':ctx.rows('zones').map(r=>[r,geo.shape(r)]).filter(x=>x[1]&&seen(x[1])).map(([r,s])=>`<path class="zone ${geo.HOLDS.includes(r.nature)?'hold':''} ${s.closed?'':'line'}" data-zone="${r.id}" d="${path(ring(s),s.closed)}"><title>${esc(r.nature+' · '+r.nom)}</title></path>`).join(''))+
+    const plain=(m.hide.zones?'':ctx.rows('zones').map(r=>[r,geo.shape(r)]).filter(x=>x[1]&&seen(x[1])).map(([r,s])=>`<path class="zone ${geo.HOLDS.includes(r.nature)?'hold':''} ${s.closed?'':'line'}" data-zone="${r.id}" d="${path(ring(s),s.closed)}"><title>${esc(r.nature+' · '+r.nom)}</title></path>`).join(''))+
       list.filter(x=>seen(x.s)).map(({r,s})=>{const price=unit(r),fill=m.color==='prix'?price?steps[cut.filter(c=>price>c).length]:'#94a3b8':'',c=m.color==='prix'?'':tone(ctx,r),on=m.sel===r.id,at=s.closed?geo.lonlat(landCore.centroid(s.pts)):ring(s)[0],[x,y]=screen(at),tiny=s.closed&&(()=>{const b=geo.bbox(ring(s).map(screen));return Math.max(b[2]-b[0],b[3]-b[1])<14})()
         return `<g class="plot ${c} ${on?'on':''}" data-plot="${r.id}" tabindex="0" role="button" aria-label="${esc(r.designation)}" ${fill?`style="--fill:${fill}"`:''}><title>${esc(r.designation)}${price?' · '+nf(price)+' FCFA/m²':''}</title>${s.closed&&!tiny?`<path d="${path(ring(s),true)}"/>`:`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on?9:7}"/>`}${label(at,r.designation)}</g>`}).join('')+
       (m.hide.reperes?'':ctx.rows('reperes').map(r=>[r,geo.shape(r)]).filter(x=>x[1]&&seen(x[1])).map(([r,s])=>{const p=ring(s)[0],[x,y]=screen(p);return `<g class="spot"><title>${esc(r.nature+' · '+r.nom)}</title><rect x="${(x-5).toFixed(1)}" y="${(y-5).toFixed(1)}" width="10" height="10" transform="rotate(45 ${x.toFixed(1)} ${y.toFixed(1)})"/>${label(p,r.nom)}</g>`}).join(''))+
       (m.pts.length?`<g class="ruler"><path d="${path(m.pts,m.pts.length>2&&m.mode==='mesure')}"/>${m.pts.map(p=>{const [x,y]=screen(p);return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`}).join('')}</g>`:'')+
       (m.me?(()=>{const [x,y]=screen(m.me.at),edge=screen([m.me.at[0],m.me.at[1]+m.me.accuracy/111000]);return `<g class="me"><circle class="halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${Math.max(8,y-edge[1]).toFixed(1)}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7"/></g>`})():'')
+    // Les noms de vos terrains sont placés d’abord, ceux du référentiel occupent la place restante.
+    svg.innerHTML=reference(view,label)+plain
     tiles(w,h)
     const meters=156543.03*Math.cos(m.view.at[1]*Math.PI/180)/2**m.view.z,base=10**Math.floor(Math.log10(110*meters)),bar=[5,2,1].map(n=>n*base).find(n=>n/meters<=110)||base
     root.querySelector('[data-scale]').innerHTML=`<i style="width:${(bar/meters).toFixed(0)}px"></i>${far(bar)}`
     root.querySelector('[data-legend]').innerHTML=m.color==='prix'?(cut.length?`<span>Prix au m²</span>${[...cut,Infinity].map((c,i)=>`<span><i style="background:${steps[i]}"></i>${i===0?'jusqu’à '+nf(c):c===Infinity?'plus de '+nf(cut.at(-1)):nf(cut[i-1])+' à '+nf(c)}</span>`).join('')}<span><i style="background:#94a3b8"></i>Sans prix</span>`:'<span>Aucun prix renseigné</span>'):'<span><i class="ok"></i>Sécurisé</span><span><i class="warn"></i>À vérifier</span><span><i class="danger"></i>À corriger ou litigieux</span><span><i class="zone"></i>Zone ou servitude</span><span><i class="hold"></i>Limite de référence</span><span><i class="spot"></i>Repère</span>'
+    if(landRef.data&&!(m.hide.limites&&m.hide.lieux))root.querySelector('[data-legend]').innerHTML+=(m.hide.limites?'':'<span><i class="major"></i>Région</span><span><i class="minor"></i>Sous-préfecture</span><span><i class="town"></i>Commune d’Abidjan</span>')+'<span class="lma-src">'+esc([m.hide.limites?'':landRef.data.limites.attribution+'. Tracés simplifiés à '+landRef.data.limites.tolerance+' m',m.hide.limites&&m.hide.lieux?'':'Communes et lieux : '+landRef.data.source.attribution+', ODbL 1.0, '+landRef.data.source.version].filter(Boolean).join('. '))+'. Sans valeur officielle.</span>'
     root.querySelector('[data-count]').textContent=accord(list.length,'terrain(s) localisé(s)')
     root.querySelector('[data-results]').innerHTML=list.slice(0,60).map(({r})=>`<button type="button" data-pick="${r.id}" aria-pressed="${m.sel===r.id}"><b>${esc(r.designation)}</b><small>${esc([r.commune,r.levee||r.surface?nf(r.levee||r.surface)+' m²':'',r.prix?nf(r.prix)+' FCFA':''].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class="ls-none">Aucun terrain localisé ne correspond.</p>'
     panel(ctx)
@@ -100,7 +126,7 @@
     const me=m.me&&utm(m.me.at),b=me&&landCore.bearing(me,goal[1]),d=me&&landCore.distance(me,goal[1])
     box.innerHTML=`<header><h2>${esc(row.designation)}</h2></header>${facts([['Position',at[1].toFixed(6)+', '+at[0].toFixed(6)],['Surface',row.levee||row.surface?nf(row.levee||row.surface,1)+' m²':'—'],...(unit(row)?[['Prix au m²',nf(unit(row))+' FCFA']]:[])])}
       ${issues.map(x=>`<p class="ls-warn">${icon('alert',16)} ${esc(x.title+' · '+x.detail)}</p>`).join('')}
-      <div class="lma-acts"><button type="button" class="btn primary" data-check>Contrôle cadastral</button><button type="button" class="btn" data-edit>Modifier</button><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${at[1].toFixed(6)},${at[0].toFixed(6)}">Itinéraire</a><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at[1].toFixed(6)},${at[0].toFixed(6)}&zoom=18&basemap=satellite">Vue satellite</a></div>
+      <div class="lma-acts"><button type="button" class="btn primary" data-check>Contrôle cadastral</button><button type="button" class="btn" data-around>Environnement</button><button type="button" class="btn" data-edit>Modifier</button><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${at[1].toFixed(6)},${at[0].toFixed(6)}">Itinéraire</a><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at[1].toFixed(6)},${at[0].toFixed(6)}&zoom=18&basemap=satellite">Vue satellite</a></div>
       <h3>Guidage</h3><div class="lma-guide"><label>Aller vers<select data-goal>${goals.map(([n],i)=>`<option value="${i}" ${i===(m.goal||0)?'selected':''}>${n}</option>`).join('')}</select></label>${me?`<div class="lma-arrow"><svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true"><path d="M20 4 30 34 20 28 10 34Z" transform="rotate(${(b*.9).toFixed(0)} 20 20)"/></svg><p role="status"><strong>${far(d)}</strong> vers le ${compass(b)}<small>Position à ± ${nf(m.me.accuracy)} m${m.me.accuracy>d?' · vous êtes dans la marge du GPS':''}</small></p></div>`:'<p class="ls-none">Activez « Ma position » pour connaître la distance et la direction.</p>'}</div>
       <h3>À proximité</h3>${around.length?`<ul class="lpi-mini">${around.map(x=>`<li><span><b>${esc(x.row.nature)}</b><small>${esc(x.row.nom)}</small></span><strong>${x.d?far(x.d):'Sur place'}</strong></li>`).join('')}</ul><p class="ls-note">Distances à vol d’oiseau, d’après vos repères et zones.</p>`:'<p class="ls-none">Aucun repère enregistré à moins de 20 km.</p>'}`
   }
@@ -117,7 +143,7 @@
         <label>Surface minimale (m²)<input data-f="area" inputmode="decimal" value="${esc(f.area)}"></label><label>Prix maximal (FCFA)<input data-f="price" inputmode="numeric" value="${esc(f.price)}"></label>
         <label>Proche de<select data-f="nature"><option value="">Peu importe</option>${natures.map(n=>`<option ${n===f.nature?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label>Dans un rayon de<select data-f="radius">${[[250,'250 m'],[500,'500 m'],[1000,'1 km'],[2000,'2 km'],[5000,'5 km']].map(([v,n])=>`<option value="${v}" ${String(v)===f.radius?'selected':''}>${n}</option>`).join('')}</select></label>
         <label>Couleur des terrains<select data-color><option value="risque" ${m.color==='risque'?'selected':''}>Niveau de risque</option><option value="prix" ${m.color==='prix'?'selected':''}>Prix au m²</option></select></label></div>
-        <div class="lma-layers">${[['zones','Zones et servitudes'],['reperes','Repères']].map(([k,n])=>`<label><input type="checkbox" data-layer="${k}" ${m.hide[k]?'':'checked'}> ${n}</label>`).join('')}<label><input type="checkbox" data-base ${m.base?'checked':''}> Fond OpenStreetMap</label></div>
+        <div class="lma-layers">${[['zones','Zones et servitudes'],['reperes','Repères'],['limites','Limites administratives'],['lieux','Villes et villages']].map(([k,n])=>`<label><input type="checkbox" data-layer="${k}" ${m.hide[k]?'':'checked'}> ${n}</label>`).join('')}<label><input type="checkbox" data-base ${m.base?'checked':''}> Fond OpenStreetMap</label></div>
         <p class="ls-note" data-base-note>Le fond de rue est chargé depuis OpenStreetMap, qui voit alors la zone consultée. Vos terrains ne sont pas transmis.</p></details>
       <div class="lma-main"><div class="lma-left"><div class="lma-map ${m.mode}"><div class="lma-tiles" data-tiles aria-hidden="true"></div><svg data-map tabindex="0" role="group" aria-label="Carte des terrains. Flèches pour se déplacer, plus et moins pour zoomer."></svg>
           <div class="lma-zoom"><button type="button" data-zoom="1" aria-label="Agrandir">${icon('plus',18)}</button><button type="button" data-zoom="-1" aria-label="Réduire"><span aria-hidden="true">−</span></button></div><div class="lma-scale" data-scale></div>${m.base?'<a class="lma-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© contributeurs OpenStreetMap</a>':''}</div><div class="lma-legend" data-legend></div></div>
@@ -139,6 +165,7 @@
       if(d.undo!==undefined){m.pts.pop();return draw()}
       if(d.clear!==undefined){m.pts=[];return draw()}
       if(d.check!==undefined)return landCadastre.show('parcelles',m.sel)
+      if(d.around!==undefined)return landAround.show(m.sel)
       if(d.edit!==undefined)return landPilot.edit('parcelles',m.sel)
       if(d.save)return save(d.save)
     }
@@ -146,7 +173,12 @@
       const d=e.target.dataset
       if(d.goal!==undefined){m.goal=+e.target.value;return draw()}
       if(d.color!==undefined){m.color=e.target.value;return draw()}
-      if(d.layer){m.hide[d.layer]=!e.target.checked;return draw()}
+      if(d.layer){
+        m.hide[d.layer]=!e.target.checked
+        const box=e.target
+        if(!m.hide[d.layer]&&['limites','lieux'].includes(d.layer)&&!landRef.data)return landRef.load().then(draw,err=>{m.hide[d.layer]=true;box.checked=false;toast(err.message,'error')})
+        return draw()
+      }
       if(d.base!==undefined){m.base=e.target.checked;render();return}
       if(d.export!==undefined){out(e.target.value);e.target.value=''}
       if(d.f&&e.target.tagName==='SELECT'){f[d.f]=e.target.value;all();draw()}

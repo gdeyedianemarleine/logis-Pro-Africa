@@ -14,6 +14,8 @@ import {landFiles} from './land-files.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
+import {landAround} from './land-around.mjs'
+import overtureIndex from './land-around-index.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -1468,7 +1470,7 @@ for(const {agencyId} of auth.unbound()){
   else auth.unused(agencyId)
 }
 const peers=new Map()
-const publicHits=new Map(),earth=landEarth()
+const publicHits=new Map(),earth=landEarth(),surroundings=landAround(overtureIndex)
 scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
 const terminal=desktop&&!cloud?createScannerNetwork((req,res)=>respond(req,res,true)):null
 const scanTimer=!cloud&&setInterval(()=>scannerSessions.cleanup(),60000).unref()
@@ -2586,6 +2588,17 @@ async function respond(req,res,localTerminal=false){
     const f=await store.files.read(Number(id),current)
     res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
     return res.end(f.bytes)
+  }
+  // Bâtiments et voies autour d’un terrain, lus chez Overture Maps · hôte fixe, taille et durée limitées, voir land-around.mjs.
+  if(pathname==='/api/land-around'){
+    check(method==='GET','Méthode non autorisée.',405)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('parcelles',user,'read'),'Accès réservé au service foncier.',403)
+    const q=url.searchParams,number=k=>q.get(k)?.trim()?Number(q.get(k)):NaN,bucket='around:'+user.agencyId+':'+user.id,since=Date.now()-60000
+    const recent=(publicHits.get(bucket)||[]).filter(t=>t>since)
+    check(recent.length<12,'12 recherches par minute au maximum. Réessayez dans un instant.',429)
+    publicHits.set(bucket,[...recent,Date.now()])
+    return json(await surroundings({lon:number('lon'),lat:number('lat'),radius:number('radius')}))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
   if(pathname==='/api/land-exports'){

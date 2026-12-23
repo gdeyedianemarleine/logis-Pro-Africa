@@ -1,0 +1,9 @@
+Extraits réels d’Overture Maps, version 2026-12-16.0, pour les tests automatiques (aucun appel réseau).
+
+building-tabou.parquet, segment-tabou.parquet : lignes des thèmes buildings et transportation dont l’emprise touche
+  le rectangle -7.36, 4.415, -7.345, 4.43 (ville de Tabou), relues le 23 décembre 2026 puis réécrites avec les seules colonnes utiles.
+index.json : index compact de ces deux fichiers, même format que land-around-index.mjs.
+reponse-cocody.json : réponse du module land-around.mjs à une vraie recherche autour du terrain de démonstration.
+
+Origine : https://overturemaps-us-west-2.s3.amazonaws.com/release/2026-12-16.0/
+Licence : ODbL 1.0 · © contributeurs OpenStreetMap, Google Open Buildings, Microsoft, TomTom, Overture Maps Foundation.
