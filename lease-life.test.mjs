@@ -45,3 +45,19 @@ test('Compteurs, assurances, sinistres, procédure et immeuble',()=>lab(async({l
   // L’espace foncier n’atteint pas ces fiches.
   const land=await login('land');await land('POST','meters',{propertyId:home.id,meterType:'Gaz'},403)
 }))
+test('Appels de loyer et reçus par courriel : accord, date, doublon, paiement et chèque rejeté',async()=>{
+  const {DatabaseSync}=await import('node:sqlite'),{createCourier}=await import('./courier.mjs'),{secretBox}=await import('./outbound.mjs'),{mime}=await import('./smtp.mjs')
+  const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE audit(action TEXT,kind TEXT,id TEXT,actor TEXT)')
+  let now=Date.parse('2026-03-01T09:00:00Z');const sent=[],me={login:'dir',name:'Direction'},pay=(id,month,amount)=>({id,leaseId:1,month,amount,date:'2026-03-01',receipt:'R-'+id,method:'Chèque',snapshot:{}})
+  const lists={agency:[{id:1,name:'Agence',phone:'07'}],contacts:[{id:7,name:'Awa',role:'Locataire',email:'awa@exemple.ci'},{id:8,name:'Sans accord',role:'Locataire',email:'non@exemple.ci'}],properties:[{id:3,name:'Studio A'},{id:4,name:'Studio B'}],
+    leases:[{id:1,tenantId:7,propertyId:3,start:'2026-01-01',end:'2026-12-31',rent:50000,dueDay:5},{id:2,tenantId:8,propertyId:4,start:'2026-01-01',end:'2026-12-31',rent:60000,dueDay:5}],payments:[pay(1,'2026-01',50000)],caseFiles:[],rentRevisions:[]}
+  const c=createCourier(db,{list:k=>lists[k]||[],secrets:secretBox(),service:()=>'rental',clock:()=>now,transport:async()=>({alive:true,send:async m=>{sent.push(m);return {reply:'250 ok'}},close:async()=>{}})})
+  await c.manage({action:'server',host:'smtp.exemple.ci',port:587,from:'a@cabinet.ci'},me);await c.manage({action:'allow',contacts:[7],purposes:['annonces'],source:'Bail'},me);await c.manage({action:'options',ahead:3,rules:{appel:true,quittance:true}},me)
+  await c.tick();assert.equal(sent.length,0);now+=86400000;await c.tick();assert.equal(sent.length,0,'accord propre aux loyers')
+  await c.manage({action:'allow',contacts:[7],purposes:['loyer'],source:'Bail'},me);await c.tick();await c.tick();assert.equal(sent.length,1);assert.equal(sent[0].to,'awa@exemple.ci');assert.match(sent[0].text,/mars 2026/);assert.match(sent[0].text,/50 000 FCFA/);assert.match(sent[0].text,/05\/03\/2026/)
+  // Le reçu d’un nouveau paiement part cinq minutes après, avec un PDF ; l’ancien paiement jamais.
+  lists.payments.push(pay(2,'2026-03',50000));await c.tick();assert.equal(sent.length,1);now+=6*60000;await c.tick();assert.equal(sent.length,2);assert.match(sent[1].file.data.toString('latin1'),/^%PDF/);await c.tick();assert.equal(sent.length,2)
+  const m=mime({from:'a@cabinet.ci',...sent[1]});assert.match(m.data,/multipart\/mixed/);assert.match(m.data,/filename="recu-R-2\.pdf"/)
+  // Mois réglé entre la préparation et le départ, ou accord retiré : rien ne part.
+  now=Date.parse('2026-04-02T09:00:00Z');lists.payments.push(pay(3,'2026-04',50000));await c.tick();now+=6*60000;await c.manage({action:'disallow',contact:7,purpose:'loyer'},me);await c.tick();assert.equal(sent.length,2)
+})

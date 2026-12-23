@@ -36,3 +36,7 @@ exports.bail=async({base,open,look,box})=>{
   await page.click('[data-tab=procedures]');await add('[data-file]',{court:'Tribunal saisi',claimed:'300000'});await add('[data-act]',{nextOn:day(6),actRef:'MD-1'});await look(page,'procedures')
   await page.click('[data-tab=immeubles]');await add('[data-tower]',{label:'Résidence essai',blocks:'Bâtiment A, Bâtiment B',floorCount:'4'});await add('[data-place]',{block:'Bâtiment A',level:'2e étage',door:'12',assetValue:'20000000'});await page.getByText('Porte 12').waitFor();await look(page,'immeubles')
 }
+exports.courriel=async({base,open,look})=>{
+  const page=await open();await page.goto(base);await page.click('#demoButton');await page.waitForFunction(()=>document.querySelector('#content')?.children.length);await page.evaluate(()=>go('messagerie'))
+  await page.getByRole('tab',{name:'Envois automatiques'}).click();await page.getByText('Appel de loyer').first().waitFor();await look(page,'messages-loyer')
+}
