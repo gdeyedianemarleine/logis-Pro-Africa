@@ -49,6 +49,19 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
   await self.clients.claim()
   for(const k of await caches.keys())if(k.startsWith(prefix)&&k!==cacheName)await caches.delete(k)
 })()))
+// Avis reçus même application fermée. Le lien reste dans l’application.
+self.addEventListener('push',event=>{
+  let m={};try{m=event.data.json()}catch{}
+  event.waitUntil(self.registration.showNotification(String(m.title||'Logis Pro'),{body:String(m.body||''),icon:'/icon192.png',badge:'/icon192.png',lang:'fr',tag:String(m.title||'avis'),data:{url:/^\/#[a-z-]+$/.test(m.url)?m.url:'/'}}))
+})
+self.addEventListener('notificationclick',event=>{
+  event.notification.close()
+  event.waitUntil((async()=>{
+    const url=event.notification.data?.url||'/',open=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).find(c=>['/','/index.html'].includes(new URL(c.url).pathname))
+    if(!open)return self.clients.openWindow(url)
+    await open.focus();open.postMessage({open:url.slice(2)})
+  })())
+})
 self.addEventListener('fetch',event=>{
   const request=event.request
   if(request.method!=='GET'||request.headers.has('range'))return

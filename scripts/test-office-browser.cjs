@@ -51,6 +51,15 @@ async function run(width){
     const leaver=await open();await leaver.goto(/http\S+desinscription\S+/.exec(letter.text)[0]);await leaver.getByRole('button',{name:'Me désinscrire'}).click();await leaver.getByText('C’est fait').waitFor();await look(leaver,'desinscription')
     await tab(page,'synthese');await page.click('[data-digest]');await page.getByText('SERVICE FONCIER').waitFor();await page.evaluate(()=>closeModal());await look(page,'courriel-automatique')
     await tab(page,'accords');await page.getByText('Lien de désinscription').waitFor()
+
+    // 2 · Notifications : l’abonnement du navigateur est remplacé (aucun service Google ici) ; le chiffrement et l’envoi sont réels.
+    const crypto2=require('node:crypto'),ec=crypto2.createECDH('prime256v1');ec.generateKeys();const pushes=[],relay=createServer((q,r)=>{q.resume();q.on('end',()=>{pushes.push(q.headers);r.writeHead(201).end()})});relay.listen(0,'127.0.0.1');await once(relay,'listening');relay.unref()
+    await page.evaluate(({endpoint,p256dh})=>{
+      let on=false;const sub={options:{applicationServerKey:null},toJSON:()=>({endpoint,keys:{p256dh,auth:'BTBZMqHH6r4Tts7J_aSIgg'}}),endpoint,unsubscribe:async()=>on=false},reg={pushManager:{getSubscription:async()=>on?sub:null,subscribe:async o=>{on=true;sub.options=o;return sub}}}
+      Object.defineProperty(navigator,'serviceWorker',{value:{getRegistration:async()=>reg,ready:Promise.resolve(reg),addEventListener(){}},configurable:true});Notification.requestPermission=async()=>'granted'
+    },{endpoint:'http://127.0.0.1:'+relay.address().port+'/x',p256dh:ec.getPublicKey('base64url')})
+    await tab(page,'appareil');await page.click('[data-join]');await page.click('[data-try]');await page.getByText('Accepté par le service').waitFor();assert.equal(pushes[0]['content-encoding'],'aes128gcm');await look(page,'notifications')
+    await page.click('[data-leave]');await page.getByText('Aucun appareil.').waitFor()
     //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}

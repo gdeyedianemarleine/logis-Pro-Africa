@@ -10,6 +10,7 @@ import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
 import {secretBox} from './outbound.mjs'
 import {createCourier} from './courier.mjs'
+import {createPush} from './push.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -1421,7 +1422,7 @@ function validateWorkflow(kind,r,old,data) {
     landBatch:(ops,key,user)=>transaction(()=>{
       const steps=store.courier.before(ops)
       const result=land.batch(ops,key,user)
-      if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows)}
+      if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
       return result
     }),
     landRows:land.visible,
@@ -1436,6 +1437,11 @@ function validateWorkflow(kind,r,old,data) {
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
+  store.account = () => null
+  store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
+    contact:()=>{const mail=get('agency',1)?.email,site=store.courier.siteUrl();return mail?'mailto:'+mail:site.startsWith('https:')?site:null},
+    sheetVisible:(id,u)=>store.service()!=='rental'&&land.visible(u).some(r=>r.id===id),
+    kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
   store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
   return store
 }
@@ -1454,6 +1460,7 @@ function storeFor(user){
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
     store.service=()=>auth.service(id)
+    store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
   }
   return agencies.get(id)
@@ -1509,7 +1516,7 @@ const rentTimer=!cloud&&setInterval(()=>{
 },60000).unref()
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
-const settle=async store=>{const sent=store.open.flush().catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const settle=async store=>{const sent=Promise.all([store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
   store.courier.tick().catch(()=>console.warn('Messages différés'))
@@ -2540,6 +2547,14 @@ async function respond(req,res,localTerminal=false){
     if(['test','deliver'].includes(data.action))hitLimit(req,'courier',30)
     return json(await store.courier.manage(data,current))
   }
+  // Notifications de l’appareil · chaque compte gère les siens.
+  if(pathname==='/api/push'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'push',60)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    return json(await store.push.manage(data,current))
+  }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
   if(pathname==='/api/land-exports'){
     check(method==='POST','Méthode non autorisée.',405)
@@ -2649,7 +2664,7 @@ async function respond(req,res,localTerminal=false){
     store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
-    if(method==='POST')res.statusCode=201
+    if(method==='POST'){res.statusCode=201;if(['tickets','stays'].includes(kind)){store.push.record(kind,user.id);await settle(store)}}
   }
   json(result.row)
 }
