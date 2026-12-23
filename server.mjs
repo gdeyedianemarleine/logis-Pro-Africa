@@ -16,6 +16,8 @@ import {auditChain,place} from './audit-chain.mjs'
 import {readClient,QUOTA} from './api-access.mjs'
 import {MODULES,actionModule} from './plan-modules.mjs'
 import {officeVault} from './office-vault.mjs'
+import {objectStore} from './object-store.mjs'
+import {backupCopies,copyConfig} from './backup-copies.mjs'
 import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
@@ -70,7 +72,7 @@ import {promisify} from 'node:util'
 import {existsSync,createReadStream} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
-import { randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import {randomUUID, randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createAuth } from './auth.mjs'
 import { readFile,stat } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -1488,6 +1490,9 @@ function validateWorkflow(kind,r,old,data) {
   store.secrets = secretBox({path,cloud,agencyId})
   store.signer = docSigner(db,{secrets:store.secrets})
   store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
+  store.copies = backupCopies(db,{agencyId,
+    snapshot:()=>createBackupService(db,{agencyName:get('agency',1)?.name||'Agence',agencyId,kinds}).createSnapshot({actor:'Copie automatique'}),
+    rehearse:envelope=>rehearseRestore(envelope,agencyId)})
   store.watch = docWatch(db,{open:store.open,stamps:store.stamps,vault:store.vault,files:store.files,warn:(title,detail)=>store.open.warn(title,detail)})
   store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
   store.account = () => null
@@ -1497,6 +1502,17 @@ function validateWorkflow(kind,r,old,data) {
     kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
   store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
   return store
+}
+// Essai de restauration dans une base neuve en mémoire, fermée aussitôt. Les données réelles ne sont jamais touchées.
+function rehearseRestore(envelope,agencyId){
+  const spare=createStore(':memory:','Essai de restauration',false,{agencyId,uuid:randomUUID(),initialized:0},false,agencyId)
+  try{
+    const done=createBackupService(spare.db,{agencyName:'Essai de restauration',agencyId,kinds:spare.kinds}).restoreSnapshot(envelope,{mode:'replace',actor:'Essai de restauration'})
+    const expected=envelope.counts||{},gaps=Object.keys(expected).filter(k=>Number.isFinite(expected[k])&&(done.backupCounts[k]??0)!==expected[k]).map(k=>({registre:k,attendu:expected[k],trouve:done.backupCounts[k]??0}))
+    const damage=spare.db.prepare('PRAGMA integrity_check').get().integrity_check,docs=[spare.open.integrity(),spare.vault.integrity()],faults=docs.flatMap(d=>d.faults.map(f=>f.text))
+    const total=Object.values(done.backupCounts).reduce((n,v)=>n+(Number(v)||0),0)
+    return {ok:!gaps.length&&damage==='ok'&&!faults.length,total,gaps:gaps.slice(0,20),base:damage,documents:docs.reduce((n,d)=>n+d.count,0),faults:faults.slice(0,20),exportedAt:envelope.exportedAt}
+  }finally{spare.close()}
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
 const auth = await createAuth({
@@ -1569,6 +1585,16 @@ const rentTimer=!cloud&&setInterval(()=>{
   }catch{console.warn('Appels de loyer différés. Nouvelle tentative dans une minute.')}
 },60000).unref()
 let backupTimer, closed=false
+// Les comptes sont dans une base à part : une copie chiffrée par jour, conservée trente jours, rejoint le second stockage.
+let accountsDay=''
+async function copyAccounts(){
+  const day=new Date().toISOString().slice(0,10),config=copyConfig();if(!config.ready||accountsDay===day)return
+  const remote=objectStore(config),bytes=auth.dump(DB_PATH+'.comptes.tmp');await remote.putAt('plateforme/comptes/'+day+'.lpb',bytes);accountsDay=day
+  const limit=new Date(Date.now()-30*86400000).toISOString().slice(0,10)
+  for(const k of await remote.list('plateforme/comptes/'))if(/\d{4}-\d\d-\d\d\.lpb$/.test(k)&&k.slice(-14,-4)<limit)await remote.remove(k)
+}
+// Second exemplaire : chaque heure si les données ont changé, essai de restauration chaque semaine. Demande un serveur permanent.
+const copyTimer=!cloud&&DB_PATH!==':memory:'&&setInterval(async()=>{for(const {agencyId} of auth.initializedAgencies()){if(closed)return;try{await storeFor({agencyId}).copies.tick()}catch{console.warn('Copie distante différée · agence',agencyId)}}try{await copyAccounts()}catch{console.warn('Copie des comptes différée')}},5*60000).unref()
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
 const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush(),cloud&&store.jobs.run({horodatage:store.stamps.follow},2)]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
@@ -1838,6 +1864,7 @@ async function respond(req,res,localTerminal=false){
       try {
         const saved=await uploadBackup(agencyId)
         backups.push({agencyId,key:saved.key,exportedAt:saved.exportedAt})
+        const {copies}=storeFor({agencyId});if(copies.ready)await copies.copy()
       } catch {
         failures.push(agencyId)
       }
@@ -2535,6 +2562,16 @@ async function respond(req,res,localTerminal=false){
       if(result.imported>0) broadcast(user.agencyId, { kind: postData.kind, method: 'IMPORT' })
       return json(result)
     }
+    // Second stockage et essai de restauration · direction sans restriction.
+    if(id==='copies'&&!rest.length){
+      check(['manager','superadmin'].includes(user.role)&&!user.restrictions?.length,'Réservé à la direction.',403)
+      if(method==='GET')return json(store.copies.view())
+      check(method==='POST','Méthode non autorisée.',405);const data=await body(req,kind);check(auth.session(req)?.id===user.id,'Session expirée.',401);hitLimit(req,'copies',6)
+      check(['copy','drill'].includes(data.action),'Action inconnue.',404)
+      const out=data.action==='copy'?await store.copies.copy():await store.copies.drill(user.name)
+      store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data.action==='copy'?'export':'read','backup',data.action==='copy'?'second stockage':'essai de restauration',user.login)
+      return json(out)
+    }
     if(method==='GET' && !id && !rest.length){
       return json(await backupSvc.listBackups())
     }
@@ -2947,7 +2984,7 @@ return {respond:measured,close(){
   clearInterval(heartbeat)
   clearInterval(rentTimer)
   clearInterval(hookTimer)
-  clearTimeout(backupTimer)
+  clearTimeout(backupTimer);clearInterval(copyTimer)
   for(const store of agencies.values())store.close()
   auth.close()
 }}

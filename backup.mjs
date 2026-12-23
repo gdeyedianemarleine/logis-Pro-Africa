@@ -10,7 +10,7 @@ import { attachFiles, restoreFiles } from './land-files.mjs'
 import { sealText } from './land-open.mjs'
 import { checkSignature } from './doc-signer.mjs'
 import { attachStamps, restoreStamps } from './land-stamps.mjs'
-import { attachVault, restoreVault } from './office-vault.mjs'
+import { attachVault, restoreVault as restoreOffice } from './office-vault.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
@@ -817,7 +817,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreSeals(db,envelope.data.openSeals)
       restoreAnchors(db,envelope.data.openAnchors)
       restoreStamps(db,envelope.data.openStamps)
-      restoreVault(db,envelope.data.officeVault)
+      restoreOffice(db,envelope.data.officeVault)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restoreGuard(db,envelope.data.guardRules)
       restoreCourier(db,envelope.data.courier)

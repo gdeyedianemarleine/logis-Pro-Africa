@@ -2,7 +2,7 @@ import {platformStore} from './platform-store.mjs'
 import {accessPolicy} from './access-policy.mjs'
 import {planModules} from './plan-modules.mjs'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 import { BlockList, isIP } from 'node:net'
@@ -637,7 +637,9 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return d?d.label+' · '+d.id.slice(0,6):deviceLabel(req)
   }
   const teamLeads=agencyId=>db.prepare("SELECT id,restrictions FROM users WHERE agencyId=? AND active=1 AND role IN ('manager','superadmin')").all(agencyId).filter(u=>!JSON.parse(u.restrictions||'[]').includes('readOnly'))
-  return {modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  // Copie cohérente de la base des comptes, sans arrêter le service.
+  const dump=file=>{rmSync(file,{force:true});try{db.prepare('VACUUM INTO ?').run(file);return readFileSync(file)}finally{rmSync(file,{force:true})}}
+  return {dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

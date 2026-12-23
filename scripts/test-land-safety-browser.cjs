@@ -85,6 +85,9 @@ async function run(width){
     const pub=await page.context().newPage();await pub.goto(url);await pub.getByText('Signature numérique du cabinet vérifiée').waitFor();await pub.waitForSelector('figure img');await look(pub,'verifier')
     await pub.goto('about:blank');await pub.goto(url.slice(0,-4)+(url.endsWith('AAAA')?'BBBB':'AAAA'));await pub.getByText('Données modifiées').waitFor();await pub.close();await page.evaluate(()=>closeModal())
     await page.evaluate(()=>landShare.tab('dates'));await page.waitForSelector('[data-tsaset]');await look(page,'horodatage')
+    // 6 · Coffre : ajout, affichage d’une clé, contrôle des documents.
+    await page.evaluate(()=>landShare.tab('coffre'));await page.waitForSelector('[data-vaultadd]');await page.selectOption('[data-vaultadd] [name=kind]','cle');await page.fill('[data-vaultadd] [name=label]','Service d’essai');await page.fill('[data-vaultadd] [name=secret]','valeur-secrete');await page.click('[data-vaultadd] button.primary')
+    await page.click('[data-vaultopen]');assert.equal(await page.inputValue(box+'[data-secret]'),'valeur-secrete');await page.evaluate(()=>closeModal());await page.click('[data-watchnow]');await page.getByText('Aucune altération trouvée').waitFor();await look(page,'coffre')
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }

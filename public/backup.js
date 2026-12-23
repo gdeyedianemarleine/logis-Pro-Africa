@@ -280,6 +280,17 @@
         <div id="bk-cloud-body"><p class="bk-muted">Chargement des sauvegardes cloud…</p></div>
       </section>
 
+      <section class="panel bk-card" id="bk-copies">
+        <div class="bk-head">
+          <div class="bk-icon">${icon('refresh', 20)}</div>
+          <div>
+            <h2>Second stockage et essai de restauration</h2>
+            <small>Copie chiffrée chez un autre hébergeur compatible S3</small>
+          </div>
+        </div>
+        <div id="bk-copies-body"><p class="bk-muted">Chargement…</p></div>
+      </section>
+
       <section class="panel bk-card bk-card-wide" id="bk-restore">
         <div class="bk-head">
           <div class="bk-icon">${icon('refresh', 20)}</div>
@@ -329,6 +340,28 @@
         <div id="bk-csv-result"></div>
       </section>
     `
+
+    // --- Second stockage ---
+    const copies = root.querySelector('#bk-copies-body')
+    const moment = s => new Date(s).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+    const drawCopies = d => {
+      const run = d.drills?.[0], r = run?.report
+      copies.innerHTML = d.ready ? `
+        <p>${d.last ? `Dernière copie : <strong>${moment(d.last.at)}</strong>, ${Math.max(1, Math.round(d.last.size / 1024)).toLocaleString('fr-FR')} Ko, chez ${esc(d.host)}. Données inchangées au dernier contrôle du ${moment(d.last.checked)}.` : `Aucune copie chez ${esc(d.host)}.`}</p>
+        ${d.separate ? '' : '<p class="bk-muted">Même hébergeur que les pièces volumineuses. Pour un autre lieu, l’administrateur renseigne les variables BACKUP_S3_….</p>'}
+        ${d.trouble ? `<p class="bk-error" role="alert">Échec du ${moment(d.trouble.at)} : ${esc(d.trouble.text)}</p>` : ''}
+        ${run ? `<p>Dernier essai de restauration : <strong>${run.ok ? 'réussi' : 'échoué'}</strong> le ${moment(run.at)}, en ${(run.ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s, avec une copie âgée de ${run.age.toLocaleString('fr-FR')} min.${r.total !== undefined ? ` ${r.total.toLocaleString('fr-FR')} éléments relus.` : ''}</p>${r.error ? `<p>${esc(r.error)}</p>` : ''}${r.gaps?.length ? `<ul>${r.gaps.map(g => `<li>${esc(g.registre)} : ${g.attendu} attendus, ${g.trouve} trouvés</li>`).join('')}</ul>` : ''}${r.faults?.length ? `<ul>${r.faults.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}` : '<p>Aucun essai de restauration.</p>'}
+        <div class="bk-actions"><button type="button" class="btn primary" data-copies="copy">Copier maintenant</button><button type="button" class="btn" data-copies="drill" ${d.last ? '' : 'disabled'}>Essayer la restauration</button></div>
+        <small class="bk-muted">L’essai utilise une base jetable : vos données ne changent pas. Sur un serveur permanent, une copie part chaque heure si les données ont changé, et un essai a lieu chaque semaine. Sans serveur permanent, la copie est quotidienne et l’essai se lance ici.</small>`
+        : `<p>${esc(d.reason || d.error)}</p><small class="bk-muted">L’administrateur du serveur renseigne BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_REGION, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY et VAULT_KEY.</small>`
+      copies.querySelectorAll('[data-copies]').forEach(b => { b.onclick = async () => {
+        copies.querySelectorAll('button').forEach(x => { x.disabled = true }); b.textContent = 'En cours…'
+        try { drawCopies(await api('backup/copies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: b.dataset.copies }) })); toast('Terminé') }
+        catch (e) { toast(e.message, 'error'); loadCopies() }
+      } })
+    }
+    const loadCopies = () => api('backup/copies').then(drawCopies).catch(e => drawCopies({ ready: false, error: e.message }))
+    loadCopies()
 
     // --- a) Sauvegarde locale & chiffrement ---
     const btnJson = root.querySelector('#bk-dl-json')
