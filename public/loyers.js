@@ -281,6 +281,13 @@
     </details>`
   }
 
+  // Risque de retard des locataires · appris sur les appels et paiements de cette agence.
+  function lateRisk(){
+    if(!Array.isArray(state.rentCalls)||!window.landLearn)return ''
+    const tenants=new Map((state.contacts||[]).map(c=>[c.id,c.name])),leases=new Map((state.leases||[]).map(l=>[l.id,l])),r=landLearn.unpaid(landLearn.rentAccounts(state,today()),today()),pc=v=>Math.round(v*100)+' %'
+    return `<details class="panel" style="padding:14px;margin-bottom:14px"><summary style="cursor:pointer">Risque de retard de paiement</summary>${r.ready?`<p>${r.count.toLocaleString('fr-FR')} échéances apprises, ${pc(r.rate)} en retard de plus de 30 jours. Erreur du modèle ${r.error.toFixed(3).replace('.',',')}, contre ${r.simple.toFixed(3).replace('.',',')} pour le taux moyen.</p><ul style="padding-left:20px">${r.rows.slice(0,50).map(x=>`<li>${esc(tenants.get(leases.get(x.id)?.tenantId)||'Bail n° '+x.id)} : ${pc(x.risk)}${x.reasons.length?' · '+esc(x.reasons.join(', ')):''}</li>`).join('')}</ul><p>Sert à rappeler plus tôt. Ne prenez aucune décision sur ce seul score.</p>`:`<p>Pas encore de score. ${esc(r.why)}</p>`}</details>`
+  }
+
   window.renderLoyers = function (resource) {
     injectStyles()
     const dues = resource === 'dues'
@@ -292,7 +299,7 @@
 
     root.innerHTML = `<div class="lp-loyers-wrap">
       <section class="lp-kpis" aria-label="Indicateurs ${dues ? 'des loyers' : 'des paiements'}"></section>
-      ${dues ? rentRegister(month) : ''}
+      ${dues ? rentRegister(month) + lateRisk() : ''}
       <section class="lr panel">
         <div class="lr-toolbar">
           <label>${icon('search')}<input name="q" type="search" aria-label="Rechercher" placeholder="Locataire, bien${dues ? '' : ', reçu, référence'}…"></label>

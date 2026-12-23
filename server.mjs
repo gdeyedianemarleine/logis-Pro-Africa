@@ -19,6 +19,7 @@ import {officeVault} from './office-vault.mjs'
 import {objectStore} from './object-store.mjs'
 import {backupCopies,copyConfig} from './backup-copies.mjs'
 import {graphql,schemaText} from './land-graphql.mjs'
+import {fraudWatch,noteMove,openMoves} from './fraud-watch.mjs'
 import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
@@ -1156,6 +1157,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   }
   if(kind==='lots')recordLot(row,!data)
   db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data ? old?'update':'create':'delete',kind,row.id,actor)
+  if(data&&old)noteMove(db,kind,old,row,actor)
   return {row}
 }
 transaction(()=>{
@@ -1493,6 +1495,8 @@ function validateWorkflow(kind,r,old,data) {
   store.secrets = secretBox({path,cloud,agencyId})
   store.signer = docSigner(db,{secrets:store.secrets})
   store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
+  openMoves(db)
+  store.fraud = fraudWatch(db)
   store.copies = backupCopies(db,{agencyId,
     snapshot:()=>createBackupService(db,{agencyName:get('agency',1)?.name||'Agence',agencyId,kinds}).createSnapshot({actor:'Copie automatique'}),
     rehearse:envelope=>rehearseRestore(envelope,agencyId)})
@@ -2815,7 +2819,7 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     if(!data)return json(store.assistant.overview())
     if(kind==='assistant-query'){
-      hitLimit(req,'assistant',['answer','draft'].includes(data.action)?20:120)
+      hitLimit(req,'assistant',['answer','draft','minutes','translate'].includes(data.action)?20:120)
       return json(await store.assistant.query(data,current))
     }
     check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('readOnly'),'Action réservée à la direction.',403)
@@ -2880,6 +2884,13 @@ async function respond(req,res,localTerminal=false){
     check(globalThis.landSheets.right('parcelles',user),'Accès aux parcelles non autorisé.',403)
     hitLimit(req,'land-earth',60)
     return json(await earth.read(url.searchParams,user.agencyId))
+  }
+  // Signaux internes : la direction seule, sans restriction de compte.
+  if(kind==='land-signals'){
+    check(!id&&!rest.length&&['GET','POST'].includes(method),'Méthode non autorisée.',405);const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId&&['manager','superadmin'].includes(current.role)&&!current.restrictions?.length,'Réservé à la direction.',403)
+    if(!data)return json(store.fraud.review())
+    const out=store.fraud.judge(data,current);store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update','signal',?,?)").run(String(data.key).slice(0,120),current.login);return json(out)
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)

@@ -11,6 +11,7 @@ import { sealText } from './land-open.mjs'
 import { checkSignature } from './doc-signer.mjs'
 import { attachStamps, restoreStamps } from './land-stamps.mjs'
 import { attachVault, restoreVault as restoreOffice } from './office-vault.mjs'
+import { attachMoves, restoreMoves } from './fraud-watch.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
@@ -66,6 +67,7 @@ function attachGeo(db,data){
   attachVault(db,data)
   attachFiles(db,data)
   attachGuard(db,data)
+  attachMoves(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
   const events=geoRows(db)
   if(events.length)data.geo560={events,control:witnessGeo(events,data.records.lots||[])}
@@ -820,6 +822,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreOffice(db,envelope.data.officeVault)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restoreGuard(db,envelope.data.guardRules)
+      restoreMoves(db,envelope.data.valueMoves)
       restoreCourier(db,envelope.data.courier)
       restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){

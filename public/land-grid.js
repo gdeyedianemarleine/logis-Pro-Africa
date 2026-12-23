@@ -1148,7 +1148,7 @@
       ${links.length?`<section class="tb-links"><h3>Lignes liées</h3>${links.slice(0,30).map(([s,r],i)=>`<button type="button" data-link="${i}"><small>${esc(s.title)}</small>${esc(text(s.columns[0],r[s.name]))}</button>`).join('')}</section>`:''}
       ${meta?.updatedAt?`<p class="tb-meta">Modifié le ${esc(new Date(meta.updatedAt).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}))} par ${esc(meta.editor||'')}</p>`:''}
       <p class="g-error" role="alert"></p>
-      <div class="g-actions">${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
+      <div class="g-actions">${id===null&&!readonly?'<button type="button" class="btn" data-fill>Proposer les champs vides</button>':''}${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
     const form=box.querySelector('form'),error=form.querySelector('.g-error')
     for(const c of d.inputs)values[c.key]=row[c.key]??null
     form.querySelectorAll('[data-combo]').forEach(input=>{
@@ -1162,6 +1162,14 @@
       input.onkeydown=e=>{if(e.key==='ArrowDown'&&!picker)open();if(picker?.key(e))return;if(e.key==='Enter'&&picker){e.preventDefault();const o=picker.choice();if(o)take(o);else{hidePop();picker=null}}if(e.key==='Escape'&&picker){e.preventDefault();e.stopPropagation();hidePop();picker=null}}
       input.onblur=()=>{hidePop();picker=null}
     })
+    // Propositions tirées des fiches semblables de l’agence. Rien n’est enregistré sans « Ajouter ».
+    const fill=form.querySelector('[data-fill]')
+    if(fill)fill.onclick=()=>{
+      const now={};for(const c of d.inputs){const f=form.elements[c.key];if(!f)continue;if(c.type==='ref')now[c.key]=f.value&&f.value===f.dataset.label?values[c.key]:null;else if(c.type==='bool')now[c.key]=f.checked||null;else now[c.key]=f.value.trim()||null}
+      const list=landLearn.suggest(ctx(),d.key,now);form.querySelector('.tb-guess')?.remove()
+      for(const s of list){const f=form.elements[s.key],c=d.columns.find(x=>x.key===s.key);if(s.type==='ref'){values[s.key]=s.value;f.value=f.dataset.label=text(c,s.value)}else f.value=raw(c,s.value)}
+      error.insertAdjacentHTML('beforebegin',list.length?`<div class="tb-guess" role="status"><b>Proposé d’après vos fiches, à relire :</b><ul>${list.map(s=>`<li>${esc(s.label)} : même valeur dans ${Math.round(s.share*100)} % des ${s.count} fiches de même « ${esc(s.from)} »</li>`).join('')}</ul></div>`:'<p class="tb-guess" role="status">Aucune proposition. Remplissez d’abord une liste, par exemple la commune ou la procédure. Il faut cinq fiches semblables.</p>')
+    }
     form.onsubmit=e=>{
       e.preventDefault()
       error.textContent=''
@@ -1298,7 +1306,7 @@
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
     edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
     set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}
 })()
