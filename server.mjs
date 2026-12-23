@@ -16,6 +16,18 @@ import {landFiles} from './land-files.mjs'
 import {landPhotos} from './land-photos.mjs'
 import {landHealth} from './land-health.mjs'
 import {landAnchors} from './land-anchors.mjs'
+import {auditChain,place} from './audit-chain.mjs'
+import {readClient,QUOTA} from './api-access.mjs'
+import {MODULES,actionModule} from './plan-modules.mjs'
+import {officeVault} from './office-vault.mjs'
+import {objectStore} from './object-store.mjs'
+import {backupCopies,copyConfig} from './backup-copies.mjs'
+import {graphql,schemaText} from './land-graphql.mjs'
+import {fraudWatch,noteMove,openMoves} from './fraud-watch.mjs'
+import {docWatch} from './doc-watch.mjs'
+import {docSigner} from './doc-signer.mjs'
+import {landStamps} from './land-stamps.mjs'
+import {landGuard} from './land-guard.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
@@ -65,12 +77,12 @@ import {validateTarifs} from './tarifs.mjs'
 import { DEFAULT_SAAS_PLANS } from './platform-store.mjs'
 import { createBackupService, dailyBackups } from './backup.mjs'
 import {createRgpd} from './rgpd.mjs'
-import {gzip} from 'node:zlib'
+import {brotliCompress,constants as zlib,gzip} from 'node:zlib'
 import {promisify} from 'node:util'
 import {existsSync,createReadStream} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
-import { randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import {randomUUID, randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createAuth } from './auth.mjs'
 import { readFile,stat } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -88,7 +100,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -132,7 +144,7 @@ const types = {
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',
   '.webmanifest':'application/manifest+json', '.pdf':'application/pdf', '.vtt':'text/vtt; charset=utf-8'
 }
-const compressStatic=promisify(gzip)
+const compressStatic=promisify(gzip),compressBrotli=b=>promisify(brotliCompress)(b,{params:{[zlib.BROTLI_PARAM_QUALITY]:5,[zlib.BROTLI_PARAM_SIZE_HINT]:b.length}})
 const compressedAssets=new Map()
 async function serveFile(req,res,path) {
   if(path==='/formation.mp4'){
@@ -173,14 +185,16 @@ async function serveFile(req,res,path) {
   res.setHeader('Vary','Accept-Encoding')
   if(req.headers['if-none-match']===tag){res.statusCode=304;return res.end()}
   if(data.length>1024 && /\.(m?js|css|html|svg|json|vtt)$/.test(file) &&
-     /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
-    let entry=compressedAssets.get(tag)
+     /(?:^|,)\s*(?:gzip|br)\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
+    // Brotli réduit encore le premier chargement sur une connexion lente ; gzip reste servi aux autres clients.
+    const br=/(?:^|,)\s*br\s*(?:,|$)/i.test(req.headers['accept-encoding']),slot=(br?'br':'gz')+tag
+    let entry=compressedAssets.get(slot)
     if(!entry){
-      entry=await compressStatic(data)
-      if(compressedAssets.size>=160)compressedAssets.delete(compressedAssets.keys().next().value)
-      compressedAssets.set(tag,entry)
+      entry=await (br?compressBrotli:compressStatic)(data)
+      if(compressedAssets.size>=320)compressedAssets.delete(compressedAssets.keys().next().value)
+      compressedAssets.set(slot,entry)
     }
-    res.setHeader('Content-Encoding','gzip')
+    res.setHeader('Content-Encoding',br?'br':'gzip')
     return res.end(entry)
   }
   res.end(data)
@@ -375,6 +389,7 @@ if (!db.prepare("PRAGMA table_info(scanner_scans)").all().some(c=>c.name==='back
 
 if(!db.prepare("PRAGMA table_info(audit)").all().some(c=>c.name==='actor'))
   db.exec('ALTER TABLE audit ADD COLUMN actor TEXT')
+const chain=auditChain(db)
 
 function transaction(fn) {
   db.exec('BEGIN IMMEDIATE')
@@ -1186,6 +1201,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   }
   if(kind==='lots')recordLot(row,!data)
   db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data ? old?'update':'create':'delete',kind,row.id,actor)
+  if(data&&old)noteMove(db,kind,old,row,actor)
   return {row}
 }
 transaction(()=>{
@@ -1465,7 +1481,19 @@ function validateWorkflow(kind,r,old,data) {
           }}
       }
   })
-  const store = {db, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
+  // Vote en ligne et paiement confirmé restent protégés sur tous les chemins, y compris après l’accord d’un double visa.
+  const landProtect=ops=>{
+    check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
+    store.vote.guard(ops)
+  }
+  const landApply=(ops,key,user)=>{
+    landProtect(ops)
+    const steps=store.courier.before(ops)
+    const result=land.batch(ops,key,user)
+    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
+    return result
+  }
+  const store = {db, chain, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
     audit:()=>db.prepare("SELECT seq,at,action,kind,id,actor FROM audit ORDER BY seq DESC LIMIT 1000").all(),
     executeCase,
     applyCase:(id,data,user)=>transaction(()=>processApplication(id,data,user)),
@@ -1480,10 +1508,15 @@ function validateWorkflow(kind,r,old,data) {
       processApplication(id,{action:'apply',expectedRevision,confirmation:String(saved.row.id),token:preview.token},user)
       return {row:get('caseFiles',id)}
     }),
-    write:(...args)=>transaction(()=>writeMutation(...args)),
+    write:(...args)=>transaction(()=>{if(args[1]&&!args[2])store.guard.guardDelete(args[0],args[1]);return writeMutation(...args)}),
     importLots:(...args)=>transaction(()=>importLots(...args)),
-    landBatch:(...args)=>transaction(()=>writeLand(...args)),
-    landRows:land.visible,
+    landBatch:(ops,key,user)=>transaction(()=>{
+      store.guard.inspect(ops);const done=landApply(ops,key,user)
+      // Une vérification terminée ne change plus : son contenu peut être daté.
+      if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
+      return done
+    }),
+    landRows:land.visible, planNumbers:land.numbers,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -1491,27 +1524,35 @@ function validateWorkflow(kind,r,old,data) {
     getEnterpriseConfig, setEnterpriseConfig, getEnterpriseLicense, setEnterpriseLicense,
     getUpdaterConfig, setUpdaterConfig
   }
-  // Écriture du tableur à l’intérieur d’une transaction déjà ouverte.
-  function writeLand(ops,key,user){
-    check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
-    store.vote.guard(ops)
-    const steps=store.courier.before(ops)
-    const result=land.batch(ops,key,user)
-    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
-    return result
-  }
+  store.leads = () => []
+  store.modulesOff = () => []
+  store.guard = landGuard(db,{leads:()=>store.leads(),account:id=>store.account(id),host:{
+    apply:landApply,dry:(ops,key,user)=>{landProtect(ops);return land.batch(ops,key,user)},atomic:transaction,
+    may:(kind,user)=>check(kind==='officeVault'?['manager','superadmin'].includes(user.role):kind==='landFiles'?globalThis.landSheets.right('pieces',user,'del'):kinds.includes(kind)&&can(kind,'del',user),'Suppression non autorisée pour ce compte.',403),
+    has:(kind,id)=>(kind==='officeVault'?store.vault:store.files).has(id),
+    remove:(kind,id,user)=>{if(kind==='officeVault')return store.vault.remove(Number(id),user);if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
+  }})
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer})
   store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
+  store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
   store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
   store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
-  store.work = () => store.jobs.run({preuve:store.anchors.follow,...(store.files.ready?{objet:store.files.erase}:{})})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.files.ready?{objet:store.files.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
+  store.signer = docSigner(db,{secrets:store.secrets})
+  store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
+  openMoves(db)
+  store.fraud = fraudWatch(db)
+  store.copies = backupCopies(db,{agencyId,
+    snapshot:()=>createBackupService(db,{agencyName:get('agency',1)?.name||'Agence',agencyId,kinds}).createSnapshot({actor:'Copie automatique'}),
+    rehearse:envelope=>rehearseRestore(envelope,agencyId)})
+  store.watch = docWatch(db,{open:store.open,stamps:store.stamps,vault:store.vault,files:store.files,warn:(title,detail)=>store.open.warn(title,detail)})
   store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
   store.account = () => null
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
@@ -1520,11 +1561,22 @@ function validateWorkflow(kind,r,old,data) {
     crew:ids=>list('landRows').filter(r=>r.sheet==='personnel'&&ids.includes(r.id)&&r.cells.actif&&r.cells.compte).map(r=>String(r.cells.compte).trim().toLowerCase()),
     kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
   store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service(),before:()=>{if(store.service()!=='rental')store.trade.tick()}})
-  store.trade = landTrade(db,{list,uses:land.uses,batch:(...args)=>db.isTransaction?writeLand(...args):store.landBatch(...args),agencyId,courier:()=>store.courier,push:()=>store.push,
+  store.trade = landTrade(db,{list,uses:land.uses,batch:(...args)=>db.isTransaction?landApply(...args):store.landBatch(...args),agencyId,courier:()=>store.courier,push:()=>store.push,
     drop:id=>{db.prepare('DELETE FROM client_links WHERE contact=?').run(id);for(const part of [store.open,store.courier,store.portal,store.vote,store.pay])part.forget(id)}})
   store.pay = payOnline(db,{agencyId,secrets:store.secrets,transaction,quote:payable,record:recordOnline,cloud,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1),service:()=>store.service()})
   store.portal = rentPortal(db,{list,agencyId,pay:store.pay,siteUrl:()=>store.courier.siteUrl(),service:()=>store.service()})
   return store
+}
+// Essai de restauration dans une base neuve en mémoire, fermée aussitôt. Les données réelles ne sont jamais touchées.
+function rehearseRestore(envelope,agencyId){
+  const spare=createStore(':memory:','Essai de restauration',false,{agencyId,uuid:randomUUID(),initialized:0},false,agencyId)
+  try{
+    const done=createBackupService(spare.db,{agencyName:'Essai de restauration',agencyId,kinds:spare.kinds}).restoreSnapshot(envelope,{mode:'replace',actor:'Essai de restauration'})
+    const expected=envelope.counts||{},gaps=Object.keys(expected).filter(k=>Number.isFinite(expected[k])&&(done.backupCounts[k]??0)!==expected[k]).map(k=>({registre:k,attendu:expected[k],trouve:done.backupCounts[k]??0}))
+    const damage=spare.db.prepare('PRAGMA integrity_check').get().integrity_check,docs=[spare.open.integrity(),spare.vault.integrity()],faults=docs.flatMap(d=>d.faults.map(f=>f.text))
+    const total=Object.values(done.backupCounts).reduce((n,v)=>n+(Number(v)||0),0)
+    return {ok:!gaps.length&&damage==='ok'&&!faults.length,total,gaps:gaps.slice(0,20),base:damage,documents:docs.reduce((n,d)=>n+d.count,0),faults:faults.slice(0,20),exportedAt:envelope.exportedAt}
+  }finally{spare.close()}
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
 const auth = await createAuth({
@@ -1541,6 +1593,7 @@ function storeFor(user){
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
     store.service=()=>auth.service(id)
+    store.leads=()=>auth.leads(id);store.modulesOff=()=>auth.modulesOff(id)
     store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
   }
@@ -1596,12 +1649,22 @@ const rentTimer=!cloud&&setInterval(()=>{
   }catch{console.warn('Appels de loyer différés. Nouvelle tentative dans une minute.')}
 },60000).unref()
 let backupTimer, closed=false
+// Les comptes sont dans une base à part : une copie chiffrée par jour, conservée trente jours, rejoint le second stockage.
+let accountsDay=''
+async function copyAccounts(){
+  const day=new Date().toISOString().slice(0,10),config=copyConfig();if(!config.ready||accountsDay===day)return
+  const remote=objectStore(config),bytes=auth.dump(DB_PATH+'.comptes.tmp');await remote.putAt('plateforme/comptes/'+day+'.lpb',bytes);accountsDay=day
+  const limit=new Date(Date.now()-30*86400000).toISOString().slice(0,10)
+  for(const k of await remote.list('plateforme/comptes/'))if(/\d{4}-\d\d-\d\d\.lpb$/.test(k)&&k.slice(-14,-4)<limit)await remote.remove(k)
+}
+// Second exemplaire : chaque heure si les données ont changé, essai de restauration chaque semaine. Demande un serveur permanent.
+const copyTimer=!cloud&&DB_PATH!==':memory:'&&setInterval(async()=>{for(const {agencyId} of auth.initializedAgencies()){if(closed)return;try{await storeFor({agencyId}).copies.tick()}catch{console.warn('Copie distante différée · agence',agencyId)}}try{await copyAccounts()}catch{console.warn('Copie des comptes différée')}},5*60000).unref()
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
-const settle=async store=>{const sent=Promise.all([store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush(),cloud&&store.jobs.run({horodatage:store.stamps.follow},2)]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
-  try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
-  store.courier.tick().catch(()=>console.warn('Messages différés'))
+  try{store.anchors.sync();store.stamps.daily();store.watch.daily().catch(()=>console.warn('Contrôle des documents différé'));store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
+  if(!store.modulesOff().includes('messagerie'))store.courier.tick().catch(()=>console.warn('Messages différés'))
 }},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
@@ -1703,8 +1766,9 @@ async function respond(req,res,localTerminal=false){
     return res.end('Référence '+row.receipt+' confirmée')
   }
   // --- Accès extérieurs au service foncier · voir land-open.mjs
-  const outside=agencyId=>{
-    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental','Accès indisponible.',404)
+  // Un module fermé par la formule ferme aussi ses adresses publiques.
+  const outside=(agencyId,module)=>{
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),'Accès indisponible.',404)
     return storeFor({agencyId})
   }
   if(pathname==='/api/portal'){
@@ -1712,7 +1776,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'portal',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Accès indisponible ou code incorrect.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails')
     const {changed,...result}=store.open.portal(data)
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
@@ -1758,7 +1822,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'public-page',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const store=outside(Number(data.token.split('.')[0])),page=store.open.publicPage(data)
+    const store=outside(Number(data.token.split('.')[0]),'portails'),page=store.open.publicPage(data)
     return json(data.tarif===undefined?{...page,formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
   }
   if(pathname==='/api/public-contact'){
@@ -1766,26 +1830,27 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind)
     hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),result=store.contact.receive(data)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails'),result=store.contact.receive(data)
     if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
-    return json(outside(Number(id.split('.')[0])).open.verify(id))
+    const store=outside(Number(id.split('.')[0]));return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
     try{
       // QGIS et GDAL envoient la clé en mot de passe, les autres logiciels en jeton.
       const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
-      const secret=/^lpa_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
+      const secret=/^lp[at]_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
       check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401)
-      const agencyId=Number(secret[1]),store=outside(agencyId),key=store.open.access(secret[0])
+      const agencyId=Number(secret[1]),store=outside(agencyId,'api'),key=store.open.access(secret[0])
       const data=['POST','PUT'].includes(method)?(check(/^application\/(geo\+)?json(?:;|$)/i.test(req.headers['content-type']||''),'Format GeoJSON requis.',415),await body(req,kind)):undefined
       const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
       const out=store.ogc.handle({key,method,path:pathname.split('/').slice(4).map(decodeURIComponent),query:url.searchParams,headers:req.headers,data,base:(secure?'https://':'http://')+req.headers.host+'/api/v1/ogc'})
+      store.open.api.note(key,{route:'cartographie '+method,sheet:pathname.split('/')[5]?decodeURIComponent(pathname.split('/')[5]):'',lines:out.data?.features?.length??(out.data?.type==='Feature'?1:0),ip:clientIp(req)})
       if(out.changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
       for(const [k,v] of Object.entries(out.headers))res.setHeader(k,v)
       res.statusCode=out.status
@@ -1801,24 +1866,49 @@ async function respond(req,res,localTerminal=false){
   }
   if(kind==='v1'){
     hitLimit(req,'api',240)
-    const secret=/^Bearer (lpa_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
+    // Jetons courts OAuth 2.0. Les erreurs suivent la RFC 6749.
+    if(id==='oauth'){
+      check(method==='POST'&&rest.length===1&&['token','revoke'].includes(rest[0]),'Ressource introuvable.',404)
+      hitLimit(req,'oauth',30)
+      res.setHeader('Pragma','no-cache')
+      try{
+        const ask=readClient(req.headers,(await rawBody(req,'oauth')).toString()),store=outside(ask.agencyId,'api')
+        return json(rest[0]==='token'?store.open.api.issue(ask):store.open.api.revoke(ask))
+      }catch(e){
+        if(!e.status)throw e
+        res.statusCode=e.oauth?e.status:401
+        if(res.statusCode===401)res.setHeader('WWW-Authenticate','Basic realm="LOGIS PRO AFRICA", charset="UTF-8"')
+        return json({error:e.oauth||'invalid_client',error_description:e.oauth?e.message:'Identifiant ou secret incorrect, expiré ou révoqué.'})
+      }
+    }
+    const secret=/^Bearer (lp[at]_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
     check(secret,'Clé requise : Authorization: Bearer lpa_…',401)
-    const agencyId=Number(secret[2]),store=outside(agencyId),key=store.open.access(secret[1])
-    const now=Date.now(),bucket='key:'+agencyId+':'+key.id,recent=(publicHits.get(bucket)||[]).filter(t=>t>now-60000)
-    res.setHeader('X-RateLimit-Limit','120');res.setHeader('X-RateLimit-Remaining',String(Math.max(0,119-recent.length)))
-    if(recent.length>=120)res.setHeader('Retry-After','60')
-    check(recent.length<120,'Quota de 120 appels par minute atteint.',429)
-    publicHits.set(bucket,[...recent,now])
-    if(id==='openapi.json'&&method==='GET')return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))
+    const agencyId=Number(secret[2]),store=outside(agencyId,'api'),key=store.open.access(secret[1])
+    const used=store.open.api.used(key),note=(route,sheet,lines)=>store.open.api.note(key,{route,sheet,lines,ip:clientIp(req)})
+    res.setHeader('X-RateLimit-Limit',String(QUOTA));res.setHeader('X-RateLimit-Remaining',String(Math.max(0,QUOTA-1-used)))
+    if(used>=QUOTA)res.setHeader('Retry-After','60')
+    check(used<QUOTA,'Quota de '+QUOTA+' appels par minute atteint.',429)
+    if(id==='openapi.json'&&method==='GET'){note('description','',0);return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))}
+    if(id==='graphql-schema'&&method==='GET'&&!rest.length){note('description','',0);res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(schemaText(key))}
+    if(id==='graphql'&&!rest.length){
+      check(method==='POST','GraphQL se demande en POST.',405);check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+      const ask=await body(req,kind)
+      try{
+        const out=graphql(store.open.reader(),key,ask);for(const [sheet,n] of Object.entries(out.lines))note('graphql',sheet,n);if(!Object.keys(out.lines).length)note('graphql','',0)
+        return json({data:out.data,extensions:{cout:out.cost}})
+      }catch(e){if(!e.graphql)throw e;note('graphql refusé','',0);res.statusCode=e.status;return json({errors:[{message:e.message}]})}
+    }
     check(id&&!rest.length&&['GET','POST'].includes(method),'Ressource introuvable.',404)
     if(method==='POST'){
       check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
       const saved=store.open.push(key,id,await body(req,kind),req.headers['idempotency-key'])
+      note('écriture',id,saved.lignes.length)
       if(!saved.rejoue)broadcast(agencyId,{kind:'landRows',method})
       await settle(store)
       return json(saved)
     }
     const q=url.searchParams,page=store.open.read(key,id,{limit:q.get('limit'),after:q.get('after'),since:q.get('since')})
+    note('lecture',id,page.donnees.length)
     if(q.get('format')!=='csv')return json(page)
     const cols=['id','modifie',...globalThis.landSheets.sheets[id].columns.map(c=>c.key)]
     const cell=v=>{const s=v===null||v===undefined?'':String(v);return '"'+(typeof v==='string'&&/^[=+\-@\t\r]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'}
@@ -1869,7 +1959,7 @@ async function respond(req,res,localTerminal=false){
     if(pathname!=='/api/cron/backup'){
       let count=0
       for(const {agencyId} of auth.initializedAgencies()){
-        const {courier}=storeFor({agencyId})
+        const {courier,modulesOff}=storeFor({agencyId});if(modulesOff().includes('messagerie'))continue
         count+=pathname.endsWith('/envoi')?(await courier.dispatch()).sent:courier.prepare().count
         await settle(storeFor({agencyId}))
       }
@@ -1884,6 +1974,7 @@ async function respond(req,res,localTerminal=false){
       try {
         const saved=await uploadBackup(agencyId)
         backups.push({agencyId,key:saved.key,exportedAt:saved.exportedAt})
+        const {copies}=storeFor({agencyId});if(copies.ready)await copies.copy()
       } catch {
         failures.push(agencyId)
       }
@@ -1950,14 +2041,19 @@ async function respond(req,res,localTerminal=false){
   }
   if(kind==='auth'||kind==='admin'){
     const data=method==='GET'?undefined:await body(req,kind)
-    const result=await auth.handle(req,res,pathname,data,agencyId=>{
+    // Une connexion inhabituelle rejoint les alertes du cabinet foncier, et ses notifications.
+    const warn=()=>{for(const a of auth.alerts())if(auth.service(a.agencyId)==='land'||!production)try{
+      storeFor(a).open.warn('Connexion inhabituelle · '+a.name,a.reasons.join('. ')+'. Demandez à la personne si c’était elle.')
+    }catch{console.warn('Alerte de connexion à relire dans l’écran Sécurité')}}
+    let result
+    try{result=await auth.handle(req,res,pathname,data,agencyId=>{
       // Lecture limitée aux coordonnées commerciales de l’agence validée.
       const store=storeFor({agencyId})
       const {legal,location}=store.getEnterpriseConfig()
       const profile=store.get('agency',1)
       return {agencyId,name:legal.companyName||profile.name,address:location.address||profile.address,
         phone:location.phone||profile.phone,email:location.email||profile.email,rccm:legal.rccm,ncc:legal.ncc}
-    })
+    })}finally{warn()}
     if(method!=='GET')broadcast()
     return json(result)
   }
@@ -2050,7 +2146,9 @@ async function respond(req,res,localTerminal=false){
     }
     check(false,'Action terminal mobile non supportée.',404)
   }
+  check(!auth.held(req),'Activez la double authentification de votre compte pour continuer.',403)
   const user=auth.session(req)
+  if(user&&place.getStore())place.getStore().device=auth.place(req)
   // La démonstration s’ouvre dans un seul domaine à la fois.
   const serviceOf=u=>auth.service(u.agencyId)??auth.demoSpace(req)
   check(user,'Authentification requise.',401)
@@ -2089,6 +2187,12 @@ async function respond(req,res,localTerminal=false){
   }
 
   const store=storeFor(user)
+  const shutModules=auth.modulesOff(user.agencyId),needs=module=>check(!shutModules.includes(module),'Module fermé par votre formule · '+MODULES[module]+'. Contactez LOGIS PRO AFRICA.',403)
+  if(kind==='assistant'||kind==='assistant-query')needs('assistant')
+  if(kind==='courier'&&method!=='GET')needs('messagerie')
+  if(kind==='land-earth'||kind==='land-around')needs('cartes')
+  // Les fichiers déjà déposés restent lisibles et supprimables.
+  if(kind==='land-files'&&method==='POST'&&!id)needs('fichiers')
   // Une agence locative n’accède à aucune fonction foncière, et inversement, y compris par l’API.
   const refuseForeign=(name=kind)=>check(!globalThis.servicePlans.foreign(serviceOf(user),name),
     'Cette fonction ne fait pas partie du domaine de votre agence.',403)
@@ -2548,16 +2652,17 @@ async function respond(req,res,localTerminal=false){
       write: (...args) => store.write(...args)
     })
 
+    const taken=()=>store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('export','backup','integrale',?)").run(user.login)
     if(id==='export' && !rest.length){
       check(!store.list('caseFiles').some(f=>['originalVault','originalLoan'].includes(f.caseType)&&
         f.details?.locker&&f.authorId!==user.id),'Cet export contient un casier réservé à un autre dépositaire. La sauvegarde automatique reste active.',403)
       if(method==='GET'){
-        return json(backupSvc.createSnapshot({ actor: user.login }))
+        const snapshot=backupSvc.createSnapshot({ actor: user.login });taken();return json(snapshot)
       }
       if(method==='POST'){
         const postData = await body(req, kind)
         check(auth.session(req)?.id===user.id,'Session expirée.',401)
-        return json(backupSvc.createSnapshot({ actor: user.login, encryptPassphrase: postData.encryptPassphrase }))
+        const snapshot=backupSvc.createSnapshot({ actor: user.login, encryptPassphrase: postData.encryptPassphrase });taken();return json(snapshot)
       }
       check(false,'Méthode non autorisée.',405)
     }
@@ -2581,6 +2686,16 @@ async function respond(req,res,localTerminal=false){
       const result = backupSvc.importCsvBatch({ kind: postData.kind, rows: postData.rows, actor: user.login })
       if(result.imported>0) broadcast(user.agencyId, { kind: postData.kind, method: 'IMPORT' })
       return json(result)
+    }
+    // Second stockage et essai de restauration · direction sans restriction.
+    if(id==='copies'&&!rest.length){
+      check(['manager','superadmin'].includes(user.role)&&!user.restrictions?.length,'Réservé à la direction.',403)
+      if(method==='GET')return json(store.copies.view())
+      check(method==='POST','Méthode non autorisée.',405);const data=await body(req,kind);check(auth.session(req)?.id===user.id,'Session expirée.',401);hitLimit(req,'copies',6)
+      check(['copy','drill'].includes(data.action),'Action inconnue.',404)
+      const out=data.action==='copy'?await store.copies.copy():await store.copies.drill(user.name)
+      store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(data.action==='copy'?'export':'read','backup',data.action==='copy'?'second stockage':'essai de restauration',user.login)
+      return json(out)
     }
     if(method==='GET' && !id && !rest.length){
       return json(await backupSvc.listBackups())
@@ -2627,6 +2742,18 @@ async function respond(req,res,localTerminal=false){
     if(method!=='GET')broadcast(user.agencyId,{kind,method})
     return json(result)
   }
+  // Double visa : chacun demande, la direction décide. Toutes les vérifications sont dans land-guard.mjs.
+  if(pathname==='/api/land-visa'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,'land-rows'):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(!data)return json(store.guard.overview(current))
+    check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    const result=data.action==='ask'?store.guard.ask(data,current):data.action==='rule'?store.guard.rule(data,current):['approve','refuse','cancel'].includes(data.action)?store.guard.decide(data,current):check(false,'Action inconnue.',404)
+    if(result.changed){broadcast(user.agencyId,{kind:result.changed,method});await store.work();await settle(store)}
+    return json(result)
+  }
   if(method==='GET'&&pathname==='/api/audit'){
     check(can('audit','read',user),'Journal réservé aux responsables.',403)
     return json({rows:store.audit()})
@@ -2660,6 +2787,8 @@ async function respond(req,res,localTerminal=false){
       lot.held=true
     records.service=serviceOf(user)
     records.landRows=records.service==='rental'?[]:store.landRows(user)
+    if(shutModules.length)records.modulesOff=shutModules
+    if(records.service!=='rental')records.landGuard={trace:store.guard.on('trace'),waiting:store.guard.waiting(user)}
     for(const name of Object.keys(records))if(Array.isArray(records[name])&&globalThis.servicePlans.foreign(records.service,name))records[name]=[]
     records.caseFiles=records.caseFiles.filter(f=>!foreignFile(f))
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'
@@ -2725,19 +2854,32 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(data&&actionModule(data.action))needs(actionModule(data.action))
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
+    if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
+    if(data.action==='audit-export'){
+      check(lead,'Journal réservé à la direction habilitée.',403)
+      store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('export','audit','journal',?)").run(current.login)
+      return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse()})
+    }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
+    if(['tsa-give','tsa-check','tsa-inspect'].includes(data.action))return json(data.action==='tsa-give'?store.stamps.give(data.id):data.action==='tsa-check'?store.stamps.recheck(data.id):store.stamps.inspect(data))
+    if(data.action==='file-check')return json(store.open.fileCheck(data.digest))
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
     }
-    check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh'].includes(data.action)),'Action réservée à la direction habilitée.',403)
-    if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
+    check(!limits.includes('readOnly')&&(lead||['seal','seal-preview','anchor','anchor-refresh','tsa-file'].includes(data.action)),'Action réservée à la direction habilitée.',403)
+    if(/^(device|access)-/.test(String(data.action)))return json(auth.devices.act(current,data,req))
     if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
+    if(['tsa-set','tsa-file'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-set'?await store.stamps.set(data,current):await store.stamps.file(data,current))}
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
     if(data.action==='form-set')return json(store.contact.manage(data,current))
-    return json(store.open.manage(data,current))
+    const outcome=store.open.manage(data,current)
+    if(data.action==='seal'){store.stamps.queue('open_seals',outcome.id);await settle(store)}
+    return json(outcome)
   }
   // Pièces volumineuses dans un stockage compatible S3. Le contenu est chiffré ici avant l’envoi. Voir land-files.mjs.
   if(kind==='land-files'){
@@ -2752,7 +2894,7 @@ async function respond(req,res,localTerminal=false){
       const q=url.searchParams;return json(await store.files.save({name:q.get('name'),sheet:q.get('sheet')||undefined,ref:q.get('ref')||undefined},raw,current))
     }
     if(id==='test'&&method==='POST')return json(await store.files.probe(current))
-    if(method==='DELETE'){const out=store.files.remove(Number(id),current);await store.work();return json(out)}
+    if(method==='DELETE'){store.guard.guardDelete('landFiles',Number(id));const out=store.files.remove(Number(id),current);await store.work();return json(out)}
     const f=await store.files.read(Number(id),current)
     res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
     return res.end(f.bytes)
@@ -2819,6 +2961,8 @@ async function respond(req,res,localTerminal=false){
     if(data.action==='receipt')return json(store.open.receipt(data.id,current))
     if(data.action==='receipt-revoke'){check(['manager','superadmin'].includes(current.role),'Annulation réservée à la direction.',403);check(store.open.receipts().some(r=>r.id===data.id&&!r.revoked),'Reçu introuvable ou déjà annulé.',404);return json(store.open.manage({action:'unseal',id:data.id,reason:data.reason},current))}
     check(['compare','history'].includes(data.action)||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    // Une fusion retire une fiche : elle ne contourne pas le double visa sur les suppressions.
+    check(data.action!=='merge'||!store.guard.on('delete'),'Le double visa protège les suppressions : la fusion est bloquée tant que cette règle est active.',409)
     const out=store.trade.manage(data,current)
     if(!['compare','history'].includes(data.action))broadcast(user.agencyId,{kind:data.action==='merge'&&data.sheet==='contacts'?'contacts':'landRows',method});await settle(store)
     return json(out)
@@ -2853,7 +2997,7 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     if(!data)return json(store.assistant.overview())
     if(kind==='assistant-query'){
-      hitLimit(req,'assistant',['answer','draft'].includes(data.action)?20:120)
+      hitLimit(req,'assistant',['answer','draft','minutes','translate'].includes(data.action)?20:120)
       return json(await store.assistant.query(data,current))
     }
     check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('readOnly'),'Action réservée à la direction.',403)
@@ -2869,11 +3013,43 @@ async function respond(req,res,localTerminal=false){
     return json(await store.push.manage(data,current))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
+  // Coffre du cabinet · direction habilitée seulement ; le contenu n’est jamais dans les listes. Voir office-vault.mjs.
+  if(kind==='land-vault'){
+    check(!rest.length&&(method==='DELETE'?id:!id&&['GET','POST'].includes(method)),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req),limits=current?.restrictions||[]
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(['manager','superadmin'].includes(current.role)&&!limits.includes('exports'),'Coffre réservé à la direction habilitée.',403)
+    if(method==='GET')return json({...store.vault.list(),watch:store.watch.view()})
+    if(data?.action==='open'){hitLimit(req,'land-vault',30);return json(store.vault.open(data.id,current))}
+    if(data?.action==='watch'){hitLimit(req,'land-watch',6);const out=await store.watch.run();broadcast(user.agencyId,{kind:'landRows',method});return json(out)}
+    check(!limits.includes('readOnly'),'Compte en lecture seule.',403)
+    if(method==='DELETE')return json(store.vault.remove(Number(id),current))
+    check(data.action==='add','Action inconnue.',404);return json(store.vault.add(data,current))
+  }
+  // QR posé à l’impression d’un document foncier. Les données publiques viennent du registre, jamais de l’écran.
+  if(pathname==='/api/land-seal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(!(current.restrictions||[]).includes('exports'),'Export non autorisé pour ce compte.',403)
+    if(data.sheet!==undefined)check(store.landRows(current).some(r=>r.id===data.ref&&r.sheet===data.sheet),'Fiche introuvable.',404)
+    hitLimit(req,'land-seal',60)
+    const sealed=store.open.printed(data,current);if(sealed.id){store.stamps.queue('open_seals',sealed.id);await settle(store)}
+    return json(sealed)
+  }
   if(pathname==='/api/land-exports'){
     check(method==='POST','Méthode non autorisée.',405)
     const data=await body(req,kind),current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    // Ouverture d’une fiche sensible, signalée par l’écran quand la direction a choisi cette trace.
+    if(data.view!==undefined){
+      const row=store.landRows(current).find(r=>r.id===data.view);check(row,'Fiche introuvable.',404)
+      if(store.guard.on('trace'))store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','landRows',?,?)").run(String(row.id),current.login)
+      return json({ok:true})
+    }
     const saved=store.open.exported(data,current)
     if(saved.alert)broadcast(user.agencyId,{kind:'landRows',method})
     await settle(store)
@@ -2886,6 +3062,22 @@ async function respond(req,res,localTerminal=false){
     check(globalThis.landSheets.right('parcelles',user),'Accès aux parcelles non autorisé.',403)
     hitLimit(req,'land-earth',60)
     return json(await earth.read(url.searchParams,user.agencyId))
+  }
+  // Signaux internes : la direction seule, sans restriction de compte.
+  if(kind==='land-signals'){
+    check(!id&&!rest.length&&['GET','POST'].includes(method),'Méthode non autorisée.',405);const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId&&['manager','superadmin'].includes(current.role)&&!current.restrictions?.length,'Réservé à la direction.',403)
+    if(!data)return json(store.fraud.review())
+    const out=store.fraud.judge(data,current);store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update','signal',?,?)").run(String(data.key).slice(0,120),current.login);return json(out)
+  }
+  // Numéros des plans émis · contrôle d’intégrité et préfixe du cabinet.
+  if(pathname==='/api/land-plans'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('plans',current),'Accès aux plans non autorisé.',403)
+    return json(input?store.planNumbers.setPrefix(input.prefix,current):store.planNumbers.audit())
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)
@@ -2992,7 +3184,7 @@ async function respond(req,res,localTerminal=false){
 // Chaque réponse est comptée une fois, y compris une erreur traitée par l’appelant.
 async function measured(req,res){
   const began=performance.now();let status
-  try{await respond(req,res);status=res.statusCode}
+  try{await place.run({device:'Serveur'},()=>respond(req,res));status=res.statusCode}
   catch(e){status=e.status||(e.code==='ENOENT'?404:500);throw e}
   finally{try{record({method:req.method,pathname:new URL(req.url,'http://localhost').pathname,status,seconds:(performance.now()-began)/1000})}catch{}}
 }
@@ -3003,7 +3195,7 @@ return {respond:measured,close(){
   clearInterval(heartbeat)
   clearInterval(rentTimer)
   clearInterval(hookTimer)
-  clearTimeout(backupTimer)
+  clearTimeout(backupTimer);clearInterval(copyTimer)
   for(const store of agencies.values())store.close()
   auth.close()
 }}

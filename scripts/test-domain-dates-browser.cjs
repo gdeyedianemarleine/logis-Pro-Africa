@@ -98,7 +98,11 @@ async function run(){
     await group('Dossiers fonciers').locator('[data-land-sheet=dossiers]').click()
     await l.waitForSelector('.tb-tabs [data-sheet=dossiers][aria-selected=true]')
     assert.equal(await l.innerText('#heading h1'),'Dossiers fonciers')
-    assert.deepEqual(await l.locator('.tb-tabs [data-sheet]').evaluateAll(a=>a.map(b=>b.dataset.sheet)),['dossiers','oppositions','courriers'])
+    // Les onglets sont exactement les registres de la rubrique, dans l’ordre du schéma.
+    const shown=await l.locator('.tb-tabs [data-sheet]').evaluateAll(a=>a.map(b=>b.dataset.sheet)),inGroup=await l.evaluate(()=>Object.values(landSheets.sheets).filter(s=>s.group==='dossiers').map(s=>s.key))
+    assert.deepEqual(shown,inGroup)
+    for(const k of ['dossiers','oppositions','courriers'])assert.ok(shown.includes(k),k)
+    assert.ok(!shown.includes('vehicules')&&!shown.includes('parcelles'))
     assert.equal(await l.locator('#side [data-sub][open]').count(),1)
     await shot(l,'05-dossiers')
     await group('Équipes & matériel').locator('summary').click()

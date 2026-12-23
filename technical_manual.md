@@ -205,6 +205,12 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 - Notifications : `push.mjs` (RFC 8291 et VAPID). Assistant : `assistant.mjs`, vers un serveur compatible Ollama choisi par la direction.
 - Sorties réseau : `outbound.mjs` refuse les adresses privées absentes de `LOGIS_PRIVATE_HOSTS` et ne suit aucune redirection.
 - Sur un poste sans `VAULT_KEY`, la clé des secrets est dans `<base>.cle`. Sauvegardez-la à part.
+- Paiement en ligne : `pay-online.mjs` et `land-pay.mjs`. Le montant est calculé par le serveur, puis la transaction est revérifiée chez Paystack. Confirmez le montant affiché avec une clé `sk_test_` avant tout encaissement.
+- `land-guard.mjs` : double visa contrôlé dans `store.landBatch`, donc aussi pour l’API et QGIS. `audit-chain.mjs` : chaîne d’empreintes posée par un déclencheur SQLite.
+- `tsa.mjs` et `land-stamps.mjs` : RFC 3161, contrôle complet du jeton, sans contrôle de révocation. `doc-signer.mjs` : ECDSA P-256 par agence.
+- `plan-numbers.mjs` : numéros de plan émis dans la transaction de validation. Une restauration ne fait jamais reculer le compteur.
+- Copies distantes : `backup-copies.mjs`, chaque heure sur un serveur permanent, chaque jour sur Vercel. Sans `BACKUP_S3_*`, le stockage des pièces sert aussi aux copies. Conservez `VAULT_KEY` hors du serveur.
+- Reprise : `node scripts/restaurer-copie.mjs agence <numéro> <fichier.json>` ou `node scripts/restaurer-copie.mjs comptes <fichier.sqlite>`.
 - Supervision : exemples dans `supervision/`. Essai de charge : `node scripts/charge.mjs 8 8 2000`, jamais sur la production.
 
 --- | :--- | :--- |
@@ -217,7 +223,7 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 - Une clé agit au plus comme un agent `foncier`. Seules les empreintes des jetons, codes et clés sont conservées.
 - Avis sortant : `POST` HTTPS avec `X-Logis-Date` et `X-Logis-Signature: sha256=HMAC(secret, date + "." + corps)`. Les adresses privées sont refusées et l’adresse IP vérifiée est celle utilisée. Nouvel essai après 1, 5, 25, 125 et 625 minutes.
 - **Sur Vercel**, chaque instance a sa propre mémoire : les quotas et la limite d’essais ne sont pas partagés, les dates de dernier usage lues par `GET` ne sont pas conservées, et les avis en attente partent lors d’une écriture suivante. Pour une passerelle à quota global, utilisez un serveur permanent.
-- L’API est de type REST. Il n’y a pas de GraphQL.
+- `POST /api/v1/graphql` : lecture seule, 4 niveaux et 20 000 valeurs au plus. `POST /api/v1/oauth/token` : jeton OAuth 2.0 *client credentials* de 15 minutes.
 - Appareils : `X-Logis-Device` identifie un navigateur, pas un matériel. Effacer les données du site crée un nouvel identifiant ; activez la liste autorisée pour bloquer les inconnus. Un appareil jamais reconnecté garde ses copies.
 - Une sauvegarde contient les documents vérifiables. Les accès partenaires et leurs fichiers n’y figurent pas et sont fermés après une restauration.
 
@@ -271,6 +277,7 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 | `LOGIS_PRIVATE_HOSTS` | Optionnel | Ex. `localhost:11434` | Adresses privées autorisées pour le modèle ou le courriel |
 | `METRICS_TOKEN` | Optionnel | 32 caractères au moins | Ouvre `/api/metrics` à Prometheus |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Optionnel | Avec `VAULT_KEY` | Fichiers volumineux. Sans `VAULT_KEY`, les fichiers déjà déposés sont illisibles |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | Optionnel | Avec `VAULT_KEY` | Second stockage pour les copies de sauvegarde |
 | `DB_PATH`, `HOST`, `PORT` | Local uniquement | Défauts : `agency.sqlite` / `data.sqlite`, `127.0.0.1`, `5173` | Configuration du serveur Node autonome |
 
 ### 6.2 Configuration `vercel.json`

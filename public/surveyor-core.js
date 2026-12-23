@@ -475,7 +475,8 @@
   function gsi(text){
     const points=[],shots=[],stations=[]
     let hi=0,hp=0
-    for(const raw of text.split(/\r?\n/)){
+    // Certains appareils écrivent tous les blocs à la suite, sans retour à la ligne.
+    for(const raw of text.split(/\r?\n/).flatMap(l=>{const wide=l.trim()[0]==='*';return l.split(/\s+(?=\*?11\d{4}[+-])/).map(b=>wide&&b.trim()[0]!=='*'?'*'+b.trim():b)})){
       const line=raw.trim(),wide=line[0]==='*',v={}
       if(!line)continue
       const words=line.replace(/^\*/,'').match(wide?/\d{2}.{4}[+-][^\s]{1,16}/g:/\d{2}.{4}[+-][^\s]{1,8}/g)||[]
@@ -506,6 +507,31 @@
       else if(kind==='09'){const d=num(2,0),v=num(2,1),h=num(2,2);if(d&&v!==null&&h!==null)shots.push({from:id(0),name:id(1),hz:h/.9,v:v/.9,d,hp,code:rest(2,3)})}
     }
     return {points:points.filter(p=>p.x!==null&&p.y!==null),shots,stations:stations.filter(p=>p.x!==null&&p.y!==null)}
+  }
+  // Nikon RAW V2.00 · unités et origines annoncées dans l’en-tête CO.
+  function nikon(text){
+    const points=[],shots=[],stations=[],said=(k,d)=>new RegExp('^CO,'+k+':\\s*(.+?)\\s*$','mi').exec(text)?.[1]||d,feet=/feet|ft/i.test(said('Dist Units','')),gons=/gon|grad/i.test(said('Angle Units','')),level=/horiz/i.test(said('Zero VA','')),south=/south/i.test(said('Zero azimuth','')),order=said('Coord Order','NEZ')
+    const n=t=>t===undefined||t.trim()===''||!Number.isFinite(+t)?null:+t,m=t=>{const v=n(t);return v===null?null:feet?v*.3048:v},angle=t=>{const v=n(t);return v===null?null:gons?v:packed(v)/.9}
+    for(const l of text.split(/\r?\n/)){
+      const c=l.split(','),kind=c[0].trim(),at=i=>{const a=m(c[i]),b=m(c[i+1]);return /^EN/i.test(order)?{x:a,y:b}:{x:b,y:a}}
+      if(kind==='ST')stations.push({name:c[1],x:null,y:null,z:null,hi:m(c[5])||0})
+      else if(['MP','CC','UP','RE'].includes(kind)){const p={name:c[1],...at(3),z:m(c[5]),code:(c[6]||'').trim()};if(p.x!==null&&p.y!==null)points.push(p)}
+      else if(kind==='SS'){const d=m(c[3]),h=angle(c[4]),v=angle(c[5]);if(d&&h!==null&&v!==null)shots.push({from:stations.at(-1)?.name||'',name:c[1],hz:(h+(south?200:0))%400,v:level?100-v:v,d,hp:m(c[2])||0,code:(c[7]||'').trim()})}
+    }
+    for(const s of stations){const p=points.find(q=>q.name===s.name);if(p)Object.assign(s,{x:p.x,y:p.y,z:p.z})}
+    return {points,shots,stations:stations.filter(s=>s.x!==null)}
+  }
+  // Topcon GTS · suite de mesures « ?+distance m zénith + horizontal unité + distance réduite ».
+  function topcon(text){
+    const shots=[],stations=[],flow=text.split(/\r?\n/).map(l=>l.replace(/^\x02/,'').replace(/\d{4}\x03?\s*$/,'')).join('').replace(/[\x02\x03]/g,'')
+    const find=/_'([^_]*)_\(([^_]*)_\)([\d.]*)|_\+([^_]*)_ \?\+(\d{8})([mf])(\d{7})\+(\d{7})([dg])\+(\d{8})[^_]*_\*([^_]*)_,([\d.]*)/g;let hi=0,from=''
+    for(let q;q=find.exec(flow);){
+      if(q[5]===undefined){from=q[1].trim();hi=+q[3]||0;stations.push({name:from,hi});continue}
+      const k=q[6]==='f'?.3048:1,a=t=>q[9]==='g'?+t/1e4:packed(+t/1e4)/.9,d=+q[5]/1e3*k,v=a(q[7])
+      // La distance réduite du fichier confirme chaque ligne lue.
+      if(d>0&&Math.abs(d*Math.sin(v*Math.PI/200)-+q[10]/1e3*k)<=.02+d*1e-3)shots.push({from,name:q[4].trim(),hz:a(q[8]),v,d,hp:+q[12]*k||0,code:q[11].trim()})
+    }
+    return {points:[],shots,stations:[],hi}
   }
   function rw5(text){
     const points=[],shots=[],stations=[]
@@ -550,7 +576,9 @@
   // Reconnaît le format d’après l’extension puis le contenu.
   function parse(name,text){
     const ext=/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()||'',head=text.slice(0,3000)
-    const out=ext==='gsi'||/^\*?11\d{4}\+/m.test(head)?['Leica GSI',gsi(text)]:/^00NMSDR/m.test(head)||ext==='sdr'?['Sokkia SDR',sdr(text)]:ext==='rw5'||/^(JB|MO),/m.test(head)?['Carlson RW5',rw5(text)]:
+    if(/RINEX VERSION \/ TYPE/.test(head))fail('Fichier RINEX. Ouvrez-le dans Récepteur GNSS, Post-traitement.')
+    if(/^AC10\d\d/.test(head))fail('Fichier DWG. Enregistrez-le en DXF depuis votre logiciel, puis chargez le DXF.')
+    const out=/^CO,Nikon RAW data format/m.test(head)?['Nikon RAW',nikon(text)]:/_\+[^_]*_ \?\+\d{8}[mf]/.test(head)?['Topcon GTS',topcon(text)]:ext==='gsi'||/^\*?11\d{4}\+/m.test(head)?['Leica GSI',gsi(text)]:/^00NMSDR/m.test(head)||ext==='sdr'?['Sokkia SDR',sdr(text)]:ext==='rw5'||/^(JB|MO),/m.test(head)?['Carlson RW5',rw5(text)]:
       /<JOBFile/.test(head)||ext==='jxl'?['Trimble JobXML',jobxml(text)]:/<(\w+:)?LandXML/.test(head)?['LandXML',landxml(text)]:ext==='dxf'?['DXF',dxfPoints(text)]:['Texte',{points:landCore.readPoints(text),shots:[],stations:[]}]
     const r=out[1]
     if(!r.points.length&&!r.shots.length&&!r.stations.length)fail('Aucun point ni aucune mesure reconnus dans ce fichier '+out[0]+'.')
@@ -559,21 +587,36 @@
 
   // --- Dessin codé ---------------------------------------------------------------------------------
   const codes={BD:['Borne ciment','borne'],BF:['Borne fer','fer'],AR:['Arbre','arbre'],PV:['Poteau','poteau'],PY:['Pylône','pylone'],RG:['Regard','regard'],PU:['Puits','puits'],TB:['Tombe','tombe'],PT:['Point','point'],
-    CL:['Clôture',null,'CLOTURE'],MR:['Mur',null,'MUR'],BT:['Bâtiment',null,'BATI',true],RT:['Bord de route',null,'VOIRIE'],CN:['Caniveau',null,'CANIVEAU'],EL:['Ligne électrique',null,'RESEAU'],HY:['Cours d’eau',null,'HYDRO'],TL:['Talus',null,'TALUS']}
+    CL:['Clôture',null,'CLOTURE'],MR:['Mur',null,'MUR'],BT:['Bâtiment',null,'BATI',true],RT:['Bord de route',null,'VOIRIE'],CN:['Caniveau',null,'CANIVEAU'],EL:['Ligne électrique',null,'RESEAU'],HY:['Cours d’eau',null,'HYDRO'],TL:['Talus',null,'TALUS'],
+    PL:['Plantation ou culture',null,'PLANTATIONS',true],AP:['Eau potable',null,'EAU_POTABLE'],EU:['Eaux usées',null,'EAUX_USEES'],EP:['Eaux pluviales',null,'EAUX_PLUVIALES'],GZ:['Gaz',null,'GAZ'],TC:['Télécommunications',null,'TELECOM'],EC:['Éclairage public',null,'ECLAIRAGE']}
   // CL1 relie les points codés CL1 dans l’ordre · un F final arrête la ligne, un C final la ferme.
   function draw(points){
     const spots=[],lines=[],live=new Map(),unknown=new Set()
     for(const p of points){
-      const m=/^([A-Z]{2})(\d*)\s*([FC]?)$/.exec(up(p.code||'PT'))
+      const [code,...rest]=String(p.code||'PT').split(':'),label=rest.join(':').trim(),m=/^([A-Z]{2})(\d*)\s*([FC]?)$/.exec(up(code))
       if(!m||!codes[m[1]]){unknown.add(p.code);spots.push({...p,symbol:'point'});continue}
       const [title,symbol,layer,loop]=codes[m[1]]
-      if(symbol){spots.push({...p,symbol});continue}
+      if(symbol){spots.push({...p,symbol,label});continue}
       const id=m[1]+m[2];let line=live.get(id)
-      if(!line){line={kind:m[1],title,layer,points:[],closed:!!loop};live.set(id,line);lines.push(line)}
-      line.points.push(p)
+      if(!line){line={kind:m[1],id,title,layer,label:'',points:[],closed:!!loop};live.set(id,line);lines.push(line)}
+      line.points.push(p);line.label||=label
       if(m[3]){if(m[3]==='C')line.closed=true;live.delete(id)}
     }
     return {spots:spots.concat(lines.filter(l=>l.points.length<2).flatMap(l=>l.points.map(p=>({...p,symbol:'point'})))),lines:lines.filter(l=>l.points.length>1).map(l=>({...l,closed:l.closed&&l.points.length>2})),unknown:[...unknown]}
+  }
+
+  // Nomenclature · réseaux (longueur, regards, pente des écoulements) et cultures (surface).
+  const NETWORKS=['AP','EU','EP','GZ','TC','EC','EL'],FLOW=['EU','EP']
+  function inventory(d){
+    const nets=d.lines.filter(l=>NETWORKS.includes(l.kind)).map(l=>{
+      const p=l.closed?[...l.points,l.points[0]]:l.points,length=p.slice(1).reduce((n,q,i)=>n+Math.hypot(q.x-p[i].x,q.y-p[i].y),0),a=p[0],b=p.at(-1),known=a.z!=null&&b.z!=null&&!l.closed&&length>0
+      const holes=d.spots.filter(s=>s.symbol==='regard'&&p.slice(1).some((q,i)=>{const u=[q.x-p[i].x,q.y-p[i].y],m=u[0]**2+u[1]**2,t=m?Math.max(0,Math.min(1,((s.x-p[i].x)*u[0]+(s.y-p[i].y)*u[1])/m)):0;return Math.hypot(p[i].x+t*u[0]-s.x,p[i].y+t*u[1]-s.y)<=.5}))
+      // Un écoulement qui remonte entre deux points est signalé.
+      const zs=l.points.filter(q=>q.z!=null).map(q=>q.z),sense=known?Math.sign(b.z-a.z):0,rise=FLOW.includes(l.kind)&&sense!==0&&zs.slice(1).some((z,i)=>(z-zs[i])*sense<-.005)
+      return {kind:l.kind,id:l.id,title:l.title,label:l.label,length,holes:holes.length,from:a.z,to:b.z,slope:known?Math.abs(b.z-a.z)/length*100:null,rise}
+    })
+    const crops=d.lines.filter(l=>l.kind==='PL'&&l.closed).map(l=>({id:l.id,label:l.label||'Culture non précisée',area:landCore.area(l.points.map(p=>[p.x,p.y]))}))
+    return {nets,crops}
   }
 
   // --- Échanges -------------------------------------------------------------------------------------
@@ -597,5 +640,5 @@
       '<CgPoints>'+points.map(p=>'<CgPoint name="'+xml(p.name)+'"'+(p.code?' code="'+xml(p.code)+'"':'')+'>'+n(p.y)+' '+n(p.x)+(Number.isFinite(p.z)?' '+n(p.z):'')+'</CgPoint>').join('')+'</CgPoints>'+
       (m?'<Surfaces><Surface name="Terrain"><Definition surfType="TIN"><Pnts>'+m.pts.map((p,i)=>'<P id="'+(i+1)+'">'+n(p.y)+' '+n(p.x)+' '+n(p.z)+'</P>').join('')+'</Pnts><Faces>'+m.tri.map(t=>'<F>'+t.map(i=>i+1).join(' ')+'</F>').join('')+'</Faces></Definition></Surface></Surfaces>':'')+'</LandXML>'
   }
-  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,slopes,drain,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,dxf,exportXml,wrap,small,inRing})
+  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,slopes,drain,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,inventory,NETWORKS,dxf,exportXml,wrap,small,inRing})
 })()

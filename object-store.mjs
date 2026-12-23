@@ -36,7 +36,7 @@ export function storageConfig(env=process.env){
 
 export function objectStore(config,{timeout=60000}={}){
   async function call(method,key,payload='',headers={}){
-    const url=config.endpoint+'/'+config.bucket+(key?'/'+key:''),signed=sign({method,url,headers,payload,region:config.region,accessKey:config.accessKey,secretKey:config.secretKey})
+    const url=config.endpoint+'/'+config.bucket+(key?(key[0]==='?'?'':'/')+key:''),signed=sign({method,url,headers,payload,region:config.region,accessKey:config.accessKey,secretKey:config.secretKey})
     const {host,...sent}=signed.headers
     let res
     try{res=await fetch(url,{method,headers:sent,body:method==='PUT'?payload:undefined,redirect:'error',signal:AbortSignal.timeout(timeout)})}
@@ -47,8 +47,9 @@ export function objectStore(config,{timeout=60000}={}){
   }
   // Une clé par pièce, dérivée de VAULT_KEY et du nom de l’objet. Le nom est aussi authentifié : deux objets ne s’échangent pas.
   const secret=key=>Buffer.from(hkdfSync('sha256',config.vault,'logis-objets-v1',key,32))
-  async function put(agency,bytes){
-    const key='agence-'+agency+'/'+randomBytes(20).toString('hex'),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',secret(key),iv);c.setAAD(Buffer.from(key))
+  const put=(agency,bytes)=>putAt('agence-'+agency+'/'+randomBytes(20).toString('hex'),bytes)
+  async function putAt(key,bytes){
+    const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',secret(key),iv);c.setAAD(Buffer.from(key))
     const body=Buffer.concat([Buffer.from('LPO1'),iv,c.update(bytes),c.final(),c.getAuthTag()])
     await call('PUT',key,body,{'content-type':'application/octet-stream'})
     return {key,stored:body.length}
@@ -61,8 +62,19 @@ export function objectStore(config,{timeout=60000}={}){
       return Buffer.concat([d.update(body.subarray(16,-16)),d.final()])
     }catch{check(false,'Pièce altérée dans le stockage ou clé de chiffrement différente.',409)}
   }
+  // Noms sous un dossier · ListObjectsV2, vingt pages au plus.
+  async function list(prefix){
+    const out=[];let next=''
+    for(let page=0;page<20;page++){
+      const text=await (await call('GET','?list-type=2&prefix='+encodeURIComponent(prefix)+(next?'&continuation-token='+encodeURIComponent(next):''))).text()
+      const plain=v=>v.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
+      out.push(...[...text.matchAll(/<Key>([^<]*)<\/Key>/g)].map(m=>plain(m[1])).filter(k=>k.startsWith(prefix)))
+      next=/<IsTruncated>true<\/IsTruncated>/.test(text)?plain(/<NextContinuationToken>([^<]*)</.exec(text)?.[1]||''):'';if(!next)break
+    }
+    return out
+  }
   const remove=async key=>{await call('DELETE',key)}
   // Écrit, relit, compare puis efface un petit objet : la seule preuve que la configuration fonctionne.
   async function probe(agency){const sample=randomBytes(64),{key}=await put(agency,sample);try{check((await get(key)).equals(sample),'Le stockage a rendu un contenu différent.',502)}finally{await remove(key)}return true}
-  return {put,get,remove,probe}
+  return {put,putAt,list,get,remove,probe}
 }

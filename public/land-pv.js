@@ -159,7 +159,7 @@
     cv.onpointerdown=e=>{if(now)return;e.preventDefault();cv.setPointerCapture(e.pointerId);now=[at(e)];strokes.push(now);draw()}
     cv.onpointermove=e=>{if(!now)return;for(const q of e.getCoalescedEvents?.()||[e])now.push(at(q));draw()}
     cv.onpointerup=cv.onpointercancel=()=>{now=null}
-    form.querySelector('[data-clear]').onclick=()=>{strokes.length=0;draw()};draw()
+    form.querySelector('[data-read]').onchange=()=>{error.textContent=''};form.querySelector('[data-clear]').onclick=()=>{strokes.length=0;draw()};draw()
     const save=async more=>{
       if(busy)return;busy=true;error.textContent=''
       try{

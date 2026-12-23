@@ -196,7 +196,7 @@
   // Les outils sont rangés par famille · public/surveyor-tools.js complète cette liste.
   const families={terrain:['Terrain','pin',['implantation']],calcul:['Calculs','route',['contour','conversion','cheminement','division','partage']],relief:['Relief','building',['cubature']],plans:['Plans','file',[]]}
   const familyOf=key=>Object.keys(families).find(f=>families[f][2].includes(key))
-  const labels={xml:'LandXML',carnet:'Enregistrer au carnet',mnt:'Vers le modèle de terrain',dessin:'Vers le plan coté',sheet:'Imprimer le plan',report:'Imprimer le rapport',dxf:'DXF (AutoCAD)',kml:'KML (Google Earth)',geojson:'GeoJSON',csv:'CSV (Excel)',plan:'Imprimer le plan de projet',save:'Créer la parcelle',parcels:'Créer les parcelles',maps:'Itinéraire'}
+  const labels={xml:'LandXML',carnet:'Enregistrer au carnet',mnt:'Vers le modèle de terrain',dessin:'Vers le plan coté',sheet:'Imprimer le plan',pdf:'Enregistrer le PDF',report:'Imprimer le rapport',dxf:'DXF (AutoCAD)',kml:'KML (Google Earth)',geojson:'GeoJSON',csv:'CSV (Excel)',plan:'Imprimer le plan de projet',save:'Créer la parcelle',parcels:'Créer les parcelles',maps:'Itinéraire'}
   function renderAtelier(tab){
     if(tab)memory.tab=tab
     if(!tools[memory.tab])memory.tab='contour'
@@ -204,7 +204,7 @@
     el('content').innerHTML=`<section class="ls ls-topo" aria-label="Atelier topographique">
       <div class="ls-family" role="group" aria-label="Familles d’outils">${Object.entries(families).filter(([,f])=>f[2].length).map(([k,[name,symbol,list]])=>`<button type="button" data-family="${k}" aria-pressed="${k===family}">${icon(symbol,17)}<span>${name}</span><b>${list.length}</b></button>`).join('')}</div>
       <div class="tb-groups" role="tablist" aria-label="Outils">${families[family][2].map(k=>[k,tabs[k]]).map(([k,[name,symbol]])=>`<button type="button" role="tab" aria-selected="${k===key}" data-tab="${k}">${icon(symbol,16)}<span>${name}</span></button>`).join('')}</div>
-      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot"><button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier</button>${tool.points&&landSheets.right('points',sessionUser)?'<button type="button" class="ls-link" data-survey>Reprendre un levé</button>':''}</div></form>
+      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot">${tool.plain?'':'<button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier</button>'}${tool.points&&landSheets.right('points',sessionUser)?'<button type="button" class="ls-link" data-survey>Reprendre un levé</button>':''}</div></form>
       <section class="ls-panel" aria-live="polite" data-out></section></div></section>`
     const host=el('content').firstElementChild,form=host.querySelector('form'),out=host.querySelector('[data-out]')
     let result
@@ -212,13 +212,14 @@
       for(const [k,f] of Object.entries(Object.fromEntries(new FormData(form))))v[k]=f
       try{
         result=tool.run(v)
-        const allowed=result.exports.filter(x=>!['dxf','xml','kml','geojson','csv'].includes(x)||canExport()).filter(x=>!['save','parcels'].includes(x)||landSheets.right('parcelles',sessionUser,'write')).filter(x=>x!=='carnet'||landSheets.right('points',sessionUser,'write'))
+        const allowed=result.exports.filter(x=>!['dxf','xml','kml','geojson','csv','pdf'].includes(x)||canExport()).filter(x=>!['save','parcels'].includes(x)||landSheets.right('parcelles',sessionUser,'write')).filter(x=>x!=='carnet'||landSheets.right('points',sessionUser,'write'))
         out.innerHTML=result.html+(allowed.length?`<div class="ls-exports">${allowed.map(x=>`<button type="button" class="btn${['save','parcels','plan','sheet'].includes(x)?' primary':''}" data-x="${x}">${labels[x]}</button>`).join('')}</div>`:'')
+        tool.mount?.(out,v,{form,run,render:renderAtelier})
       }catch(e){result=null;out.innerHTML=`<p class="ls-warn">${icon('alert',16)} ${esc(e.message)}</p>`}
     }
     let wait
-    form.oninput=()=>{clearTimeout(wait);if(!tool.heavy)return run();wait=setTimeout(()=>{if(form.isConnected)run()},250)}
-    form.onchange=e=>{if(tool.shape?.includes(e.target.name)){run();renderAtelier();el('content').querySelector('[name='+e.target.name+']').focus()}}
+    form.oninput=()=>{clearTimeout(wait);wait=0;if(!tool.heavy)return run();wait=setTimeout(()=>{wait=0;if(form.isConnected)run()},250)}
+    form.onchange=e=>{if(tool.shape?.includes(e.target.name)){run();tool.change?.(e.target.name,v);renderAtelier();el('content').querySelector('[name='+e.target.name+']').focus()}}
     form.onsubmit=e=>e.preventDefault()
     const active=host.querySelector('[aria-selected=true]')
     active.parentNode.scrollLeft=active.offsetLeft-40
@@ -227,14 +228,17 @@
       if(!b)return
       if(b.dataset.tab)return renderAtelier(b.dataset.tab)
       if(b.dataset.family)return b.dataset.family===family?null:renderAtelier(families[b.dataset.family][2][0])
+      if(b.dataset.do)return tool.act[b.dataset.do](v,{form,out,run,render:renderAtelier,button:b})
       if('survey' in b.dataset)return pickSurvey(tool,v)
       if('reset' in b.dataset){memory.values[key]={...sample[key]};return renderAtelier()}
       if('file' in b.dataset){
         const input=document.createElement('input')
-        input.type='file';input.accept=tool.load?'.csv,.tsv,.xlsx,.txt,.gsi,.sdr,.rw5,.jxl,.xml,.dxf,.las':'.csv,.tsv,.xlsx'
+        input.type='file';input.accept=tool.load?'.csv,.tsv,.xlsx,.txt,'+(tool.accept||'.gsi,.sdr,.rw5,.raw,.tops,.jxl,.xml,.dxf,.las,.laz,.obj'):'.csv,.tsv,.xlsx'
         input.onchange=async()=>{try{if(tool.load&&!/\.(csv|tsv|xlsx)$/i.test(input.files[0].name)){toast(await tool.load(input.files[0],v));return renderAtelier()}const rows=await logisLotImport.read(input.files[0],5000);form.elements[tool.field||tool.points||'points'].value=rows.map(r=>Array.from(r.cells||r,c=>c??'').join(' ; ')).join('\n');run()}catch(err){toast(err.message,'error')}}
         return input.click()
       }
+      // Un export demandé juste après une saisie part toujours du dernier calcul.
+      if(b.dataset.x&&wait){clearTimeout(wait);wait=0;run()}
       if(b.dataset.x&&result)deliver(b.dataset.x,result,v)
     }
     run()
@@ -243,9 +247,9 @@
     const zone=+v.zone||30,geo=()=>r.geo?r.plots:r.plots.map(p=>({...p,ring:p.ring.map(q=>lonlat(q,zone))})),name='atelier-'+memory.tab+'-'+today()
     const cell=x=>typeof x==='number'?String(Math.round(x*1e8)/1e8).replace('.',','):landGrid.safe(x)
     const csv=r.csv||[['Terrain','Sommet','X','Y'],...(r.plots||[]).flatMap(p=>p.ring.map((q,i)=>[p.name,p.names?.[i]||'S'+(i+1),...q]))]
-    if(['dxf','xml','kml','geojson','csv'].includes(kind)&&!canExport())return toast('Export non autorisé pour ce compte.','error')
+    if(['dxf','xml','kml','geojson','csv','pdf'].includes(kind)&&!canExport())return toast('Export non autorisé pour ce compte.','error')
     if(r.does?.[kind])return r.does[kind](name)
-    if(kind==='dxf')landGrid.download(name+'.dxf',core.dxf(r.plots),'application/dxf')
+    if(kind==='dxf')landGrid.download(name+'.dxf',planDxf.plots(r.plots),'application/dxf')
     else if(kind==='kml')landGrid.download(name+'.kml',core.kml(geo()),'application/vnd.google-earth.kml+xml')
     else if(kind==='geojson')landGrid.download(name+'.geojson',core.geojson(geo()),'application/geo+json')
     else if(kind==='csv')landGrid.download(name+'.csv','\ufeff'+csv.map(l=>l.map(cell).join(';')).join('\r\n'))
@@ -264,7 +268,7 @@
       <header><strong>${esc(a.name)}</strong> · ${esc(a.phone)}</header><h1>${esc(plot.name)}</h1><p>UTM fuseau ${esc(v.zone)} nord, WGS 84 · Surface ${nf(s)} m² · Contenance ${core.contenance(s)} · Périmètre ${nf(core.perimeter(plot.ring))} m</p>${sketch(plot.ring,[],plot.names)}
       <table style="width:100%;border-collapse:collapse"><tr>${['Borne','X (m)','Y (m)','Vers','Distance (m)','Gisement (gr)'].map(h=>`<th style="${b}">${h}</th>`).join('')}</tr>${core.pairs(plot.ring).map(([p,q],i)=>`<tr>${[esc(plot.names[i]),nf(p[0],3),nf(p[1],3),esc(plot.names[(i+1)%plot.ring.length]),nf(core.distance(p,q),3),nf(core.bearing(p,q),4)].map(c=>`<td style="${b}">${c}</td>`).join('')}</tr>`).join('')}</table>
       <h2>Reconnaissance des limites</h2><table style="width:100%;border-collapse:collapse"><tr>${['Propriétaire','Riverain nord','Riverain est','Riverain sud','Riverain ouest','Géomètre'].map(h=>`<td style="${b};height:70px;vertical-align:top">${h}</td>`).join('')}</tr></table>
-      <p><small>Plan établi le ${landGrid.text({type:'date'},today())} à partir des coordonnées saisies. Il ne remplace ni un extrait topographique officiel, ni un plan de bornage signé par un géomètre-expert.</small></p>`)
+      <p><small>Plan établi le ${landGrid.text({type:'date'},today())} à partir des coordonnées saisies. Il ne remplace ni un extrait topographique officiel, ni un plan de bornage signé par un géomètre-expert.</small></p>`,{qr:false})
   }
 
   // --- Couverture ------------------------------------------------------------

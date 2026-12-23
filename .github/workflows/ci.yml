@@ -99,6 +99,9 @@ jobs:
           node scripts/test-portails-browser.cjs
           node scripts/test-land-acts-browser.cjs
           node scripts/test-land-valuation-browser.cjs
+          node scripts/test-land-learn-browser.cjs
+          node scripts/test-land-safety-browser.cjs
+          node scripts/test-plans-browser.cjs
           node scripts/test-land-suite-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs

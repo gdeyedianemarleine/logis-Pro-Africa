@@ -170,6 +170,8 @@ async function api(path,options){
  if(!r.ok){
  const err=Error(data.error||('Erreur serveur ('+r.status+')'))
  err.status=r.status
+ // Double visa : l’écran propose de transmettre la demande à un second responsable.
+ if(r.status===428)setTimeout(()=>window.landSafety?.propose(path,options),150)
  throw err
  }
  if(path==='state?photos=0'){
@@ -319,7 +321,7 @@ function render(){
    page=landOnly()?'foncier':'dashboard'
    history.replaceState(null,'','#'+page)
  }
- const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
+ const shut={messagerie:'messagerie','assistant-ia':'assistant'},link=(k,badge='')=>hiddenRental(k)||state.modulesOff?.includes(shut[k])?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  const managementTitle=state.transactionOnly?'Gestion foncière':'Gestion locative'
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="window.logisNavigation?logisNavigation.home():go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
@@ -402,6 +404,7 @@ function settings(){
  const a=state.agency[0]
  el('content').innerHTML=`<form class="panel stack" id="agencyForm"><h2>Votre agence</h2><p id="agencyReadiness" role="status"></p>${Object.entries({name:'Nom de l’agence',address:'Adresse',phone:'Téléphone',email:'Adresse e-mail',agent:'Agent responsable',license:'Numéro d’agrément'}).map(([k,v])=>`<label>${v}${k==='license'?' (facultatif)':' *'}<input type="${k==='email'?'email':'text'}" name="${k}" value="${esc(a[k])}" ${k==='license'?'':'required'}></label>`).join('')}<button class="btn primary">Enregistrer</button></form>
  ${canDelete()?`<section class="panel stack" style="margin-top:16px"><h2>Documents et entreprise</h2><button class="btn" type="button" onclick="openEnterpriseSetupWizard(1)">Informations de l’entreprise</button><div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="btn primary" onclick="openDocumentCustomizerModal('lease')">${icon('file',17)} Personnaliser Contrats & Reçus</button><button type="button" class="btn" onclick="setScannerTab('config');go('scanner')">${icon('camera',17)} Configurer Scanner & OCR</button>${isAdmin()?`<button type="button" class="btn" onclick="openRgpdModal()">${icon('shield',17)} Politique RGPD / ARTCI</button><button type="button" class="btn" onclick="go('backup')">${icon('download',17)} Sauvegardes & Import CSV</button><button type="button" class="btn" onclick="go('conformite')">${icon('clipboard',17)} Registre de conformité</button>`:''}</div></section>`:''}`
+ if(['manager','superadmin'].includes(sessionUser?.role)&&!sessionUser.restrictions?.length){const box=document.createElement('section');box.className='panel stack';box.style.marginTop='16px';box.innerHTML='<h2>Copie des sauvegardes</h2><div data-copies-box>Chargement…</div>';el('content').append(box);mountCopies(box.lastElementChild)}
  const profile=el('agencyForm')
  const required=[...profile.querySelectorAll('input[required]')]
  function explainFields(){

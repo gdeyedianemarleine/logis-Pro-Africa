@@ -1,6 +1,8 @@
 import {platformStore} from './platform-store.mjs'
+import {accessPolicy} from './access-policy.mjs'
+import {planModules} from './plan-modules.mjs'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 import { BlockList, isIP } from 'node:net'
@@ -161,7 +163,11 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const n=network(u.agencyId);if(!n.ranges.length||leads.includes(u.role)||n.field&&field.includes(u.role))return false
     const ip=clientIp(req),v=isIP(ip);return !v||!n.list.check(ip,v===4?'ipv4':'ipv6')
   }
-  const session=req=>{const u=findSession.get(token(req),Date.now());return u&&!outsideNetwork(req,u)?publicUser(u):null}
+  // Compte reconnu, même s’il doit encore activer sa double authentification.
+  const signed=req=>{const t=token(req),u=findSession.get(t,Date.now());return u&&!outsideNetwork(req,u)&&!access.asleep(t,u.agencyId)?publicUser(u):null}
+  // Un compte en attente d’inscription n’ouvre aucune donnée, par aucune route.
+  const session=req=>{const u=signed(req);return u&&!access.held(u)?u:null}
+  const held=req=>{const u=signed(req);return !!u&&access.held(u)}
   function requireAdmin(req) {
     const actor=session(req)
     check(actor,'Authentification requise.',401)
@@ -200,6 +206,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     factorKey=Buffer.from(process.env.MFA_KEY,'hex')
   }
   const factorFor=id=>db.prepare('SELECT * FROM factors WHERE userId=?').get(id)
+  const access=accessPolicy(db,{log,factorFor,enforceable:()=>!!factorKey})
   function encrypt(id,key) {
     const iv=randomBytes(12)
     const cipher=createCipheriv('aes-256-gcm',factorKey,iv)
@@ -238,10 +245,10 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     db.prepare('DELETE FROM pending_factors WHERE userId=?').run(id)
   }
   async function mfa(req,path,data) {
-    const u=session(req)
+    const u=signed(req)
     check(u,'Authentification requise.',401)
     check(!req.headers['x-user-id'] || String(u.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
-    if (req.method==='GET' && path==='status') return {enabled:!!factorFor(u.id),available:!!factorKey}
+    if (req.method==='GET' && path==='status') return {enabled:!!factorFor(u.id),available:!!factorKey,required:access.required(u)}
     check(req.method==='POST' && ['start','enable','disable'].includes(path),'Ressource inconnue.',404)
     check(factorKey,'L’exploitant doit configurer la clé MFA_KEY.',503)
     const now=Date.now()
@@ -254,10 +261,11 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       check(same(derived.hash,account.hash),'Mot de passe incorrect.',403)
     }
     return write(()=>{
-      check(session(req)?.id===u.id,'Session expirée.',401)
+      check(signed(req)?.id===u.id,'Session expirée.',401)
       const f=factorFor(u.id)
       const actor=token(req)
       if(path==='disable'){
+        check(!access.required(u),'Votre agence impose la double authentification à votre rôle.',403)
         check(f && totpStep(decrypt(f),data.otp,f.lastStep),'Code invalide ou déjà utilisé.',422)
         resetFactor(u.id,actor)
         log(u.login,'Double authentification retirée',u.login)
@@ -304,10 +312,11 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     list(actor,req){
       const here=deviceOf(req)
       const n=network(actor.agencyId)
-      return {network:{ranges:n.ranges,field:n.field,here:clientIp(req)},strict:strict(actor.agencyId),devices:db.prepare('SELECT d.id,d.label,d.first,d.last,d.state,u.name,u.role FROM devices d JOIN users u ON u.id=d.userId WHERE d.agencyId=? ORDER BY d.last DESC LIMIT 300').all(actor.agencyId).map(d=>({...d,here:d.id===here}))}
+      return {network:{ranges:n.ranges,field:n.field,here:clientIp(req)},strict:strict(actor.agencyId),access:access.state(actor),devices:db.prepare('SELECT d.id,d.label,d.first,d.last,d.state,u.name,u.role FROM devices d JOIN users u ON u.id=d.userId WHERE d.agencyId=? ORDER BY d.last DESC LIMIT 300').all(actor.agencyId).map(d=>({...d,here:d.id===here}))}
     },
     act(actor,data,req){
       return write(()=>{
+        if(String(data.action).startsWith('access-'))return access.act(actor,data,token(req))
         if(data.action==='device-strict'){
           check(typeof data.value==='boolean','Choix invalide.')
           db.prepare('INSERT INTO device_rules VALUES(?,?) ON CONFLICT(agencyId) DO UPDATE SET strict=excluded.strict').run(actor.agencyId,data.value?1:0)
@@ -366,14 +375,17 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const secret=random(32)
     const expiresAt=Date.now()+lifetime*1000
     let refusal=''
+    const observe=ok=>access.observe(u,{ip:clientIp(req),device:deviceOf(req),label:deviceLabel(req),ok})
     const authenticated=write(()=>{
       const current=u && user(u.id)
       if (!passwordOK || !codeOK || !valid || !current?.active || current.version!==u.version || !agency(current.agencyId)?.active) {
         log('Système','Connexion refusée',u?.login??'Compte inconnu')
+        if(u)observe(false)
         return null
       }
       if (!consumeFactor(current,data.otp)) {
         log('Système','Vérification MFA refusée',current.login)
+        observe(false)
         return null
       }
       db.prepare('DELETE FROM limits WHERE bucket=?').run(bucket)
@@ -384,13 +396,15 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(secret),u.id,expiresAt)
       if(deviceOf(req))db.prepare('INSERT INTO session_devices VALUES(?,?)').run(digest(secret),deviceOf(req))
       if(!production&&u.agencyId===1&&['rental','land'].includes(data.space))demoSpaces.set(digest(secret),data.space)
+      access.touch(digest(secret))
+      observe(true)
       log(u.login,'Connexion',u.login)
       return publicUser(current)
     })
     check(!refusal,refusal,403)
     check(authenticated,deny,401)
     cookie(res,secret)
-    return {user:authenticated,expiresAt}
+    return {user:authenticated,expiresAt,...access.notice(authenticated),idle:access.idle(authenticated.agencyId)}
   }
   function registerCode() {
     const code=random(18)
@@ -413,7 +427,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     log(actor,'Création du compte',id)
     return {user:publicUser(user(result.lastInsertRowid)),code}
   }
-  const platform=platformStore(db,{write,log,agency,production,day})
+  const platform=platformStore(db,{write,log,agency,production,day}),modules=planModules(db,{log})
   // Only populate an untouched demo. No seed data in existing customer registries.
   if(!production && db.prepare('SELECT COUNT(*) n FROM agencies').get().n===1 &&
      db.prepare('SELECT COUNT(*) n FROM users').get().n===1 && !db.prepare('SELECT 1 FROM subscriptions').get()){
@@ -486,7 +500,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return {user:publicUser(u),...(code?{code}:{})}
   }
   async function changePassword(req,res,data) {
-    const u=session(req)
+    const u=signed(req)
     check(u,'Authentification requise.',401)
     check(!req.headers['x-user-id'] || String(u.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
     const curPwd=typeof data?.currentPassword==='string'?data.currentPassword:''
@@ -501,12 +515,13 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const nextCreds=await hashPassword(newPwd)
     const freshSecret=random(32)
     const updated=write(()=>{
-      check(session(req)?.id===u.id,'Session expirée.',401)
+      check(signed(req)?.id===u.id,'Session expirée.',401)
       db.prepare('UPDATE users SET salt=?,hash=?,mustChangePassword=0,version=version+1 WHERE id=?')
         .run(nextCreds.salt,nextCreds.hash,u.id)
       db.prepare('DELETE FROM sessions WHERE userId=?').run(u.id)
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(freshSecret),u.id,Date.now()+lifetime*1000)
       if(deviceOf(req))db.prepare('INSERT INTO session_devices VALUES(?,?)').run(digest(freshSecret),deviceOf(req))
+      access.touch(digest(freshSecret))
       log(u.login,'Changement de mot de passe',u.login)
       return publicUser(user(u.id))
     })
@@ -517,9 +532,15 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const method=req.method
     if (pathname.startsWith('/api/auth/mfa/')) return mfa(req,pathname.slice('/api/auth/mfa/'.length),data)
     if (pathname==='/api/auth/me' && method==='GET') {
-      const user=session(req)
+      const user=signed(req)
       const expiresAt=user ? db.prepare('SELECT expires FROM sessions WHERE token=?').get(token(req)).expires : null
-      return {user,demo:!production,expiresAt,...(device(deviceOf(req))?.state==='wipe'?{wipe:true}:{})}
+      return {user,demo:!production,expiresAt,...(user?{...access.notice(user),idle:access.idle(user.agencyId),...(leads.includes(user.role)&&!access.held(user)?{alerts:access.open(user.agencyId)}:{})}:{}),...(device(deviceOf(req))?.state==='wipe'?{wipe:true}:{})}
+    }
+    // Geste réel signalé par l’écran. Une session déjà fermée ne se rouvre pas.
+    if (pathname==='/api/auth/active' && method==='POST') {
+      check(signed(req),'Session fermée après inactivité.',401)
+      access.touch(token(req))
+      return {ok:true}
     }
     // L’appareil confirme lui-même l’effacement de ses copies locales.
     if (pathname==='/api/auth/device-wiped' && method==='POST') {
@@ -532,7 +553,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     if (pathname==='/api/auth/login' && method==='POST') return signIn(req,res,data)
     if (pathname==='/api/auth/change-password' && method==='POST') return changePassword(req,res,data)
     if (pathname==='/api/auth/logout' && method==='POST') {
-      const u=session(req)
+      const u=signed(req)
       db.prepare('DELETE FROM sessions WHERE token=?').run(token(req))
       if (u) log(u.login,'Déconnexion',u.login)
       cookie(res,'')
@@ -542,6 +563,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const actor=requireAdmin(req)
     if(pathname==='/api/admin/dashboard'||pathname==='/api/admin/saas-plans'||pathname.startsWith('/api/admin/subscriptions/')||/^\/api\/admin\/agencies\/[1-9]\d*\/unsuspend$/.test(pathname)||/^\/api\/admin\/activations(\/[1-9]\d*\/revoke)?$/.test(pathname)||/^\/api\/admin\/workstations(\/[1-9]\d*\/(generate-code|revoke))?$/.test(pathname))
       return platform.route(pathname,method,actor,data,clientFor)
+    if(pathname==='/api/admin/modules'){check(['GET','PUT'].includes(method),'Méthode non autorisée.',405);return method==='GET'?modules.list():write(()=>modules.set(actor,data))}
     if (pathname==='/api/admin/overview' && method==='GET') return {
       restrictionLabels,
       users:db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser),
@@ -609,7 +631,15 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
   }
   const account=id=>{const u=publicUser(user(id));return u?.active&&agency(u.agencyId)?.active?u:null}
-  return {account,devices,handle,session,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  // Appareil de la session, pour le journal : modèle déclaré par le navigateur et début de l’identifiant tiré au hasard.
+  function place(req){
+    const d=db.prepare('SELECT d.id,d.label FROM session_devices s JOIN devices d ON d.id=s.device WHERE s.token=?').get(token(req))
+    return d?d.label+' · '+d.id.slice(0,6):deviceLabel(req)
+  }
+  const teamLeads=agencyId=>db.prepare("SELECT id,restrictions FROM users WHERE agencyId=? AND active=1 AND role IN ('manager','superadmin')").all(agencyId).filter(u=>!JSON.parse(u.restrictions||'[]').includes('readOnly'))
+  // Copie cohérente de la base des comptes, sans arrêter le service.
+  const dump=file=>{rmSync(file,{force:true});try{db.prepare('VACUUM INTO ?').run(file);return readFileSync(file)}finally{rmSync(file,{force:true})}}
+  return {dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.
