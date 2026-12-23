@@ -111,6 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registre cadastral : la saisie suivante n’est plus perdue juste après un enregistrement
 - Tableur foncier : une ligne ajoutée hors ligne reste affichée au retour du réseau
 - Image Docker : tous les modules du serveur sont copiés
+- Accès externes : une saisie commencée n’est plus effacée par l’actualisation de l’écran
 
 ## [3.0.0] - 2026-12-18
 

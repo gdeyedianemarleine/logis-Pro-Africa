@@ -12,7 +12,7 @@
   const warn=()=>local()?'<p class="ls-warn">Cette installation est sur ce poste uniquement. Les liens et QR ne s’ouvriront pas depuis l’extérieur : créez-les dans votre espace en ligne.</p>':''
   async function load(){
     const user=sessionUser
-    try{const next=await api('open');if(user!==sessionUser||page!=='foncier-acces')return;data=next;draw()}
+    try{const next=await api('open');if(user!==sessionUser||page!=='foncier-acces')return;data=next;if(busy||!landPilot.typing())draw()}
     catch(e){if(page==='foncier-acces'&&user===sessionUser)mount(`${none(esc(e.message))}<button type="button" class="btn" data-again>Réessayer</button>`,{again:render})}
   }
   function render(){

@@ -20,7 +20,7 @@ async function run(width){
       if(process.env.SHOTS)await page.screenshot({animations:'disabled',path:process.env.SHOTS+'/x'+width+'-'+name+'.png',fullPage:true})
     }
     const saved=()=>page.waitForFunction(()=>!landGrid.pending()),rows=s=>page.evaluate(k=>landGrid.ctx().rows(k),s)
-    const printed=async job=>{await job();const frame=page.locator('iframe.printFrame').last();await frame.waitFor({state:'attached'});const html=await frame.getAttribute('srcdoc');await page.evaluate(()=>document.querySelectorAll('iframe.printFrame').forEach(f=>f.remove()));return html}
+    const printed=async job=>{await job();const frame=page.locator('iframe.printFrame[srcdoc]').last();await frame.waitFor({state:'attached'});const html=await frame.getAttribute('srcdoc');await page.evaluate(()=>document.querySelectorAll('iframe.printFrame').forEach(f=>f.remove()));return html}
     await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
     const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=2400;c.height=1600;const x=c.getContext('2d');x.fillStyle='#7aa06a';x.fillRect(0,0,2400,1600);x.fillStyle='#a33';x.fillRect(200,200,700,500);return c.toDataURL('image/png').split(',')[1]}),'base64')
 

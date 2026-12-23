@@ -27,7 +27,7 @@ async function run(width){
       if(process.env.SHOTS)await page.screenshot({animations:'disabled',path:process.env.SHOTS+'/a'+width+'-'+name+'.png',fullPage:true})
     }
     const box='dialog[open] ',saved=()=>page.waitForFunction(()=>!landGrid.pending()),rows=s=>page.evaluate(k=>landGrid.ctx().rows(k),s)
-    const printed=async job=>{await job();const frame=page.locator('iframe.printFrame').last();await frame.waitFor({state:'attached'});const html=await frame.getAttribute('srcdoc');await page.evaluate(()=>document.querySelectorAll('iframe.printFrame').forEach(f=>f.remove()));return html}
+    const printed=async job=>{await job();const frame=page.locator('iframe.printFrame[srcdoc]').last();await frame.waitFor({state:'attached'});const html=await frame.getAttribute('srcdoc');await page.evaluate(()=>document.querySelectorAll('iframe.printFrame').forEach(f=>f.remove()));return html}
     await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
     await page.evaluate(()=>{window.print=()=>{};go('foncier-pv')});await page.waitForSelector('[data-start]');await look('pv-liste')
 
