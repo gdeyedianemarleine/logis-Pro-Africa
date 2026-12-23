@@ -18,7 +18,7 @@
     const again=()=>{if(page===here&&pages[here]&&!document.querySelector('dialog[open]'))pages[here]()}
     again()
     let n=0
-    watching=setInterval(()=>{if(++n>60||!landGrid.pending()){clearInterval(watching);again()}},250)
+    watching=setInterval(()=>{if(++n<=60&&(landGrid.pending()||window.landProof?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea)')))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
   }
   function entry(fn){fn();const box=el('dialog');if(box.open)box.addEventListener('close',()=>setTimeout(follow),{once:true});else follow()}
   const create=(sheet,preset)=>entry(()=>landGrid.create(sheet,preset))

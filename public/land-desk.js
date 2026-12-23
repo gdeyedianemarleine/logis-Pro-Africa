@@ -235,8 +235,10 @@
     const root=mount(`${tabs(Object.entries(tools).map(([k,t])=>[k,t.name]),memory.tool,'tool','Calculs et aides')}<div class="ls-work"><form class="ls-panel" novalidate><div class="ls-fields">${tool.form(v)}</div></form><section class="ls-panel" data-out aria-live="polite"></section></div>`,{tool:k=>{memory.tool=k;aids()},act:i=>{try{acts[+i][1]()}catch(e){toast(e.message,'error')}}})
     let acts=[],wait
     const form=root.querySelector('form'),out=root.querySelector('[data-out]')
-    const run=()=>{for(const f of form.elements)if(f.name)v[f.name]=f.value;try{const r=tool.run(v);acts=r.actions||[];out.innerHTML=r.html+(acts.length?`<div class="ls-exports">${acts.map((a,i)=>`<button type="button" class="btn${i?'':' primary'}" data-act="${i}">${a[0]}</button>`).join('')}</div>`:'')}catch(e){acts=[];out.innerHTML=`<p class="ls-warn">${icon('alert',18)} ${esc(e.message)}</p>`}}
-    form.oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>{if(form.isConnected)run()},180)}
+    // La saisie est gardée tout de suite : un écran redessiné la retrouve.
+    const keep=()=>{for(const f of form.elements)if(f.name)v[f.name]=f.value}
+    const run=()=>{keep();try{const r=tool.run(v);acts=r.actions||[];out.innerHTML=r.html+(acts.length?`<div class="ls-exports">${acts.map((a,i)=>`<button type="button" class="btn${i?'':' primary'}" data-act="${i}">${a[0]}</button>`).join('')}</div>`:'')}catch(e){acts=[];out.innerHTML=`<p class="ls-warn">${icon('alert',18)} ${esc(e.message)}</p>`}}
+    form.oninput=()=>{keep();clearTimeout(wait);wait=setTimeout(()=>{if(form.isConnected)run()},180)}
     form.onsubmit=e=>{e.preventDefault();run()}
     run()
     root.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest',inline:'center'})
