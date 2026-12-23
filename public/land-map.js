@@ -137,13 +137,13 @@
   // Données ouvertes demandées pour le centre de la carte. Le serveur lit Overture par grands blocs.
   const openShapes=(kind,view)=>(m.open?.items||[]).filter(x=>x.layer===kind&&geo.near(x.box,view)).map(x=>`<path class="open ${x.css}" d="${x.rings.map(r=>path(r,x.closed)).join('')}"><title>${esc([x.nature,x.nom,'donnée ouverte'].filter(Boolean).join(' · '))}</title></path>`).join('')
   async function around(){
-    const b=root.querySelector('[data-open]'),[lon,lat]=m.view.at;b.disabled=true;b.textContent='Lecture en cours…'
-    const [live,local]=await Promise.allSettled([api('land-around?'+new URLSearchParams({lon:lon.toFixed(6),lat:lat.toFixed(6),radius:1000})),landRef.milieu(lon,lat,5000)]),items=[],bad=[]
+    const b=root.querySelector('[data-open]'),[lon,lat]=m.view.at;b.disabled=true;b.textContent='Lecture en cours…';let saved=''
+    const [live,local]=await Promise.allSettled([api('land-around?'+new URLSearchParams({lon:lon.toFixed(6),lat:lat.toFixed(6),radius:1000})).catch(async e=>{const kept=await landZone.around([lon,lat]);if(!kept)throw e;saved=kept.saved;return kept.data}),landRef.milieu(lon,lat,5000)]),items=[],bad=[]
     const put=(layer,css,x,rings,closed)=>{rings=rings.filter(r=>r?.length>1);if(rings.length)items.push({layer,css,nature:x.nature,nom:x.nom,rings,closed,box:geo.bbox(rings[0])})}
     if(live.status==='fulfilled'){for(const w of live.value.voies.proches)put('voies',['track','path','footway'].includes(w.classe)?'piste':'voie',{nature:w.sorte==='rail'?'Voie ferrée':'Voie',nom:w.nom},[w.pts],false);for(const w of live.value.batiments.proches)put('bati','bat',{nature:'Bâtiment',nom:w.nom},[w.pts],true)}else bad.push('voies et bâtiments : '+live.reason.message)
     if(local.status==='fulfilled'){for(const x of local.value){const k={eau:'eaux',reseau:'reseaux',sensible:'sensibles'}[x.groupe];if(k&&x.forme!=='Point')put(k,{eaux:'eau',reseaux:'res',sensibles:'sen'}[k]+(x.forme==='Surface'?' area':''),x,[x.pts,...(x.trous||[])],x.forme==='Surface')}}else bad.push('eau et réseaux : '+local.reason.message)
     const about=await landRef.about().catch(()=>null)
-    m.open=items.length?{items,at:[lon,lat],version:live.value?.version||about?.version||'',full:live.value?live.value.batiments.total===live.value.batiments.proches.length:true}:m.open
+    m.open=items.length?{items,saved,at:[lon,lat],version:live.value?.version||about?.version||'',full:live.value?live.value.batiments.total===live.value.batiments.proches.length:true}:m.open
     if(!items.length&&!bad.length)toast('Aucune donnée ouverte autour de ce point.')
     if(bad.length)toast('Non chargé · '+bad.join(' ; '),'error')
     if(svg?.isConnected)render()
@@ -188,7 +188,7 @@
       (hot?`<span class="lma-src">Chaleur · ${HEAT[m.heat.kind][0]} · ${accord(hot.count,'élément(s) placé(s)')}${hot.lost?', '+accord(hot.lost,'non placé(s)')+' faute de position, de lot ou de surface':''} · rayon ${far(m.heat.radius)}</span>${hot.image?HOT.map((c,i)=>{const f=v=>nf(hot.low+(hot.high-hot.low)*v,m.heat.kind==='prix'?0:1);return hot.high===hot.low&&i!==2?'':`<span><i style="background:${c}"></i>${hot.high===hot.low?nf(hot.high):f(i/5)+' à '+f((i+1)/5)}</span>`}).join('')+'<span>'+HEAT[m.heat.kind][1]+'</span>':''}`:'')
     if(landRef.data&&!(m.hide.limites&&m.hide.lieux))root.querySelector('[data-legend]').innerHTML+=(m.hide.limites?'':'<span><i class="major"></i>Région</span><span><i class="minor"></i>Sous-préfecture</span><span><i class="town"></i>Commune d’Abidjan</span>')+'<span class="lma-src">'+esc([m.hide.limites?'':landRef.data.limites.attribution+'. Tracés simplifiés à '+landRef.data.limites.tolerance+' m',m.hide.limites&&m.hide.lieux?'':'Communes et lieux : '+landRef.data.source.attribution+', ODbL 1.0, '+landRef.data.source.version].filter(Boolean).join('. '))+'. Sans valeur officielle.</span>'
     const shown=landOverlay.list.filter(x=>on(x.key)&&geo.near(geo.bbox(x.corners),view))
-    if(shown.length||m.open)root.querySelector('[data-legend]').innerHTML+=`<span class="lma-src">${esc([...shown.map(x=>x.name+' : '+landOverlay.credit(x)),m.open?'Voies, bâtiments, eau et réseaux ouverts : © contributeurs OpenStreetMap, Overture Maps '+m.open.version+', ODbL 1.0'+(m.open.full?'':', bâtiments les plus proches seulement'):''].filter(Boolean).join('. '))}. Sans valeur officielle.</span>`
+    if(shown.length||m.open)root.querySelector('[data-legend]').innerHTML+=`<span class="lma-src">${esc([...shown.map(x=>x.name+' : '+landOverlay.credit(x)),m.open?'Voies, bâtiments, eau et réseaux ouverts : © contributeurs OpenStreetMap, Overture Maps '+m.open.version+', ODbL 1.0'+(m.open.full?'':', bâtiments les plus proches seulement')+(m.open.saved?', copie gardée le '+fmtDate(m.open.saved.slice(0,10)):''):''].filter(Boolean).join('. '))}. Sans valeur officielle.</span>`
     root.querySelector('[data-count]').textContent=accord(list.length,'terrain(s) localisé(s)')
     root.querySelector('[data-results]').innerHTML=list.slice(0,60).map(({r})=>`<button type="button" data-pick="${r.id}" aria-pressed="${m.sel===r.id}"><b>${esc(r.designation)}</b><small>${esc([r.commune,r.levee||r.surface?nf(r.levee||r.surface)+' m²':'',r.prix?nf(r.prix)+' FCFA':''].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class="ls-none">Aucun terrain localisé ne correspond.</p>'
     panel(ctx)
@@ -249,6 +249,7 @@
       <div class="lma-acts"><button type="button" class="btn" data-sky>${icon('map',16)} Ajouter l’image satellite</button><button type="button" class="btn" data-plan>${icon('up',16)} Ajouter un plan</button><button type="button" class="btn" data-open>Charger les données ouvertes</button></div>
       <p class="ls-note">L’image Sentinel-2 est la plus dégagée autour de la date du jour, à 10 m par point. Les données ouvertes donnent voies et bâtiments à 1 km du centre, eau et réseaux à 5 km. L’ordre, l’opacité et l’affichage sont gardés sur cet appareil.</p>
       ${t.map((g,i)=>`<section><header><h3>${g.name}</h3>${arrows('group',g.key,g.name,i,t.length)}</header><ul>${g.layers.map((k,j)=>layer(k,j,g.layers.length)).join('')}${g.key==='images'?`<li><label class="lma-on"><input type="checkbox" data-base ${m.base?'checked':''}><span>Fond OpenStreetMap<small>Toujours en dessous</small></span></label>${fade('osm','OpenStreetMap')}</li>`:''}</ul></section>`).join('')}
+      ${landZone.html()}
       <p class="ls-note" data-base-note>Le fond de rue est chargé depuis OpenStreetMap, qui voit alors la zone consultée. Vos terrains ne sont pas transmis.</p></details>`
   }
 
@@ -285,6 +286,12 @@
       if(d.import!==undefined)return landCadastre.import()
       if(d.sky!==undefined)return sky(b)
       if(d.open!==undefined)return around()
+      if(d.zoneKeep!==undefined){
+        const span=+root.querySelector('[data-zone-span]').value;b.disabled=true
+        return landZone.prepare(m.view.at,span,t=>{const n=root?.querySelector('[data-zone-keep]');if(n)n.textContent=t}).then(x=>{if(!x)return;toast(x.bad.length?'Zone gardée en partie. Voyez ce qui manque.':x.firm?'Zone prête sans réseau.':'Zone prête sans réseau. Le navigateur peut l’effacer s’il manque de place.')},e=>toast(e.message,'error')).then(()=>svg?.isConnected&&render())
+      }
+      if(d.zoneSee){const x=landZone.list.find(i=>i.id===d.zoneSee),k=x.span/2/111320;fit([[x.at[0]-k,x.at[1]-k],[x.at[0]+k,x.at[1]+k]]);draw();return svg.scrollIntoView({block:'center'})}
+      if(d.zoneDrop){modal('Supprimer cette zone','<p>Les données ouvertes et l’image de cette zone seront effacées de cet appareil. Vos registres ne changent pas.</p><div class="ls-actions"><button type="button" class="btn primary" data-yes>Supprimer la zone</button></div>').querySelector('[data-yes]').onclick=()=>{closeModal();landZone.remove(d.zoneDrop).then(()=>svg?.isConnected&&render(),e=>toast(e.message,'error'))};return}
       if(d.plan!==undefined)return landOverlay.calibrate(m.view.at,x=>{fit(x.corners);if(page==='foncier-carte')render()})
       if(d.move){move(d.move,d.key,+d.step);render();const again=root.querySelector(`[data-move="${d.move}"][data-key="${CSS.escape(d.key)}"][data-step="${d.step}"]`);return (again?.disabled?again.parentElement.querySelector(':not(:disabled)'):again)?.focus()}
       if(d.see){fit(landOverlay.list.find(x=>x.id===d.see).corners);return draw()}
@@ -323,6 +330,7 @@
     draw()
     // Un calque de référence déjà choisi, ou des fonds gardés, se chargent sans bloquer la carte.
     if(!(m.hide.limites&&m.hide.lieux)&&!landRef.data)landRef.load().then(draw,()=>{})
+    const held=landZone.list.length;landZone.load().then(()=>{if(landZone.list.length!==held&&svg?.isConnected)render()})
     const count=landOverlay.list.length;landOverlay.load().then(()=>{if(landOverlay.list.length!==count&&svg?.isConnected)render()})
   }
   function zoom(n,at){

@@ -29,6 +29,7 @@
   }
   // Les limites administratives arrivent après le premier affichage, sans couper une recherche en cours.
   let asked=false
+  addEventListener('online',()=>{asked=false})
   function limits(){
     const spots=landGrid.ctx().rows('parcelles').map(geo.shape).filter(Boolean).map(s=>geo.lonlat(s.at)).filter(p=>geo.country(...p)),key=[...new Set(spots.map(p=>p.map(v=>v.toFixed(1)).join()))].sort().join(' ')
     // Un terrain ajouté ailleurs demande d’autres cases ; les mêmes ne sont pas relues.
