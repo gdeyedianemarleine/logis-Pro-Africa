@@ -69,3 +69,17 @@ exports.foncier=async({base,open,look,box,bank})=>{
   const reference=[...bank.keys()].at(-1);bank.get(reference).done=true;await guest.goto(base+'/paiement.html?reference='+reference);await guest.getByText('Paiement reçu').first().waitFor()
   await page.evaluate(()=>go('liens-paiement'));await page.reload();await page.getByText('Payé',{exact:true}).first().waitFor();await look(page,'liens-foncier')
 }
+exports.equipe=async({base,open,look,box,width})=>{
+  const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
+  await page.evaluate(async()=>{
+    const add=async(sheet,cells)=>(await api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'add',sheet,cells}]})})).rows[0].id,d=landSheets.addDays(today(),3)
+    const a=await add('personnel',{nom:'Responsable essai',fonction:'Chef de brigade',actif:true}),b=await add('personnel',{nom:'Opérateur essai',fonction:'Opérateur',actif:true,responsable:a,lat:5.35,lon:-4.01})
+    await add('personnel',{nom:'Relève essai',fonction:'Opérateur',actif:true,responsable:a,lat:5.33,lon:-4});await add('missions',{objet:'Levé essai',debut:d,fin:d,chef:a,operateur:b,etat:'Planifiée'});await add('absences',{objet:'Congé',personne:b,nature:'Congé',debut:d,fin:d,etat:'Validée'})
+    await add('variables',{objet:'Prêt essai',personne:b,nature:'Prêt au salarié',mois:today(),unitaire:90000,etat:'Validé'})
+  })
+  await page.reload();await page.waitForSelector('[data-pilot]');await page.evaluate(()=>go('foncier-equipe'));await page.click('[data-team=affecter]');await page.getByText('Remplacements à prévoir').waitFor();const site=page.locator('[name=site]');await site.selectOption({index:1});await page.getByRole('button',{name:'Chercher',exact:true}).click();await page.getByText('à vol d’oiseau').first().waitFor();await look(page,'equipe-remplacer')
+  await page.locator('[data-swap]').first().click();await page.waitForFunction(()=>!landGrid.pending());await page.waitForFunction(()=>!document.querySelector('[data-swap]'))
+  await page.click('[data-team=organigramme]');await page.getByText('Relève essai').waitFor();await look(page,'equipe-organigramme')
+  await page.click('[data-team=paie]');await page.click('[data-loan]');await page.click(box+'button.primary');await page.getByText('6 mensualités, prochaine').waitFor();await page.waitForTimeout(700);assert.ok(await page.locator('[data-loan],[data-prime]').first().isVisible());await look(page,'equipe-prets')
+  await page.evaluate(()=>go('foncier-terrain'));await page.click('[data-sun]');await page.waitForFunction(()=>document.documentElement.hasAttribute('data-sun'));await look(page,'plein-soleil')
+}

@@ -27,10 +27,11 @@ export function endpointUrl(value){
   return u
 }
 
-const SHEETS={attentes:['Nouvelle demande de terrain','#foncier-demandes'],echanges:['Nouvel échange avec un partenaire','#foncier-acces'],messages:['Nouveau message de dossier','#foncier-terrain'],alertes:['Alerte de sécurité','#foncier-terrain']}
+const SHEETS={attentes:['Nouvelle demande de terrain','#foncier-demandes'],echanges:['Nouvel échange avec un partenaire','#foncier-acces'],messages:['Nouveau message de dossier','#foncier-terrain'],alertes:['Alerte de sécurité','#foncier-terrain'],missions:['Mission terrain à consulter','#foncier-terrain']}
+const CREW=['chef','operateur','portemire','chauffeur','renfort'],PLAN=['debut','fin','parcelle','etat',...CREW]
 const KINDS={tickets:['Nouveau signalement','#maintenance'],stays:['Nouvelle réservation meublée','#meubles']}
 
-export function createPush(db,{secrets,sheetVisible,kindVisible,account,contact,send=post,clock=Date.now}){
+export function createPush(db,{secrets,sheetVisible,kindVisible,crew=()=>null,account,contact,send=post,clock=Date.now}){
   db.exec(`CREATE TABLE IF NOT EXISTS push_keys(id INTEGER PRIMARY KEY CHECK(id=1),public TEXT NOT NULL,secret TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS push_subs(id INTEGER PRIMARY KEY,user INTEGER NOT NULL,label TEXT NOT NULL,endpoint TEXT UNIQUE NOT NULL,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created TEXT NOT NULL,last TEXT,status TEXT NOT NULL DEFAULT '');`)
   let queue=[]
@@ -78,7 +79,10 @@ export function createPush(db,{secrets,sheetVisible,kindVisible,account,contact,
   }
   // Le contenu ne porte ni nom, ni numéro, ni montant : la personne ouvre l’application pour lire la suite.
   const add=(text,see,author)=>{if(text&&db.prepare('SELECT 1 FROM push_subs LIMIT 1').get())queue.push({text,see,author})}
-  const rows=(ops,saved,author)=>saved.forEach((r,i)=>{if(ops[i]?.op==='add')add(SHEETS[r.sheet||ops[i].sheet],u=>sheetVisible(r.id,u),author)})
+  const rows=(ops,saved,author)=>saved.forEach((r,i)=>{
+    // Une mission créée, déplacée ou annulée prévient les seuls comptes des personnes affectées.
+    if(r.sheet==='missions'){if(ops[i]?.op==='add'||ops[i]?.op==='set'&&Object.keys(ops[i].cells||{}).some(k=>PLAN.includes(k))){const who=crew(CREW.map(k=>r.cells?.[k]).filter(Boolean));if(who?.length)add(SHEETS.missions,u=>who.includes(String(u.login||'').toLowerCase())&&sheetVisible(r.id,u),author)}return}
+    if(ops[i]?.op==='add')add(SHEETS[r.sheet||ops[i].sheet],u=>sheetVisible(r.id,u),author)})
   const record=(kind,author)=>add(KINDS[kind],u=>kindVisible(kind,u),author)
   async function flush(){
     if(!queue.length)return 0

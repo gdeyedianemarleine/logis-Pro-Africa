@@ -121,3 +121,14 @@ test('droits · paie, évaluations, seuils et messages',()=>{
   assert.deepEqual(['manager','comptable','foncier'].map(r=>can('evaluations',r)),[true,false,false]);assert.equal(can('seuils','foncier'),true);assert.equal(can('seuils','foncier','write'),false);assert.equal(can('seuils','foncier','del'),false)
   assert.equal(can('pointages','inspecteur','write'),true);assert.equal(can('alertes','viewer','write'),false);assert.equal(can('messages','manager','del'),false);assert.equal(can('messages','foncier','del'),false)
 })
+test('équipe · tous les membres, distance, remplacement, organigramme et échéancier de prêt',()=>{
+  const c=make([['personnel',{nom:'A',actif:true,fonction:'Opérateur',competences:'drone'}],['personnel',{nom:'B',actif:true,fonction:'Opérateur',competences:'drone',responsable:1,lat:5.30,lon:-4.0}],['personnel',{nom:'C',actif:true,fonction:'Chauffeur',responsable:2,lat:5.40,lon:-4.0}],
+    ['parcelles',{designation:'P',lat:5.31,lon:-4.0}],['missions',{objet:'M',debut:'2026-05-20',fin:'2026-05-21',operateur:1,parcelle:4}],['missions',{objet:'N',debut:'2026-05-21',fin:'2026-05-21',portemire:1}],
+    ['absences',{objet:'x',personne:1,etat:'Validée',debut:'2026-05-20',fin:'2026-05-20'}],['personnel',{nom:'D',actif:true,responsable:9}],['personnel',{nom:'E',actif:true,responsable:8}]])
+  const [m,n]=c.rows('missions');assert.equal(c.get('missions','conflit',m),'Conflit');assert.equal(c.get('missions','conflit',n),'Conflit');assert.equal(office.crew(c,{debut:'2026-05-21'}).find(r=>r.row.nom==='A').free,false)
+  const near=office.crew(c,{debut:'2026-06-01',plot:c.rows('parcelles')[0]});assert.deepEqual(near.filter(r=>r.km!==null).map(r=>[r.row.nom,Math.round(r.km)]),[['B',1],['C',10]])
+  const g=office.gaps(c,'2026-05-15');assert.equal(g.length,1);assert.equal(g[0].slot,'operateur');assert.equal(g[0].list[0].row.nom,'B');assert.ok(g[0].list.every(r=>r.row.nom!=='A'))
+  const o=office.chart(c);assert.deepEqual(o.rows.slice(0,3).map(r=>[r.row.nom,r.depth]),[['A',0],['B',1],['C',2]]);assert.equal(o.loops.length,2);assert.equal(o.rows.length,5)
+  const loan={id:1,objet:'Prêt',personne:2,unitaire:100000},plan=office.repay(loan,3,'2026-11');assert.deepEqual(plan.map(p=>[p.mois,p.unitaire]),[['2026-11-01',33333],['2026-12-01',33333],['2027-01-01',33334]]);assert.throws(()=>office.repay(loan,0,'2026-11'))
+  const v=make([['variables',{objet:'Prêt',personne:2,nature:'Prêt au salarié',mois:'2026-05-01',unitaire:100000,etat:'Validé'}],...plan.map((p,i)=>['variables',{...p,etat:i?'À valider':'Validé'}])]);assert.equal(v.get('variables','restant',v.rows('variables')[0]),66667)
+})

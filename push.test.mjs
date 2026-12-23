@@ -17,6 +17,13 @@ test('Web Push : vecteur officiel RFC 8291, annexe A',()=>{
   const out=encrypt('When I grow up, I want to be a watermelon',{p256dh:'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',auth:'BTBZMqHH6r4Tts7J_aSIgg'},{salt:raw('DGv6ra1nlYgDCS1FRnbzlw'),secret:raw('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw')})
   assert.equal(out.toString('base64url'),'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
 })
+test('Web Push : une mission prévient les comptes de l’équipe affectée',async()=>{
+  const {DatabaseSync}=await import('node:sqlite'),db=new DatabaseSync(':memory:'),sent=[],{createPush}=await import('./push.mjs'),{secretBox}=await import('./outbound.mjs'),{createECDH,randomBytes}=await import('node:crypto'),ec=createECDH('prime256v1');ec.generateKeys()
+  const p=createPush(db,{secrets:secretBox(),account:id=>({id,login:['','awa','bak'][id]}),contact:()=>'mailto:a@b.ci',sheetVisible:()=>true,kindVisible:()=>true,crew:ids=>ids.includes(5)?['awa']:[],send:async url=>{sent.push(url);return {status:201}}})
+  await p.manage({action:'key'},{id:1});for(const id of [1,2])await p.manage({action:'subscribe',endpoint:'https://fcm.googleapis.com/x'+id,p256dh:ec.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')},{id})
+  const row=c=>[{id:9,sheet:'missions',cells:c}];p.rows([{op:'add',sheet:'missions'}],row({operateur:5}),7);await p.flush();assert.deepEqual(sent,['https://fcm.googleapis.com/x1'])
+  p.rows([{op:'set',cells:{note:'x'}}],row({operateur:5}),7);p.rows([{op:'add',sheet:'missions'}],row({chef:6}),7);assert.equal(await p.flush(),0);p.rows([{op:'set',cells:{debut:'2026-05-02'}}],row({operateur:5}),7);assert.equal(await p.flush(),1)
+})
 test('Web Push : services connus seulement',()=>{
   for(const ok of ['https://fcm.googleapis.com/fcm/send/x','https://updates.push.services.mozilla.com/wpush/v2/x','https://web.push.apple.com/x','https://wns2-par02p.notify.windows.com/w/?token=x'])assert.ok(endpointUrl(ok))
   for(const bad of ['http://fcm.googleapis.com/x','https://fcm.googleapis.com.pirate.ci/x','https://169.254.169.254/x','https://localhost/x','https://a@fcm.googleapis.com/x','https://fcm.googleapis.com:444/x','x'])assert.throws(()=>endpointUrl(bad),/notification|invalide/)

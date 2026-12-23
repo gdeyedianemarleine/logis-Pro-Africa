@@ -25,6 +25,7 @@
       const theme = localStorage.getItem('logis_theme')
       if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
       else document.documentElement.removeAttribute('data-theme')
+      document.documentElement.toggleAttribute('data-sun', localStorage.getItem('logis_sun') === '1')
       if (localStorage.getItem('logis_side_collapsed') === '1') {
         document.body.classList.add('side-collapsed')
       }

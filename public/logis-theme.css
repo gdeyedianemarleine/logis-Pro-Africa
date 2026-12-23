@@ -1716,3 +1716,15 @@ dialog.modal :is(p, li, label, small, strong, td, th, dd, dt, h1, h2, h3, h4) {
 
 /* Un champ ou un bouton atteint au clavier ne reste pas caché sous la barre du bas. */
 @media (max-width:760px){html{scroll-padding-bottom:96px}}
+
+/* Mode plein soleil : noir sur blanc, traits marqués, texte plus grand. Prioritaire sur le thème sombre. */
+html[data-sun]{
+  --logis-bg:#fff;--logis-surface:#fff;--logis-surface-alt:#fff;--logis-border:#111;--logis-ink:#000;--logis-muted:#111;--ink:#000;--muted:#111;--line:#111;
+  --tone-ok:#003d26;--tone-ok-bg:#fff;--tone-warn:#4a2500;--tone-warn-bg:#fff;--tone-danger:#7a0000;--tone-danger-bg:#fff;--tone-info:#001f7a;--tone-info-bg:#fff;--tone-mute:#111;--tone-mute-bg:#fff;color-scheme:light
+}
+html[data-sun] body,html[data-sun] #content{background:#fff;color:#000}
+html[data-sun] #content{font-size:1.08rem;font-weight:550}
+html[data-sun] #content :is(small,p,dt,dd,label,h1,h2,h3,b,th,td){color:#000}
+html[data-sun] #content :is(.ls-panel,.btn:not(.primary),input,select,textarea){background:#fff;color:#000;border:2px solid #000;box-shadow:none}
+html[data-sun] #content .btn.primary{background:#000;color:#fff;border:2px solid #000}
+html[data-sun] #content .ld-sos :is(b,small){color:#fff}

@@ -2,6 +2,7 @@
 // Aucun envoi par défaut. Un message n’est « envoyé » qu’après l’acceptation du serveur SMTP.
 import './public/land-core.js'
 import './public/land-schema.js'
+import './public/land-office.js'
 import {randomBytes} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {rejectedChecks} from './finance.mjs'
@@ -267,6 +268,8 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       lines.push('SERVICE FONCIER','Dossiers en cours : '+open.length,'Dossiers en retard : '+open.filter(r=>c.get('dossiers','alerte',r)==='En retard').length,'Dossiers obtenus cette semaine : '+d.filter(r=>r.obtenu>from&&r.obtenu<=now).length,
         'Règlements reçus cette semaine : '+nf(paid.reduce((n,r)=>n+(r.montant||0),0))+' FCFA','Ventes en retard : '+late.length+', pour '+nf(late.reduce((n,v)=>n+c.get('ventes','exigible',v),0))+' FCFA',
         'Demandes de terrain reçues cette semaine : '+c.rows('attentes').filter(r=>r.date>from&&r.date<=now).length,'Missions prévues dans les 7 jours : '+c.rows('missions').filter(m=>m.debut>=now&&m.debut<=soon&&m.etat!=='Annulée').length,'')
+      const office=globalThis.landOffice.weekly(c,new Date(clock()-6*DAY).toISOString().slice(0,10),now,false),old=globalThis.landOffice.weekly(c,new Date(clock()-13*DAY).toISOString().slice(0,10),from,false)
+      lines.push('RAPPORT DE L’ÉQUIPE',...office.map(([name,n],i)=>name+' : '+nf(n)+', contre '+nf(old[i][1])+' la semaine d’avant'),'')
     }
     if(kind!=='land'){
       const bad=rejectedChecks(list('caseFiles')),pay=list('payments').filter(p=>p.date>from&&p.date<=now&&!bad.has(p.id)),leases=list('leases').filter(l=>l.start<=now&&l.end>=now),limit=new Date(clock()+60*DAY).toISOString().slice(0,10)

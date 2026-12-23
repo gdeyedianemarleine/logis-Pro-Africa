@@ -1511,6 +1511,7 @@ function validateWorkflow(kind,r,old,data) {
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
     contact:()=>{const mail=get('agency',1)?.email,site=store.courier.siteUrl();return mail?'mailto:'+mail:site.startsWith('https:')?site:null},
     sheetVisible:(id,u)=>store.service()!=='rental'&&land.visible(u).some(r=>r.id===id),
+    crew:ids=>list('landRows').filter(r=>r.sheet==='personnel'&&ids.includes(r.id)&&r.cells.actif&&r.cells.compte).map(r=>String(r.cells.compte).trim().toLowerCase()),
     kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
   store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
   store.pay = payOnline(db,{agencyId,secrets:store.secrets,transaction,quote:payable,record:recordOnline,cloud,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1),service:()=>store.service()})
