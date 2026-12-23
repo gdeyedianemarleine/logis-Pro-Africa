@@ -15,6 +15,7 @@ import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
 import {readClient,QUOTA} from './api-access.mjs'
 import {MODULES,actionModule} from './plan-modules.mjs'
+import {landStamps} from './land-stamps.mjs'
 import {landGuard} from './land-guard.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
@@ -1449,7 +1450,12 @@ function validateWorkflow(kind,r,old,data) {
     }),
     write:(...args)=>transaction(()=>{if(args[1]&&!args[2])store.guard.guardDelete(args[0],args[1]);return writeMutation(...args)}),
     importLots:(...args)=>transaction(()=>importLots(...args)),
-    landBatch:(ops,key,user)=>transaction(()=>{store.guard.inspect(ops);return landApply(ops,key,user)}),
+    landBatch:(ops,key,user)=>transaction(()=>{
+      store.guard.inspect(ops);const done=landApply(ops,key,user)
+      // Une vérification terminée ne change plus : son contenu peut être daté.
+      if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
+      return done
+    }),
     landRows:land.visible,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
@@ -1470,8 +1476,9 @@ function validateWorkflow(kind,r,old,data) {
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
+  store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
   store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
-  store.work = () => store.jobs.run({preuve:store.anchors.follow,...(store.files.ready?{objet:store.files.erase}:{})})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.files.ready?{objet:store.files.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
@@ -1556,10 +1563,10 @@ const rentTimer=!cloud&&setInterval(()=>{
 },60000).unref()
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
-const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush(),cloud&&store.jobs.run({horodatage:store.stamps.follow},2)]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
-  try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
+  try{store.anchors.sync();store.stamps.daily();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
   if(!store.modulesOff().includes('messagerie'))store.courier.tick().catch(()=>console.warn('Messages différés'))
 }},60000).unref()
 function uploadBackup(agencyId){
@@ -2679,26 +2686,30 @@ async function respond(req,res,localTerminal=false){
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
     if(data&&actionModule(data.action))needs(actionModule(data.action))
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
-    if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json(store.chain.verify())}
+    if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
     if(data.action==='audit-export'){
       check(lead,'Journal réservé à la direction habilitée.',403)
       store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('export','audit','journal',?)").run(current.login)
       return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse()})
     }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
+    if(['tsa-give','tsa-check','tsa-inspect'].includes(data.action))return json(data.action==='tsa-give'?store.stamps.give(data.id):data.action==='tsa-check'?store.stamps.recheck(data.id):store.stamps.inspect(data))
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
     }
-    check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh'].includes(data.action)),'Action réservée à la direction habilitée.',403)
+    check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh','tsa-file'].includes(data.action)),'Action réservée à la direction habilitée.',403)
     if(/^(device|access)-/.test(String(data.action)))return json(auth.devices.act(current,data,req))
     if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
+    if(['tsa-set','tsa-file'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-set'?await store.stamps.set(data,current):await store.stamps.file(data,current))}
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
     if(data.action==='form-set')return json(store.contact.manage(data,current))
-    return json(store.open.manage(data,current))
+    const outcome=store.open.manage(data,current)
+    if(data.action==='seal'){store.stamps.queue('open_seals',outcome.id);await settle(store)}
+    return json(outcome)
   }
   // Pièces volumineuses dans un stockage compatible S3. Le contenu est chiffré ici avant l’envoi. Voir land-files.mjs.
   if(kind==='land-files'){

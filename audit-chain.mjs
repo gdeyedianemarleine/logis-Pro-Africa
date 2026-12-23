@@ -51,10 +51,11 @@ export function auditChain(db){
     for(const seq of rows.keys())if(!seen.has(seq))fault('ajoutee',seq)
     return {ok:!faults.length,count,head:prev,last:at,since:start.since,older:start.older,faults:faults.slice(0,50),problems:faults.length}
   }
+  const head=()=>db.prepare('SELECT seq,hash AS digest FROM audit_chain ORDER BY n DESC LIMIT 1').get()
   // Une empreinte gardée ailleurs doit se retrouver dans la chaîne actuelle.
   const holds=hash=>!!db.prepare('SELECT 1 FROM audit_chain WHERE hash=?').get(String(hash))
   const list=(limit=1000)=>db.prepare('SELECT a.'+LINE.replaceAll(',',',a.')+",coalesce(c.device,'') AS device,coalesce(c.hash,'') AS hash FROM audit a LEFT JOIN audit_chain c ON c.seq=a.seq GROUP BY a.seq ORDER BY a.seq DESC LIMIT ?").all(limit)
-  return {verify,holds,list}
+  return {verify,holds,list,head}
 }
 // Nouveau contrôle par un tiers, à partir du seul fichier exporté.
 export function verifyExport(rows,start=START){

@@ -24,4 +24,4 @@ export function planModules(db,{log}){
   return {off,list,set}
 }
 // Module concerné par une action de l’écran « Accès externes ». Révoquer, lire ou supprimer reste toujours possible.
-export const actionModule=action=>['invite','publish','form-set','send'].includes(action)?'portails':['key','hook'].includes(action)?'api':['anchor','stamp'].includes(action)?'preuves':null
+export const actionModule=action=>['invite','publish','form-set','send'].includes(action)?'portails':['key','hook'].includes(action)?'api':['anchor','tsa-set','tsa-file'].includes(action)?'preuves':null

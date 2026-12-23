@@ -7,6 +7,7 @@ import { attachGeoVault, hasGeoVault, planGeoVaultRestore, verifyGeoVault } from
 import { createRentCalls } from './rent-calls.mjs'
 import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
 import { attachFiles, restoreFiles } from './land-files.mjs'
+import { attachStamps, restoreStamps } from './land-stamps.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
@@ -57,6 +58,7 @@ function restoreSeals(db,rows){
 function attachGeo(db,data){
   attachSeals(db,data)
   attachAnchors(db,data)
+  attachStamps(db,data)
   attachFiles(db,data)
   attachGuard(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
@@ -809,6 +811,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
       restoreAnchors(db,envelope.data.openAnchors)
+      restoreStamps(db,envelope.data.openStamps)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restoreGuard(db,envelope.data.guardRules)
       restoreCourier(db,envelope.data.courier)
