@@ -839,8 +839,8 @@
   }
   function duplicate(ids){
     if(!may('write')||def.native||def.final)return toast('Duplication indisponible pour ce registre.')
-    const list=ids.map(id=>({...local(id)?.cells})).filter(c=>Object.keys(c).length)
-    if(def.key==='plans')for(const c of list){c.version=(c.version||1)+1;c.etat='Brouillon';delete c.empreinte}
+    const list=ids.map(id=>({...local(id)?.cells,...(def.key==='plans'&&id>0?{remplace:id}:{})})).filter(c=>Object.keys(c).length)
+    if(def.key==='plans')for(const c of list){c.version=(c.version||1)+1;c.etat='Brouillon';delete c.empreinte;delete c.emission}
     addMany(list)
     toast(list.length>1?list.length+' lignes dupliquées':'Ligne dupliquée')
   }

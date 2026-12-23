@@ -2,6 +2,7 @@
 import './public/land-core.js'
 import './public/land-schema.js'
 import {createHash} from 'node:crypto'
+import {planNumbers} from './plan-numbers.mjs'
 
 const {sheets,clean,complete,right}=globalThis.landSheets
 const native=['contacts','lots','developments']
@@ -11,7 +12,7 @@ function check(ok,message,status=422){
 const same=(a,b)=>(a??null)===(b??null)
 
 export function landSheets(db,list){
-  const kind='landRows'
+  const kind='landRows',numbers=planNumbers(db,{list})
   const read=db.prepare("SELECT data FROM records WHERE kind='landRows' AND id=?")
   const store=db.prepare("INSERT INTO records VALUES('landRows',?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data")
   const row=id=>{
@@ -46,7 +47,7 @@ export function landSheets(db,list){
       complete(op.sheet,cells)
       references(op.sheet,cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
-      const record={id,sheet:op.sheet,cells,createdAt:now,author:user.name,updatedAt:now,editor:user.name}
+      const record={id,sheet:op.sheet,cells:op.sheet==='plans'&&cells.etat==='Validé'?numbers.issue(id,cells,user,now):cells,createdAt:now,author:user.name,updatedAt:now,editor:user.name}
       store.run(String(id),JSON.stringify(record))
       audit('create',id)
       return record
@@ -73,6 +74,7 @@ export function landSheets(db,list){
     for(const k of Object.keys(next))if(next[k]===null)delete next[k]
     complete(old.sheet,next)
     references(old.sheet,cells)
+    if(old.sheet==='plans'&&next.etat==='Validé'&&old.cells.etat!=='Validé'&&!next.emission)Object.assign(next,numbers.issue(old.id,next,user,now))
     const record={...old,cells:next,updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
@@ -101,5 +103,5 @@ export function landSheets(db,list){
     return {rows}
   }
   const visible=user=>list(kind).filter(r=>right(r.sheet,user))
-  return {batch,visible,uses}
+  return {batch,visible,uses,numbers}
 }

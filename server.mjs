@@ -1444,7 +1444,7 @@ function validateWorkflow(kind,r,old,data) {
       if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
       return result
     }),
-    landRows:land.visible,
+    landRows:land.visible, planNumbers:land.numbers,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -2712,6 +2712,15 @@ async function respond(req,res,localTerminal=false){
     check(globalThis.landSheets.right('parcelles',user),'Accès aux parcelles non autorisé.',403)
     hitLimit(req,'land-earth',60)
     return json(await earth.read(url.searchParams,user.agencyId))
+  }
+  // Numéros des plans émis · contrôle d’intégrité et préfixe du cabinet.
+  if(pathname==='/api/land-plans'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('plans',current),'Accès aux plans non autorisé.',403)
+    return json(input?store.planNumbers.setPrefix(input.prefix,current):store.planNumbers.audit())
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)
