@@ -10,7 +10,7 @@
   function access(k){
     const a=k.data().access,r=m.rules||a,bare=a.people.filter(p=>!p.factor),due=bare.filter(p=>a.roles.includes(p.role))
     return `<section class="ls-panel"><header><h2>Connexion des équipes</h2><small>${a.roles.length?'Double authentification exigée':'Double authentification facultative'}</small></header>
-      <form data-access class="ls-fields"><fieldset class="wide lx-picks"><legend>Rôles qui doivent saisir un code temporaire</legend>${a.choices.roles.map(x=>`<label><input type="checkbox" name="roles" value="${x}" ${r.roles.includes(x)?'checked':''} ${lock(k)}> ${NAMES[x]}</label>`).join('')}</fieldset>
+      <form data-access class="ls-fields"><fieldset class="wide lx-picks lx-grid"><legend>Rôles qui doivent saisir un code temporaire</legend>${a.choices.roles.map(x=>`<label><input type="checkbox" name="roles" value="${x}" ${r.roles.includes(x)?'checked':''} ${lock(k)}> ${NAMES[x]}</label>`).join('')}</fieldset>
       <label>Délai laissé aux comptes actuels<select name="grace" ${lock(k)}>${a.choices.graces.map(n=>option(n,n?n+' jours':'Aucun, dès la prochaine action',r.grace)).join('')}</select></label>
       <label>Fermer la session sans activité<select name="idle" ${lock(k)}>${a.choices.idles.map(n=>option(n,n?'Après '+n+' minutes':'Après 8 heures, comme aujourd’hui',r.idle)).join('')}</select></label>
       ${k.write()?'<button class="btn primary">Enregistrer ces règles</button>':''}<p class="g-error wide" role="alert"></p></form>
