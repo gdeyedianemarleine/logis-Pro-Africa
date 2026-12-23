@@ -268,6 +268,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         db.prepare('DELETE FROM rental_access WHERE contact=?').run(id)
         db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)
       }
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vote_tickets'").get())db.prepare("UPDATE vote_tickets SET contact=NULL,name=? WHERE contact=?").run('Contact anonymisé #'+id,id)
       // Les observations libres d’une procédure peuvent nommer la personne.
       const own=new Set(safeList('leases').filter(l=>l.tenantId===id).map(l=>l.id)),cases=new Set(safeList('procedures').filter(p=>own.has(p.leaseId)).map(p=>p.id))
       for(const [kind,rows] of [['rentRevisions',safeList('rentRevisions').filter(x=>own.has(x.leaseId))],['procedures',safeList('procedures').filter(x=>own.has(x.leaseId))],['procedureSteps',safeList('procedureSteps').filter(x=>cases.has(x.procedureId))]])

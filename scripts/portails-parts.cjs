@@ -40,3 +40,17 @@ exports.courriel=async({base,open,look})=>{
   const page=await open();await page.goto(base);await page.click('#demoButton');await page.waitForFunction(()=>document.querySelector('#content')?.children.length);await page.evaluate(()=>go('messagerie'))
   await page.getByRole('tab',{name:'Envois automatiques'}).click();await page.getByText('Appel de loyer').first().waitFor();await look(page,'messages-loyer')
 }
+exports.vote=async({base,open,look,box})=>{
+  const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
+  await page.evaluate(async b=>{
+    await officeKit.post('courier',{action:'options',site:b});const add=async(sheet,cells)=>(await api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'add',sheet,cells}]})})).rows[0].id,people=state.contacts.slice(0,2).map(c=>c.id)
+    const copro=await add('copros',{nom:'Résidence essai',base:1000});await add('coprolots',{numero:'A1',copro,proprietaire:people[0],tantiemes:600});await add('coprolots',{numero:'A2',copro,proprietaire:people[1],tantiemes:400})
+    const assemblee=await add('assemblees',{objet:'Assemblée générale 2026',copro});await add('votes',{resolution:'Approuver les comptes',assemblee,majorite:'Simple des voix exprimées',note:'Les comptes de l’exercice sont approuvés.'});await add('votes',{resolution:'Refaire l’étanchéité du toit',assemblee,majorite:'Absolue de tous les tantièmes'})
+  },base)
+  await page.reload();await page.waitForSelector('[data-pilot]');await page.evaluate(()=>go('foncier-coproprietes'));const pick=page.locator('[data-pick]');await pick.waitFor();await pick.selectOption({label:'Résidence essai'})
+  await page.click('[data-online]');await page.click(box+'[data-new]');await page.check(box+'[name=accord]');await look(page,'vote-ouvrir');await page.click(box+'form button.primary');await page.waitForSelector(box+'[data-code]');await look(page,'vote-liens')
+  const [file]=await Promise.all([page.waitForEvent('download'),page.click(box+'[data-links]')]),text=require('node:fs').readFileSync(await file.path(),'utf8'),links=text.match(/http[^"]+/g),codes=await page.locator(box+'[data-code]').allInnerTexts();assert.equal(links.length,2)
+  const guests=[];for(let i=0;i<2;i++){const g=await open();guests.push(g);await g.goto(links[i]);await g.fill('[name=code]',codes[i]);await g.click('#enter button');await g.locator('[name=q0][value=Pour]').check();await g.locator(`[name=q1][value=${i?'Contre':'Pour'}]`).check();await g.check('[name=sure]');if(!i)await look(g,'vote-bulletin');await g.click('#ballot button');await g.getByText('Vote enregistré').waitFor()}
+  await page.click(box+'[data-back]');await page.click(box+'[data-close]');await page.getByText('Décompte recalculé et exact').waitFor();await look(page,'vote-suivi')
+  const g=guests[0];await g.reload();await g.fill('[name=code]',codes[0]);await g.click('#enter button');await g.getByText('Décompte vérifié').waitFor();await look(g,'vote-resultat')
+}

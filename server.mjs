@@ -8,6 +8,7 @@ import './public/property-layout.js'
 import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
+import {landVote} from './land-vote.mjs'
 import {landEarth} from './land-earth.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
@@ -1094,7 +1095,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id));store.portal.forget(Number(id));store.pay.forget(Number(id))}
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id));store.portal.forget(Number(id));store.vote.forget(Number(id));store.pay.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1480,6 +1481,7 @@ function validateWorkflow(kind,r,old,data) {
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
       check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
+      store.vote.guard(ops)
       const steps=store.courier.before(ops)
       const result=land.batch(ops,key,user)
       if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
@@ -1495,6 +1497,7 @@ function validateWorkflow(kind,r,old,data) {
   }
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay})
+  store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
@@ -1712,6 +1715,13 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind),store=tokenStore(data.token)
     // Un refus répond 200 : le nombre de codes faux est ainsi conservé, y compris en ligne.
     return json(store&&auth.service(Number(data.token.split('.')[0]))!=='land'?store.portal.open(data):{refus:'Accès indisponible ou code incorrect.'})
+  }
+  // Vote d’un copropriétaire · lien personnel et code, voir land-vote.mjs.
+  if(pathname==='/api/vote'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'vote',60)
+    const data=await body(req,kind),store=tokenStore(data.token)
+    return json(store&&auth.service(Number(data.token.split('.')[0]))!=='rental'?store.vote.page(data):{refus:'Lien indisponible ou code incorrect.'})
   }
   // Page du payeur · le montant et l’état viennent du serveur. Voir pay-online.mjs.
   if(pathname==='/api/pay-page'){
@@ -2750,6 +2760,16 @@ async function respond(req,res,localTerminal=false){
     return json(await store.courier.manage(data,current))
   }
   // Portails locatifs · accès créés par la direction habilitée.
+  if(pathname==='/api/votes-en-ligne'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports'),'Vote en ligne réservé à la direction habilitée.',403)
+    if(!data)return json(store.vote.overview())
+    check(data.action==='prepare'||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    return json(store.vote.manage(data,current))
+  }
   if(pathname==='/api/rental-access'){
     check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
     const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
