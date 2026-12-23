@@ -1,0 +1,37 @@
+{
+ "https://sentinel-cogs.s3.us-west-2.amazonaws.com/?list-type=2&delimiter=/&max-keys=400&prefix=sentinel-s2-l2a-cogs%2F30%2FN%2FVL%2F2026%2F11%2F ": [
+  200,
+  0,
+  2209
+ ],
+ "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/30/N/VL/2026/11/S2A_30NVL_20261101_0_L2A/SCL.tif bytes=0-16383": [
+  206,
+  2209,
+  16384
+ ],
+ "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/30/N/VL/2026/11/S2A_30NVL_20261101_0_L2A/SCL.tif bytes=700256-726070": [
+  206,
+  18593,
+  25815
+ ],
+ "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N05_00_W004_00_DEM/Copernicus_DSM_COG_10_N05_00_W004_00_DEM.tif bytes=0-16383": [
+  206,
+  44408,
+  16384
+ ],
+ "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N05_00_W004_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N05_00_W004_00_WBM.tif bytes=0-16383": [
+  206,
+  60792,
+  16384
+ ],
+ "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N05_00_W004_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N05_00_W004_00_WBM.tif bytes=132242-137252": [
+  206,
+  77176,
+  5011
+ ],
+ "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N05_00_W004_00_DEM/Copernicus_DSM_COG_10_N05_00_W004_00_DEM.tif bytes=40697859-40885389": [
+  206,
+  82187,
+  187531
+ ]
+}

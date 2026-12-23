@@ -312,7 +312,7 @@
     const flows=[],mark=new Uint8Array(w*h),least=Math.max(6,cells*.02)
     for(const k of order.slice().sort((a,b)=>up[a]-up[b]))if(up[k]>=least&&!mark[k]){const line=[];let q=k;while(q>=0){line.push(at(q%w,(q-q%w)/w));if(mark[q])break;mark[q]=1;q=down[q]}if(line.length>1)flows.push({line,share:up[k]/cells})}
     const exits=order.filter(k=>down[k]<0).sort((a,b)=>up[b]-up[a]).slice(0,5).map(k=>({at:at(k%w,(k-k%w)/w),area:up[k]*area}))
-    return {cell,w,h,x0,y0,z,wet,flows,exits,pools:pools.map(({cells:_,...p})=>p).filter(p=>p.water>0).sort((a,b)=>b.water-a.water),area:cells*area,ponded:wet.reduce((n,d)=>n+(d>.1?1:0),0)*area,volume:cells*area*rain/1000*runoff}
+    return {cell,w,h,x0,y0,z,wet,down,up,flows,exits,pools:pools.map(({cells:_,...p})=>p).filter(p=>p.water>0).sort((a,b)=>b.water-a.water),area:cells*area,ponded:wet.reduce((n,d)=>n+(d>.1?1:0),0)*area,volume:cells*area*rain/1000*runoff}
   }
   // Courbes de niveau, chaînées par les arêtes partagées.
   function contours(m,step,major=5){
