@@ -4,7 +4,7 @@
   "crons": [
     { "path": "/api/cron/backup", "schedule": "0 2 * * *" },
     { "path": "/api/cron/messages", "schedule": "0 8 * * *" },
-    { "path": "/api/cron/messages/envoi", "schedule": "10 8 * * *" }
+    { "path": "/api/cron/messages/envoi", "schedule": "0 10 * * *" }
   ],
   "outputDirectory":"public",
   "regions":["cdg1"],
