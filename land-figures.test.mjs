@@ -47,6 +47,8 @@ test('pénalités · reste dû dans le temps, grâce, plafond et pénalité déj
   assert.equal(F.penalty(d.ctx,f,{...rule,plafond:5},'2026-04-20').total,50000);assert.equal(F.penalty(d.ctx,f,rule,'2026-02-09'),null)
   assert.equal(F.penalty(d.ctx,f,{taux:2,rythme:'Par mois commencé'},'2026-03-01').total,40000)
   d=book([inv,half,[3,'factures',{reference:'P',type:'Facture',etat:'Brouillon',origine:1,ht:65000}]]);assert.equal(F.penalty(d.ctx,d.ctx.rows('factures')[0],rule,'2026-04-20').reste,0)
+  // Un avoir relié réduit le reste dû et la base de la pénalité à partir de sa date ; un brouillon ne compte pas.
+  const credit=etat=>book([inv,[4,'factures',{reference:'AV',type:'Avoir',etat,date:'2026-02-19',origine:1,ht:400000}]]);d=credit('Émise');f=d.ctx.rows('factures')[0];assert.equal(d.ctx.get('factures','reste',f),600000);assert.deepEqual(F.penalty(d.ctx,f,rule,'2026-03-01').steps.map(s=>[s.jours,s.base]),[[10,1000000],[10,600000]]);d=credit('Brouillon');assert.equal(d.ctx.get('factures','reste',d.ctx.rows('factures')[0]),1000000)
 })
 test('AIRSI · base choisie, total et état fiscal',()=>{
   const f={reference:'F',type:'Facture',etat:'Émise',date:'2026-05-02',ht:100000,tva:18,airsi:5};assert.throws(()=>S.complete('factures',S.clean('factures',f)),/base de l’AIRSI/)
