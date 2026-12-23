@@ -1,3 +1,4 @@
+import {attachCourier,restoreCourier} from './courier.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
@@ -669,6 +670,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachGeo(db,data)
     attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
+    attachCourier(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
@@ -798,6 +800,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
       for(const t of ['open_partners','open_log','open_files','open_queue'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
+      restoreCourier(db,envelope.data.courier)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
         const events=envelope.data.stockEvents

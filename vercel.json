@@ -2,7 +2,9 @@
   "framework": null,
   "buildCommand":"node shell-version.mjs",
   "crons": [
-    { "path": "/api/cron/backup", "schedule": "0 2 * * *" }
+    { "path": "/api/cron/backup", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/messages", "schedule": "0 8 * * *" },
+    { "path": "/api/cron/messages/envoi", "schedule": "10 8 * * *" }
   ],
   "outputDirectory":"public",
   "regions":["cdg1"],

@@ -8,6 +8,8 @@ import './public/property-layout.js'
 import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
+import {secretBox} from './outbound.mjs'
+import {createCourier} from './courier.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -66,7 +68,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='courier' ? 256 : ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1034,7 +1036,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id))}
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1417,8 +1419,9 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
+      const steps=store.courier.before(ops)
       const result=land.batch(ops,key,user)
-      if(!result.replay)store.open.notify(ops,result.rows)
+      if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows)}
       return result
     }),
     landRows:land.visible,
@@ -1431,6 +1434,9 @@ function validateWorkflow(kind,r,old,data) {
   }
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.service = () => null
+  store.secrets = secretBox({path,cloud,agencyId})
+  store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
   return store
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
@@ -1447,6 +1453,7 @@ function storeFor(user){
     const path=DB_PATH===':memory:'||id===1 ? DB_PATH : DB_PATH+'.agency-'+id+'.sqlite'
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
+    store.service=()=>auth.service(id)
     agencies.set(id,store)
   }
   return agencies.get(id)
@@ -1503,7 +1510,10 @@ const rentTimer=!cloud&&setInterval(()=>{
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
 const settle=async store=>{const sent=store.open.flush().catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
-const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values())settle(store)},60000).unref()
+const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
+  settle(store)
+  store.courier.tick().catch(()=>console.warn('Messages différés'))
+}},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
   const store=storeFor({agencyId})
@@ -1650,16 +1660,35 @@ async function respond(req,res,localTerminal=false){
     if(page.suivant)res.setHeader('X-Suivant',String(page.suivant))
     return res.end([cols.join(','),...page.donnees.map(r=>cols.map(c=>cell(r[c])).join(','))].join('\r\n'))
   }
+  // Désinscription · page publique, ou geste direct du logiciel de courriel (RFC 8058).
+  if(kind==='unsubscribe'){
+    check(method==='POST'&&!rest.length,'Méthode non autorisée.',405)
+    hitLimit(req,'unsubscribe',30)
+    const data=id?{token:id,confirm:true}:await body(req,kind)
+    check(/^\d{1,15}\./.test(String(data.token)),'Ce lien n’est plus valable. Contactez le cabinet.',404)
+    const agencyId=Number(String(data.token).split('.')[0])
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId),'Ce lien n’est plus valable. Contactez le cabinet.',404)
+    return json(storeFor({agencyId}).courier.unsubscribe(data.token,data.confirm===true))
+  }
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
   }
-  if(pathname==='/api/cron/backup'){
+  if(kind==='cron'&&['/api/cron/backup','/api/cron/messages','/api/cron/messages/envoi'].includes(pathname)){
     check(method==='GET','Méthode non autorisée.',405)
     const secret=process.env.CRON_SECRET||''
-    check(secret.length>=32,'Sauvegarde automatique non configurée.',503)
+    check(secret.length>=32,pathname==='/api/cron/backup'?'Sauvegarde automatique non configurée.':'Passage programmé non configuré.',503)
     const expected=Buffer.from('Bearer '+secret)
     const provided=Buffer.from(String(req.headers.authorization||''))
     check(provided.length===expected.length&&timingSafeEqual(provided,expected),'Accès refusé.',403)
+    // En ligne, un premier passage réserve les messages et le suivant les envoie : jamais de doublon après un conflit.
+    if(pathname!=='/api/cron/backup'){
+      let count=0
+      for(const {agencyId} of auth.initializedAgencies()){
+        const {courier}=storeFor({agencyId})
+        count+=pathname.endsWith('/envoi')?(await courier.dispatch()).sent:courier.prepare().count
+      }
+      return json({ok:true,count})
+    }
     check(process.env.VAULT_KEY&&/^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY),'Clé de chiffrement des sauvegardes invalide.',503)
     check(process.env.BLOB_READ_WRITE_TOKEN,'Stockage cloud Vercel Blob non configuré.',503)
     const backups=[]
@@ -2499,6 +2528,17 @@ async function respond(req,res,localTerminal=false){
     check(!limits.includes('readOnly')&&(lead||data.action==='seal'),'Action réservée à la direction habilitée.',403)
     if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
     return json(store.open.manage(data,current))
+  }
+  // Messagerie · réservée à la direction, car elle écrit aux clients au nom de l’agence.
+  if(pathname==='/api/courier'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports'),'Messagerie réservée à la direction habilitée.',403)
+    if(!data)return json(store.courier.overview())
+    check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    if(['test','deliver'].includes(data.action))hitLimit(req,'courier',30)
+    return json(await store.courier.manage(data,current))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
   if(pathname==='/api/land-exports'){

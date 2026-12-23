@@ -1,0 +1,58 @@
+// Messagerie, notifications, assistant, formulaire public et locations meublées · parcours réels à deux largeurs.
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright')
+const {createServer}=require('node:http')
+const {createServer:tcp}=require('node:net')
+const {once}=require('node:events')
+process.env.LOGIS_PRIVATE_HOSTS='localhost,127.0.0.1'
+
+// Serveur SMTP local sans chiffrement, accepté parce qu’il est sur ce poste et inscrit par l’exploitant.
+async function mailbox(){
+  const seen=[],server=tcp(s=>{let b='',data=null,to='';s.on('error',()=>{});s.write('220 essai\r\n');s.on('data',c=>{b+=c;let i;while((i=b.indexOf('\r\n'))>=0){const l=b.slice(0,i);b=b.slice(i+2)
+    if(data!==null){if(l==='.'){seen.push({to,text:Buffer.from(data.split('\n\n').slice(1).join(''),'base64').toString()});data=null;s.write('250 accepté\r\n')}else data+=l+'\n';continue}
+    if(/^RCPT/.test(l))to=l.slice(9,-1);if(l==='DATA'){data='';s.write('354 ok\r\n')}else if(l==='QUIT')s.end('221 fin\r\n');else s.write('250 ok\r\n')}})})
+  server.listen(0,'127.0.0.1');await once(server,'listening');server.unref();return {port:server.address().port,seen}
+}
+async function run(width){
+  const {application}=await import('../server.mjs')
+  const app=await application(':memory:'),mail=await mailbox()
+  const http=createServer((req,res)=>app.respond(req,res).catch(e=>res.writeHead(e.status||500,{'Content-Type':'application/json'}).end(JSON.stringify({error:e.message}))))
+  let browser
+  try{
+    http.listen(0,'127.0.0.1');await once(http,'listening')
+    const base='http://127.0.0.1:'+http.address().port
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+    const errors=[],open=async()=>{
+      const context=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block',acceptDownloads:true,locale:'fr-FR'}),page=await context.newPage()
+      page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'&&!/ERR_|Failed to load/.test(m.text()))errors.push(m.text())});return page
+    }
+    const look=async(page,name)=>{
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' déborde à '+width)
+      if(process.env.SHOTS)await page.screenshot({animations:'disabled',path:process.env.SHOTS+'/o'+width+'-'+name+'.png',fullPage:true})
+    }
+    const box='dialog[open] ',page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
+    const tab=async(p,k)=>{await p.click(`.ls-tabs [data-tab="${k}"]`);await p.waitForSelector(`[data-tab="${k}"][aria-selected=true]`)}
+
+    // 1 · Messagerie : réglage, essai, accord, campagne, désinscription.
+    await page.evaluate(()=>go('messagerie'));await page.waitForSelector('form[data-keep=server]')
+    await page.fill('[name=host]','localhost');await page.selectOption('[name=port]','587')
+    // Un redessin ne perd pas la saisie.
+    await page.evaluate(()=>{document.activeElement.blur();render()});await page.waitForSelector('form[data-keep=server]');assert.equal(await page.inputValue('[name=host]'),'localhost')
+    await page.evaluate(n=>{const s=document.querySelector('[name=port]');s.add(new Option(n));s.value=n;s.dispatchEvent(new Event('change',{bubbles:true}))},String(mail.port))
+    await page.fill('[name=from]','info@cabinet.ci');await page.click('form[data-keep=server] .primary');await page.waitForSelector('form[data-keep=test]')
+    await page.fill('form[data-keep=test] [name=to]','direction@cabinet.ci');await page.click('form[data-keep=test] .primary');await page.getByText('Réponse du serveur : 250 accepté').waitFor();assert.equal(mail.seen.length,1)
+    await page.fill('[name=site]',base);await page.click('form[data-keep=limits] button');await page.getByText('Limites enregistrées').waitFor();await look(page,'courriel-serveur')
+    await tab(page,'modeles');await look(page,'courriel-modeles')
+    const person=await page.evaluate(async()=>{const c=await save('contacts',{name:'Awa Essai',role:'Prospect',phone:'0700000099',email:'awa@exemple.ci'},null,crypto.randomUUID());return c.id});await page.waitForSelector('.ls-tabs');await page.waitForTimeout(300)
+    await tab(page,'accords');await page.click('[data-allow]');await page.locator(box+`[name=contacts][value="${person}"]`).check();await page.locator(box+'[name=purposes][value=annonces]').check();await page.fill(box+'[name=source]','Fiche signée');await page.click(box+'.primary');await page.getByText('awa@exemple.ci').first().waitFor();await look(page,'courriel-accords')
+    await tab(page,'campagnes');await page.fill('[name=title]','Nouveau lotissement');await page.selectOption('[name=audience]','prospects');await page.fill('[name=body]','Bonjour {nom}, un lotissement ouvre.');await look(page,'courriel-campagne')
+    await page.click('form[data-keep=campaign] .primary');await page.getByText('1 destinataire').waitFor();await page.click(box+'.primary');await page.getByText('Campagne enregistrée').waitFor()
+    await tab(page,'journal');await page.click('[data-send]');await page.getByText('1 message accepté').waitFor();const letter=mail.seen.at(-1);assert.equal(letter.to,'awa@exemple.ci');assert.match(letter.text,/^Bonjour Awa Essai, un lotissement/);await look(page,'courriel-journal')
+    const leaver=await open();await leaver.goto(/http\S+desinscription\S+/.exec(letter.text)[0]);await leaver.getByRole('button',{name:'Me désinscrire'}).click();await leaver.getByText('C’est fait').waitFor();await look(leaver,'desinscription')
+    await tab(page,'synthese');await page.click('[data-digest]');await page.getByText('SERVICE FONCIER').waitFor();await page.evaluate(()=>closeModal());await look(page,'courriel-automatique')
+    await tab(page,'accords');await page.getByText('Lien de désinscription').waitFor()
+    //SUITE
+    assert.deepEqual(errors,[])
+  }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
+}
+;(async()=>{for(const w of (process.env.WIDTHS||'390,1366').split(',').map(Number))await run(w);console.log('Bureau · parcours réussis');process.exit(0)})().catch(e=>{console.error(e);process.exit(1)})

@@ -261,6 +261,11 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
       }
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courier_accords'").get()){
+        db.prepare('DELETE FROM courier_accords WHERE contact=?').run(id)
+        db.prepare("DELETE FROM courier_outbox WHERE contact=? AND state IN ('attente','échec','incertain')").run(id)
+        db.prepare("UPDATE courier_outbox SET email='',subject='',body='' WHERE contact=?").run(id)
+      }
       logAudit('anonymize', 'contacts', String(id), actorName)
       return anonymized
     })

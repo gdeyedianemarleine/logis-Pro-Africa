@@ -1,0 +1,9 @@
+/* Messagerie, assistant et locations meublées. */
+.cm-text textarea{font-family:inherit!important}
+.cm-rule{display:flex!important;grid-template-columns:none;gap:12px;align-items:flex-start;min-height:44px;padding:8px 0;cursor:pointer}
+.cm-rule input{width:20px!important;height:20px;min-height:0!important;flex:none;margin:2px 0 0}
+.cm-rule span{display:grid;gap:3px;font-size:14px}.cm-rule small{font-weight:400;color:var(--logis-muted);font-size:13px;line-height:1.45}
+.cm-preview{white-space:pre-line;background:var(--tb-soft);border-radius:10px;padding:12px;font-size:14px}
+.cm-find{min-height:44px;border:1px solid var(--tb-line);border-radius:9px;padding:0 12px;background:var(--logis-surface);color:var(--logis-ink);font:inherit;font-size:16px;max-width:100%}
+.lpi .btn{min-height:44px}
+.lpi .ls-fields :is(input:not([type=checkbox]),select){min-height:44px}
