@@ -62,6 +62,17 @@ test('Paiement en ligne : clé, montant du serveur, signature, écriture unique 
   // Portail du locataire : le lien créé vaut un jour et reprend le montant du serveur.
   const a=await call('POST','rental-access',{action:'invite',contact:tenantId,days:30}),p=await open('rent-portal',{token:a.token,code:a.code,action:'payer',bail:lease.id,mois:1,montant:1});assert.equal((await open('pay-page',{token:p.lien})).montant,50000)
 }))
+test('Paiement en ligne : un loyer révisé est réclamé au nouveau montant, comme sur le portail',()=>lab(async({login,open})=>{
+  const call=await login('rental'),st=await call('GET','state?photos=0'),now=new Date().toISOString().slice(0,10),first=n=>new Date(Date.UTC(+now.slice(0,4),+now.slice(5,7)-1+n,1)).toISOString().slice(0,10)
+  const home=await call('POST','properties',{name:'Studio révisé',type:'Studio',address:'Rue 2',city:'Abidjan',rooms:1,rent:50000,ownerId:st.contacts.find(c=>c.role==='Propriétaire').id},201),tenantId=(await call('POST','contacts',{name:'Locataire révisé',role:'Locataire',phone:'0700000001'},201)).id
+  const lease=await call('POST','leases',{propertyId:home.id,tenantId,start:first(0),end:first(13),rent:50000,deposit:0,advance:0,dueDay:1},201)
+  const r=await call('POST','rentRevisions',{leaseId:lease.id,newRent:60000,revisedFrom:first(2),revisionState:'Préparée',noticeDays:0,legalRef:'Clause de révision du bail'},201)
+  await call('PUT','rentRevisions/'+r.id,{revisionState:'Notifiée',noticeOn:now});await call('PUT','rentRevisions/'+r.id,{revisionState:'Appliquée'})
+  await call('POST','pay-links',{action:'key',secret:SECRET});await call('POST','courier',{action:'options',site:'https://gestion.example.com'})
+  const a=await call('POST','rental-access',{action:'invite',contact:tenantId,days:30}),at={token:a.token,code:a.code},v=await open('rent-portal',at),due=v.baux[0].payables.slice(0,3)
+  assert.deepEqual(due.map(m=>m.montant),[50000,50000,60000])
+  const p=await open('rent-portal',{...at,action:'payer',bail:lease.id,mois:3});assert.equal((await open('pay-page',{token:p.lien})).montant,160000)
+}))
 test('Paiement foncier : règlement unique au registre, mode réservé',()=>lab(async({login,open,hook,bank})=>{
   const call=await login('land'),st=await call('GET','state?photos=0'),now=new Date().toISOString().slice(0,10),add=ops=>call('POST','land-rows',{ops,key:crypto.randomUUID()})
   const client=st.contacts[0].id,sale=(await add([{op:'add',sheet:'ventes',cells:{reference:'V-ESSAI',client,date:now,prix:900000,apport:300000,mois:3,etat:'Réservation'}}])).rows[0]

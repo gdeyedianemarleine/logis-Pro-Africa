@@ -1014,7 +1014,7 @@ function writeMutation(kind,id,data,key,actor,sameTransfer,role,userId){
 let onlineWrite=false
 function payable(area,target,choice){
   if(area!=='loyer')return landPayable(landRowsAll(),area,target,choice,today())
-  const lease=get('leases',target),rows=ledger({payments:list('payments'),caseFiles:list('caseFiles')},lease,{today:today(),ahead:12}).filter(r=>r.rest>0)
+  const lease=get('leases',target),rows=ledger({payments:list('payments'),caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')},lease,{today:today(),ahead:12}).filter(r=>r.rest>0)
   check(rows.length,'Aucun loyer à régler pour ce bail.',409)
   const late=rows.filter(r=>r.late).length,plan=[]
   if(choice?.montant){
