@@ -48,6 +48,53 @@ async function run(width){
     await page.selectOption('[name=sign]','oui');await page.evaluate(()=>{window.printSheet=(t,h)=>{window.printed=h}});await page.click('[data-x=sheet]')
     const html=await page.evaluate(()=>window.printed);assert.match(html,/reconnaissance contradictoire/);assert.match(html,/nomenclature/)
     const paper=await browser.newPage();await paper.setContent('<!DOCTYPE html><style>body{margin:0;font:10pt Arial}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999}</style>'+html);const print=await paper.pdf({preferCSSPageSize:true,printBackground:true});assert.equal(print.toString('latin1').match(/\/Type\s*\/Page\b/g).length,3);if(process.env.SHOTS)writeFileSync(process.env.SHOTS+'/imprime'+width+'.pdf',print);await paper.close()
+
+    // --- Découpage avec voirie : variantes classées, puis plan de lotissement avec périmètre ---
+    await open('lotir');await out.getByText('Variante A').first().waitFor();assert.ok(await out.locator('.pt-picks button').count()>=2)
+    await page.click('.pt-picks [data-n="1"]');assert.equal(await page.locator('.pt-picks [data-n="1"]').getAttribute('aria-pressed'),'true');await shot('lotir')
+    const lots=await take('csv');assert.match(lots.toString(),/"Îlot 1 · Lot 1";1;1;/)
+    await page.fill('[name=road]','1');await out.getByText('voie de 3 m au moins').waitFor();await page.fill('[name=road]','12');await out.locator('.pt-lots').waitFor()
+    await page.click('[data-x=dessin]');await page.waitForSelector('[data-tab=dessin][aria-selected=true]');await out.getByText('Voirie et reste').first().waitFor();assert.match(await out.locator('.sv-sheet').textContent(),/PLAN DE LOTISSEMENT/);await shot('lotissement')
+
+    // --- Intérieur et façade ---
+    await open('interieur');await out.getByText('73,16 m²').first().waitFor();assert.equal((await take('pdf')).subarray(0,5).toString(),'%PDF-')
+    await page.selectOption('[name=view]','facade');await out.getByText('Façade nette').waitFor();assert.match(await out.innerText(),/65,84 m²/);await shot('facade')
+    await page.fill('[name=rooms]','Mur ; 0 ; 0 ; 5 ; 3\nPorte ; 4,5 ; 0 ; 1 ; 2');await out.getByText('Porte est en dehors de la façade').waitFor()
+
+    // --- Dessin DXF : lecture, sélection à la souris, déplacement, calque, ajout, annulation, réexport relu ---
+    await open('dao');const load=async f=>{const [c]=await Promise.all([page.waitForEvent('filechooser'),page.click('[data-file]')]);await c.setFiles(f)}
+    const dxf=await page.evaluate(()=>planDxf.write({items:[{type:'line',layer:'MUR',closed:true,pts:[[0,0,0],[30,0,0],[30,20,0],[0,20,0]]},{type:'circle',layer:'PUITS',pts:[[15,10,0]],r:3},{type:'text',layer:'TEXTES',pts:[[2,2,0]],text:'Été',h:1}]}))
+    await load({name:'essai.dxf',mimeType:'text/plain',buffer:Buffer.from(dxf)});await out.getByText('essai.dxf').first().waitFor()
+    await load({name:'plan.dwg',mimeType:'application/octet-stream',buffer:Buffer.from('AC1032')});await page.getByText('Le format DWG n’est pas pris en charge. Enregistrez').first().waitFor()
+    await page.locator('.pt-dao').scrollIntoViewIfNeeded()
+    const spot=await page.locator('.pt-dao [data-e="2"] circle').last().boundingBox();await page.mouse.move(spot.x+spot.width,spot.y+spot.height/2);await page.mouse.down();await page.mouse.move(spot.x+spot.width+40,spot.y+spot.height/2,{steps:4});await page.mouse.up()
+    await out.getByText('Cercle · rayon 3 m',{exact:true}).waitFor()
+    await page.fill('[name=dx]','5');await page.fill('[name=dy]','-2,5');await page.fill('[name=layer]','FORAGE');await page.click('[data-do=layer]');await page.click('[data-do=move]')
+    await page.selectOption('[data-pick]',{index:2});await page.click('[data-do=remove]')
+    await page.fill('[name=coords]','0 ; 0\n30 ; 20');await page.click('[data-do=add][data-n=line]');await page.click('[data-do=add][data-n=point]');await page.click('[data-do=undo]');await page.waitForTimeout(60);await shot('dao')
+    const back=await page.evaluate(t=>planDxf.parse(t).items,(await take('dxf')).toString())
+    assert.deepEqual(back.map(e=>[e.type,e.layer]),[['line','MUR'],['circle','FORAGE'],['line','FORAGE'],['point','FORAGE']])
+    assert.equal(back[1].pts[0][1],7.5);assert.ok(back[1].pts[0][0]>21&&back[1].pts[0][0]<26,String(back[1].pts[0][0]))
+    // Tracé au pointeur : accroché aux sommets du mur.
+    await page.click('[data-do=mode][data-n=ligne]');await page.locator('.pt-dao').scrollIntoViewIfNeeded()
+    const wall=await page.locator('.pt-dao [data-e="1"] path').last().boundingBox();for(const [x,y] of [[2,2],[wall.width-2,2]])await page.mouse.click(wall.x+x,wall.y+y)
+    await page.click('[data-do=done][data-n="0"]');assert.deepEqual(await page.evaluate(t=>planDxf.parse(t).items.at(-1).pts,(await take('dxf')).toString()),[[0,20,0],[30,20,0]])
+
+    // --- Dossier technique, photo rapprochée du registre des preuves, plan de situation ---
+    const image=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=240;const g=c.getContext('2d');g.fillStyle='#7aa';g.fillRect(0,0,320,240);g.fillStyle='#a33';g.fillRect(120,90,80,60);return c.toDataURL('image/jpeg').split(',')[1]}),photo=Buffer.from(image,'base64')
+    await add('preuves',[{objet:'Borne B1',nature:'Photo',parcelle:plot,borne:'B1',date:'2026-02-03',fichier:'b1.jpg',empreinte:require('node:crypto').createHash('sha256').update(photo).digest('hex')}])
+    await open('dossier');await page.selectOption('[name=plot]',String(plot));await out.locator('.pt-map').waitFor();await page.waitForFunction(()=>!document.querySelector('[data-out] [role=status]'))
+    assert.match(await out.innerText(),/OpenStreetMap/)
+    const pick=async(name,buffer)=>{const [c]=await Promise.all([page.waitForEvent('filechooser'),page.click('[data-do=photos]')]);await c.setFiles({name,mimeType:'image/jpeg',buffer})}
+    await pick('b1.jpg',photo);await out.getByText('Conforme au registre des preuves').waitFor();await pick('autre.jpg',Buffer.concat([photo,Buffer.from([0])]));await out.getByText('autre.jpg n’est pas dans le registre').waitFor()
+    // Réponse enregistrée : aucun appel au réseau pendant l’essai.
+    await page.route('**/api/land-around?*',r=>r.fulfill({json:{version:'essai',voies:{total:1,proches:[{id:'1',nom:'Voie essai',sorte:'road',classe:'residential',surface:'Revêtue',d:5,pts:[[-3.822,5.42],[-3.802,5.436]]}]},batiments:{total:0,proches:[]}}}))
+    await page.selectOption('[name=record]',String(record));await page.fill('[name=memo]','Objet saisi par le géomètre <b>')
+    await page.click('[data-do=streets]');await out.getByText('Voie essai').waitFor();await shot('dossier')
+    const printed=async()=>{await page.evaluate(()=>{window.printed=null});await page.click('[data-x=report]');return page.evaluate(()=>window.printed)}
+    const pack=await printed();for(const t of [/Dossier technique/,/Mémoire technique/,/Tableau des coordonnées/,/EXTRAIT TOPOGRAPHIQUE/,/Plan de situation/,/Procès-verbal de bornage/,/registre des preuves n° \d+/,/CAB-\d{4}-ABJ-00001-V1/,/class="stamp">NON SOLDÉ/,/&lt;b>|&lt;b&gt;/])assert.match(pack,t)
+    const book=await browser.newPage();await book.setContent('<!DOCTYPE html>'+pack);const all=await book.pdf({preferCSSPageSize:true,printBackground:true});assert.equal(all.toString('latin1').match(/\/Type\s*\/Page\b/g).length,7);if(process.env.SHOTS)writeFileSync(process.env.SHOTS+'/dossier'+width+'.pdf',all);await book.close()
+    await page.selectOption('[name=kind]','fiche');await out.getByText('Fiche d’identification').first().waitFor();const card=await printed();assert.match(card,/class="lead"><img/);assert.match(card,/Rue des Manguiers/)
 //SUITE
     assert.deepEqual(errors,[])
     console.log('Plans et lotissement · '+width+' px · parcours vérifié')
