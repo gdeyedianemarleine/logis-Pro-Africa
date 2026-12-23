@@ -39,10 +39,12 @@
     if(r.litige==='Oui')add(50,'Litige, saisie, hypothèque ou opposition signalé')
     if(has(r.surface)&&has(r.levee)&&r.surface){
       const gap=Math.abs(r.levee-r.surface)/r.surface*100
-      if(gap>5)add(20,'Écart de superficie de '+gap.toFixed(1)+' %')
-      else if(gap>2)add(8,'Écart de superficie de '+gap.toFixed(1)+' %')
+      if(gap>threshold(ctx,'ecart2'))add(20,'Écart de superficie de '+gap.toFixed(1)+' %')
+      else if(gap>threshold(ctx,'ecart1'))add(8,'Écart de superficie de '+gap.toFixed(1)+' %')
     }else add(6,'Superficie levée à renseigner')
-    if(has(r.piece)&&days(r.piece,ctx.today)>90)add(5,'Certificat de localisation de plus de 3 mois')
+    if(has(r.piece)&&days(r.piece,ctx.today)>threshold(ctx,'certificat'))add(5,'Certificat de localisation de plus de '+threshold(ctx,'certificat')+' jours')
+    const flagged=has(r.numero)&&ctx.index('signalements',x=>x.etat!=='Écarté'&&has(x.numero)?plain(x.numero):null).get(plain(r.numero))
+    if(flagged?.length)add(flagged.some(x=>x.etat==='Confirmé')?60:35,'Numéro présent dans la liste interne des documents signalés')
     const open=ctx.index('oppositions','parcelle').get(r.id)?.filter(o=>o.etat!=='Levée')
     if(open?.length)add(50,open.length>1?open.length+' oppositions ouvertes':'Une opposition ouverte')
     // « Litigieux » suppose un conflit signalé, jamais une simple absence de renseignement.
@@ -76,8 +78,68 @@
 
   const groups={
     parcellaire:['Parcellaire','lots'],topo:['Topographie','pin'],dossiers:['Dossiers fonciers','file'],rural:['Foncier rural','map'],
-    commercial:['Aménagement & ventes','building'],finances:['Facturation','wallet'],expertise:['Expertise','pie'],moyens:['Équipes & matériel','tools'],suivi:['Relation & services','users']
+    commercial:['Aménagement & ventes','building'],copropriete:['Copropriété & contrats','building'],finances:['Facturation','wallet'],expertise:['Expertise','pie'],moyens:['Équipes & matériel','tools'],suivi:['Relation & services','users']
   }
+  // Parts entières proportionnelles aux poids · le reliquat va aux plus forts restes, le total est exact.
+  function split(total,weights){
+    const sum=weights.reduce((n,w)=>n+Math.max(0,num(w)),0),units=Math.round(num(total))
+    if(!sum||units<=0)return weights.map(()=>0)
+    const raw=weights.map(w=>units*Math.max(0,num(w))/sum),out=raw.map(Math.floor)
+    let left=units-out.reduce((n,v)=>n+v,0)
+    for(const i of raw.map((v,i)=>[v-out[i],i]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(x=>x[1])){if(left<=0)break;out[i]++;left--}
+    return out
+  }
+  const base=(r,c)=>{const co=c.rows('copros').find(x=>x.id===r.copro);return num(co?.base)||10000}
+  const proposals=new WeakMap()
+  function proposed(r,c){
+    if(!r.copro)return null
+    if(!proposals.has(c))proposals.set(c,new Map())
+    const memo=proposals.get(c)
+    if(!memo.has(r.copro)){const list=c.index('coprolots','copro').get(r.copro)||[],got=split(base(r,c),list.map(l=>num(l.surface)*(has(l.coefficient)?num(l.coefficient):1)));memo.set(r.copro,new Map(list.map((l,i)=>[l.id,got[i]])))}
+    return memo.get(r.copro).get(r.id)||null
+  }
+  const shareTotal=(r,c)=>sumBy(c,'coprolots','copro',r.id,'tantiemes')
+  const clock=v=>{const m=/^(\d{1,2})\s*[:hH]\s*(\d{2})$/.exec(String(v??'').trim());return m&&+m[1]<24&&+m[2]<60?+m[1]*60+ +m[2]:null}
+  const times=(...keys)=>r=>{for(const k of keys)if(has(r[k])&&clock(r[k])===null)fail('Heure attendue sous la forme 08:30.')}
+  // Mots significatifs d’un nom, sans ordre ni civilité.
+  const CIVIL=['M','MR','MME','MLLE','MONSIEUR','MADAME','MADEMOISELLE','EPOUSE','EPSE','VEUVE','VVE','NEE','ET','DE','LE','LA']
+  const nameWords=v=>[...new Set(plain(v).split(' ').filter(w=>w&&!CIVIL.includes(w)))]
+  function sameName(a,b){
+    const x=nameWords(a),y=nameWords(b)
+    if(!x.length||!y.length)return ''
+    const hit=x.filter(w=>y.includes(w)).length
+    return hit===x.length&&hit===y.length?'Concordant':hit===Math.min(x.length,y.length)?'À vérifier':'Discordance'
+  }
+  const IDENTITY=['CNI','Passeport','Attestation d’identité'],RIGHTS=['Attestation villageoise','Lettre d’attribution','ACD','Titre foncier','CPF','Certificat foncier','Certificat de localisation','Mandat','Procuration']
+  function holder(r,c){
+    if(!has(r.titulaire))return ''
+    const mine=IDENTITY.includes(r.nature),want=mine?RIGHTS:RIGHTS.includes(r.nature)?IDENTITY:null
+    if(!want)return ''
+    const near=c.rows('pieces').filter(p=>p.id!==r.id&&has(p.titulaire)&&want.includes(p.nature)&&(r.dossier&&p.dossier===r.dossier||r.client&&p.client===r.client||r.parcelle&&p.parcelle===r.parcelle))
+    const found=near.map(p=>sameName(r.titulaire,p.titulaire))
+    return !found.length?'Non comparé':found.includes('Discordance')?'Discordance':found.includes('À vérifier')?'À vérifier':'Concordant'
+  }
+  const SEUILS={ecart1:['Écart de superficie à vérifier (%)',2],ecart2:['Écart de superficie critique (%)',5],certificat:['Validité d’un certificat de localisation (jours)',90],dessin:['Levés en attente de dessin',5],retard:['Dossiers en retard (%)',15],caisse:['Encaissements minimums du mois (FCFA)',0],remise:['Remise anormale sur devis (%)',20]}
+  const threshold=(c,key)=>{const [label,standard]=SEUILS[key],hit=c.rows('seuils').filter(x=>x.seuil===label&&has(x.valeur)).at(-1);return hit?hit.valeur:standard}
+  // Valeur actuelle d’une redevance annuelle constante, versée en fin d’année.
+  const annuity=(amount,rate,years)=>rate?amount*(1-(1+rate/100)**-years)/(rate/100):amount*years
+  // Distance à vol d’oiseau en mètres entre deux points [latitude, longitude].
+  function metres([a,b],[c,d]){
+    const k=Math.PI/180,h=Math.sin((c-a)*k/2)**2+Math.cos(a*k)*Math.cos(c*k)*Math.sin((d-b)*k/2)**2
+    return 12742000*Math.asin(Math.sqrt(h))
+  }
+  const RETURNS=['Retour']
+  function gearState(r,c){
+    const moves=(c.index('mouvements','materiel').get(r.materiel)||[]).filter(m=>m.nature!=='Inventaire')
+    const last=moves.filter(m=>m.date).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).at(-1)
+    if(r.nature==='Inventaire')return r.manquants?'Incomplet':'Présent'
+    if(last?.id!==r.id)return r.manquants?'Incomplet':'Clos'
+    if(RETURNS.includes(r.nature))return r.manquants?'Incomplet':'Rendu'
+    return r.retour&&r.retour<c.today?'En retard':r.nature==='Transfert'?'Transféré':'Sorti'
+  }
+
+  const CHECKS=[['bornes','Bornes photographiées'],['points','Points contrôlés'],['voisins','Riverains vus'],['proces','PV signé'],['materiel','Matériel compté'],['croquis','Croquis fait'],['site','Site laissé propre']]
+  const worked=r=>{const a=clock(r.arrivee),b=clock(r.depart);return a===null||b===null?null:Math.round(Math.max(0,b-a-num(r.pause))/6)/10}
   const defs=[
     {key:'parcelles',group:'parcellaire',title:'Parcelles & vérification',one:'une parcelle',hint:'Contrôle des lots, îlots et titres. L’indice de risque aide à la revue, il ne certifie aucun droit.',
       cols:['designation*|Désignation|text','indice|Risque|calc:score','niveau|Niveau|calc:tag','commune|Commune|pick+:'+COMMUNES,'quartier|Quartier|text','lotissement|Lotissement|text','ilot|Îlot|text','lot|Lot|text','section|Section / IDUFCI|text',
@@ -95,8 +157,11 @@
       calc:{numero:(r,c)=>'PLAN-'+(r.date||c.today).slice(0,4)+'-'+String(r.id).padStart(5,'0')+'-V'+(r.version||1)}},
     {key:'pieces',group:'parcellaire',title:'Pièces & validités',one:'une pièce',hint:'Inventaire des documents reçus et de leur durée de validité.',
       cols:['nom*|Pièce|text','nature|Nature|pick:CNI,Passeport,Attestation d’identité,Attestation villageoise,Lettre d’attribution,ACD,Titre foncier,CPF,Certificat foncier,Certificat de localisation,Quitus fiscal,Avis d’imposition,Procuration,Mandat,Autre','parcelle|Parcelle|ref:parcelles','dossier|Dossier|ref:dossiers','client|Client|ref:contacts',
-        'numero|Numéro|text','emission|Émise le|date','expiration|Expire le|date','validite|Validité|calc:tag','original|Original vu|bool','controle|Authenticité|pick:À contrôler,Demandée,Confirmée,Rejetée','note|Observations|long'],
-      calc:{validite:(r,c)=>expiry(r.expiration,c)}},
+        'numero|Numéro|text','titulaire|Titulaire inscrit sur la pièce|text','concordance|Nom du titulaire|calc:tag','emission|Émise le|date','expiration|Expire le|date','validite|Validité|calc:tag','original|Original vu|bool','controle|Authenticité|pick:À contrôler,Demandée,Confirmée,Rejetée','note|Observations|long'],
+      calc:{validite:(r,c)=>expiry(r.expiration,c),concordance:holder}},
+    {key:'signalements',group:'parcellaire',title:'Documents signalés',one:'un signalement',hint:'Liste interne des numéros de documents et de lots douteux. Une parcelle qui porte un numéro signalé voit son risque relevé. N’indiquez aucun nom de personne.',
+      cols:['numero*|Numéro du document ou du lot|text','nature|Nature|pick:Faux document,Numéro en double,Lot vendu deux fois,Titre annulé,Tampon ou signature suspect','lotissement|Lotissement|text','commune|Commune|pick+:'+COMMUNES,'source|Source|text','date|Signalé le|date','etat|État|pick:À vérifier,Confirmé,Écarté','touchees|Parcelles concernées|calc:num','note|Éléments constatés|long'],
+      stage:'etat',calc:{touchees:(r,c)=>c.index('parcelles',x=>has(x.numero)?plain(x.numero):null).get(plain(r.numero))?.length||0}},
 
     {key:'verifications',group:'parcellaire',title:'Vérifications officielles',one:'une vérification',hint:'Résultat de chaque consultation faite sur un portail ou à un guichet. Un résultat consigné ne se modifie plus.',
       cols:['objet*|Objet|text','plateforme*|Plateforme ou service|pick+:SIGFU,IDUFCI,Conservation foncière,GUFH,Mairie ou service de l’urbanisme,Journal officiel,AFOR,OGE-CI','parcelle|Parcelle|ref:parcelles','lot|Lot|ref:lots','lotissement|Lotissement|ref:developments',
@@ -160,6 +225,38 @@
     {key:'marches',group:'commercial',title:'Appels d’offres',one:'un appel d’offres',hint:'Marchés publics et privés, pièces et cautions.',
       cols:['objet*|Objet|text','maitre|Maître d’ouvrage|text','limite|Date limite|date','delai|Échéance|calc:tag','montant|Montant (FCFA)|money','caution|Caution (FCFA)|money','etat|État|pick:Repéré,En préparation,Déposé,Gagné,Perdu','motif|Motif de perte|text','note|Pièces à réunir|long'],stage:'etat',calc:{delai:(r,c)=>['Déposé','Gagné','Perdu'].includes(r.etat)?'':expiry(r.limite,c,10)}},
 
+    {key:'groupements',group:'commercial',title:'Groupements d’acquéreurs',one:'un groupement',hint:'Mutuelles, coopératives et entreprises qui achètent plusieurs lots pour leurs membres.',
+      cols:['nom*|Groupement|text','type|Type|pick:Mutuelle,Coopérative,Entreprise,Association,Famille','responsable|Responsable|ref:contacts','programme|Lotissement|ref:developments','lots|Lots souhaités|num','cotisation|Cotisation par membre (FCFA)|money','membres|Membres|calc:num','promis|Total attendu|calc:money','verse|Total versé|calc:money','reste|Reste à verser|calc:money','etat|État|pick:En constitution,Engagé,Soldé,Dissous','note|Conditions|long'],
+      stage:'etat',calc:{membres:(r,c)=>countBy(c,'adherents','groupement',r.id),promis:(r,c)=>countBy(c,'adherents','groupement',r.id)*num(r.cotisation),verse:(r,c)=>sumBy(c,'adherents','groupement',r.id,'verse'),reste:(r,c)=>countBy(c,'adherents','groupement',r.id)*num(r.cotisation)-sumBy(c,'adherents','groupement',r.id,'verse')}},
+    {key:'adherents',group:'commercial',title:'Membres des groupements',one:'un membre',hint:'Cumul versé par membre et lot attribué.',
+      cols:['nom*|Membre|text','groupement*|Groupement|ref:groupements','client|Fiche client|ref:contacts','telephone|Téléphone|text','verse|Versé (FCFA)|money','reste|Reste|calc:money','lot|Lot attribué|ref:lots','note|Observations|text'],calc:{reste:(r,c)=>num(c.rows('groupements').find(g=>g.id===r.groupement)?.cotisation)-num(r.verse)}},
+
+    {key:'copros',group:'copropriete',title:'Copropriétés',one:'une copropriété',hint:'Un immeuble, sa base de tantièmes et son budget. Le règlement de copropriété doit être établi par un notaire.',
+      cols:['nom*|Copropriété|text','programme|Lotissement|ref:developments','parcelle|Parcelle|ref:parcelles','commune|Commune|pick+:'+COMMUNES,'syndic|Syndic|text','mandat|Mandat jusqu’au|date','validite|Mandat|calc:tag','base|Base de tantièmes|num','lots|Lots|calc:num','retenus|Tantièmes retenus|calc:num','controle|Répartition|calc:tag','budget|Budget annuel (FCFA)|money','fonds|Fonds de travaux (% du budget)|num','annuel|Appel annuel total|calc:money','solde|Reste à recouvrer|calc:money','note|Observations|long'],
+      validate:r=>{if(has(r.base)&&(!Number.isInteger(r.base)||r.base<100||r.base>1000000))fail('Base de tantièmes attendue entre 100 et 1 000 000.')},
+      calc:{validite:(r,c)=>expiry(r.mandat,c,90),lots:(r,c)=>countBy(c,'coprolots','copro',r.id),retenus:shareTotal,controle:(r,c)=>{const n=shareTotal(r,c),b=num(r.base)||10000;return !n?'À compléter':n===b?'Complète':n>b?'Dépassée':'À compléter'},
+        annuel:r=>r.budget?Math.round(r.budget*(1+num(r.fonds)/100)):null,solde:(r,c)=>(c.index('coprolots','copro').get(r.id)||[]).reduce((n,l)=>n+(c.index('appels','lot').get(l.id)||[]).reduce((m,a)=>m+num(a.montant)-num(a.regle),0),0)}},
+    {key:'coprolots',group:'copropriete',title:'État de division',one:'un lot de copropriété',hint:'Lots privatifs et tantièmes. La proposition pondère la surface par le coefficient ; le géomètre-expert retient la valeur définitive.',
+      cols:['numero*|Lot n°|text','copro*|Copropriété|ref:copros','batiment|Bâtiment|text','etage|Étage|text','nature|Nature|pick:Appartement,Commerce,Bureau,Cave,Parking,Jardin privatif,Local technique','description|Description|text','surface|Surface privative (m²)|num','coefficient|Coefficient|num','propose|Tantièmes proposés|calc:num','tantiemes|Tantièmes retenus|num','quote|Quote-part (%)|calc:pct','proprietaire|Copropriétaire|ref:contacts','voix|Droit de vote suspendu|bool','note|Observations|text'],
+      group1:'nature',validate:r=>{if(has(r.tantiemes)&&!Number.isInteger(r.tantiemes))fail('Tantièmes entiers attendus.')},
+      calc:{propose:proposed,quote:(r,c)=>has(r.tantiemes)?r.tantiemes/base(r,c)*100:null}},
+    {key:'appels',group:'copropriete',title:'Appels de fonds',one:'un appel',hint:'Appels par lot selon les tantièmes retenus. L’écran Copropriétés les prépare en une fois.',finance:true,
+      cols:['objet*|Objet|text','lot*|Lot de copropriété|ref:coprolots','nature|Nature|pick:Charges courantes,Fonds de travaux,Travaux votés,Régularisation','date|Appelé le|date','echeance|Échéance|date','montant*|Montant (FCFA)|money','regle|Réglé (FCFA)|money','reste|Reste|calc:money','suivi|Suivi|calc:tag','note|Observations|text'],
+      validate:r=>{if(num(r.regle)>num(r.montant))fail('Le montant réglé dépasse l’appel.')},
+      calc:{reste:r=>num(r.montant)-num(r.regle),suivi:(r,c)=>num(r.montant)<=num(r.regle)?'Soldé':r.echeance&&r.echeance<c.today?'En retard':'À échoir'}},
+    {key:'assemblees',group:'copropriete',title:'Assemblées générales',one:'une assemblée',hint:'Convocation, présence et procès-verbal. Fixez le délai et le quorum prévus par votre règlement.',
+      cols:['objet*|Assemblée|text','copro*|Copropriété|ref:copros','type|Type|pick:Ordinaire,Extraordinaire','date|Date|date','heure|Heure|text','lieu|Lieu|text','convocation|Convoquée le|date','delai|Délai requis (jours)|num','respect|Convocation|calc:tag','presents|Tantièmes présents ou représentés|num','quorum|Quorum requis (%)|num','atteint|Quorum|calc:tag','resolutions|Résolutions|calc:num','etat|État|pick:À convoquer,Convoquée,Tenue,PV signé,Annulée','note|Ordre du jour|long'],
+      stage:'etat',locked:r=>r.etat==='PV signé',validate:times('heure'),calc:{respect:(r,c)=>!r.date?'':!r.convocation?'À envoyer':has(r.delai)&&days(r.convocation,r.date)<r.delai?'Délai trop court':'Conforme',atteint:(r,c)=>has(r.presents)&&has(r.quorum)?r.presents/base(r,c)*100>=r.quorum?'Atteint':'Non atteint':'',resolutions:(r,c)=>countBy(c,'votes','assemblee',r.id)}},
+    {key:'votes',group:'copropriete',title:'Résolutions & votes',one:'une résolution',hint:'Voix en tantièmes. Le résultat applique la majorité choisie, à vérifier dans votre règlement.',
+      cols:['resolution*|Résolution|text','assemblee*|Assemblée|ref:assemblees','majorite|Majorité|pick:Simple des voix exprimées,Absolue de tous les tantièmes,Deux tiers de tous les tantièmes,Unanimité','pour|Pour|num','contre|Contre|num','abstention|Abstention|num','resultat|Résultat|calc:tag','note|Texte adopté|long'],
+      validate:r=>{for(const k of ['pour','contre','abstention'])if(has(r[k])&&!Number.isInteger(r[k]))fail('Voix entières attendues.')},
+      calc:{resultat:(r,c)=>{if(!has(r.pour)&&!has(r.contre)||!r.majorite)return '';const a=c.rows('assemblees').find(x=>x.id===r.assemblee),b=a?base(a,c):10000
+        if(num(r.pour)+num(r.contre)+num(r.abstention)>b)return 'Voix à corriger'
+        return (r.majorite.startsWith('Simple')?num(r.pour)>num(r.contre):r.majorite.startsWith('Absolue')?num(r.pour)*2>b:r.majorite.startsWith('Deux')?num(r.pour)*3>=2*b:num(r.pour)===b)?'Adoptée':'Rejetée'}}},
+    {key:'contrats',group:'copropriete',title:'Assurances & contrats',one:'un contrat',hint:'Assurances d’immeuble, prestataires et entretien. L’alerte tient compte du préavis.',
+      cols:['objet*|Objet|text','nature|Nature|pick:Multirisque immeuble,Loyers impayés,Responsabilité professionnelle,Gardiennage,Nettoyage,Ascenseur,Groupe électrogène,Piscine,Espaces verts,Entretien,Autre','copro|Copropriété|ref:copros','prestataire|Assureur ou prestataire|text','numero|N° de police ou de contrat|text','debut|Début|date','fin|Fin|date','preavis|Préavis (jours)|num','echeance|Décider avant le|calc:date','suivi|Suivi|calc:tag','montant|Coût annuel (FCFA)|money','reconduction|Tacite reconduction|bool','note|Garanties et obligations|long'],
+      calc:{echeance:r=>r.fin?addDays(r.fin,-num(r.preavis)):'',suivi:(r,c)=>!r.fin?'':r.fin<c.today?r.reconduction?'Reconduit':'Expiré':days(c.today,addDays(r.fin,-num(r.preavis)))<=30?'À renouveler':'Valide'}},
+
     {key:'factures',group:'finances',title:'Devis & factures',one:'une pièce',hint:'Honoraires et débours séparés. Ce registre ne transmet pas de facture normalisée à la DGI.',finance:true,
       cols:['reference*|Référence|text','type|Type|pick:Devis,Facture,Avoir','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','prestation|Prestation|pick+:Bornage,Morcellement,Dossier technique,ACD,Lotissement,Expertise,VRD,Foncier rural','date|Date|date','echeance|Échéance|date','ht|Honoraires HT|money','remise|Remise (%)|num','tva|TVA (%)|num','debours|Débours (FCFA)|money','total|Total TTC|calc:money','encaisse|Encaissé|calc:money','reste|Reste dû|calc:money','age|Ancienneté|calc:tag','etat|État|pick:Brouillon,Envoyé,Accepté,Refusé,Émise,Annulée','note|Observations|text'],
       stage:'etat',report:'facture',calc:{total:r=>r.type==='Avoir'?-ttc(r):ttc(r),encaisse:(r,c)=>sumBy(c,'reglements','facture',r.id,'montant'),reste:(r,c)=>r.type==='Facture'&&r.etat!=='Annulée'?ttc(r)-sumBy(c,'reglements','facture',r.id,'montant'):0,
@@ -170,19 +267,32 @@
     {key:'depenses',group:'finances',title:'Frais & débours',one:'des frais',hint:'Frais de mission et avances payées pour le compte des clients.',finance:true,
       cols:['objet*|Objet|text','nature|Nature|pick:Débours client,Carburant,Péage,Hébergement,Per diem,Main-d’œuvre,Location,Sous-traitance,Fournitures,Autre','dossier|Dossier|ref:dossiers','mission|Mission|ref:missions','date|Date|date','montant|Montant (FCFA)|money','agent|Payé par|ref:personnel','justificatif|Justificatif reçu|bool','etat|État|pick:À valider,Validé,Refusé,Remboursé','note|Observations|text'],stage:'etat'},
 
+    {key:'tarifs',group:'finances',title:'Grille tarifaire',one:'un tarif',hint:'Vos prix HT. Le simulateur d’honoraires additionne le forfait et les quantités, sans descendre sous le minimum.',
+      cols:['prestation*|Prestation|text','zone|Zone|pick:Toutes,Abidjan,Intérieur,Rural','forfait|Forfait (FCFA)|money','m2|Par m² (FCFA)|num','hectare|Par hectare (FCFA)|money','lot|Par lot (FCFA)|money','borne|Par borne (FCFA)|money','km|Par km (FCFA)|money','minimum|Minimum (FCFA)|money','actif|Actif|bool','note|Conditions|text']},
+    {key:'garanties',group:'finances',title:'Retenues de garantie',one:'une retenue',hint:'Retenues sur marchés publics ou travaux, libérables après le délai de garantie.',finance:true,
+      cols:['objet*|Marché ou travaux|text','marche|Appel d’offres|ref:marches','client|Client|ref:contacts','montant|Montant des travaux (FCFA)|money','taux|Retenue (%)|num','retenue|Retenue|calc:money','reception|Réception provisoire|date','mois|Garantie (mois)|num','liberation|Libérable le|calc:date','recu|Libérée le|date','suivi|Suivi|calc:tag','note|Réserves|long'],
+      calc:{retenue:r=>r.montant&&r.taux?Math.round(r.montant*r.taux/100):null,liberation:r=>r.reception&&has(r.mois)?addMonths(r.reception,Math.trunc(r.mois)):'',suivi:(r,c)=>r.recu?'Libérée':!r.reception||!has(r.mois)?'En cours':addMonths(r.reception,Math.trunc(r.mois))<=c.today?'À réclamer':'En garantie'}},
     {key:'objectifs',group:'finances',title:'Objectifs annuels',one:'un objectif',hint:'Un objectif par année, pour l’agence ou pour un lotissement. Le réalisé vient des registres.',finance:true,
       cols:['nom*|Objectif|text','annee*|Année|num','lotissement|Lotissement|ref:developments','encaissement|Encaissements visés (FCFA)|money','lots|Lots à vendre|num','dossiers|Dossiers à obtenir|num','note|Observations|text'],
       validate:r=>{if(!Number.isInteger(r.annee)||r.annee<2000||r.annee>2100)fail('Année attendue, par exemple 2026.');if(!r.encaissement&&!r.lots&&!r.dossiers)fail('Indiquez au moins un objectif chiffré.');if(r.lotissement&&r.dossiers)fail('Les dossiers à obtenir se fixent pour toute l’agence.')}},
     {key:'comparables',group:'expertise',title:'Transactions comparables',one:'une transaction',hint:'Références de prix observées par l’agence. Notez toujours la source.',
       cols:['reference*|Référence|text','commune|Commune|pick+:'+COMMUNES,'quartier|Quartier|text','type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','titre|Titre|pick:'+TITRES,'surface|Surface (m²)|num','prix|Prix (FCFA)|money','prixm2|Prix au m²|calc:money','date|Date|date','source|Source|text','note|Observations|text'],calc:{prixm2:r=>r.prix&&r.surface?Math.round(r.prix/r.surface):null}},
     {key:'expertises',group:'expertise',title:'Évaluations',one:'une évaluation',hint:'La comparaison utilise le prix médian de la commune et du type choisis. Le rapport doit être signé par l’expert compétent.',
-      cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','commune|Commune|pick+:'+COMMUNES,'type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','surface|Surface (m²)|num','references|Comparables|calc:num','median|Prix médian au m²|calc:money','ajustement|Ajustement (%)|num','comparaison|Par comparaison|calc:money','loyer|Loyer annuel net|money','taux|Taux de capitalisation (%)|num','capitalisation|Par capitalisation|calc:money','bati|Surface bâtie (m²)|num','construction|Coût neuf au m²|money','vetuste|Vétusté (%)|num','remplacement|Bâti déprécié|calc:money','decote|Décote vente forcée (%)|num','liquidation|Valeur de liquidation|calc:money','etat|État|pick:Brouillon,En relecture,Validée','note|Hypothèses|long'],
+      cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','commune|Commune|pick+:'+COMMUNES,'type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','surface|Surface (m²)|num','references|Comparables|calc:num','median|Prix médian au m²|calc:money','ajustement|Ajustement (%)|num','comparaison|Par comparaison|calc:money','loyer|Loyer annuel net|money','taux|Taux de capitalisation (%)|num','capitalisation|Par capitalisation|calc:money','bati|Surface bâtie (m²)|num','construction|Coût neuf au m²|money','vetuste|Vétusté (%)|num','remplacement|Bâti déprécié|calc:money','decote|Décote vente forcée (%)|num','liquidation|Valeur de liquidation|calc:money','conteste|Contre-expertise de|ref:expertises','divergence|Écart avec ce rapport|calc:pct','etat|État|pick:Brouillon,En relecture,Validée','note|Hypothèses|long'],
       stage:'etat',report:'expertise',calc:(()=>{
         const peers=(r,c)=>c.index('comparables',x=>x.prix&&x.surface?plain(x.commune)+'/'+x.type:null).get(plain(r.commune)+'/'+r.type)||[]
         const mid=(r,c)=>{const v=peers(r,c).map(x=>x.prix/x.surface).sort((a,b)=>a-b),n=v.length;return n?Math.round(n%2?v[(n-1)/2]:(v[n/2-1]+v[n/2])/2):null}
         const value=(r,c)=>{const m=mid(r,c);return m&&r.surface?Math.round(m*r.surface*(1+num(r.ajustement)/100)):null}
         return {references:(r,c)=>peers(r,c).length,median:mid,comparaison:value,capitalisation:r=>r.loyer&&r.taux?Math.round(r.loyer/r.taux*100):null,
-          remplacement:r=>r.bati&&r.construction?Math.round(r.bati*r.construction*(1-num(r.vetuste)/100)):null,liquidation:(r,c)=>{const v=value(r,c);return v&&has(r.decote)?Math.round(v*(1-r.decote/100)):null}}})()},
+          remplacement:r=>r.bati&&r.construction?Math.round(r.bati*r.construction*(1-num(r.vetuste)/100)):null,liquidation:(r,c)=>{const v=value(r,c);return v&&has(r.decote)?Math.round(v*(1-r.decote/100)):null},
+          divergence:(r,c)=>{const first=r.conteste&&r.conteste!==r.id&&c.rows('expertises').find(x=>x.id===r.conteste),a=first&&value(first,c),b=value(r,c);return a&&b?(b-a)/a*100:null}}})()},
+    {key:'droits',group:'expertise',title:'Usufruit & emphytéose',one:'une évaluation de droit',hint:'Valeur indicative d’un droit démembré ou d’un bail de longue durée. Saisissez le barème fiscal ou le taux applicable.',
+      cols:['objet*|Objet|text','parcelle|Parcelle|ref:parcelles','client|Demandeur|ref:contacts','droit*|Droit évalué|pick:Usufruit,Nue-propriété,Droit du preneur emphytéotique,Droit du bailleur emphytéotique','pleine|Valeur en pleine propriété (FCFA)|money','bareme|Part de l’usufruit au barème (%)|num','redevance|Redevance annuelle (FCFA)|money','loyer|Valeur locative annuelle (FCFA)|money','annees|Années restantes|num','taux|Taux d’actualisation (%)|num','valeur|Valeur du droit|calc:money','etat|État|pick:Brouillon,En relecture,Validée','note|Hypothèses|long'],
+      stage:'etat',calc:{valeur:r=>{
+        if(r.droit==='Usufruit'||r.droit==='Nue-propriété')return r.pleine&&has(r.bareme)?Math.round(r.pleine*(r.droit==='Usufruit'?r.bareme:100-r.bareme)/100):null
+        if(!r.annees||!has(r.taux))return null
+        if(r.droit==='Droit du preneur emphytéotique')return has(r.loyer)&&has(r.redevance)?Math.round(Math.max(0,annuity(r.loyer-r.redevance,r.taux,r.annees))):null
+        return r.pleine&&has(r.redevance)?Math.round(annuity(r.redevance,r.taux,r.annees)+r.pleine*(1+r.taux/100)**-r.annees):null}}},
 
     {key:'missions',group:'moyens',title:'Missions terrain',one:'une mission',hint:'Planning des brigades. Un chevauchement de personne, de véhicule ou d’instrument est signalé.',
       cols:['objet*|Objet|text','dossier|Dossier|ref:dossiers','parcelle|Parcelle|ref:parcelles','debut|Début|date','fin|Fin|date','chef|Chef de brigade|ref:personnel','equipe|Équipe|text','materiel|Instrument|ref:materiel','vehicule|Véhicule|ref:vehicules','budget|Budget (FCFA)|money','depense|Dépensé|calc:money','conflit|Planning|calc:tag','etat|État|pick:Planifiée,En cours,Terminée,Annulée','incident|Incident|pick:Aucun,Opposition d’un tiers,Terrain inaccessible,Borne détruite,Sécurité','note|Consignes|long'],
@@ -212,6 +322,36 @@
     {key:'temps',group:'moyens',title:'Feuilles de temps',one:'une saisie',hint:'Temps passé par dossier.',
       cols:['tache*|Tâche|pick+:Levé,Calcul,Dessin,Démarches,Réunion,Retouche,Déplacement','personne|Personne|ref:personnel','dossier|Dossier|ref:dossiers','date|Date|date','heures|Heures|num','facturable|Facturable|bool','note|Observations|text']},
 
+    {key:'controles',team:true,group:'moyens',title:'Contrôles avant départ',one:'un contrôle',hint:'Liste à cocher avant de quitter le terrain. L’écran Journée terrain la présente mission par mission.',
+      cols:['objet*|Contrôle|text','mission*|Mission|ref:missions','date|Date|date',...CHECKS.map(([k,l])=>k+'|'+l+'|bool'),'faits|Points vérifiés|calc:num','resultat|Résultat|calc:tag','note|Points restants|long'],
+      calc:{faits:r=>CHECKS.filter(([k])=>r[k]).length,resultat:r=>CHECKS.every(([k])=>r[k])?'Complet':'À compléter'}},
+    {key:'pointages',team:true,group:'moyens',title:'Présence & pointage',one:'un pointage',hint:'Arrivée et départ, au bureau ou sur site. La position n’est enregistrée que si la personne l’accepte.',
+      cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','date*|Date|date','lieu|Lieu|pick:Bureau,Terrain,Télétravail','mission|Mission|ref:missions','arrivee|Arrivée|text','depart|Départ|text','pause|Pause (minutes)|num','heures|Heures|calc:num','lat|Latitude|coord','lon|Longitude|coord','precision|Précision GPS (m)|num','distance|Distance du site (m)|calc:num','note|Observations|text'],
+      dates:['date'],validate:r=>{times('arrivee','depart')(r);if(has(r.arrivee)&&has(r.depart)&&clock(r.depart)<clock(r.arrivee))fail('Le départ précède l’arrivée. Saisissez deux pointages si la mission passe minuit.')},
+      calc:{heures:r=>worked(r),distance:(r,c)=>{const m=r.mission&&c.rows('missions').find(x=>x.id===r.mission),p=m?.parcelle&&c.rows('parcelles').find(x=>x.id===m.parcelle);return p&&has(p.lat)&&has(p.lon)&&has(r.lat)&&has(r.lon)?Math.round(metres([p.lat,p.lon],[r.lat,r.lon])):null}}},
+    {key:'mouvements',group:'moyens',title:'Sorties & inventaires',one:'un mouvement',hint:'Sortie, retour, transfert, location et inventaire des appareils, avec leurs accessoires.',
+      cols:['objet*|Libellé|text','materiel*|Appareil|ref:materiel','nature*|Mouvement|pick:Sortie,Retour,Transfert,Location,Inventaire','date*|Date|date','personne|Remis à ou par|ref:personnel','destination|Destination ou agence|text','retour|Retour prévu le|date','accessoires|Accessoires vérifiés|text','manquants|Accessoires manquants|text','etat|État constaté|pick:Bon,Usé,Endommagé','situation|Situation|calc:tag','cout|Coût ou loyer par jour (FCFA)|money','jours|Jours|num','total|Total|calc:money','note|Observations|text'],
+      calc:{situation:gearState,total:r=>r.cout&&r.jours?Math.round(r.cout*r.jours):null}},
+    {key:'vols',team:true,group:'moyens',title:'Carnet de vol drone',one:'un vol',hint:'Vols, batteries et autorisations. Vérifiez les règles de l’ANAC avant chaque vol.',
+      cols:['objet*|Vol|text','materiel|Drone|ref:materiel','mission|Mission|ref:missions','pilote|Pilote|ref:personnel','date|Date|date','minutes|Durée (min)|num','batterie|Batterie|text','cycles|Cycles de la batterie|calc:num','cumul|Temps total du drone (h)|calc:num','autorisation|N° d’autorisation|text','expiration|Autorisée jusqu’au|date','validite|Autorisation|calc:tag','hauteur|Hauteur maximale (m)|num','incident|Incident|text','note|Observations|text'],
+      calc:{cycles:(r,c)=>has(r.batterie)?c.index('vols',x=>has(x.batterie)?plain(x.batterie):null).get(plain(r.batterie))?.length||null:null,cumul:(r,c)=>r.materiel?Math.round(sumBy(c,'vols','materiel',r.materiel,'minutes')/6)/10:null,
+        validite:(r,c)=>!has(r.autorisation)?'Absente':!r.expiration?'À vérifier':r.date&&r.expiration<r.date?'Expiré':'Valide'}},
+    {key:'variables',group:'moyens',title:'Primes & avances',one:'une variable',hint:'Éléments à transmettre au logiciel de paie. Accès limité à la direction et à la comptabilité.',readers:['manager','superadmin','comptable'],
+      cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','nature*|Nature|pick:Prime de mission,Prime de terrain,Heures supplémentaires,Journée de journalier,Avance sur salaire,Retenue','mois*|Mois de paie|date','quantite|Quantité|num','unitaire|Montant unitaire (FCFA)|money','montant|Montant|calc:money','mission|Mission|ref:missions','etat|État|pick:À valider,Validé,Transmis,Refusé','note|Observations|text'],
+      stage:'etat',calc:{montant:r=>has(r.unitaire)?Math.round((has(r.quantite)?r.quantite:1)*r.unitaire)*(['Avance sur salaire','Retenue'].includes(r.nature)?-1:1):null}},
+    {key:'evaluations',group:'moyens',title:'Entretiens d’évaluation',one:'un entretien',hint:'Notes professionnelles sur 10. Accès limité à la direction. N’indiquez rien sur la santé ni la vie privée.',readers:['manager','superadmin'],
+      cols:['objet*|Entretien|text','personne*|Personne|ref:personnel','date|Date|date','qualite10|Qualité du travail sur 10|num','delais10|Respect des délais sur 10|num','equipe10|Travail en équipe sur 10|num','moyenne|Moyenne|calc:num','objectifs|Objectifs fixés|long','formation|Formation souhaitée|text','prochain|Prochain entretien|date','etat|État|pick:Prévu,Réalisé,Partagé'],
+      stage:'etat',calc:{moyenne:r=>{const v=[r.qualite10,r.delais10,r.equipe10].filter(has);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null}}},
+
+    {key:'messages',team:true,group:'suivi',title:'Messages des dossiers',one:'un message',hint:'Échanges entre le terrain et le bureau. Un message envoyé ne se modifie plus.',final:true,
+      cols:['texte*|Message|long','mission|Mission|ref:missions','dossier|Dossier|ref:dossiers','parcelle|Parcelle|ref:parcelles','date*|Date|date','heure|Heure|text'],
+      validate:r=>{times('heure')(r);if(!r.mission&&!r.dossier&&!r.parcelle)fail('Rattachez le message à une mission, un dossier ou une parcelle.')}},
+    {key:'alertes',team:true,group:'suivi',title:'Alertes de sécurité',one:'une alerte',hint:'Signal envoyé au cabinet par une équipe en difficulté. Il n’appelle pas les secours.',
+      cols:['objet*|Alerte|text','mission|Mission|ref:missions','date*|Date|date','heure|Heure|text','lat|Latitude|coord','lon|Longitude|coord','precision|Précision GPS (m)|num','etat|État|pick:Ouverte,Prise en charge,Terminée','suite|Suite donnée|long'],stage:'etat',validate:times('heure')},
+    {key:'annonces',group:'suivi',title:'Notes & procédures',one:'une note',hint:'Notes de service, circulaires et procédures internes, visibles par toute l’équipe foncière.',
+      cols:['titre*|Titre|text','nature|Nature|pick:Note de service,Circulaire,Procédure,Guide de terrain','date|Publiée le|date','fin|Affichée jusqu’au|date','visible|Affichage|calc:tag','texte|Texte|long','source|Source|text'],calc:{visible:(r,c)=>r.date&&r.date>c.today?'À venir':r.fin&&r.fin<c.today?'Terminé':'Affichée'}},
+    {key:'seuils',group:'suivi',title:'Seuils d’alerte',one:'un seuil',hint:'Remplacez les seuils standards de l’application. La dernière valeur saisie s’applique.',writers:['manager','superadmin'],
+      cols:['seuil*|Seuil|pick:'+Object.values(SEUILS).map(x=>x[0]).join(','),'valeur*|Valeur|num','standard|Valeur standard|calc:num','note|Motif|text'],calc:{standard:r=>Object.values(SEUILS).find(x=>x[0]===r.seuil)?.[1]??null}},
     {key:'reclamations',group:'suivi',title:'Réclamations & satisfaction',one:'une réclamation',hint:'Suivi des réclamations et note après livraison.',
       cols:['objet*|Objet|text','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','date|Reçue le|date','limite|À traiter avant|date','delai|Délai|calc:tag','etat|État|pick:Ouverte,En cours,Résolue','note10|Note sur 10|num','resolution|Résolution|long'],stage:'etat',calc:{delai:(r,c)=>r.etat==='Résolue'?'Terminé':late(r.limite,false,c)?'En retard':r.limite?'Dans les temps':''}},
     {key:'connecteurs',group:'suivi',title:'Services externes',one:'un service',hint:'État des conventions avec les administrations. Aucune connexion automatique n’est active.',
@@ -302,6 +442,8 @@
     const def=Object.hasOwn(sheets,sheet)&&sheets[sheet]
     if(!def||!user)return false
     const denied=user.restrictions||[]
+    if(def.readers&&!def.readers.includes(user.role))return false
+    if(perm!=='read'&&def.writers&&!def.writers.includes(user.role))return false
     if(perm!=='read'){
       if(['readOnly','lots'].some(k=>denied.includes(k))||perm==='del'&&denied.includes('delete'))return false
       if(def.finance&&denied.includes('payments'))return false
@@ -309,9 +451,9 @@
     const role=user.role
     if(['manager','superadmin'].includes(role))return !(perm==='del'&&def.final)
     if(perm==='read')return def.finance?['comptable','caisse','foncier','agent','viewer'].includes(role):true
-    if(perm==='del')return role==='foncier'&&!def.finance
-    if(def.finance)return role==='comptable'||role==='caisse'&&sheet==='reglements'
-    if(['agent','foncier'].includes(role))return true
+    if(perm==='del')return role==='foncier'&&!def.finance&&!def.final
+    if(def.finance||def.readers)return role==='comptable'||role==='caisse'&&sheet==='reglements'
+    if(['agent','foncier'].includes(role)||def.team&&['juriste','inspecteur'].includes(role))return true
     if(role==='juriste')return ['parcellaire','dossiers','rural'].includes(def.group)
     return role==='inspecteur'&&(def.group==='topo'||sheet==='missions')
   }
@@ -346,5 +488,5 @@
     }
     return ctx
   }
-  globalThis.landSheets=Object.freeze({sheets,groups,clean,complete,right,context,schedule,saleDue,missing,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
+  globalThis.landSheets=Object.freeze({sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
 })()

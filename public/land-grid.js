@@ -66,9 +66,9 @@
   }
   const raw=(col,v)=>v===null||v===undefined?'':col.type==='ref'?text(col,v):col.type==='date'?fdate(v):col.type==='bool'?(v?'Oui':'Non'):typeof v==='number'?String(v).replace('.',','):String(v)
   const right_=col=>['num','money','coord'].includes(col.type)
-  const good=['Sécurisé','Conforme','Valide','Validé','Validée','Obtenu','Délivré','Soldé','Soldée','À jour','Dans les temps','Disponible','Terminé','Terminée','Levée','Libre','Résolue','Suffisant','Répondu','Confirmée','Gagné','Réceptionné','Signée','Livré','En stock','Remis','Accepté','Immatriculation'],
-    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée'],
-    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée']
+  const good=['Sécurisé','Conforme','Valide','Validé','Validée','Obtenu','Délivré','Soldé','Soldée','À jour','Dans les temps','Disponible','Terminé','Terminée','Levée','Libre','Résolue','Suffisant','Répondu','Confirmée','Gagné','Réceptionné','Signée','Livré','En stock','Remis','Accepté','Immatriculation','Concordant','Complète','Complet','Atteint','Adoptée','Rendu','Présent','Libérée','Reconduit','Affichée','Engagé','Transmis'],
+    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée','Discordance','Dépassée','Non atteint','Délai trop court','Incomplet','À réclamer','Voix à corriger','Confirmé'],
+    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée','Non comparé','À compléter','À envoyer','Sorti','Absente','Prise en charge']
   const tone=v=>good.includes(v)?'ok':bad.includes(v)?'danger':warn.includes(v)?'warn':'muted'
   const isTag=col=>col.type==='pick'&&!col.open||col.format==='tag'
   function cellHtml(col,v){

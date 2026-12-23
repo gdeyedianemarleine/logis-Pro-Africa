@@ -233,6 +233,21 @@ land('expertises',{objet:'Valeur vénale Akouédo 12',parcelle:plots[0],client:2
 land('operations',{nom:'Lotissement démo',terrain:60000000,topo:6500000,taxes:4000000,vrd:48000000,commercial:7000000,cessible:12000,village:40,prix:24000})
 land('missions',{objet:'Bornage Akouédo 12',dossier:files[0],parcelle:plots[0],debut:day(-1,8),fin:day(-1,11),chef,materiel:gps,vehicule:pickup,etat:'Terminée',incident:'Aucun'})
 
+const residence=land('copros',{nom:'Résidence démo',commune:'Cocody',syndic:'Agence démo',mandat:day(9),base:10000,budget:6000000,fonds:5})
+const units=[['A1','RDC','Commerce',62.4,1.3,2700],['A2','1er','Appartement',84.2,1,2800],['A3','2e','Appartement',84.2,1.02,2857],['A4','Sous-sol','Parking',50,.98,1643]]
+  .map(([numero,etage,nature,surface,coefficient,tantiemes],i)=>land('coprolots',{numero,copro:residence,batiment:'A',etage,nature,surface,coefficient,tantiemes,proprietaire:27+i}))
+units.forEach((lot,i)=>land('appels',{objet:'Charges démo',lot,nature:'Charges courantes',date:day(-2),echeance:day(-1),montant:[425250,441000,449978,258772][i],regle:i<2?[425250,441000][i]:undefined}))
+const meeting=land('assemblees',{objet:'Assemblée générale démo',copro:residence,type:'Ordinaire',date:day(1,12),heure:'16:00',lieu:'Siège de l’agence',convocation:day(0),delai:15,quorum:50,etat:'Convoquée'})
+land('votes',{resolution:'Approbation du budget',assemblee:meeting,majorite:'Simple des voix exprimées'})
+land('contrats',{objet:'Multirisque immeuble',nature:'Multirisque immeuble',copro:residence,prestataire:'Assureur démo',debut:day(-11),fin:day(1),preavis:15,montant:850000})
+land('tarifs',{prestation:'Bornage',zone:'Abidjan',forfait:150000,borne:15000,km:500,minimum:200000,actif:true})
+land('tarifs',{prestation:'Dossier technique',zone:'Toutes',forfait:120000,lot:80000,minimum:150000,actif:true})
+land('messages',{texte:'Le riverain nord demande à être présent.',mission:trip,date:day(0),heure:'09:15'})
+land('mouvements',{objet:'Sortie GNSS démo',materiel:gps,nature:'Sortie',date:day(0),personne:chef,retour:day(1,5),accessoires:'Canne, 2 batteries, chargeur, radio'})
+land('temps',{tache:'Dessin',personne:dessin,dossier:files[0],date:day(0),heures:6,facturable:true})
+land('annonces',{titre:'Photographier chaque borne',nature:'Procédure',date:day(-1),texte:'Prenez une photo de chaque borne avec son numéro lisible avant de quitter le terrain.'})
+land('garanties',{objet:'Voirie démo',montant:40000000,taux:5,reception:day(-6),mois:12})
+
 export const seed = {
   agency,contacts,properties,leases,mandates,payments,developments,lots,landRows,
   visits,inspections,quotes,deposits,settlements:[]

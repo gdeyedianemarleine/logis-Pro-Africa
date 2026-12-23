@@ -1,0 +1,34 @@
+/* Bureau foncier · copropriétés, journée terrain, équipe, calculs. */
+.ld-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 0;border-bottom:1px solid var(--tb-line);font-size:14px}
+.ld-row:last-of-type{border-bottom:0}
+.ld-row>:first-child{font-weight:600}
+.ld-row small{flex:1 1 200px;color:var(--logis-muted);font-size:13px;line-height:1.45}
+.ld-row>span:last-child{display:flex;gap:7px;flex-wrap:wrap}
+.ld-jam{padding:9px 14px;border:1px solid var(--tb-line);border-radius:12px;background:var(--logis-surface)}
+.ld-table{width:100%}.ld-table.wide{min-width:640px}
+.ld-table td:first-child{white-space:nowrap}
+.ld-pre{white-space:pre-line;line-height:1.6;font-size:14px;margin:8px 0;overflow-wrap:anywhere}
+.ld-copy{background:var(--tb-soft);border-radius:10px;padding:14px;user-select:all}
+.ld-inline{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:12px}
+.ld-inline label{display:grid;gap:4px;font-size:13px;font-weight:600;flex:1 1 170px;min-width:0}
+.ld-inline .ld-grow{flex:3 1 240px}
+.ld-inline :is(input:not([type=checkbox]),select,textarea){width:100%;min-height:44px;font:inherit;font-size:16px;padding:8px 11px;border:1px solid var(--tb-line);border-radius:9px;background:var(--logis-surface);color:var(--logis-ink)}
+.ld-inline .ld-check,.ls-fields .ld-check{display:flex;align-items:center;gap:9px;min-height:44px}
+.ld-check input,.ld-checks input{width:20px!important;height:20px;min-height:20px!important;flex:none;accent-color:#0f766e}
+.ld-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:4px 14px}
+.ld-checks label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px}
+.ld-talk{display:grid;gap:8px;max-height:340px;overflow:auto}
+.ld-talk p:not(.ls-none){margin:0;padding:9px 12px;border-radius:12px;background:var(--tb-soft);font-size:14px;white-space:pre-line;overflow-wrap:anywhere;max-width:88%}
+.ld-talk p.me{margin-left:auto;background:var(--tone-ok-bg)}
+.ld-talk small{display:block;color:var(--logis-muted);font-size:12px;margin-bottom:3px}
+.ld-sos.ld-sos{display:flex;justify-content:flex-start;align-items:center;gap:13px;width:100%;min-height:60px;border:0;border-radius:14px;padding:11px 18px;background:#b42318;color:#fff;font:inherit;text-align:left;cursor:pointer}
+.ld-sos:hover{background:#971d13}.ld-sos.ld-sos :is(b,small,svg,span){color:#fff}.ld-sos b{display:block;font-size:16px}.ld-sos small{font-size:13px}
+.btn.ld-red{background:#b42318;color:#fff;border-color:#b42318}
+.ld-alarm{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 14px;padding:12px 16px;border-radius:14px;background:#b42318;color:#fff}
+.ld-alarm div{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.ld-alarm.ld-alarm :is(b,small,svg){color:#fff}.ld-alarm small{display:block;font-size:13px}
+.ld-alarm .btn{background:#fff;color:#8f1c13;border-color:#fff}
+.ld-time{list-style:none;margin:14px 0 0;padding:0 0 0 14px;border-left:2px solid var(--tb-line);display:grid;gap:12px}
+.ld-time time{display:block;font-size:12px;font-weight:700;color:var(--logis-muted)}.ld-time small{display:block;color:var(--logis-muted);font-size:13px}
+.ls-facts dd a{color:var(--accent-text)}
+[data-out]>p{margin:8px 0;line-height:1.55}
+.ld-table .ph-link{min-width:44px;text-align:left}

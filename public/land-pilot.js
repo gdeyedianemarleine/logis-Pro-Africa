@@ -213,5 +213,5 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
     landCadastre.cards({ctx,card,rows,tag,none})
     return `<div class="lpi-dash">${cards.join('')}</div>`
   }
-  globalThis.landPilot={create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
+  globalThis.landPilot={kit:{mount,kpi,none,register,tag,can,person,label,edit,create,follow},create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
 })()
