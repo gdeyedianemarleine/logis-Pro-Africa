@@ -34,3 +34,7 @@
 .pc-guide{display:grid;gap:9px;padding-left:22px;line-height:1.5}
 .pc-raw{white-space:pre-line;max-height:340px;overflow:auto;font-size:13.5px}
 .lpi .ld-row .btn{min-height:44px}
+.xp-shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:12px;margin:10px 0}.xp-shots figure{margin:0}.xp-shots figcaption{font-size:13.5px;margin-top:5px}.xp-shots small{display:block;color:var(--logis-muted)}
+.xp-dot{color:var(--tb-danger)}.lpi-list .xp-bad{color:var(--tb-danger)}
+.xp-chart{width:100%;height:auto;max-width:900px}.xp-chart line{stroke:var(--tb-line)}.xp-chart text{fill:var(--logis-muted);font-size:12px}.xp-chart polyline{fill:none;stroke:#0f9f7f;stroke-width:3}.xp-chart circle{fill:#0f9f7f}
+@media(max-width:620px){.xp-chart text{font-size:19px}}

@@ -1,4 +1,4 @@
-// Procès-verbaux signés, photos de mission, procédures et expertise · parcours complets à deux largeurs.
+// Procès-verbaux signés, photos de mission et procédures · parcours complets à deux largeurs.
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
 const {createServer}=require('node:http')
@@ -82,7 +82,6 @@ async function run(width){
     await page.locator('[data-doc]').last().setInputFiles({name:'acte.png',mimeType:'image/png',buffer:code});await page.getByText('QR 1 · Adresse web').waitFor();const seen=await page.locator('.lpi').innerText();assert.match(seen,/ACD-12/);assert.match(seen,/ne prouve pas/);await look('proc-lecture')
     await page.locator('[data-doc]').last().setInputFiles({name:'acte.pdf',mimeType:'application/pdf',buffer:pdf()});await page.getByText('Fichier PDF').waitFor();assert.match(await page.locator('.lpi').innerText(),/12345/)
     await tab('exports','exports');const [file]=await Promise.all([page.waitForEvent('download'),page.click('[data-csv]')]);assert.match(require('node:fs').readFileSync(await file.path(),'utf8'),/"Code";"Area"/)
-    //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();await new Promise(r=>http.close(r));app.close()}
 }
