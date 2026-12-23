@@ -320,3 +320,5 @@ textarea.tb-editor{padding:8px!important}
 .tb-conflicts table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px}
 .tb-conflicts th,.tb-conflicts td{text-align:left;padding:6px;border-bottom:1px solid var(--logis-line,#dde5e2);overflow-wrap:anywhere}
 .tb-conflicts .btn{min-height:44px}
+/* Doigt · listes et tris du téléphone. */
+@media(max-width:760px){.ls-legend button,.ls-bars button,.tb-card>button{min-height:40px}.tb-card>button{align-items:center}#content th>button:is([data-sort],[data-owner]){min-height:40px}}
