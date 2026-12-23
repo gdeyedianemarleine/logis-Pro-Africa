@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Demandes et lots libres : liste d’attente rapprochée des lots vendables, avec le motif des lots bloqués
 - Objectifs et prévisions : encaissements par mois, comparaison à période égale avec l’an passé, montants attendus et objectifs
 - Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
+- Atelier du géomètre : fichiers d’instruments (GSI, SDR, RW5, JobXML, LandXML, DXF, LAS), station, station libre et réseau par moindres carrés, nivellement compensé, intersections, relèvement, calage et raccordement circulaire
+- Modèle de terrain, courbes de niveau, volumes entre surfaces, plateforme équilibrée, profils en long et en travers
+- Plan coté à l’échelle, du A4 au A0, avec cartouche, riverains, symboles et bilan des surfaces ; exports DXF et LandXML
 - Contrôle cadastral des terrains, lots et lotissements : chevauchements, empiètements, doublons, surfaces, numérotation et approbation, avec rapport imprimable
 - Consultations officielles : référence à rechercher, lien vers le portail ou guichet, résultat consigné et délai de validité
 - Registres Vérifications officielles, Zones & servitudes et Repères & équipements

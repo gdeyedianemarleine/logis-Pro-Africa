@@ -44,7 +44,7 @@ let state,page,month=today().slice(0,7),writing=0
 const nav={
 foncier:['Espace foncier','map','','Parcelles, dossiers, ventes et équipes de terrain en un coup d’œil.'],
 tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez tous vos registres fonciers.'],
-'atelier-topo':['Atelier topographique','pin','','Surfaces, conversions GPS, partage de terrain et contrôles.'],
+'atelier-topo':['Atelier topographique','pin','','Levés, calculs, modèle de terrain, profils, volumes et plans cotés.'],
 'foncier-cadastre':['Contrôle cadastral','shield','','Vérification des terrains, lots et lotissements, et consultations officielles.'],
 'foncier-carte':['Carte foncière','map','','Situation, mesures, proximité et guidage vers les bornes.'],
 'foncier-calendrier':['Calendrier terrain','visit','','Missions, absences et conflits du mois, taux d’utilisation du matériel.'],

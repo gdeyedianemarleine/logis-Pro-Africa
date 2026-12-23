@@ -193,13 +193,18 @@
         return {html:table(['Bénéficiaire','Parts','Part (%)','Attribution'],rows.map((r,i)=>[esc(r[0]),nf(r[1]),nf(r[1]/sum*100),nf(got[i],0)]))+facts([['Total réparti',nf(got.reduce((a,b)=>a+b,0),0)]])+'<p class="ls-note">Répartition arithmétique. Les parts d’une succession doivent être fixées par le notaire.</p>',exports:['csv'],csv:[['Bénéficiaire','Parts','Attribution'],...rows.map((r,i)=>[...r,got[i]])]}
       }}
   }
-  const labels={dxf:'DXF (AutoCAD)',kml:'KML (Google Earth)',geojson:'GeoJSON',csv:'CSV (Excel)',plan:'Imprimer le plan de projet',save:'Créer la parcelle',parcels:'Créer les parcelles',maps:'Itinéraire'}
+  // Les outils sont rangés par famille · public/surveyor-tools.js complète cette liste.
+  const families={terrain:['Terrain','pin',['implantation']],calcul:['Calculs','route',['contour','conversion','cheminement','division','partage']],relief:['Relief','building',['cubature']],plans:['Plans','file',[]]}
+  const familyOf=key=>Object.keys(families).find(f=>families[f][2].includes(key))
+  const labels={xml:'LandXML',carnet:'Enregistrer au carnet',mnt:'Vers le modèle de terrain',dessin:'Vers le plan coté',sheet:'Imprimer le plan',report:'Imprimer le rapport',dxf:'DXF (AutoCAD)',kml:'KML (Google Earth)',geojson:'GeoJSON',csv:'CSV (Excel)',plan:'Imprimer le plan de projet',save:'Créer la parcelle',parcels:'Créer les parcelles',maps:'Itinéraire'}
   function renderAtelier(tab){
     if(tab)memory.tab=tab
-    const key=memory.tab,tool=tools[key],v=memory.values[key]
+    if(!tools[memory.tab])memory.tab='contour'
+    const key=memory.tab,tool=tools[key],v=memory.values[key],family=familyOf(key)
     el('content').innerHTML=`<section class="ls ls-topo" aria-label="Atelier topographique">
-      <div class="tb-groups" role="tablist" aria-label="Outils">${Object.entries(tabs).map(([k,[name,symbol]])=>`<button type="button" role="tab" aria-selected="${k===key}" data-tab="${k}">${icon(symbol,16)}<span>${name}</span></button>`).join('')}</div>
-      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot"><button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier CSV</button></div></form>
+      <div class="ls-family" role="group" aria-label="Familles d’outils">${Object.entries(families).filter(([,f])=>f[2].length).map(([k,[name,symbol,list]])=>`<button type="button" data-family="${k}" aria-pressed="${k===family}">${icon(symbol,17)}<span>${name}</span><b>${list.length}</b></button>`).join('')}</div>
+      <div class="tb-groups" role="tablist" aria-label="Outils">${families[family][2].map(k=>[k,tabs[k]]).map(([k,[name,symbol]])=>`<button type="button" role="tab" aria-selected="${k===key}" data-tab="${k}">${icon(symbol,16)}<span>${name}</span></button>`).join('')}</div>
+      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot"><button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier</button>${tool.points&&landSheets.right('points',sessionUser)?'<button type="button" class="ls-link" data-survey>Reprendre un levé</button>':''}</div></form>
       <section class="ls-panel" aria-live="polite" data-out></section></div></section>`
     const host=el('content').firstElementChild,form=host.querySelector('form'),out=host.querySelector('[data-out]')
     let result
@@ -207,11 +212,13 @@
       for(const [k,f] of Object.entries(Object.fromEntries(new FormData(form))))v[k]=f
       try{
         result=tool.run(v)
-        const allowed=result.exports.filter(x=>!['dxf','kml','geojson','csv'].includes(x)||canExport()).filter(x=>!['save','parcels'].includes(x)||landSheets.right('parcelles',sessionUser,'write'))
-        out.innerHTML=result.html+(allowed.length?`<div class="ls-exports">${allowed.map(x=>`<button type="button" class="btn${['save','parcels','plan'].includes(x)?' primary':''}" data-x="${x}">${labels[x]}</button>`).join('')}</div>`:'')
+        const allowed=result.exports.filter(x=>!['dxf','xml','kml','geojson','csv'].includes(x)||canExport()).filter(x=>!['save','parcels'].includes(x)||landSheets.right('parcelles',sessionUser,'write')).filter(x=>x!=='carnet'||landSheets.right('points',sessionUser,'write'))
+        out.innerHTML=result.html+(allowed.length?`<div class="ls-exports">${allowed.map(x=>`<button type="button" class="btn${['save','parcels','plan','sheet'].includes(x)?' primary':''}" data-x="${x}">${labels[x]}</button>`).join('')}</div>`:'')
       }catch(e){result=null;out.innerHTML=`<p class="ls-warn">${icon('alert',16)} ${esc(e.message)}</p>`}
     }
-    form.oninput=run
+    let wait
+    form.oninput=()=>{clearTimeout(wait);if(!tool.heavy)return run();wait=setTimeout(()=>{if(form.isConnected)run()},250)}
+    form.onchange=e=>{if(tool.shape?.includes(e.target.name)){run();renderAtelier();el('content').querySelector('[name='+e.target.name+']').focus()}}
     form.onsubmit=e=>e.preventDefault()
     const active=host.querySelector('[aria-selected=true]')
     active.parentNode.scrollLeft=active.offsetLeft-40
@@ -219,11 +226,13 @@
       const b=e.target.closest('button')
       if(!b)return
       if(b.dataset.tab)return renderAtelier(b.dataset.tab)
+      if(b.dataset.family)return b.dataset.family===family?null:renderAtelier(families[b.dataset.family][2][0])
+      if('survey' in b.dataset)return pickSurvey(tool,v)
       if('reset' in b.dataset){memory.values[key]={...sample[key]};return renderAtelier()}
       if('file' in b.dataset){
         const input=document.createElement('input')
-        input.type='file';input.accept='.csv,.tsv,.xlsx'
-        input.onchange=async()=>{try{const rows=await logisLotImport.read(input.files[0],5000);form.elements.points.value=rows.map(r=>Array.from(r.cells||r,c=>c??'').join(' ; ')).join('\n');run()}catch(err){toast(err.message,'error')}}
+        input.type='file';input.accept=tool.load?'.csv,.tsv,.xlsx,.txt,.gsi,.sdr,.rw5,.jxl,.xml,.dxf,.las':'.csv,.tsv,.xlsx'
+        input.onchange=async()=>{try{if(tool.load&&!/\.(csv|tsv|xlsx)$/i.test(input.files[0].name)){toast(await tool.load(input.files[0],v));return renderAtelier()}const rows=await logisLotImport.read(input.files[0],5000);form.elements[tool.field||tool.points||'points'].value=rows.map(r=>Array.from(r.cells||r,c=>c??'').join(' ; ')).join('\n');run()}catch(err){toast(err.message,'error')}}
         return input.click()
       }
       if(b.dataset.x&&result)deliver(b.dataset.x,result,v)
@@ -234,7 +243,8 @@
     const zone=+v.zone||30,geo=()=>r.geo?r.plots:r.plots.map(p=>({...p,ring:p.ring.map(q=>lonlat(q,zone))})),name='atelier-'+memory.tab+'-'+today()
     const cell=x=>typeof x==='number'?String(Math.round(x*1e8)/1e8).replace('.',','):landGrid.safe(x)
     const csv=r.csv||[['Terrain','Sommet','X','Y'],...(r.plots||[]).flatMap(p=>p.ring.map((q,i)=>[p.name,p.names?.[i]||'S'+(i+1),...q]))]
-    if(['dxf','kml','geojson','csv'].includes(kind)&&!canExport())return toast('Export non autorisé pour ce compte.','error')
+    if(['dxf','xml','kml','geojson','csv'].includes(kind)&&!canExport())return toast('Export non autorisé pour ce compte.','error')
+    if(r.does?.[kind])return r.does[kind](name)
     if(kind==='dxf')landGrid.download(name+'.dxf',core.dxf(r.plots),'application/dxf')
     else if(kind==='kml')landGrid.download(name+'.kml',core.kml(geo()),'application/vnd.google-earth.kml+xml')
     else if(kind==='geojson')landGrid.download(name+'.geojson',core.geojson(geo()),'application/geo+json')
@@ -298,6 +308,19 @@
     if(kind==='tableur')return ()=>go('tableur')
     return landGrid.readable().some(d=>d.key===kind)?()=>open(kind):null
   }
-  globalThis.landAtelier={sketch,open:tab=>{memory.tab=tab;go('atelier-topo')}}
+  function pickSurvey(tool,v){
+    const ctx=landGrid.ctx(),count=ctx.index('points','leve'),list=ctx.rows('leves').filter(l=>count.get(l.id)?.length),loose=ctx.rows('points').filter(p=>!p.leve).length
+    if(!list.length&&!loose)return toast('Aucun point dans le carnet. Importez un fichier ou saisissez les points.','error')
+    const box=modal('Reprendre un levé',`<ul class="ls-alerts">${[...list.map(l=>[l.id,l.chantier,count.get(l.id).length]),...(loose?[[0,'Points sans levé',loose]]:[])].map(([id,n,c])=>`<li><button type="button" data-leve="${id}"><span><b>${esc(n)}</b><small>${accord(c,'point(s)')}</small></span>${icon('right',15)}</button></li>`).join('')}</ul>`,520)
+    box.onclick=e=>{
+      const b=e.target.closest('[data-leve]');if(!b)return
+      const rows=(+b.dataset.leve?count.get(+b.dataset.leve):ctx.rows('points').filter(p=>!p.leve)).filter(p=>p.x!=null&&p.y!=null),cell=n=>n==null?'':String(n).replace('.',',')
+      v[tool.points]=rows.map(p=>[p.nom,cell(p.x),cell(p.y),cell(p.z),p.code||''].join(' ; ')).join('\n')
+      closeModal();renderAtelier();toast(accord(rows.length,'point(s) repris'))
+    }
+  }
+  const extend=(family,key,[name,symbol],tool,values)=>{tools[key]=tool;tabs[key]=[name,symbol];memory.values[key]={...values};sample[key]={...values};families[family][2].push(key)}
+  const send=(key,values)=>{Object.assign(memory.values[key],values);memory.tab=key;page==='atelier-topo'?renderAtelier():go('atelier-topo')}
+  globalThis.landAtelier={extend,send,values:key=>memory.values[key],kit:{table,facts,warnText,zoneField,area,number,grid,lonlat},sketch,open:tab=>{memory.tab=tab;go('atelier-topo')}}
   Object.assign(globalThis,{renderFoncier,renderAtelier,renderCouverture})
 })()

@@ -1,0 +1,18 @@
+/* Atelier du géomètre. */
+.ls-family{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.ls-family button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid var(--tb-line);border-radius:11px;background:var(--logis-surface);color:var(--logis-ink);font:inherit;font-weight:600;font-size:14px;padding:6px 10px}
+.ls-family b{font-size:12.5px;font-weight:600;color:var(--logis-muted)}
+.ls-family [aria-pressed=true]{border-color:var(--tb-pick);background:var(--tb-soft);color:var(--tb-pick)}.ls-family [aria-pressed=true] b{color:inherit}
+.ls-form-foot{flex-wrap:wrap}
+.sv{width:100%;max-height:480px}.sv path{fill:none;stroke:var(--tb-pick);stroke-width:2;stroke-linejoin:round}.sv text{font-size:12px;fill:currentColor}
+.sv circle{fill:var(--tb-pick)}.sv circle.known{fill:#b91c1c}
+.sv .sv-thin,.sv .sv-grid{stroke:currentColor;stroke-width:1;opacity:.35}.sv .sv-tin{stroke:currentColor;stroke-width:.7;opacity:.22}.sv .sv-scale{stroke:currentColor;stroke-width:1.5}
+.sv .sv-minor{stroke:#b9793a;stroke-width:1}.sv .sv-major{stroke:#b9793a;stroke-width:2.4}.sv .sv-ground{stroke:#b9793a}.sv .sv-project{stroke:#dc2626;stroke-dasharray:7 4}
+.sv-k-ground{background:#b9793a!important}.sv-k-project{background:#dc2626!important}.ls-legend span{display:inline-flex;align-items:center;gap:7px;font-size:13px}.ls-legend span i{width:14px;height:4px;border-radius:2px}
+.sv-help{margin-top:14px;font-size:13.5px;line-height:1.6}.sv-help summary{cursor:pointer;font-weight:600;min-height:32px}
+.sv-cross{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}.sv-cross figure{margin:0}.sv-cross figcaption{font-weight:600;font-size:13px;margin-bottom:4px}
+.sv-paper{overflow:auto;max-height:640px;border:1px solid var(--tb-line);border-radius:8px;background:#64748b;padding:10px}.sv-paper svg{display:block;width:100%;min-width:min(100%,520px);height:auto}
+@media(max-width:700px){.ls-family{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.ls-topo td:first-child,.ls-topo th:first-child{white-space:nowrap}
+@media(max-width:700px){.sv-paper svg{min-width:620px}.sv text{font-size:17px}}
