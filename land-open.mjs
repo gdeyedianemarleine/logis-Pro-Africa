@@ -383,9 +383,10 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       return {n}
     }).n===MASS?warnMass(user):{alert:false}
   }
-  function warnMass(user){
+  const warnMass=user=>warn('Téléchargement massif · '+user.name,MASS+' fichiers sortis en moins de dix minutes. Vérifiez avec la personne.')
+  function warn(title,detail){
     const at=now()
-    batch([{op:'add',sheet:'alertes',cells:{objet:'Téléchargement massif · '+user.name,date:at.slice(0,10),heure:at.slice(11,16),etat:'Ouverte',suite:MASS+' fichiers sortis en moins de dix minutes. Heure en temps universel. Vérifiez avec la personne.'}}],'masse-'+randomBytes(8).toString('hex'),{id:'surveillance',login:'Surveillance',name:'Surveillance',role:'manager'})
+    batch([{op:'add',sheet:'alertes',cells:{objet:title.slice(0,240),date:at.slice(0,10),heure:at.slice(11,16),etat:'Ouverte',suite:detail+' Heure en temps universel.'}}],'masse-'+randomBytes(8).toString('hex'),{id:'surveillance',login:'Surveillance',name:'Surveillance',role:'manager'})
     return {alert:true}
   }
 
@@ -429,5 +430,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {portal,verify,publicPage,exported,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

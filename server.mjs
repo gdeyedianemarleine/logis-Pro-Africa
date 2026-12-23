@@ -1843,14 +1843,19 @@ async function respond(req,res,localTerminal=false){
   }
   if(kind==='auth'||kind==='admin'){
     const data=method==='GET'?undefined:await body(req,kind)
-    const result=await auth.handle(req,res,pathname,data,agencyId=>{
+    // Une connexion inhabituelle rejoint les alertes du cabinet foncier, et ses notifications.
+    const warn=()=>{for(const a of auth.alerts())if(auth.service(a.agencyId)==='land'||!production)try{
+      storeFor(a).open.warn('Connexion inhabituelle · '+a.name,a.reasons.join('. ')+'. Demandez à la personne si c’était elle.')
+    }catch{console.warn('Alerte de connexion à relire dans l’écran Sécurité')}}
+    let result
+    try{result=await auth.handle(req,res,pathname,data,agencyId=>{
       // Lecture limitée aux coordonnées commerciales de l’agence validée.
       const store=storeFor({agencyId})
       const {legal,location}=store.getEnterpriseConfig()
       const profile=store.get('agency',1)
       return {agencyId,name:legal.companyName||profile.name,address:location.address||profile.address,
         phone:location.phone||profile.phone,email:location.email||profile.email,rccm:legal.rccm,ncc:legal.ncc}
-    })
+    })}finally{warn()}
     if(method!=='GET')broadcast()
     return json(result)
   }
@@ -1943,6 +1948,7 @@ async function respond(req,res,localTerminal=false){
     }
     check(false,'Action terminal mobile non supportée.',404)
   }
+  check(!auth.held(req),'Activez la double authentification de votre compte pour continuer.',403)
   const user=auth.session(req)
   // La démonstration s’ouvre dans un seul domaine à la fois.
   const serviceOf=u=>auth.service(u.agencyId)??auth.demoSpace(req)
@@ -2625,7 +2631,7 @@ async function respond(req,res,localTerminal=false){
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
     }
     check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh'].includes(data.action)),'Action réservée à la direction habilitée.',403)
-    if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
+    if(/^(device|access)-/.test(String(data.action)))return json(auth.devices.act(current,data,req))
     if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
