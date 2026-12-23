@@ -4,6 +4,13 @@ const {chromium}=require('playwright')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
 
+// PDF minimal avec une ligne de texte.
+function pdf(){
+  const flow='BT /F1 18 Tf 60 700 Td (TITRE FONCIER 12345 LOT 7) Tj ET',parts=['<</Type/Catalog/Pages 2 0 R>>','<</Type/Pages/Kids[3 0 R]/Count 1>>','<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',`<</Length ${flow.length}>>\nstream\n${flow}\nendstream`,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
+  let s='%PDF-1.4\n';const at=[];parts.forEach((p,i)=>{at.push(s.length);s+=`${i+1} 0 obj\n${p}\nendobj\n`});const x=s.length
+  return Buffer.from(s+`xref\n0 6\n0000000000 65535 f \n${at.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`)
+}
+
 async function run(width){
   const {application}=await import('../server.mjs')
   const app=await application(':memory:')
@@ -56,6 +63,25 @@ async function run(width){
     await page.setInputFiles('[data-shot]',{name:'a.txt',mimeType:'text/plain',buffer:Buffer.from('x')});await page.click('[data-say] button.primary');await page.waitForFunction(()=>/Choisissez une image/.test(document.querySelector('[data-shot-name]').textContent))
     await page.setInputFiles('[data-shot]',{name:'borne.png',mimeType:'image/png',buffer:png});await page.fill('[data-say] textarea','Borne retrouvée');await page.click('[data-say] button.primary');await page.waitForSelector('.pv-photo img');await saved()
     await page.waitForFunction(()=>{const i=document.querySelector('.pv-photo img');i.scrollIntoView();return i.complete&&i.naturalWidth===1280});await look('message-photo')
+    // 3 · Procédures : chaque onglet, dossiers liés, enquête, courriers, course, sources et QR.
+    const tab=async(k,name)=>{await page.evaluate(x=>landProcedures.tab(x),k);await page.waitForSelector('[data-tab]');if(name)await look('proc-'+name)}
+    await page.evaluate(()=>{const files=landGrid.ctx().rows('dossiers'),put=(s,c)=>landGrid.add(s,[landSheets.clean(s,c)]);window.pair=files.slice(0,2).map(f=>f.id);put('passages',{bureau:'Mairie',dossier:files[0].id,entree:'2026-01-05',sortie:'2026-01-20'});put('fraisdossier',{objet:'Bornage',dossier:files[0].id,nature:'Frais de bornage',montant:150000,paye:'2026-02-01',quittance:'Q1'});put('fraisdossier',{objet:'Cession',dossier:files[0].id,nature:'Prix de cession du terrain',montant:900000});put('actes',{reference:'Arrêté essai',date:'2026-02-01'});put('obligations',{objet:'Clôturer',echeance:'2026-03-01',avancement:40});put('enquetes',{objet:'Enquête essai',decision:'Décision essai 1',ouverture:'2026-01-05',cloture:'2026-02-05',lieu:'Mairie'});put('archives',{piece:'ACD original',debut:'2026-01-01',annees:10});put('formats',{nom:'Programme essai',registre:'ruraux',colonnes:'reference ; Code\nsurface ; Area'})});await saved()
+    await tab('delais','delais');assert.match(await page.locator('.lpi').innerText(),/Mairie[\s\S]*15 j/)
+    await tab('lies');const ids=await page.evaluate(()=>pair);await page.selectOption('[data-from]',String(ids[0]));await page.selectOption('[data-to]',String(ids[1]));await page.click('[data-link] button');await saved();await page.waitForSelector('.pc-tree li:nth-child(2)');await look('proc-lies')
+    await tab('enquetes');await page.click('[data-note]');await page.waitForSelector(box);assert.equal(await page.inputValue(box+'[name=mode]'),'Registre');await page.fill(box+'[name=objet]','Accès au champ');await page.click(box+'.g-actions button.primary');await saved();await page.waitForSelector('[data-edit^=observations]');await look('proc-enquetes')
+    await page.click('[data-write="Clôture d’enquête"]');await page.waitForSelector('[data-seal]');assert.equal(await page.inputValue('[data-v="Nombre d’observations reçues"]'),'1');await page.click('[data-back]')
+    await tab('actes','actes');assert.match(await page.locator('.lpi').innerText(),/En retard/);await page.setInputFiles('[data-scan]',{name:'scan.png',mimeType:'image/png',buffer:png});await page.waitForSelector('.pv-photo img');await saved()
+    await tab('courriers');await page.selectOption('[data-model]',{label:'Demande d’état foncier'});assert.match(await page.inputValue('[data-k=texte]'),/Conservateur/);await look('proc-courriers')
+    await page.fill('[data-k=texte]','Texte complet relu');await page.fill('[data-k=objet]','État foncier');assert.match(await printed(()=>page.click('[data-print]')),/Texte complet relu/);const mails=(await rows('courriers')).length;await page.click('[data-letter] button.primary');await saved();assert.equal((await rows('courriers')).length,mails+1)
+    await tab('courses');await page.evaluate(()=>landGrid.add('courses',[landSheets.clean('courses',{objet:'Dépôt essai',agent:landGrid.ctx().rows('personnel')[0].id,date:today(),etat:'Prévu',bureau:'Mairie'})]));await saved();await tab('courses')
+    await page.click('[data-go]');await page.waitForSelector('[data-there]');await saved();await page.locator('[data-gps]').check();await page.click('[data-there]');await page.waitForSelector('[data-done]');await saved();assert.equal((await rows('courses')).at(-1).lat,5.36);await look('proc-courses');await page.click('[data-done]');await page.fill(box+'[data-r]','Récépissé reçu');await page.click(box+'button.primary');await saved();assert.equal((await rows('courses')).at(-1).etat,'Terminé')
+    // Réponse enregistrée pour l’essai : aucun appel réseau.
+    await page.route('**/api/land-health',r=>r.fulfill({json:{at:new Date().toISOString(),sources:[{key:'sentinel',nom:'Images satellite Sentinel-2',usage:'Imagerie et relief',hote:'exemple.test',etat:'Répond',code:200,ms:210},{key:'relief',nom:'Relief Copernicus 30 m',usage:'Imagerie et relief',hote:'exemple.test',etat:'Ne répond pas',code:null,ms:8000,cause:'Délai dépassé'}]}}));await page.route('https://tile.openstreetmap.org/**',r=>r.abort())
+    await tab('sources');await page.click('[data-measure]');await page.getByText('Délai dépassé').waitFor();assert.match(await page.locator('.pc-help').first().innerText(),/points levés/);await look('proc-sources');await page.locator('[data-fallback]').first().click();await page.click(box+'[data-fail]');await saved();assert.match((await rows('courriers')).at(-1).objet,/indisponible/)
+    await tab('lecture');const code=Buffer.from(await page.evaluate(()=>{const q=qrcode(0,'M');q.addData('https://exemple.test/verif?ref=ACD-12');q.make();const n=q.getModuleCount(),c=document.createElement('canvas');c.width=1400;c.height=1900;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1400,1900);x.fillStyle='#000';for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(q.isDark(i,j))x.fillRect(1050+j*8,1500+i*8,8,8);return c.toDataURL('image/png').split(',')[1]}),'base64')
+    await page.locator('[data-doc]').last().setInputFiles({name:'acte.png',mimeType:'image/png',buffer:code});await page.getByText('QR 1 · Adresse web').waitFor();const seen=await page.locator('.lpi').innerText();assert.match(seen,/ACD-12/);assert.match(seen,/ne prouve pas/);await look('proc-lecture')
+    await page.locator('[data-doc]').last().setInputFiles({name:'acte.pdf',mimeType:'application/pdf',buffer:pdf()});await page.getByText('Fichier PDF').waitFor();assert.match(await page.locator('.lpi').innerText(),/12345/)
+    await tab('exports','exports');const [file]=await Promise.all([page.waitForEvent('download'),page.click('[data-csv]')]);assert.match(require('node:fs').readFileSync(await file.path(),'utf8'),/"Code";"Area"/)
     //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();await new Promise(r=>http.close(r));app.close()}
