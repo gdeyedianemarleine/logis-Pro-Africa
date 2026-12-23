@@ -82,8 +82,18 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
     let b=Buffer.from(data.token,'base64');try{b=tokenOf(b)}catch{}
     return {...verifyToken(b,{digest:data.digest,roots:roots()}),ok:true}
   }
+  function integrity(){
+    const faults=[];let count=0,known;try{known=roots()}catch{}
+    for(const s of db.prepare('SELECT * FROM open_stamps').iterate()){
+      count++
+      try{check(!s.body||sha(s.body)===s.digest,'contenu modifié');const v=verifyToken(Buffer.from(s.token,'base64'),{digest:s.digest,roots:known});check(v.time===s.time,'date modifiée')}
+      // Une racine changée depuis n’est pas une altération.
+      catch(e){if(!/racine reconnue/.test(e.message))faults.push({key:'open_stamps:'+s.id,text:'Horodatage « '+s.label+' » : '+e.message})}
+    }
+    return {count,faults}
+  }
   const give=id=>{const s=find(id),n=s.label.replace(/[\\/:*?"<>|\p{Cc}]/gu,'_');return {name:n+'.tst',token:s.token,...(s.body?{jsonName:n+'.json',json:s.body}:{})}}
-  return {heads,state,list:all,set,file,record,queue,follow,daily,recheck,inspect,give}
+  return {heads,state,list:all,set,file,record,queue,follow,daily,recheck,inspect,give,integrity}
 }
 
 const present=(db,t='open_stamps')=>!!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)

@@ -14,6 +14,8 @@ const sha=v=>createHash('sha256').update(v).digest('hex')
 const RULES={delete:'Suppression d’une fiche',issue:'Émission d’un plan, d’une évaluation, d’un devis ou d’une facture',trace:'Ouverture des fiches sensibles'}
 
 // host fournit les écritures de l’agence : essai à blanc, droits, suppression, lot de cellules et transaction.
+// Éléments gardés hors des registres : pièces volumineuses et coffre du cabinet.
+const LOOSE=new Set(['landFiles','officeVault'])
 export function landGuard(db,{host,leads=()=>[],account=()=>null}){
   db.exec(`CREATE TABLE IF NOT EXISTS guard_rules(rule TEXT PRIMARY KEY,active INTEGER NOT NULL,updated TEXT NOT NULL,actor TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS guard_visas(id INTEGER PRIMARY KEY AUTOINCREMENT,action TEXT NOT NULL,target TEXT NOT NULL,ops TEXT NOT NULL,digest TEXT NOT NULL,label TEXT NOT NULL,reason TEXT NOT NULL,
@@ -48,14 +50,14 @@ export function landGuard(db,{host,leads=()=>[],account=()=>null}){
     return null
   }
   const inspect=ops=>{if(granted)return;const w=wants(ops);if(w)need(w.what,w.label)}
-  const guardDelete=(kind,id)=>{if(!granted&&on('delete')){const r=kind==='landFiles'?null:find(kind,id);need('delete','suppression de « '+String(r?.name||r?.number||r?.title||'n° '+id).slice(0,80)+' »')}}
+  const guardDelete=(kind,id)=>{if(!granted&&on('delete')){const r=LOOSE.has(kind)?null:find(kind,id);need('delete','suppression de « '+String(r?.name||r?.number||r?.title||'n° '+id).slice(0,80)+' »')}}
 
   // --- Demandes ---------------------------------------------------------------------------------
   // L’accord porte sur un contenu exact : toute modification entre-temps rend la demande caduque.
   function snapshot(target,ops){
     if(target==='landRows')return sha(JSON.stringify([ops,ops.map(o=>o.op==='add'?null:find('landRows',o.id)?.cells??null)]))
     if(target==='rules')return sha(JSON.stringify([ops,on(ops.rule)]))
-    return sha(JSON.stringify([ops,target==='landFiles'?ops.id:find(target,ops.id)]))
+    return sha(JSON.stringify([ops,LOOSE.has(target)?ops.id:find(target,ops.id)]))
   }
   function run(target,ops,user,key){
     granted=true
@@ -76,9 +78,9 @@ export function landGuard(db,{host,leads=()=>[],account=()=>null}){
       target='landRows';ops=data.ops.map(({op,id,sheet,cells})=>op==='add'?{op,sheet,cells}:op==='del'?{op,id}:{op,id,cells});action=w.what;label=w.label+(ops.length>1?' et '+(ops.length-1)+' autre(s) ligne(s)':'')
     }else{
       check(on('delete'),'Cette action ne demande pas de double visa.',409)
-      check(typeof data.kind==='string'&&(data.kind==='landFiles'||find(data.kind,data.id)),'Fiche introuvable.',404)
+      check(typeof data.kind==='string'&&(LOOSE.has(data.kind)&&host.has(data.kind,Number(data.id))||find(data.kind,data.id)),'Fiche introuvable.',404)
       target=data.kind;ops={id:Number(data.id)};action='delete'
-      const r=target==='landFiles'?null:find(target,ops.id);label='suppression de « '+String(r?.name||r?.number||r?.title||'n° '+ops.id).slice(0,80)+' »'
+      const r=LOOSE.has(target)?null:find(target,ops.id);label='suppression de « '+String(r?.name||r?.number||r?.title||'n° '+ops.id).slice(0,80)+' »'
     }
     // Essai à blanc : une demande impossible ou non autorisée est refusée tout de suite.
     if(target==='landRows'){const stop=Error('essai');try{tx(()=>{host.dry(ops,'essai-'+randomBytes(8).toString('hex'),user);throw stop})}catch(e){if(e!==stop)throw e}}

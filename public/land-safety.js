@@ -48,7 +48,7 @@
   // Appelé quand le serveur répond « double visa requis ».
   function propose(path,options={}){
     let what=null
-    try{const [kind,id]=path.split('?')[0].split('/');what=path==='land-rows'?{ops:JSON.parse(options.body).ops}:kind==='land-files'?{kind:'landFiles',id:+id}:id?{kind,id:+id}:null}catch{}
+    try{const [kind,id]=path.split('?')[0].split('/');what=path==='land-rows'?{ops:JSON.parse(options.body).ops}:kind==='land-files'?{kind:'landFiles',id:+id}:kind==='land-vault'?{kind:'officeVault',id:+id}:id?{kind,id:+id}:null}catch{}
     if(!what)return
     const root=modal('Demander un second accord',`<form class="stack"><p>Cette action demande l’accord d’un autre responsable. Rien n’a changé pour l’instant.</p><label>Motif de votre demande<textarea name="motif" rows="3" maxlength="300" required></textarea></label><p class="g-error" role="alert"></p><button class="btn primary">Envoyer la demande</button></form>`),form=root.querySelector('form')
     form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await send('land-visa',{action:'ask',reason:form.elements.motif.value,...what});closeModal();toast('Demande envoyée à la direction');m.visa=null}catch(err){form.querySelector('.g-error').textContent=err.message;b.disabled=false}}

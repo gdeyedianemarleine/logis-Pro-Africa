@@ -15,6 +15,8 @@ import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
 import {readClient,QUOTA} from './api-access.mjs'
 import {MODULES,actionModule} from './plan-modules.mjs'
+import {officeVault} from './office-vault.mjs'
+import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
 import {landGuard} from './land-guard.mjs'
@@ -86,7 +88,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='courier'?256:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1469,8 +1471,9 @@ function validateWorkflow(kind,r,old,data) {
   store.modulesOff = () => []
   store.guard = landGuard(db,{leads:()=>store.leads(),account:id=>store.account(id),host:{
     apply:landApply,dry:(ops,key,user)=>land.batch(ops,key,user),atomic:transaction,
-    may:(kind,user)=>check(kind==='landFiles'?globalThis.landSheets.right('pieces',user,'del'):kinds.includes(kind)&&can(kind,'del',user),'Suppression non autorisée pour ce compte.',403),
-    remove:(kind,id,user)=>{if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
+    may:(kind,user)=>check(kind==='officeVault'?['manager','superadmin'].includes(user.role):kind==='landFiles'?globalThis.landSheets.right('pieces',user,'del'):kinds.includes(kind)&&can(kind,'del',user),'Suppression non autorisée pour ce compte.',403),
+    has:(kind,id)=>(kind==='officeVault'?store.vault:store.files).has(id),
+    remove:(kind,id,user)=>{if(kind==='officeVault')return store.vault.remove(Number(id),user);if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
   }})
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,signer:()=>store.signer})
@@ -1484,6 +1487,8 @@ function validateWorkflow(kind,r,old,data) {
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
   store.signer = docSigner(db,{secrets:store.secrets})
+  store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
+  store.watch = docWatch(db,{open:store.open,stamps:store.stamps,vault:store.vault,files:store.files,warn:(title,detail)=>store.open.warn(title,detail)})
   store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
   store.account = () => null
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
@@ -1568,7 +1573,7 @@ let backupTimer, closed=false
 const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush(),cloud&&store.jobs.run({horodatage:store.stamps.follow},2)]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
-  try{store.anchors.sync();store.stamps.daily();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
+  try{store.anchors.sync();store.stamps.daily();store.watch.daily().catch(()=>console.warn('Contrôle des documents différé'));store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
   if(!store.modulesOff().includes('messagerie'))store.courier.tick().catch(()=>console.warn('Messages différés'))
 }},60000).unref()
 function uploadBackup(agencyId){
@@ -2777,6 +2782,20 @@ async function respond(req,res,localTerminal=false){
     return json(await store.push.manage(data,current))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
+  // Coffre du cabinet · direction habilitée seulement ; le contenu n’est jamais dans les listes. Voir office-vault.mjs.
+  if(kind==='land-vault'){
+    check(!rest.length&&(method==='DELETE'?id:!id&&['GET','POST'].includes(method)),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req),limits=current?.restrictions||[]
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(['manager','superadmin'].includes(current.role)&&!limits.includes('exports'),'Coffre réservé à la direction habilitée.',403)
+    if(method==='GET')return json({...store.vault.list(),watch:store.watch.view()})
+    if(data?.action==='open'){hitLimit(req,'land-vault',30);return json(store.vault.open(data.id,current))}
+    if(data?.action==='watch'){hitLimit(req,'land-watch',6);const out=await store.watch.run();broadcast(user.agencyId,{kind:'landRows',method});return json(out)}
+    check(!limits.includes('readOnly'),'Compte en lecture seule.',403)
+    if(method==='DELETE')return json(store.vault.remove(Number(id),current))
+    check(data.action==='add','Action inconnue.',404);return json(store.vault.add(data,current))
+  }
   // QR posé à l’impression d’un document foncier. Les données publiques viennent du registre, jamais de l’écran.
   if(pathname==='/api/land-seal'){
     check(method==='POST','Méthode non autorisée.',405)
