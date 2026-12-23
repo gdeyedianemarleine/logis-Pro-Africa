@@ -29,3 +29,4 @@
 @media(max-width:640px){.rp-line{grid-template-columns:minmax(0,1fr) auto}.rp-line time{grid-column:1/-1}.rp-match{flex-wrap:wrap}}
 .rp .dmy{min-height:44px}.rp .dmy input{min-height:0}
 .rp-table .ls-scroll{position:relative}
+.rp a.btn{min-height:44px;display:inline-flex;align-items:center}.rp-url{overflow-wrap:anywhere}#content .rp-find{display:grid;gap:4px;max-width:360px}

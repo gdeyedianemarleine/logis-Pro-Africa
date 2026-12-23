@@ -214,7 +214,7 @@
   // Le reste dû évolue à chaque règlement : la pénalité se calcule période par période, après le délai de grâce.
   function penalty(ctx,f,rule,upto){
     if(f.type==='Devis'||f.type==='Avoir'||!issued(f)||!f.echeance||!rule||rule.depuis&&(!f.date||f.date<rule.depuis))return null
-    const start=addDays(f.echeance,num(rule.franchise)),total=amounts(f).total,pays=(ctx.index('reglements','facture').get(f.id)||[]).slice().sort((a,b)=>a.date.localeCompare(b.date)),left=d=>Math.max(0,total-sum(pays.filter(p=>p.date<=d),p=>p.montant)),steps=[]
+    const start=addDays(f.echeance,num(rule.franchise)),total=amounts(f).total,pays=[...(ctx.index('reglements','facture').get(f.id)||[]),...(ctx.index('factures','origine').get(f.id)||[]).filter(x=>x.type==='Avoir'&&x.date&&issued(x)).map(x=>({date:x.date,montant:amounts(x).total}))].sort((a,b)=>a.date.localeCompare(b.date)),left=d=>Math.max(0,total-sum(pays.filter(p=>p.date<=d),p=>p.montant)),steps=[]
     if(upto<=start||!left(start))return null
     if(rule.rythme==='Par mois commencé')for(let k=0,d=start;d<upto&&k<240;d=addMonths(start,++k)){const rest=left(d);if(rest)steps.push({du:addDays(d,1),au:addMonths(start,k+1)<upto?addMonths(start,k+1):upto,base:rest,montant:rest*rule.taux/100})}
     else{

@@ -68,6 +68,7 @@ tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez
 'foncier-visites':['Visites 360°','camera','','Photos à 360° et points d’intérêt des parcelles et des lots.'],
 'foncier-rapports':['Rapports et résultats','trend','','Rapports sur mesure, résultat, trésorerie, rentabilité, agences, bailleurs et alertes.'],
 'foncier-tresorerie':['Trésorerie et pièces','cash','','Rapprochement bancaire et Mobile Money, avoirs, pénalités, journal, fiscalité, reçus et devises.'],
+'foncier-ventes':['Force de vente','lots','','Vendeurs, objectifs, options, transferts, commissions, opérations et terrains publiés.'],
 'foncier-direction':['Direction et développement','trend','','Présentation, zones d’activité, prospects, tournées et offres aux marchés.'],
 'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
@@ -243,7 +244,7 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro','meubles','fiscal-bailleurs','vie-bail'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-environnement','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-pv','foncier-procedures','foncier-expertise','foncier-gnss','foncier-visites','foncier-direction','foncier-tresorerie','foncier-rapports','foncier-imagerie','lots','developments'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-environnement','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-pv','foncier-procedures','foncier-expertise','foncier-gnss','foncier-visites','foncier-direction','foncier-ventes','foncier-tresorerie','foncier-rapports','foncier-imagerie','lots','developments'])
 // Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
 const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
@@ -301,7 +302,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={parcellaire:link('foncier-cadastre')+link('foncier-carte')+link('foncier-imagerie')+link('foncier-environnement'),dossiers:link('foncier-procedures')+link('foncier-pv'),topo:link('atelier-topo')+link('foncier-gnss')+link('foncier-preuves'),commercial:link('developments')+link('lots')+link('foncier-visites')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-tresorerie')+link('foncier-rapports')+link('foncier-objectifs'),expertise:link('foncier-expertise')+link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
+ const before={parcellaire:link('foncier-cadastre')+link('foncier-carte')+link('foncier-imagerie')+link('foncier-environnement'),dossiers:link('foncier-procedures')+link('foncier-pv'),topo:link('atelier-topo')+link('foncier-gnss')+link('foncier-preuves'),commercial:link('foncier-ventes')+link('developments')+link('lots')+link('foncier-visites')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-tresorerie')+link('foncier-rapports')+link('foncier-objectifs'),expertise:link('foncier-expertise')+link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{
