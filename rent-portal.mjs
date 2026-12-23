@@ -6,6 +6,7 @@ import './public/stays-core.js'
 import {createHash,randomBytes,randomInt} from 'node:crypto'
 import {rejectedChecks} from './finance.mjs'
 import {rentDue} from './rent-due.mjs'
+import {rentAt} from './lease-life.mjs'
 import {pdf} from './pdf-lite.mjs'
 
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
@@ -51,7 +52,7 @@ export function rentPortal(db,{list,agencyId=1,pay,siteUrl=()=>'',service=()=>nu
   const iso=()=>new Date(clock()).toISOString(),today=()=>iso().slice(0,10)
   const audit=(action,id,actor)=>db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES(?,'portail_locatif',?,?)").run(action,String(id),actor)
   const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
-  const snapshot=()=>Object.fromEntries(['contacts','properties','leases','payments','mandates','expenses','payouts','caseFiles','stays','taxRules','tickets','agency','unitPlaces','reconciliations'].map(k=>[k,list(k)]))
+  const snapshot=()=>Object.fromEntries(['contacts','properties','leases','payments','mandates','expenses','payouts','caseFiles','stays','taxRules','tickets','agency','unitPlaces','rentRevisions','reconciliations'].map(k=>[k,list(k)]))
   const note=(a,action,detail='')=>{
     db.prepare('INSERT INTO rental_access_log(access,at,action,detail) VALUES(?,?,?,?)').run(a.id,iso(),action,String(detail).slice(0,200))
     db.prepare('DELETE FROM rental_access_log WHERE access=? AND seq NOT IN (SELECT seq FROM rental_access_log WHERE access=? ORDER BY seq DESC LIMIT 300)').run(a.id,a.id)
@@ -102,7 +103,7 @@ export function rentPortal(db,{list,agencyId=1,pay,siteUrl=()=>'',service=()=>nu
     return {...head(a,person,s),annee:y,annees:years,
       totaux:{encaisse:r.cash,meuble:r.furnished,depenses:r.expenses,commission:r.commission,net:r.net+r.furnished,sansMandat:r.noMandate},
       rendement:known&&worth?{valeur:worth,taux:Math.round((r.net+r.furnished)/worth*10000)/100}:null,mois:months,
-      biens:mine.map(p=>{const live=s.leases.filter(l=>l.propertyId===p.id&&l.start<=now&&l.end>=now),x=live[0];return {id:p.id,nom:p.name,adresse:[p.address,p.city].filter(Boolean).join(', '),loue:live.length>0,fin:x?.end||null,loyer:x?.rent??p.rent,retard:live.reduce((n,l)=>n+ledger(s,l,{today:now}).filter(m=>m.due<now).reduce((k,m)=>k+m.rest,0),0),
+      biens:mine.map(p=>{const live=s.leases.filter(l=>l.propertyId===p.id&&l.start<=now&&l.end>=now),x=live[0];return {id:p.id,nom:p.name,adresse:[p.address,p.city].filter(Boolean).join(', '),loue:live.length>0,fin:x?.end||null,loyer:x?rentAt(s.rentRevisions,x,now.slice(0,7)):p.rent,retard:live.reduce((n,l)=>n+ledger(s,l,{today:now}).filter(m=>m.due<now).reduce((k,m)=>k+m.rest,0),0),
         encaisse:cash.get(p.id)||0}}),
       depenses:r.expenseRows.map(e=>({date:e.date,nature:e.category||'Dépense',montant:e.amount})),
       reversements:s.payouts.filter(p=>p.ownerId===person.id&&p.date.startsWith(y+'-')).sort((x,z)=>z.date.localeCompare(x.date)).map(p=>({date:p.date,montant:p.amount,mode:p.method,reference:p.reference||''}))}
@@ -112,7 +113,7 @@ export function rentPortal(db,{list,agencyId=1,pay,siteUrl=()=>'',service=()=>nu
     const s=snapshot(),now=today(),bad=rejectedChecks(s.caseFiles),leases=s.leases.filter(l=>l.tenantId===person.id).sort((x,y)=>y.end.localeCompare(x.end))
     return {...head(a,person,s),enLigne:!!pay?.payable(),baux:leases.map(l=>{
       const p=s.properties.find(x=>x.id===l.propertyId),rows=ledger(s,l,{today:now,ahead:3})
-      return {id:l.id,bien:p?.name||'Bien',adresse:[p?.address,p?.city].filter(Boolean).join(', '),debut:l.start,fin:l.end,loyer:l.rent,depot:l.deposit||0,jour:l.dueDay,actif:l.start<=now&&l.end>=now,
+      return {id:l.id,bien:p?.name||'Bien',adresse:[p?.address,p?.city].filter(Boolean).join(', '),debut:l.start,fin:l.end,loyer:rentAt(s.rentRevisions,l,now.slice(0,7)),depot:l.deposit||0,jour:l.dueDay,actif:l.start<=now&&l.end>=now,
         du:rows.filter(m=>m.late).reduce((n,m)=>n+m.rest,0),mois:rows.slice(-60).reverse(),
         payables:rows.filter(m=>m.rest>0).slice(0,12).map(m=>({mois:m.month,montant:m.rest})),
         recus:s.payments.filter(x=>x.leaseId===l.id).sort((x,y)=>y.date.localeCompare(x.date)||y.id-x.id).map(x=>({id:x.id,numero:x.receipt,mois:x.month,date:x.date,montant:x.amount,mode:x.method,rejete:bad.has(x.id),solde:x.snapshot?.balance??0}))}

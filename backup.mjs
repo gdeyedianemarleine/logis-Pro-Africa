@@ -102,7 +102,8 @@ export const DEFAULT_KINDS = [
   'developments', 'lots', 'payments', 'agency',
   'reconciliations', 'payouts', 'expenses', 'visits', 'inspections',
   'quotes', 'deposits', 'settlements', 'returns',
-  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules'
+  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules',
+  'buildings', 'unitPlaces', 'rentRevisions', 'meters', 'meterReadings', 'insurances', 'claims', 'procedures', 'procedureSteps'
 ]
 
 const SCRYPT_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }

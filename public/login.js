@@ -1,11 +1,11 @@
 let sessionUser=null,sessionStream=null,selfUpdate=false,signingOut=false
 const WRITE_MATRIX={
-  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates'],
+  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps'],
   comptable:['payments','reconciliations','payouts','cashboxes','recoveries','expenses','finance','stays','taxRules'],
   caisse:['payments','deposits','settlements','returns','expenses','cashboxes'],
-  juriste:['mandates','properties','lots','developments','recoveries'],
+  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','insurances','claims'],
   foncier:['properties','lots','developments','mandates','contacts','leases'],
-  inspecteur:['inspections','visits','tickets']
+  inspecteur:['inspections','visits','tickets','meters','meterReadings']
 }
 const DELETE_MATRIX={
   comptable:['expenses','taxRules'],

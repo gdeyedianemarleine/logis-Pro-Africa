@@ -1,3 +1,4 @@
+import {rentAt} from './lease-life.mjs'
 // Loyer exigible avant encaissements. Les charges restent justifiées séparément.
 export function termAmount(lease,month,file){
   if(!file)return lease.rent
@@ -11,18 +12,25 @@ export function termAmount(lease,month,file){
   return Math.max(0,rent-d.prepaid)
 }
 export function rentDue(state,lease,month){
+  lease={...lease,rent:rentAt(state.rentRevisions,lease,month)}
   const file=state.caseFiles?.findLast(c=>c.caseType==='leaseTermCheck'&&c.linkedId===lease.id&&
     (c.stage==='approved'||c.stage==='archived'&&c.approvedBy)&&c.details?.period===month+'-01')
   return termAmount(lease,month,file)
 }
 export function termBalances(state){
   const amounts={},leases=new Map(state.leases.map(l=>[l.id,l]))
+  // Les mois révisés portent leur propre montant ; les écrans lisent tous cette table.
+  for(const r of state.rentRevisions||[]){
+    const lease=leases.get(r.leaseId);if(!lease||r.revisionState!=='Appliquée')continue
+    let [y,m]=r.revisedFrom.split('-').map(Number)
+    for(let month=r.revisedFrom.slice(0,7);month<=lease.end.slice(0,7);){amounts[lease.id+'/'+month]=rentAt(state.rentRevisions,lease,month);if(++m>12){m=1;y++}month=y+'-'+String(m).padStart(2,'0')}
+  }
   for(const file of state.caseFiles){
     if(file.caseType!=='leaseTermCheck'||!(file.stage==='approved'||file.stage==='archived'&&file.approvedBy))continue
     const lease=leases.get(file.linkedId)
     if(!lease)continue
     const month=file.details.period.slice(0,7)
-    amounts[lease.id+'/'+month]=termAmount(lease,month,file)
+    amounts[lease.id+'/'+month]=termAmount({...lease,rent:rentAt(state.rentRevisions,lease,month)},month,file)
   }
   return amounts
 }

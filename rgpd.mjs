@@ -199,6 +199,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       inspections,
       quotes,
       ...(safeList('stays').some(s => s.clientId === id) ? { stays: safeList('stays').filter(s => s.clientId === id) } : {}),
+      ...Object.fromEntries(['rentRevisions','procedures'].map(k => [k, safeList(k).filter(x => leases.some(l => l.id === x.leaseId && l.tenantId === id))]).filter(([, v]) => v.length)),
       deposits,
       settlements,
       returns,
@@ -267,6 +268,10 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         db.prepare('DELETE FROM rental_access WHERE contact=?').run(id)
         db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)
       }
+      // Les observations libres d’une procédure peuvent nommer la personne.
+      const own=new Set(safeList('leases').filter(l=>l.tenantId===id).map(l=>l.id)),cases=new Set(safeList('procedures').filter(p=>own.has(p.leaseId)).map(p=>p.id))
+      for(const [kind,rows] of [['rentRevisions',safeList('rentRevisions').filter(x=>own.has(x.leaseId))],['procedures',safeList('procedures').filter(x=>own.has(x.leaseId))],['procedureSteps',safeList('procedureSteps').filter(x=>cases.has(x.procedureId))]])
+        for(const {notes,...kept} of rows)if(notes)db.prepare('UPDATE records SET data=? WHERE kind=? AND id=?').run(JSON.stringify(kept),kind,String(kept.id))
       for(const s of safeList('stays'))if(s.clientId===id){
         const {phone,email,notes,...kept}=s
         db.prepare("UPDATE records SET data=? WHERE kind='stays' AND id=?").run(JSON.stringify({...kept,guest:'Voyageur anonymisé'}),String(s.id))

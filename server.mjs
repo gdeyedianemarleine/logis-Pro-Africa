@@ -17,6 +17,7 @@ import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
 import overtureIndex from './land-around-index.mjs'
 import {secretBox} from './outbound.mjs'
+import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife} from './lease-life.mjs'
 import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
@@ -205,6 +206,7 @@ const schema = {
   ...prospectsSchema,
   ...workflow,
   ...staySchema,
+  ...lifeSchema,
   // Lignes du tableur foncier · colonnes et contrôles dans public/land-schema.js
   landRows:'sheet cells'
 }
@@ -262,7 +264,7 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries']) base[k] = W
+    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'insurances', 'claims']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -284,6 +286,7 @@ const rolePermissions = {
       Object.fromEntries(kinds.map(k => [k, R]))
     )
     for (const k of ['inspections', 'visits', 'tickets']) base[k] = F
+    for (const k of ['meters', 'meterReadings']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -413,10 +416,11 @@ const choices = {
   'quotes.status':['Brouillon','Validé'],
   ...logisChoices,
   ...stayChoices,
+  ...lifeChoices,
   ...prospectChoices
 }
-const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...prospectNumericFields,...Object.keys(refs)]
+const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases',...lifeRefs}
+const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...lifeNumbers,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   if(kind==='properties'){
     const prepared=globalThis.propertyLayout.prepare(source)
@@ -459,7 +463,7 @@ function fields(kind,id,source) {
         check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
       } else {
         check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-          (['area','commission','roadArea','facilityArea',...stayDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+          (['area','commission','roadArea','facilityArea',...stayDecimals,...lifeDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
       }
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
@@ -471,7 +475,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates].includes(field)) {
+      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates,...lifeDates].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -697,7 +701,7 @@ function receive(r,token,payload,sameTransfer) {
       'Référence déjà enregistrée pour ce mode de paiement. Vérifiez le reçu existant.',409)
   }
   const paid=paidByMonth(r.leaseId,r.month).get(r.month)||0
-  const netRent=rentDue({caseFiles:list('caseFiles')},lease,r.month)
+  const netRent=rentDue({caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')},lease,r.month)
   const balance = netRent - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
   const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
@@ -727,7 +731,7 @@ function arrears(data,key,user) {
   const lease=get('leases',leaseId)
   const today=new Date().toISOString().slice(0,10)
   const paid=paidByMonth(lease.id)
-  const terms={caseFiles:list('caseFiles')}
+  const terms={caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')}
   const rows=[]
   let remaining=amount
   const cursor=new Date(lease.start.slice(0,7)+'-01T00:00:00Z')
@@ -769,7 +773,7 @@ function selectedMonths(data,key,user) {
   check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
   const lease=get('leases',leaseId)
   const paid=paidByMonth(lease.id)
-  const terms={caseFiles:list('caseFiles')}
+  const terms={caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')}
   const rows=allocations.map(({month,applied},i)=>{
     check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && covers(lease,month),'Mois hors de la période du bail.')
     const balance=rentDue(terms,lease,month)-(paid.get(month)||0)
@@ -815,7 +819,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],buildings:['immeuble','immeubles']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1071,6 +1075,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   if(kind==='leases'&&old?.sourceDraftId)check(data,'Conservez le lien avec le dossier de candidature.',409)
   if (old && workflow[kind]) guardChange(kind,old,data)
   if(old)guardStay(kind,old,data,check)
+  if(old&&Object.hasOwn(lifeSchema,kind))guardLife(kind,old,data,{get,check})
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
@@ -1162,6 +1167,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
     if(Object.hasOwn(staySchema,kind))validateStay(kind,row,old,{get,list,check,actor,today:today()})
+    if(Object.hasOwn(lifeSchema,kind))validateLife(kind,row,old,{get,list,check,actor,role,today:today()})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     enforceActivities(kind,row,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
