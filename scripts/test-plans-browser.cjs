@@ -108,6 +108,18 @@ async function run(width){
     await page.evaluate(()=>go('foncier-carte'));await page.waitForSelector('.lma-filters');await page.click('.lma-filters summary');await page.selectOption('[data-f=side]','Sud')
     await page.locator('[data-results]').getByText('Parcelle essai plan').waitFor();await shot('facade-carte');await page.selectOption('[data-f=side]','Nord');await page.waitForFunction(()=>!document.querySelector('[data-results]').textContent.includes('Parcelle essai plan'))
 
+
+    // --- Nuages réels LAS et LAZ, lus dans un worker, puis passage au modèle de terrain ---
+    const data=x=>({name:x,mimeType:'application/octet-stream',buffer:readFileSync(__dirname+'/../fixtures/nuages/'+x)})
+    await open('nuage');await load(data('simple.laz'));await out.getByText('LAZ 1.2').waitFor();assert.match(await out.innerText(),/Points lus\s+1.065/);await shot('nuage')
+    await page.selectOption('[name=classes]','sol');await page.waitForFunction(()=>landAtelier.values('nuage').classes==='sol'&&document.querySelector('[data-out] .sv'))
+    const kept=(await take('csv')).toString().trim().split('\r\n').length-1;assert.ok(kept>50&&kept<1065,String(kept))
+    await page.selectOption('[name=classes]','batiment');await out.getByText('Aucun point ne correspond').waitFor();await page.selectOption('[name=classes]','auto');await out.getByText('LAZ 1.2').waitFor()
+    await load(data('simple.las'));await out.getByText('LAS 1.2').waitFor()
+    await load({name:'modele.obj',mimeType:'text/plain',buffer:Buffer.from('v 0 0 0\nv 1 0 1\nv 0 1 2\nf 1 2 3\n')});await out.getByText('coordonnées d’un modèle OBJ').waitFor()
+    await load({name:'casse.laz',mimeType:'application/octet-stream',buffer:readFileSync(__dirname+'/../fixtures/nuages/simple.laz').subarray(0,400)});await out.locator('.ls-warn').waitFor()
+    // Un nuage LAZ s’ouvre aussi directement dans les autres outils.
+    await open('mnt');await load(data('simple.laz'));await out.locator('.ls-facts').waitFor()
     assert.deepEqual(errors,[])
     console.log('Plans et lotissement · '+width+' px · parcours vérifié')
   }finally{await browser?.close();http.closeAllConnections?.();http.close();app.close?.()}

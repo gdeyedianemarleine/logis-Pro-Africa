@@ -233,7 +233,7 @@
       if('reset' in b.dataset){memory.values[key]={...sample[key]};return renderAtelier()}
       if('file' in b.dataset){
         const input=document.createElement('input')
-        input.type='file';input.accept=tool.load?'.csv,.tsv,.xlsx,.txt,.gsi,.sdr,.rw5,.jxl,.xml,.dxf,.las':'.csv,.tsv,.xlsx'
+        input.type='file';input.accept=tool.load?'.csv,.tsv,.xlsx,.txt,'+(tool.accept||'.gsi,.sdr,.rw5,.raw,.tops,.jxl,.xml,.dxf,.las,.laz,.obj'):'.csv,.tsv,.xlsx'
         input.onchange=async()=>{try{if(tool.load&&!/\.(csv|tsv|xlsx)$/i.test(input.files[0].name)){toast(await tool.load(input.files[0],v));return renderAtelier()}const rows=await logisLotImport.read(input.files[0],5000);form.elements[tool.field||tool.points||'points'].value=rows.map(r=>Array.from(r.cells||r,c=>c??'').join(' ; ')).join('\n');run()}catch(err){toast(err.message,'error')}}
         return input.click()
       }

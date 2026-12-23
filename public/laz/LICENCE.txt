@@ -1,0 +1,4 @@
+laz-perf 0.0.7
+https://github.com/hobuinc/laz-perf
+Licence Apache, version 2.0 : https://www.apache.org/licenses/LICENSE-2.0
+Fichiers du paquet npm « laz-perf », dossier lib/worker, sans modification du code. Le module WebAssembly est placé en base64 dans laz-perf.wasm.js.

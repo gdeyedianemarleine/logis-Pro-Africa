@@ -475,7 +475,8 @@
   function gsi(text){
     const points=[],shots=[],stations=[]
     let hi=0,hp=0
-    for(const raw of text.split(/\r?\n/)){
+    // Certains appareils écrivent tous les blocs à la suite, sans retour à la ligne.
+    for(const raw of text.split(/\r?\n/).flatMap(l=>{const wide=l.trim()[0]==='*';return l.split(/\s+(?=\*?11\d{4}[+-])/).map(b=>wide&&b.trim()[0]!=='*'?'*'+b.trim():b)})){
       const line=raw.trim(),wide=line[0]==='*',v={}
       if(!line)continue
       const words=line.replace(/^\*/,'').match(wide?/\d{2}.{4}[+-][^\s]{1,16}/g:/\d{2}.{4}[+-][^\s]{1,8}/g)||[]
@@ -506,6 +507,31 @@
       else if(kind==='09'){const d=num(2,0),v=num(2,1),h=num(2,2);if(d&&v!==null&&h!==null)shots.push({from:id(0),name:id(1),hz:h/.9,v:v/.9,d,hp,code:rest(2,3)})}
     }
     return {points:points.filter(p=>p.x!==null&&p.y!==null),shots,stations:stations.filter(p=>p.x!==null&&p.y!==null)}
+  }
+  // Nikon RAW V2.00 · unités et origines annoncées dans l’en-tête CO.
+  function nikon(text){
+    const points=[],shots=[],stations=[],said=(k,d)=>new RegExp('^CO,'+k+':\\s*(.+?)\\s*$','mi').exec(text)?.[1]||d,feet=/feet|ft/i.test(said('Dist Units','')),gons=/gon|grad/i.test(said('Angle Units','')),level=/horiz/i.test(said('Zero VA','')),south=/south/i.test(said('Zero azimuth','')),order=said('Coord Order','NEZ')
+    const n=t=>t===undefined||t.trim()===''||!Number.isFinite(+t)?null:+t,m=t=>{const v=n(t);return v===null?null:feet?v*.3048:v},angle=t=>{const v=n(t);return v===null?null:gons?v:packed(v)/.9}
+    for(const l of text.split(/\r?\n/)){
+      const c=l.split(','),kind=c[0].trim(),at=i=>{const a=m(c[i]),b=m(c[i+1]);return /^EN/i.test(order)?{x:a,y:b}:{x:b,y:a}}
+      if(kind==='ST')stations.push({name:c[1],x:null,y:null,z:null,hi:m(c[5])||0})
+      else if(['MP','CC','UP','RE'].includes(kind)){const p={name:c[1],...at(3),z:m(c[5]),code:(c[6]||'').trim()};if(p.x!==null&&p.y!==null)points.push(p)}
+      else if(kind==='SS'){const d=m(c[3]),h=angle(c[4]),v=angle(c[5]);if(d&&h!==null&&v!==null)shots.push({from:stations.at(-1)?.name||'',name:c[1],hz:(h+(south?200:0))%400,v:level?100-v:v,d,hp:m(c[2])||0,code:(c[7]||'').trim()})}
+    }
+    for(const s of stations){const p=points.find(q=>q.name===s.name);if(p)Object.assign(s,{x:p.x,y:p.y,z:p.z})}
+    return {points,shots,stations:stations.filter(s=>s.x!==null)}
+  }
+  // Topcon GTS · suite de mesures « ?+distance m zénith + horizontal unité + distance réduite ».
+  function topcon(text){
+    const shots=[],stations=[],flow=text.split(/\r?\n/).map(l=>l.replace(/^\x02/,'').replace(/\d{4}\x03?\s*$/,'')).join('').replace(/[\x02\x03]/g,'')
+    const find=/_'([^_]*)_\(([^_]*)_\)([\d.]*)|_\+([^_]*)_ \?\+(\d{8})([mf])(\d{7})\+(\d{7})([dg])\+(\d{8})[^_]*_\*([^_]*)_,([\d.]*)/g;let hi=0,from=''
+    for(let q;q=find.exec(flow);){
+      if(q[5]===undefined){from=q[1].trim();hi=+q[3]||0;stations.push({name:from,hi});continue}
+      const k=q[6]==='f'?.3048:1,a=t=>q[9]==='g'?+t/1e4:packed(+t/1e4)/.9,d=+q[5]/1e3*k,v=a(q[7])
+      // La distance réduite du fichier confirme chaque ligne lue.
+      if(d>0&&Math.abs(d*Math.sin(v*Math.PI/200)-+q[10]/1e3*k)<=.02+d*1e-3)shots.push({from,name:q[4].trim(),hz:a(q[8]),v,d,hp:+q[12]*k||0,code:q[11].trim()})
+    }
+    return {points:[],shots,stations:[],hi}
   }
   function rw5(text){
     const points=[],shots=[],stations=[]
@@ -550,7 +576,7 @@
   // Reconnaît le format d’après l’extension puis le contenu.
   function parse(name,text){
     const ext=/\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()||'',head=text.slice(0,3000)
-    const out=ext==='gsi'||/^\*?11\d{4}\+/m.test(head)?['Leica GSI',gsi(text)]:/^00NMSDR/m.test(head)||ext==='sdr'?['Sokkia SDR',sdr(text)]:ext==='rw5'||/^(JB|MO),/m.test(head)?['Carlson RW5',rw5(text)]:
+    const out=/^CO,Nikon RAW data format/m.test(head)?['Nikon RAW',nikon(text)]:/_\+[^_]*_ \?\+\d{8}[mf]/.test(head)?['Topcon GTS',topcon(text)]:ext==='gsi'||/^\*?11\d{4}\+/m.test(head)?['Leica GSI',gsi(text)]:/^00NMSDR/m.test(head)||ext==='sdr'?['Sokkia SDR',sdr(text)]:ext==='rw5'||/^(JB|MO),/m.test(head)?['Carlson RW5',rw5(text)]:
       /<JOBFile/.test(head)||ext==='jxl'?['Trimble JobXML',jobxml(text)]:/<(\w+:)?LandXML/.test(head)?['LandXML',landxml(text)]:ext==='dxf'?['DXF',dxfPoints(text)]:['Texte',{points:landCore.readPoints(text),shots:[],stations:[]}]
     const r=out[1]
     if(!r.points.length&&!r.shots.length&&!r.stations.length)fail('Aucun point ni aucune mesure reconnus dans ce fichier '+out[0]+'.')

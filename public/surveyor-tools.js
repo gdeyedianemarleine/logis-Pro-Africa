@@ -51,9 +51,9 @@
     }
   }
   async function readFile(file){
+    if(/\.(la[sz]|obj)$/i.test(file.name)){const r=await planCloud.open(file,{classes:'auto',ground:true});return {format:r.format,shots:[],stations:[],points:r.points,text:r.format+' · '+nf(r.points.length,0)+' points retenus sur '+nf(r.total,0)+'. Réglez les filtres dans Relief, Nuage de points.'}}
     if(file.size>60*1024*1024)throw Error('Fichier de 60 Mo au maximum.')
-    if(/\.la[sz]$/i.test(file.name)){const r=s.las(await file.arrayBuffer(),4500);return {format:'LAS',shots:[],stations:[],points:r.points,text:nf(r.points.length,0)+' points retenus sur '+nf(r.total,0)+(r.points[0].code?' · sol classé':'')}}
-    const bytes=new Uint8Array(await file.arrayBuffer());let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{text=new TextDecoder('windows-1252').decode(bytes)}
+        const bytes=new Uint8Array(await file.arrayBuffer());let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{text=new TextDecoder('windows-1252').decode(bytes)}
     const r=s.parse(file.name,text);return {...r,text:r.format+' · '+accord(r.points.length,'point(s)')+(r.shots.length?' · '+accord(r.shots.length,'mesure(s)'):'')}
   }
   const loader=(field,more)=>async(file,v)=>{
@@ -84,7 +84,7 @@
 
   extend('terrain','station',['Station et rayonnement','pin'],{field:'shots',load:async(file,v)=>{
     const r=await readFile(file);if(!r.shots.length)throw Error('Aucune mesure d’angle et de distance dans ce fichier.')
-    const st=r.stations[0];if(st)Object.assign(v,{name:st.name,x:cell(st.x),y:cell(st.y),z:cell(st.z),hi:cell(st.hi)})
+    const st=r.stations[0];if(st)Object.assign(v,{name:st.name,x:cell(st.x),y:cell(st.y),z:cell(st.z),hi:cell(st.hi)});else if(r.hi)v.hi=cell(r.hi)
     const mine=r.shots.filter(q=>!st||!q.from||q.from===st.name);v.refs='';v.shots=mine.map(q=>[q.name,cell(q.hz),cell(q.v),cell(q.d),cell(q.hp),q.code].join(' ; ')).join('\n')
     return r.text+(mine.length<r.shots.length?' · première station seulement':'')+'. Ajoutez les références d’orientation.'
   },form:v=>`${input(v,'name','Station','maxlength="40"')}${input(v,'x','X')}${input(v,'y','Y')}${input(v,'z','Z')}${input(v,'hi','Hauteur de l’instrument (m)')}${projection(v)}${area(v,'Références connues · Nom ; X ; Y ; Hz lu (gr)','refs',3)}${area(v,'Points visés · Nom ; Hz ; V ; Distance inclinée ; Hauteur du prisme ; Code ; Droite ; Avant','shots',9)}`,
@@ -206,6 +206,30 @@
         exports:['dxf','csv'],csv:[['Profil','Distance','X','Y','Terrain','Projet','Déblai m2','Remblai m2'],...r.rows.map((x,i)=>['P'+(i+1),x.at,x.x,x.y,x.z??'',x.level??'',x.missing?'':x.cut,x.missing?'':x.fill])],
         does:{dxf:n=>landGrid.download(n+'.dxf',planDxf.export({lines:[{layer:'PROFIL',points:r.long.points.map(p=>[p.at,p.z*10])},{layer:'PROJET',points:project.map(p=>[p.at,p.z*10])}],texts:[{layer:'TEXTES',x:0,y:Math.max(...r.long.points.map(p=>p.z))*10+5,h:2,text:'Profil en long, hauteurs x 10'}]}),'application/dxf')}}
     }},{step:'10',half:'3',reach:'14',cut:'1',fill:'1,5',axis:'A ; 395805 ; 593624\nB ; 395855 ; 593624',project:'0 ; 12,8\n50 ; 13,6',points:hill})
+
+  // --- Nuage de points -----------------------------------------------------------------------------------
+  const cloud={owner:null,file:null,key:'',result:null,error:'',done:null,ticket:0}
+  extend('relief','nuage',['Nuage de points','layers'],{heavy:true,accept:'.las,.laz,.obj',
+    async load(file,v){if(!/\.(la[sz]|obj)$/i.test(file.name))throw Error('Choisissez un fichier LAS, LAZ ou OBJ.');Object.assign(cloud,{owner:sessionUser.id,file,key:'',result:null,error:''});v.file=file.name;return 'Lecture de '+file.name},
+    form:v=>select(v,'classes','Points gardés',[['auto','Tous, sauf le bruit classé'],['sol','Sol classé'],['vegetation','Sans la végétation classée'],['batiment','Bâtiments classés']])+select(v,'last','Retours du laser',[['','Tous'],['1','Dernier retour seulement']])+select(v,'pick','Point gardé par maille',[['bas','Le plus bas'],['haut','Le plus haut']])+input(v,'cell','Maille (m)','inputmode="decimal" placeholder="Automatique"')+select(v,'noise','Points isolés en hauteur',[['1','Retirer'],['','Garder']])+select(v,'ground','Filtre de terrain',[['','Aucun'],['1','Garder le terrain calculé'],['2','Garder ce qui dépasse du terrain']])+input(v,'height','Hauteur minimale au-dessus du terrain (m)')+select(v,'up','Axe vertical d’un modèle OBJ',[['z','Z'],['y','Y']]),
+    run(v){
+      if(cloud.owner!==sessionUser?.id||!v.file)Object.assign(cloud,{file:null,result:null,error:'',key:''})
+      if(!cloud.file)return {plots:[],exports:[],html:'<p class="ls-none">Chargez un nuage LAS ou LAZ, ou un modèle 3D OBJ. Le fichier est lu sur cet appareil et n’est pas envoyé.</p>'}
+      const r=cloud.result;if(cloud.error&&cloud.key===signature(v))throw Error(cloud.error)
+      if(!r||cloud.key!==signature(v))return {plots:[],exports:[],html:'<p class="ls-none" role="status">Lecture du nuage…</p>'}
+      const zs=r.points.map(p=>p.z),low=Math.min(...zs),high=Math.max(...zs),tint=z=>'sv-z'+Math.min(5,Math.floor((z-low)/((high-low)||1)*6))
+      return {plots:[],exports:[...onward,'dxf','xml','csv'],csv:csvPoints(r.points),does:deliver(r.points),html:warnText([...(r.cut?['Fichier incomplet : la fin du nuage manque.']:[]),...(r.format==='OBJ'?['Les coordonnées d’un modèle OBJ sont souvent locales. Calez-les avec Calage de système avant usage.']:[]),...(r.size>(opt(v.cell)||Infinity)?['Maille élargie à '+nf(r.size,2)+' m pour ce fichier.']:[])])+
+        scene({height:460,label:'Nuage vu de dessus, coloré par altitude',spots:r.points.map(p=>({x:p.x,y:p.y,cls:tint(p.z)}))})+`<div class="ls-legend"><span>${nf(low,2)} m</span>${[0,1,2,3,4,5].map(i=>`<i class="sv-z${i}"></i>`).join('')}<span>${nf(high,2)} m</span></div>`+
+        facts([['Fichier',esc(cloud.file.name)],['Format',esc(r.format)],['Points lus',nf(r.total,0)],['Points gardés',nf(r.points.length,0)],['Maille',nf(r.size,2)+' m'],['Points isolés retirés',nf(r.noise,0)],['Hors terrain calculé',nf(r.above,0)]])+
+        (r.format==='OBJ'?'':table(['Classe du fichier','Points','Part (%)'],r.classes.map(c=>[esc(c.name),nf(c.count,0),nf(c.count/r.total*100,1)])))+note('Les classes sont celles du fichier. Le filtre de terrain est un calcul géométrique : vérifiez-le sous les arbres, près des talus et des bâtiments. Au plus 4 500 points passent aux autres outils.')}
+    },
+    mount(out,v,{run}){
+      const key=signature(v);if(!cloud.file||cloud.key===key)return
+      const ticket=++cloud.ticket;let options;try{options={classes:v.classes,last:!!v.last,pick:v.pick,cell:opt(v.cell)||0,noise:!!v.noise,ground:!!v.ground,height:v.ground==='2'?opt(v.height)||.5:0,up:v.up}}catch(e){cloud.key=key;cloud.error=e.message;return run()}
+      planCloud.open(cloud.file,options,n=>{const p=ticket===cloud.ticket&&document.querySelector('[data-out] [role=status]');if(p&&page==='atelier-topo')p.textContent='Lecture du nuage… '+n+' %'}).then(r=>[r,''],e=>[null,e.message]).then(([result,error])=>{if(ticket!==cloud.ticket)return;Object.assign(cloud,{key,result,error});if(out.isConnected)run()})
+    }
+  },{file:'',classes:'auto',last:'',pick:'bas',cell:'',noise:'1',ground:'',height:'0,5',up:'z'})
+  const signature=v=>['classes','last','pick','cell','noise','ground','height','up'].map(k=>v[k]).join('|')
 
   // --- Plan coté --------------------------------------------------------------------------------
   const papers={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]},scales=[100,200,250,500,1000,2000,2500,5000,10000]
