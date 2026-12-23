@@ -4,10 +4,10 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 252 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 265 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 192 | Une partie fonctionne, la limite est indiquée |
-| Service externe requis | 27 | Convention, matériel ou contrat à obtenir |
+| Partiel | 178 | Une partie fonctionne, la limite est indiquée |
+| Service externe requis | 28 | Convention, matériel ou contrat à obtenir |
 | Non réalisé | 3 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
@@ -50,21 +50,21 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 29 | Contrôle d'unicité de l'identifiant cadastral national (Numéro de Parcelle / Section). | Disponible |  |
 | 30 | Vérification de cohérence entre la superficie déclarée sur l'attestation villageoise et la superficie réelle levée. | Disponible |  |
 | 31 | Détection de tolérance d'écart de superficie (paramétrable : ex. alerte si écart > 2% ou 5%). | Disponible |  |
-| 32 | Vérification de l'existence légale de l'îlot dans le plan de lotissement approuvé correspondant. | Partiel | Doublons et approbation consignée. L’îlot n’est pas comparé au plan officiel. |
-| 33 | Détection automatique des lots situés en zone non aedificandi (bas-fonds, talus instables, marécages, lits de rivière). | Partiel | Zones humides et cours d’eau communautaires enregistrables, sans couche officielle. |
-| 34 | Vérification d'empiètement sur le domaine public maritime (littoral) ou lagunaire (lagune Ébrié, etc.). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
-| 35 | Vérification d'empiètement sur les réserves administratives (écoles, hôpitaux, marchés, espaces verts, voiries). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
+| 32 | Vérification de l'existence légale de l'îlot dans le plan de lotissement approuvé correspondant. | Partiel | Îlot et lot comparés au lotissement enregistré ou importé, pas au plan officiel approuvé. |
+| 33 | Détection automatique des lots situés en zone non aedificandi (bas-fonds, talus instables, marécages, lits de rivière). | Partiel | Cours d’eau et zones humides ouverts, incomplets. Talus instables d’après vos zones saisies. |
+| 34 | Vérification d'empiètement sur le domaine public maritime (littoral) ou lagunaire (lagune Ébrié, etc.). | Partiel | Mer et lagune d’après des données ouvertes, sans limite officielle du domaine public. |
+| 35 | Vérification d'empiètement sur les réserves administratives (écoles, hôpitaux, marchés, espaces verts, voiries). | Partiel | Réserves du lotissement et zones saisies. Aucune couche officielle. |
 | 36 | Détection des lots issus de lotissements non approuvés ou frappés d'un arrêté de suspension/annulation. | Disponible |  |
-| 37 | Analyse de l'historique des morcellements : vérification que le lot enfant ne dépasse pas les limites du titre mère. | Partiel | Filiation des parcelles suivie dans le registre cadastral. |
-| 38 | Vérification du statut des compensations villageoises (lots attribués aux propriétaires terriens coutumiers). | Partiel | Affectation Compensation, sans contrôle automatique. |
+| 37 | Analyse de l'historique des morcellements : vérification que le lot enfant ne dépasse pas les limites du titre mère. | Disponible | Il faut les deux contours, sinon seules les surfaces sont comparées. |
+| 38 | Vérification du statut des compensations villageoises (lots attribués aux propriétaires terriens coutumiers). | Disponible | Contrôle sur les données de l’agence. |
 | 39 | Contrôle croisé entre le nom du Lotisseur / Guide villageois et le registre des lotisseurs autorisés. | Service externe requis | Registre des lotisseurs non fourni. |
 | 40 | Vérification de l'authenticité du cachet et du numéro d'inscription OGE-CI d'un extrait topo externe importé (IA Vision). | Service externe requis | Annuaire OGE-CI non fourni. |
 | 41 | Score de fiabilité foncière automatique (Indice de risque de 0 à 100 : Vert = Sécurisé, Orange = À vérifier, Rouge = Litigieux). | Disponible |  |
 | 42 | Rapport de Due Diligence Foncière généré en PDF en un clic pour les acheteurs, banques et notaires. | Disponible |  |
-| 43 | Détection automatique des litiges judiciaires enregistrés sur un lot (saisies conservatoires, hypothèques, oppositions). | Partiel | Litiges saisis à la main, sans source judiciaire. |
+| 43 | Détection automatique des litiges judiciaires enregistrés sur un lot (saisies conservatoires, hypothèques, oppositions). | Service externe requis | Litiges saisis à la main. Aucune source judiciaire ouverte. |
 | 44 | Vérification de concordance entre le numéro de borne physique et le tableau de coordonnées du plan. | Disponible |  |
-| 45 | Alerte si un lot chevauche une forêt classée ou un parc national (données SODEFOR / OIPR). | Partiel | Empiètement calculé sur vos zones, sans données SODEFOR ou OIPR. |
-| 46 | Vérification automatique des distances réglementaires par rapport aux axes routiers majeurs (alignement). | Partiel | Recul saisi sur l’emprise de voie, sans barème réglementaire. |
+| 45 | Alerte si un lot chevauche une forêt classée ou un parc national (données SODEFOR / OIPR). | Partiel | Données ouvertes partielles, sans données SODEFOR ni OIPR. |
+| 46 | Vérification automatique des distances réglementaires par rapport aux axes routiers majeurs (alignement). | Partiel | Reculs saisis avec leur référence. Seules les voies enregistrées en zones sont contrôlées. |
 | 47 | Détection de discordance entre le nom du propriétaire sur la Lettre d'Attribution et la pièce d'identité fournie. | Disponible |  |
 | 48 | Contrôle de validité temporelle des pièces (ex. Certificat de localisation de moins de 3 mois). | Disponible |  |
 | 49 | Liste noire (Blacklist) partagée et anonymisée des faux documents et numéros de lots litigieux détectés. | Partiel | Liste interne à l’agence, sans partage entre cabinets. |
@@ -74,31 +74,31 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 51 | Géolocalisation inversée par saisie : tapez Lot X, Îlot Y, Lotissement Z pour centrer automatiquement la carte satellite. | Partiel | Recherche et centrage. La vue satellite s’ouvre dans Google Maps. |
-| 52 | Géolocalisation par scan/photo d'un extrait topographique : OCR automatique des coordonnées X/Y du tableau des bornes et placement instantané sur la carte. | Partiel | Lecture de texte, coordonnées à vérifier et saisir. |
+| 51 | Géolocalisation inversée par saisie : tapez Lot X, Îlot Y, Lotissement Z pour centrer automatiquement la carte satellite. | Disponible | Image satellite à 10 m. |
+| 52 | Géolocalisation par scan/photo d'un extrait topographique : OCR automatique des coordonnées X/Y du tableau des bornes et placement instantané sur la carte. | Disponible | Lecture sur l’appareil, relecture obligatoire avant placement. |
 | 53 | Conversion instantanée et bidirectionnelle entre WGS 84 / UTM Zone 30N, Zone 29N et Latitude/Longitude (EPSG:4326). | Disponible |  |
-| 54 | Conversion vers les anciens systèmes locaux ivoiriens (Clarke 1880 / Locaux Abidjan) avec paramètres de transformation Helmert. | Partiel | Paramètres EPSG publiés, à confirmer sur un point connu. |
+| 54 | Conversion vers les anciens systèmes locaux ivoiriens (Clarke 1880 / Locaux Abidjan) avec paramètres de transformation Helmert. | Disponible | Paramètres saisis avec leur origine. |
 | 55 | Saisie directe de coordonnées DMS (Degrés, Minutes, Secondes) ou Degrés Décimaux pour localiser une borne. | Disponible |  |
-| 56 | Affichage multi-fonds de carte : Satellite haute résolution (Maxar/ESRI/Google), OpenStreetMap, CartoDB et Orthophotos drone. | Partiel | OpenStreetMap et plan local. Satellite par lien externe. |
-| 57 | Superposition (Overlay) dynamique de plans papier scannés (géoréférencement par 3 points de calage minimum). | Partiel | Calage contrôlé dans le module Bornage. |
+| 56 | Affichage multi-fonds de carte : Satellite haute résolution (Maxar/ESRI/Google), OpenStreetMap, CartoDB et Orthophotos drone. | Partiel | Sentinel-2, OpenStreetMap et orthophoto locale. Les fonds commerciaux demandent un contrat. |
+| 57 | Superposition (Overlay) dynamique de plans papier scannés (géoréférencement par 3 points de calage minimum). | Disponible | Calage sur trois points au moins. Le fond reste sur l’appareil, non chiffré. |
 | 58 | Calcul automatique du centroïde (point central GPS) d'un lot pour générer un lien de guidage Google Maps / Waze. | Disponible |  |
 | 59 | Partage d'itinéraire exact vers un lot via WhatsApp/SMS en un clic pour guider les clients ou les ouvriers. | Disponible |  |
 | 60 | Affichage en temps réel de la position du géomètre sur le terrain avec flèche de guidage vers chaque borne (Stakeout / Implantation). | Disponible |  |
 | 61 | Mesure instantanée sur carte : distances, azimuts, gisements, périmètres et surfaces exactes en m², ares et hectares. | Disponible |  |
-| 62 | Génération automatique de couches de chaleur (Heatmaps) des zones d'intervention, des ventes et des prix au m². | Partiel | Prix au m² par parcelle, sans carte de chaleur des interventions. |
+| 62 | Génération automatique de couches de chaleur (Heatmaps) des zones d'intervention, des ventes et des prix au m². | Disponible | D’après les éléments localisés de l’agence. |
 | 63 | Visualisation des courbes de niveau et du Modèle Numérique de Terrain (MNT) pour détecter les pentes et bassins versants. | Disponible | Relief à 30 m, toits et arbres compris. Bassin versant limité à la zone étudiée. |
 | 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Partiel | Écoulement, creux et bassin versant estimés, sans nappe, caniveaux ni ouvrages. |
-| 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Parcelles, zones, repères, limites et lieux affichables, sans hiérarchie de calques. |
+| 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Réseaux CIE et SODECI officiels absents. Couches importées seulement. |
 | 66 | Filtrage spatial avancé (ex. : "Afficher tous les lots disponibles de plus de 500 m² dans un rayon de 2 km d'un lycée"). | Disponible |  |
-| 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Partiel | DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent. |
-| 68 | Import massif de fichiers SIG/DAO sans perte de projection géographique. | Partiel | Formats et tailles limités, projection à contrôler. |
+| 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Disponible | UTM WGS 84, 4 096 pixels au plus, sans fond OpenStreetMap. |
+| 68 | Import massif de fichiers SIG/DAO sans perte de projection géographique. | Partiel | DWG et DXF binaire non lus. 5 000 éléments et 20 Mo au plus. |
 | 69 | Snapping (Accrochage aux objets) intelligent sur les bornes et limites cadastrales existantes. | Disponible |  |
 | 70 | Recherche de proximité (Points d'intérêt : écoles, hôpitaux, pharmacies, routes bitumées, arrêts de bus SOTRA, lagune). | Disponible | Base ouverte jusqu’à 5 km, communautaire et incomplète. |
 | 71 | Calcul automatique de la distance linéaire entre le lot et la route bitumée ou le réseau électrique le plus proche. | Disponible | Distance à vol d’oiseau. Revêtement et lignes selon la source. |
 | 72 | Historique satellitaire (Time-lapse) pour vérifier si le terrain était déjà occupé ou bâti à une date antérieure. | Disponible | Images de 10 m par pixel depuis 2017. Une petite maison ne se voit pas. |
-| 73 | Génération d'une fiche de localisation GPS imprimable avec QR Code Google Maps et vue satellite cadrée. | Partiel | Fiche imprimable et lien GPS. Satellite par lien externe. |
-| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Partiel | Ouverture, ajout et modification depuis QGIS. Ni suppression, ni trou, ni contour multiple. Pas de PostGIS. |
-| 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Partiel | Points visés par caméra, boussole et GPS, sans dessin des limites. |
+| 73 | Génération d'une fiche de localisation GPS imprimable avec QR Code Google Maps et vue satellite cadrée. | Disponible | Fiche avec QR Google Maps et image à 10 m. |
+| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Partiel | Lecture, ajout, modification et suppression avec un droit distinct. Ni contour multiple ni PostGIS. |
+| 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Disponible | Plusieurs mètres d’erreur avec un téléphone. À essayer sur votre appareil. |
 
 ## 4. Topographie
 
@@ -374,9 +374,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 301 | Fonctionnement 100% hors-ligne (Offline-First) avec base de données locale chiffrée (SQLite / WatermelonDB). | Partiel | Consultation et certaines créations. Le tableur exige la connexion. |
-| 302 | Synchronisation différentielle intelligente et reprise sur erreur dès le retour de la connexion 3G/4G/Wi-Fi. | Partiel | File d’attente pour certaines créations. |
-| 303 | Téléchargement préalable des fonds de carte et couches SIG d'une zone géographique (cache tuiles hors-ligne). | Partiel | Zone enregistrable, volume limité. |
+| 301 | Fonctionnement 100% hors-ligne (Offline-First) avec base de données locale chiffrée (SQLite / WatermelonDB). | Partiel | Tableur et carte préparée, après une première ouverture en ligne. Stockage local non chiffré. |
+| 302 | Synchronisation différentielle intelligente et reprise sur erreur dès le retour de la connexion 3G/4G/Wi-Fi. | Disponible |  |
+| 303 | Téléchargement préalable des fonds de carte et couches SIG d'une zone géographique (cache tuiles hors-ligne). | Partiel | 20 zones au plus, sans copie des tuiles OpenStreetMap. |
 | 304 | Réception des ordres de mission quotidiens avec détails du client, type de levé, coordonnées GPS et contact téléphonique. | Partiel | Avis limité aux appareils abonnés. Réception réelle non essayée. |
 | 305 | Guidage GPS routier puis pédestre vers le site d'intervention. | Disponible |  |
 | 306 | Prise de photos géolocalisées et horodatées des bornes implantées (avec filigrane GPS + date + numéro de borne). | Disponible |  |
@@ -391,8 +391,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 315 | Bouton SOS / Alerte sécurité envoyant immédiatement la position GPS de la brigade au cabinet en cas de litige tendu. | Partiel | Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours. |
 | 316 | Mode d'économie d'énergie et d'écran lisible en plein soleil (contraste élevé pour usage extérieur). | Disponible | Lisibilité non essayée dehors. |
 | 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Partiel | Points mesurés envoyés au carnet, sans données brutes. Non essayé avec un matériel réel. |
-| 318 | Affichage des plans de lotissement et superposition de la position actuelle de l'opérateur pour implanter les piquets. | Partiel | Position et contours, précision du téléphone. |
-| 319 | Outil rapide de mesure de distance et surface par marche GPS (pour une première estimation de visite). | Partiel | Mesure GPS indicative. |
+| 318 | Affichage des plans de lotissement et superposition de la position actuelle de l'opérateur pour implanter les piquets. | Disponible | Centimètres avec un récepteur RTK. Le téléphone seul sert à retrouver l’endroit. |
+| 319 | Outil rapide de mesure de distance et surface par marche GPS (pour une première estimation de visite). | Disponible | Surface et erreur probable affichées, points à plus de 25 m écartés. |
 | 320 | Messagerie terrain intégrée liée au dossier (permet au chef de brigade d'envoyer une photo au bureau pour avis immédiat). | Disponible | Connexion nécessaire pour joindre la photo. |
 | 321 | Suivi du temps d'intervention réel sur le site (pointage géolocalisé début/fin). | Disponible |  |
 | 322 | Compression intelligente des photos/vidéos avant upload pour économiser les données mobiles (Data-Saving Mode). | Déjà présent |  |
@@ -529,7 +529,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 428 | Assistant IA juridique et réglementaire : réponses instantanées basées sur le Code de la Construction, la Loi foncière rurale et les arrêtés du MCLU. | Partiel | Brouillon rédigé par un modèle libre à installer, jamais essayé avec un vrai modèle. |
 | 429 | Estimation automatique de la valeur immobilière par IA (prédiction de prix au m² selon la zone, la proximité des infrastructures et l'historique). | Partiel | 20 ventes au moins. Rien n’est affiché si le modèle ne bat pas la médiane. |
 | 430 | Vectorisation IA des vieux plans papier : conversion automatique d'un plan scanné en lignes/polygones exploitables en DAO. | Partiel | Lignes en DXF par calcul local. Texte et symboles non interprétés. |
-| 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Partiel | Changements repérés par indices entre deux dates, sans modèle d’IA, clôtures ni surveillance automatique. |
+| 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Partiel | Signal par indices, sans IA. Clôtures et petites maisons invisibles à 10 m. |
 | 432 | Synthèse vocale / Transcription IA des enregistrements audio de PV de palabre et réunions de bornage en comptes rendus structurés. | Partiel | Compte rendu d’un texte déjà transcrit. Un modèle doit être installé. |
 | 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Partiel | Page publique et formulaire permanents, sans robot WhatsApp. |
 | 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | 20 dossiers obtenus au moins. |

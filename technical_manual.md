@@ -208,6 +208,7 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 - Paiement en ligne : `pay-online.mjs` et `land-pay.mjs`. Le montant est calculé par le serveur, puis la transaction est revérifiée chez Paystack. Confirmez le montant affiché avec une clé `sk_test_` avant tout encaissement.
 - `land-guard.mjs` : double visa contrôlé dans `store.landBatch`, donc aussi pour l’API et QGIS. `audit-chain.mjs` : chaîne d’empreintes posée par un déclencheur SQLite.
 - `tsa.mjs` et `land-stamps.mjs` : RFC 3161, contrôle complet du jeton, sans contrôle de révocation. `doc-signer.mjs` : ECDSA P-256 par agence.
+- `land-watch.mjs` : surveillance satellite programmée par `jobs.mjs`, sur un serveur permanent seulement. Sur Vercel, elle se lance à la main.
 - `plan-numbers.mjs` : numéros de plan émis dans la transaction de validation. Une restauration ne fait jamais reculer le compteur.
 - Copies distantes : `backup-copies.mjs`, chaque heure sur un serveur permanent, chaque jour sur Vercel. Sans `BACKUP_S3_*`, le stockage des pièces sert aussi aux copies. Conservez `VAULT_KEY` hors du serveur.
 - Reprise : `node scripts/restaurer-copie.mjs agence <numéro> <fichier.json>` ou `node scripts/restaurer-copie.mjs comptes <fichier.sqlite>`.

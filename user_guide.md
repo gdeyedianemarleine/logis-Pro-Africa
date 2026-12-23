@@ -220,7 +220,7 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Récepteur GNSS** (Topographie) : activez GGA, GST, RMC et GSA sur le récepteur. Ouvrez l’écran dans Chrome ou Edge, connectez-le, saisissez la hauteur d’antenne, puis mesurez. Contrôlez d’abord un repère connu : aucun matériel réel n’a encore été essayé.
   - *Post-traitement* : ajoutez les fichiers RINEX du mobile, de la base et de navigation, puis les coordonnées connues de la base. Un résultat flottant ne convient pas à une borne, et une solution fixe peut être fausse.
 - **Visites 360°** (Aménagement & ventes) : choisissez la parcelle ou le lot et ajoutez la photo 360° complète. Conservez l’original : l’image reste sur cet appareil.
-- **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression se fait dans l’application.
+- **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression demande un droit distinct sur la clé et reste soumise au double visa. Elle est définitive.
 - **Preuves de date** (Accès externes) : l’application envoie une empreinte brouillée, jamais le document. La preuve est complète quand l’écran affiche *Ancré*, après plusieurs heures.
 - **Fichiers volumineux** (Accès externes) : disponibles si votre hébergeur a configuré un stockage. Ils ne figurent pas dans la sauvegarde, qui n’en garde que la liste.
 - **Messagerie** : réglez le serveur de courriel de l’agence et envoyez un essai. Enregistrez l’accord de chaque client avant de lui écrire. Chaque campagne contient un lien de désinscription. Rien ne part par défaut.
@@ -242,6 +242,10 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Dossier technique et découpage** (Atelier topographique, Plans) : un filigrane reste tant que le client n’a pas soldé. Faites valider tout découpage par un géomètre-expert et un urbaniste.
 - **Dessin DXF** : modifiez une copie et lisez la liste des objets non repris. Enregistrez d’abord un DWG en DXF.
 - **Nuage de points** (Relief) : un fichier LAS, LAZ ou OBJ est lu sur l’appareil, sans envoi. Contrôlez le terrain calculé sous les arbres.
+- **Travailler sans réseau** : ouvrez d’abord le tableur avec Internet. Les saisies partent au retour du réseau ; un conflit montre les deux valeurs. Sur la carte, préparez la zone avant de partir. Les données gardées sur l’appareil ne sont pas chiffrées : verrouillez-le.
+- **Extrait topographique** (Contrôle cadastral) : photographiez le tableau des bornes, relisez chaque coordonnée, puis placez le terrain.
+- **Surface en marchant** et **piquet** (Carte foncière) : l’écran affiche l’erreur probable. Seul un récepteur RTK permet une implantation précise.
+- **Surveiller une parcelle** (Imagerie et relief) : le signal compare deux images à 10 m. Il ne voit ni clôture ni petite maison. Allez vérifier sur place.
 - **Prix des lots** (Calculs et aides) : écrivez les règles, contrôlez chaque majoration, puis appliquez. Seuls les lots disponibles changent de prix.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 
