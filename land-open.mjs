@@ -4,6 +4,7 @@ import './public/land-core.js'
 import './public/land-schema.js'
 import './public/land-office.js'
 import {apiAccess} from './api-access.mjs'
+import {checkSignature} from './doc-signer.mjs'
 import {createHash,createHmac,randomBytes,randomInt} from 'node:crypto'
 import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
@@ -27,6 +28,9 @@ const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signat
 const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
+
+// Texte exact couvert par la signature d’un document.
+export const sealText=s=>JSON.stringify([s.token,s.created,s.face,s.file||'',s.sheet,s.ref])
 
 // --- Adresses autorisées pour une notification · jamais le réseau interne ----------------------
 export function publicAddress(ip){
@@ -60,7 +64,7 @@ async function deliver(url,body,headers){
   })
 }
 
-export function landOpen(db,{list,batch,agencyId,send=deliver}){
+export function landOpen(db,{list,batch,agencyId,send=deliver,signer}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS open_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,profile TEXT NOT NULL,name TEXT NOT NULL,contact INTEGER,digest TEXT UNIQUE NOT NULL,
       scope TEXT NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,seen TEXT);
@@ -72,6 +76,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     CREATE TABLE IF NOT EXISTS open_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT,url TEXT NOT NULL,secret TEXT NOT NULL,scope TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created TEXT NOT NULL,last TEXT,status TEXT);
     CREATE TABLE IF NOT EXISTS open_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,hook INTEGER NOT NULL,event TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL);`)
   const api=apiAccess(db,{agencyId})
+  for(const c of ['sig TEXT','signer TEXT','preview TEXT','auto INTEGER NOT NULL DEFAULT 0'])if(!db.prepare('PRAGMA table_info(open_seals)').all().some(x=>x.name===c.split(' ')[0]))db.exec('ALTER TABLE open_seals ADD COLUMN '+c)
   const now=()=>new Date().toISOString(),audit=(action,kind,id,actor)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),actor)
   const rows=sheet=>list('landRows').filter(r=>r.sheet===sheet).map(r=>({id:r.id,...r.cells}))
   const ctx=()=>context(list('landRows'),now().slice(0,10))
@@ -226,9 +231,9 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
 
   // --- Documents vérifiables ---------------------------------------------------------------------
   const face=(sheet,row)=>{
-    const c=ctx(),r=c.rows(sheet).find(x=>x.id===row.id),plot=c.rows('parcelles').find(p=>p.id===r.parcelle),who=c.rows('personnel').find(p=>p.id===(r.auteur||r.chef))
+    const c=ctx(),r=c.rows(sheet).find(x=>x.id===row.id),plot=sheet==='parcelles'?r:c.rows('parcelles').find(p=>p.id===r.parcelle),who=c.rows('personnel').find(p=>p.id===(r.auteur||r.chef))
     // Aucun nom de client, aucun montant, aucune coordonnée.
-    return {document:SEALABLE[sheet],reference:sheet==='plans'?c.get('plans','numero',r)||r.titre:sheet==='dossiers'||sheet==='expertises'?'N° '+r.id:r.reference||r.chantier||'N° '+r.id,nature:r.nature||r.procedure||r.type||r.methode||'',commune:r.commune||plot?.commune||'',
+    return {document:SEALABLE[sheet]||'Extrait · '+sheets[sheet].title,reference:sheet==='plans'?c.get('plans','numero',r)||r.titre:sheet==='dossiers'||sheet==='expertises'?'N° '+r.id:r.reference||r.chantier||'N° '+r.id,nature:r.nature||r.procedure||r.type||r.methode||'',commune:r.commune||plot?.commune||'',
       superficie:sheet==='expertises'?r.surface??null:plot?plot.levee??plot.surface??null:null,date:r.date||r.ouverture||null,auteur:who?.nom||''}
   }
   function seal(data,user){
@@ -238,18 +243,68 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     if(data.sheet==='plans')check(row.cells.etat==='Validé','Validez d’abord ce plan.',409)
     if(data.sheet==='expertises')check(row.cells.etat==='Validée','Validez d’abord cette évaluation.',409)
     const token=agencyId+'.'+randomBytes(16).toString('hex'),shown=face(data.sheet,row)
+    return keepSeal({token,sheet:data.sheet,ref:row.id,face:shown,state:sha(JSON.stringify(row.cells)),file:data.file||null},user)
+  }
+  function keepSeal({token,sheet,ref,face:shown,state,file},user,auto=0){
+    const text=JSON.stringify(shown),created=now(),{sig,pub}=signer?signer().sign(sealText({token,created,face:text,file,sheet,ref})):{sig:null,pub:null}
     return tx(()=>{
-      const id=Number(db.prepare('INSERT INTO open_seals(token,sheet,ref,face,state,file,created,author) VALUES(?,?,?,?,?,?,?,?)').run(token,data.sheet,row.id,JSON.stringify(shown),sha(JSON.stringify(row.cells)),data.file||null,now(),user.name).lastInsertRowid)
+      const id=Number(db.prepare('INSERT INTO open_seals(token,sheet,ref,face,state,file,created,author,sig,signer,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(token,sheet,ref,text,state,file,created,user.name,sig,pub,auto).lastInsertRowid)
       audit('create','open_seals',id,user.login)
-      return {id,token,...shown}
+      return {id,token,sig,...shown}
     })
+  }
+  // QR posé à l’impression. Un document de travail n’en reçoit pas ; la même version réimprimée garde le même code.
+  const ISSUED={plans:['Validé'],expertises:['Validée'],factures:['Envoyé','Accepté','Émise','Payée','Partiellement payée','Refusé'],leves:['Validé','Au dessin','Livré']}
+  const REPORTS=['Rapport','Offre','Procès-verbal','Rapport de contrôle cadastral','Rapport hebdomadaire','État de division','Plan coté','Dossier foncier']
+  function printed(data,user){
+    if(data.sheet!==undefined){
+      check(typeof data.sheet==='string'&&Object.hasOwn(sheets,data.sheet)&&right(data.sheet,user),'Registre non accessible.',403)
+      if(!OPEN.includes(data.sheet))return {none:'Document interne : aucun QR de vérification.'}
+      const row=known(data.sheet,data.ref)
+      if(ISSUED[data.sheet]&&!ISSUED[data.sheet].includes(row.cells.etat))return {none:'Document de travail, non émis : aucun QR de vérification.'}
+      const state=sha(JSON.stringify(row.cells)),shown=face(data.sheet,row),old=db.prepare('SELECT id,token,sig,face FROM open_seals WHERE sheet=? AND ref=? AND state=? AND revoked IS NULL AND file IS NULL ORDER BY id DESC LIMIT 1').get(data.sheet,row.id,state)
+      if(old&&old.face===JSON.stringify(shown))return {id:old.id,token:old.token,sig:old.sig}
+      return keepSeal({token:agencyId+'.'+randomBytes(16).toString('hex'),sheet:data.sheet,ref:row.id,face:shown,state,file:null},user,1)
+    }
+    // Un rapport libre n’a pas de fiche : seuls la direction et le service foncier peuvent l’émettre au nom du cabinet.
+    if(!['manager','superadmin','foncier'].includes(user.role))return {none:'Document de travail : aucun QR de vérification.'}
+    const token=agencyId+'.'+randomBytes(16).toString('hex'),kind=REPORTS.includes(data.kind)?data.kind:'Rapport'
+    return keepSeal({token,sheet:'rapport',ref:0,face:{document:kind,reference:'R-'+token.split('.')[1].slice(0,8).toUpperCase(),nature:'',commune:'',superficie:null,date:now().slice(0,10),auteur:user.name},state:'',file:null},user,1)
+  }
+  function preview(data,user){
+    const image=data.image??null
+    if(image!==null){
+      const m=typeof image==='string'&&image.length<=120000&&/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(image),b=m&&Buffer.from(m[1],'base64')
+      check(b&&b[0]===0xff&&b[1]===0xd8&&b.at(-2)===0xff&&b.at(-1)===0xd9,'Aperçu JPEG de 90 Ko au maximum requis.')
+    }
+    return tx(()=>{check(db.prepare('UPDATE open_seals SET preview=? WHERE id=? AND revoked IS NULL').run(image,data.id).changes===1,'Document introuvable ou révoqué.',404);audit('update','open_seals',data.id,user.login);return {ok:true}})
+  }
+  // Fichier reçu : son empreinte est cherchée dans tout ce que le cabinet a enregistré.
+  function fileCheck(digest){
+    check(typeof digest==='string'&&/^[a-f0-9]{64}$/.test(digest),'Empreinte SHA-256 attendue.')
+    const has=t=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t),out=[]
+    for(const s of db.prepare('SELECT id,face,created,revoked FROM open_seals WHERE file=?').all(digest)){const f=JSON.parse(s.face);out.push({type:'Document vérifiable',nom:f.document+' '+f.reference,date:s.created,revoque:!!s.revoked})}
+    for(const f of db.prepare('SELECT name,at,way FROM open_files WHERE sha=?').all(digest))out.push({type:f.way==='reçu'?'Reçu sur un portail':'Envoyé sur un portail',nom:f.name,date:f.at})
+    if(has('land_files'))for(const f of db.prepare('SELECT name,at FROM land_files WHERE sha=?').all(digest))out.push({type:'Fichier volumineux',nom:f.name,date:f.at})
+    if(has('open_anchors'))for(const f of db.prepare('SELECT label,created FROM open_anchors WHERE digest=?').all(digest))out.push({type:'Preuve de date publique',nom:f.label,date:f.created})
+    if(has('open_stamps'))for(const f of db.prepare('SELECT label,time FROM open_stamps WHERE digest=?').all(digest))out.push({type:'Horodatage certifié',nom:f.label,date:f.time})
+    return {found:out}
   }
   function verify(token){
     const s=/^\d{1,15}\.[a-f0-9]{32}$/.test(String(token))&&db.prepare('SELECT * FROM open_seals WHERE token=?').get(token)
     check(s,'Aucun document ne correspond à ce code.',404)
     const row=list('landRows').find(r=>r.id===s.ref&&r.sheet===s.sheet)
     return {etat:s.revoked?'Révoqué':'Émis par le cabinet',motif:s.revoked?s.reason:'',cabinet:list('agency')[0]?.name||'',emis:s.created,empreinte:s.file,
-      evolution:!s.revoked&&(!row||sha(JSON.stringify(row.cells))!==s.state),...JSON.parse(s.face)}
+      evolution:!s.revoked&&s.sheet!=='rapport'&&(!row||sha(JSON.stringify(row.cells))!==s.state),
+      signature:s.sig?checkSignature(sealText(s),s.sig,s.signer)?'valide':'invalide':'absente',message:sealText(s),cle:s.signer,apercu:s.revoked?null:s.preview,...JSON.parse(s.face)}
+  }
+
+  // Contrôle interne : un document partagé ou une émission modifiés directement dans la base sont signalés.
+  function integrity(){
+    const faults=[];let count=0
+    for(const f of db.prepare('SELECT id,name,sha,data FROM open_files').iterate()){count++;if(sha(Buffer.from(f.data,'base64'))!==f.sha)faults.push({key:'open_files:'+f.id,text:'Fichier partagé altéré : '+f.name})}
+    for(const s of db.prepare('SELECT * FROM open_seals WHERE sig IS NOT NULL').iterate()){count++;if(!checkSignature(sealText(s),s.sig,s.signer))faults.push({key:'open_seals:'+s.id,text:'Document vérifiable n° '+s.id+' : signature rompue'})}
+    return {count,faults}
   }
 
   // --- Page publique du cabinet · simulateur de frais, délais constatés et questions fréquentes ----
@@ -393,7 +448,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
 
   // --- Vue et actions de la direction --------------------------------------------------------------
   function overview(full){
-    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason FROM open_seals ORDER BY id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
+    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason,sig,auto,preview IS NOT NULL AS preview FROM open_seals ORDER BY auto,id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
     if(!full)return {full,seals,sealable:SEALABLE}
     return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
@@ -406,6 +461,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     const remove=(table,after)=>tx(()=>{check(Number.isSafeInteger(data.id)&&db.prepare('DELETE FROM '+table+' WHERE id=?').run(data.id).changes===1,'Élément introuvable.',404);after?.();audit('delete',table,data.id,user.login);return {ok:true}})
     switch(data.action){
       case 'seal':return seal(data,user)
+      case 'seal-preview':return preview(data,user)
       case 'unseal':return tx(()=>{const reason=text(data.reason,200,'Motif');check(db.prepare('UPDATE open_seals SET revoked=?,reason=? WHERE id=? AND revoked IS NULL').run(now(),reason,data.id).changes===1,'Document introuvable ou déjà révoqué.',404);audit('update','open_seals',data.id,user.login);return {ok:true}})
       case 'invite':return invite(data,user)
       case 'uninvite':return remove('open_partners',()=>drop([data.id]))
@@ -432,5 +488,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {printed,fileCheck,integrity,api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

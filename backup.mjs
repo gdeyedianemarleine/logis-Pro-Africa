@@ -7,6 +7,8 @@ import { attachGeoVault, hasGeoVault, planGeoVaultRestore, verifyGeoVault } from
 import { createRentCalls } from './rent-calls.mjs'
 import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
 import { attachFiles, restoreFiles } from './land-files.mjs'
+import { sealText } from './land-open.mjs'
+import { checkSignature } from './doc-signer.mjs'
 import { attachStamps, restoreStamps } from './land-stamps.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 
@@ -40,7 +42,7 @@ function witnessGeo(events,lots){
   return {events:events.length,contours:shapes.size,links:links.length,witness:sha256Hex(JSON.stringify([[...shapes.values()],links,events]))}
 }
 // Les QR déjà imprimés doivent rester vérifiables après une restauration.
-const sealColumns=['token','sheet','ref','face','state','file','created','author','revoked','reason']
+const sealColumns=['token','sheet','ref','face','state','file','created','author','revoked','reason','sig','signer','preview','auto']
 function attachSeals(db,data){
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_seals'").get())return
   const rows=db.prepare('SELECT '+sealColumns.join(',')+' FROM open_seals ORDER BY id').all()
@@ -51,8 +53,9 @@ function restoreSeals(db,rows){
   check(Array.isArray(rows)&&rows.length<=100000,'Registre des documents vérifiables invalide.')
   const insert=db.prepare('INSERT INTO open_seals('+sealColumns.join(',')+') VALUES('+sealColumns.map(()=>'?').join(',')+') ON CONFLICT(token) DO UPDATE SET revoked=coalesce(open_seals.revoked,excluded.revoked),reason=coalesce(open_seals.reason,excluded.reason)')
   for(const r of rows){
-    check(isPlainObject(r)&&/^\d{1,15}\.[a-f0-9]{32}$/.test(r.token)&&Number.isSafeInteger(r.ref)&&isPlainObject(JSON.parse(r.face))&&(r.file===null||/^[a-f0-9]{64}$/.test(r.file)),'Document vérifiable invalide.')
-    insert.run(...sealColumns.map(k=>r[k]??null))
+    check(isPlainObject(r)&&/^\d{1,15}\.[a-f0-9]{32}$/.test(r.token)&&Number.isSafeInteger(r.ref)&&isPlainObject(JSON.parse(r.face))&&(r.file===null||/^[a-f0-9]{64}$/.test(r.file))&&(!r.preview||typeof r.preview==='string'&&r.preview.length<=120000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.preview)),'Document vérifiable invalide.')
+    if(r.sig)check(checkSignature(sealText(r),r.sig,r.signer),'Document vérifiable modifié dans la sauvegarde.')
+    insert.run(...sealColumns.map(k=>k==='auto'?r.auto?1:0:r[k]??null))
   }
 }
 function attachGeo(db,data){

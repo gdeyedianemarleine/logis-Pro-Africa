@@ -264,7 +264,7 @@
       <header><strong>${esc(a.name)}</strong> · ${esc(a.phone)}</header><h1>${esc(plot.name)}</h1><p>UTM fuseau ${esc(v.zone)} nord, WGS 84 · Surface ${nf(s)} m² · Contenance ${core.contenance(s)} · Périmètre ${nf(core.perimeter(plot.ring))} m</p>${sketch(plot.ring,[],plot.names)}
       <table style="width:100%;border-collapse:collapse"><tr>${['Borne','X (m)','Y (m)','Vers','Distance (m)','Gisement (gr)'].map(h=>`<th style="${b}">${h}</th>`).join('')}</tr>${core.pairs(plot.ring).map(([p,q],i)=>`<tr>${[esc(plot.names[i]),nf(p[0],3),nf(p[1],3),esc(plot.names[(i+1)%plot.ring.length]),nf(core.distance(p,q),3),nf(core.bearing(p,q),4)].map(c=>`<td style="${b}">${c}</td>`).join('')}</tr>`).join('')}</table>
       <h2>Reconnaissance des limites</h2><table style="width:100%;border-collapse:collapse"><tr>${['Propriétaire','Riverain nord','Riverain est','Riverain sud','Riverain ouest','Géomètre'].map(h=>`<td style="${b};height:70px;vertical-align:top">${h}</td>`).join('')}</tr></table>
-      <p><small>Plan établi le ${landGrid.text({type:'date'},today())} à partir des coordonnées saisies. Il ne remplace ni un extrait topographique officiel, ni un plan de bornage signé par un géomètre-expert.</small></p>`)
+      <p><small>Plan établi le ${landGrid.text({type:'date'},today())} à partir des coordonnées saisies. Il ne remplace ni un extrait topographique officiel, ni un plan de bornage signé par un géomètre-expert.</small></p>`,{qr:false})
   }
 
   // --- Couverture ------------------------------------------------------------

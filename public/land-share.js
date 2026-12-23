@@ -1,13 +1,13 @@
 // Accès externes · portails partenaires, documents vérifiables, logiciels tiers et appareils.
 ;(()=>{
   const {mount,none,register,tag,edit,create}=landPilot.kit,{sheets}=landSheets
-  let tab='portails',data=null,busy=false,owner=null
+  let tab='portails',matched=null,data=null,busy=false,owner=null
   const lead=()=>['manager','superadmin'].includes(sessionUser?.role)&&!sessionUser.restrictions?.includes('exports'),write=()=>!sessionUser.restrictions?.includes('readOnly')
   const local=()=>/^(127\.|localhost$|\[?::1)/.test(new URL(base()).hostname)
   const base=()=>(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||location.origin).replace(/\/+$/,'')
   const post=body=>api('open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   const when=s=>s?new Date(s).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}):'jamais',ago=n=>new Date(n).toLocaleDateString('fr-FR')
-  const qr=text=>{const q=qrcode(0,'M');q.addData(text,'Byte');q.make();return q.createSvgTag({scalable:true})}
+  const qr=(text,level='M')=>{const q=qrcode(0,level);q.addData(text,'Byte');q.make();return q.createSvgTag({scalable:true})}
   const copy=async(text,b)=>{try{await navigator.clipboard.writeText(text);toast('Copié')}catch{const f=b?.closest('.stack,form,section')?.querySelector('[data-secret]');f?.focus();f?.select();toast('Sélectionnez puis copiez le texte.','error')}}
   const warn=()=>local()?'<p class="ls-warn">Cette installation est sur ce poste uniquement. Les liens et QR ne s’ouvriront pas depuis l’extérieur : créez-les dans votre espace en ligne.</p>':''
   async function load(){
@@ -107,14 +107,45 @@
       const r=await act({action:'seal',sheet,ref:+ref,file});show(r.id)
     })
   }
-  const address=s=>base()+'/verifier.html#'+s.token
+  const address=s=>base()+'/verifier.html#'+s.token+(s.sig?'~'+s.sig:'')
+  // QR posé par printSheet. Une impression n’est jamais bloquée : sans réponse du serveur, le papier dit qu’il n’a pas de QR.
+  async function stampOf(o){
+    const line=t=>o.at?'':`<p style="font-size:7.5pt;color:#667;margin-top:8mm">${esc(t)}</p>`
+    if(o.sheet&&(!(o.ref>0)||landGrid.pending()))return line('Fiche non encore enregistrée : aucun QR de vérification.')
+    let s;try{s=await Promise.race([api('land-seal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o.sheet?{sheet:o.sheet,ref:o.ref}:{kind:o.kind})}),new Promise((_,no)=>setTimeout(()=>no(Error('délai')),6000))])}catch{return line('Serveur injoignable à l’impression : aucun QR de vérification.')}
+    if(s.none)return line(s.none)
+    if(o.at)return `<div data-seal="${esc(s.token)}" style="position:absolute;${o.at};width:18.5mm;z-index:3;background:#fff">${qr(address(s),'L')}</div>`
+    return `<div data-seal="${esc(s.token)}" style="float:right;width:36mm;margin:0 0 4mm 6mm;text-align:center;break-inside:avoid"><div style="width:30mm;margin:auto">${qr(address(s))}</div><p style="font-size:6.5pt;line-height:1.3;margin:1mm 0 0">Vérifiez ce document : scannez le QR ou saisissez ce code sur ${esc(base())}/verifier.html<br>${esc(s.token)}</p></div>`
+  }
+  // Vignette choisie par le cabinet, réduite et floutée sur cet appareil avant l’envoi.
+  function glimpse(id){
+    const s=data.seals.find(x=>x.id===id),form=ask('Aperçu public',`<label class="wide">Image du document (JPEG, PNG ou WebP)<input type="file" name="image" accept="image/jpeg,image/png,image/webp" required></label><label class="wide">Netteté<select name="blur"><option value="6">Flouté, texte illisible</option><option value="0">Vignette nette</option></select></label><div class="wide" data-seen></div><p class="ls-note wide">Toute personne qui a le QR verra cette image. Vérifiez qu’elle ne montre ni nom, ni montant.</p>`,'Publier l’aperçu',async()=>{if(!out)throw Error('Choisissez une image.');await act({action:'seal-preview',id,image:out},'Aperçu publié');closeModal()})
+    let out=''
+    const paint=async()=>{
+      const f=form.elements.image.files[0];out='';if(!f)return
+      try{
+        const b=await createImageBitmap(f),k=Math.min(1,420/Math.max(b.width,b.height)),c=document.createElement('canvas'),blur=+form.elements.blur.value;c.width=Math.max(1,Math.round(b.width*k));c.height=Math.max(1,Math.round(b.height*k))
+        const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high'
+        // Le flou passe par une image très réduite : le détail est perdu, pas seulement masqué.
+        if(blur){const t=document.createElement('canvas');t.width=Math.max(1,Math.round(c.width/blur));t.height=Math.max(1,Math.round(c.height/blur));t.getContext('2d').drawImage(b,0,0,t.width,t.height);g.drawImage(t,0,0,c.width,c.height)}else g.drawImage(b,0,0,c.width,c.height)
+        const url=c.toDataURL('image/jpeg',.7);if(url.length>120000)throw Error('Image trop détaillée.');out=url;form.querySelector('[data-seen]').innerHTML=`<img alt="Aperçu tel qu’il sera publié" src="${url}" style="max-width:100%;border:1px solid var(--line,#cdd9db)">`
+      }catch(e){toast(e.message||'Image illisible.','error')}
+    }
+    form.elements.image.onchange=form.elements.blur.onchange=paint
+    if(!s)closeModal()
+  }
+  async function compare(input){
+    const f=input.files[0];if(!f)return
+    try{const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join(''),r=await post({action:'file-check',digest});matched={name:f.name,found:r.found}}catch(e){toast(e.message,'error')}
+    draw()
+  }
   function show(id){
     const s=data.seals.find(x=>x.id===id);if(!s)return
     const root=modal('QR de vérification',`<div class="stack">${warn()}<div class="lx-qr">${qr(address(s))}</div><p><strong>${esc(s.face.document)} · ${esc(s.face.reference)}</strong></p><p class="lx-small">${esc(s.token)}</p><button type="button" class="btn primary" data-print>${icon('print',16)} Imprimer l’étiquette</button><a class="btn" href="${esc(address(s))}" target="_blank" rel="noopener">Ouvrir la page publique</a></div>`)
-    root.querySelector('[data-print]').onclick=()=>printSheet('QR · '+s.face.reference,`<div style="display:flex;gap:6mm;align-items:center;border:1px solid #8aa;padding:5mm;max-width:120mm"><div style="width:34mm;flex:none">${qr(address(s))}</div><div><strong>${esc(state.agency[0].name)}</strong><p>${esc(s.face.document)}<br>${esc(s.face.reference)}</p><p style="font-size:8pt">Vérifiez ce document : scannez le QR ou saisissez ce code sur ${esc(base())}/verifier.html<br>${esc(s.token)}</p></div></div>`)
+    root.querySelector('[data-print]').onclick=()=>printSheet('QR · '+s.face.reference,`<div style="display:flex;gap:6mm;align-items:center;border:1px solid #8aa;padding:5mm;max-width:120mm"><div style="width:34mm;flex:none">${qr(address(s))}</div><div><strong>${esc(state.agency[0].name)}</strong><p>${esc(s.face.document)}<br>${esc(s.face.reference)}</p><p style="font-size:8pt">Vérifiez ce document : scannez le QR ou saisissez ce code sur ${esc(base())}/verifier.html<br>${esc(s.token)}</p></div></div>`,{qr:false})
   }
   function documents(){
-    return `${warn()}<div class="lpi-bar">${write()?`<button type="button" class="btn primary" data-seal>${icon('plus',16)} Créer un QR</button>`:''}</div>${data.seals.length?`<section class="ls-panel">${data.seals.map(s=>`<div class="ld-row"><button type="button" class="ph-link" data-show="${s.id}">${esc(s.face.reference)}</button><small>${esc(s.face.document)} · ${when(s.created)} · ${esc(s.author)}${s.file?' · fichier comparable':''}${s.revoked?'<br>Motif : '+esc(s.reason):''}</small><span>${s.revoked?tag('danger','Révoqué'):tag('ok','Vérifiable')}${!s.revoked&&write()&&data.full?`<button type="button" class="btn" data-unseal="${s.id}">Révoquer</button>`:''}</span></div>`).join('')}</section>`:none('Aucun document vérifiable. Le QR permet à un notaire ou à un acheteur de confirmer que le document vient du cabinet.')}<p class="ls-note">Un QR prouve l’émission par votre cabinet. Il ne remplace pas une signature électronique qualifiée.</p>`
+    return `${warn()}<div class="lpi-bar">${write()?`<button type="button" class="btn primary" data-seal>${icon('plus',16)} Créer un QR</button>`:''}</div>${data.seals.length?`<section class="ls-panel">${data.seals.map(s=>`<div class="ld-row"><button type="button" class="ph-link" data-show="${s.id}">${esc(s.face.reference)}</button><small>${esc(s.face.document)} · ${when(s.created)} · ${esc(s.author)}${s.file?' · fichier comparable':''}${s.auto?' · posé à l’impression':''}${s.sig?' · signé':''}${s.preview?' · aperçu publié':''}${s.revoked?'<br>Motif : '+esc(s.reason):''}</small><span>${s.revoked?tag('danger','Révoqué'):tag('ok','Vérifiable')}${!s.revoked&&write()?`<button type="button" class="btn" data-glimpse="${s.id}">${s.preview?'Changer':'Ajouter'} l’aperçu</button>${s.preview?`<button type="button" class="btn" data-unglimpse="${s.id}">Retirer l’aperçu</button>`:''}`:''}${!s.revoked&&write()&&data.full?`<button type="button" class="btn" data-unseal="${s.id}">Révoquer</button>`:''}</span></div>`).join('')}</section>`:none('Aucun document vérifiable. Le QR permet à un notaire ou à un acheteur de confirmer que le document vient du cabinet.')}<section class="ls-panel"><header><h2>Contrôler un fichier reçu</h2></header><p>L’application compare son empreinte avec les documents, dépôts et preuves enregistrés par le cabinet. Le fichier reste sur cet appareil.</p><div class="ls-exports"><label class="btn lx-file">Choisir le fichier<input type="file" data-compare></label></div>${matched?`<div class="ld-row" data-found><span>${esc(matched.name)}</span>${matched.found.length?tag('ok','Identique'):tag('danger','Inconnu')}<small>${matched.found.map(f=>esc(f.type+' · '+f.nom)+' · '+when(f.date)+(f.revoque?' · <strong>révoqué</strong>':'')).join('<br>')||'Aucun fichier enregistré n’a cette empreinte. Un seul octet changé suffit : ouverture puis enregistrement, compression par une messagerie, ou modification.'}</small></div>`:''}</section><p class="ls-note">Un QR est posé automatiquement sur les fiches et rapports imprimés depuis le service foncier, sauf les brouillons. Un QR prouve l’émission par votre cabinet. Il ne remplace pas une signature électronique qualifiée.</p>`
   }
   // --- Logiciels tiers -------------------------------------------------------------------------------
   function key(preset){
@@ -156,7 +187,7 @@
     const tabs=lead()?[['portails','Portails'],['rendezvous','Rendez-vous et page publique'],['documents','Documents vérifiables'],['dates','Preuves de date'],['fichiers','Fichiers volumineux'],['logiciels','Logiciels'],['appareils','Appareils'],['securite','Sécurité'],['visas','Double visa']]:[['documents','Documents vérifiables'],['dates','Preuves de date'],['fichiers','Fichiers volumineux'],['visas','Double visa']]
     const shut=state.modulesOff?.includes({portails:'portails',rendezvous:'portails',logiciels:'api',dates:'preuves',fichiers:'fichiers'}[tab])?'<p class="ls-warn">Votre formule ne permet plus de créer ici. Ce qui existe reste visible et peut être révoqué. Contactez LOGIS PRO AFRICA.</p>':''
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Accès externes">${tabs.map(([k,n])=>`<button type="button" role="tab" data-share="${k}" aria-selected="${k===tab}">${n}</button>`).join('')}</div>${shut}${{portails:portals,rendezvous:meetings,documents,dates:()=>landStamps.view(kit)+landTech.dates(kit),fichiers:()=>landTech.files(kit),logiciels:software,appareils:machines,securite:()=>landSafety.view(kit),visas:()=>landSafety.visas(kit)}[tab]()}`,{
-      share:k=>{tab=k;draw()},invite,slots,publish:()=>quiet({action:'publish'},'Page publiée'),copypage:(_,b)=>copy(base()+'/demarches.html#'+data.page.token,b),unpublish:()=>confirm_('Retirer la page publique ?','Son lien cesse de fonctionner. Une nouvelle publication donnera un autre lien.','Retirer',()=>act({action:'unpublish',id:1},'Page retirée')),seal,key:()=>key(),calls,hook,qgiskey:()=>key(true),...landTech.actions(kit),...landSafety.actions(kit),...landStamps.actions(kit),
+      share:k=>{tab=k;draw()},invite,slots,publish:()=>quiet({action:'publish'},'Page publiée'),copypage:(_,b)=>copy(base()+'/demarches.html#'+data.page.token,b),unpublish:()=>confirm_('Retirer la page publique ?','Son lien cesse de fonctionner. Une nouvelle publication donnera un autre lien.','Retirer',()=>act({action:'unpublish',id:1},'Page retirée')),seal,glimpse:id=>glimpse(+id),unglimpse:id=>quiet({action:'seal-preview',id:+id,image:null},'Aperçu retiré'),key:()=>key(),calls,hook,qgiskey:()=>key(true),...landTech.actions(kit),...landSafety.actions(kit),...landStamps.actions(kit),
       formset:()=>{const f=ask('Formulaire de contact',`<label class="wide">État<select name="active"><option value="1">Ouvert aux visiteurs</option><option value="0" ${data.form?.active===false&&data.form.received?'selected':''}>Fermé</option></select></label><label class="wide">Demandes acceptées par jour<input name="cap" type="number" min="1" max="500" required value="${data.form?.cap||30}"></label><p class="ls-note wide">Le visiteur donne son accord avant l’envoi. Répondez aux demandes de suppression en retirant la ligne du registre.</p>`,'Enregistrer',async()=>{await act({action:'form-set',active:f.elements.active.value==='1',cap:+f.elements.cap.value},'Formulaire réglé');closeModal();load()})},
       formlink:()=>{const u=o=>base()+'/demarches.html?origine='+o+'#'+data.page.token;modal('Placer le lien',`<div class="stack"><label>Code pour votre site<textarea class="lx-small" rows="4" readonly>${esc(`<a href="${u('site')}" rel="noopener">Demander un terrain</a>`)}</textarea></label>${['facebook','instagram','whatsapp'].map(o=>`<label>Lien pour ${o==='whatsapp'?'WhatsApp':cap(o)}<input readonly value="${esc(u(o))}"></label>`).join('')}<p class="ls-note">Chaque lien indique d’où vient la demande. L’application ne publie rien sur ces services.</p></div>`)},show:id=>show(+id),save:id=>save(+id),reply:id=>{const p=data.partners.find(x=>x.id===+id);create('echanges',{objet:'Message · '+p.name,partenaire:p.name,profil:p.profile,acces:p.id,type:'Message du cabinet',date:today(),etat:'Traité'})},
       unfile:id=>confirm_('Supprimer ce fichier ?','Il ne sera plus disponible sur le portail.','Supprimer',()=>act({action:'unfile',id:+id},'Fichier supprimé')),
@@ -167,10 +198,11 @@
       wipe:id=>confirm_('Effacer cet appareil ?','Ses sessions sont fermées maintenant. Les saisies hors ligne non envoyées seront perdues.','Effacer à distance',()=>act({action:'device-wipe',id},'Effacement demandé'))})
     landTech.ready(root,kit);landSafety.ready(root,kit);landStamps.ready(root,kit)
     root.querySelectorAll('[data-send]').forEach(i=>i.onchange=()=>send(+i.dataset.send,i))
+    const cmp=root.querySelector('[data-compare]');if(cmp)cmp.onchange=()=>compare(cmp)
     const net=root.querySelector('[data-network]')
     if(net)net.onsubmit=async e=>{e.preventDefault();const b=net.querySelector('button');b.disabled=true;net.querySelector('.g-error').textContent='';try{await act({action:'device-network',ranges:net.elements.ranges.value.split(/[\n,;]+/).map(t=>t.trim()).filter(Boolean),field:net.elements.field.checked},'Adresses enregistrées')}catch(err){net.querySelector('.g-error').textContent=err.message;b.disabled=false}}
     const s=root.querySelector('[data-strict]');if(s)s.onchange=()=>act({action:'device-strict',value:s.checked},s.checked?'Appareils autorisés seulement':'Tous les appareils sont acceptés').catch(()=>{s.checked=!s.checked})
   }
   landPilot.add({'foncier-acces':render})
-  globalThis.landShare={tab(k){tab=k;go('foncier-acces')},reset(){tab='portails';data=null;busy=false;landTech.reset();landSafety.reset();landStamps.reset()}}
+  globalThis.landShare={stampOf,tab(k){tab=k;go('foncier-acces')},reset(){matched=null;tab='portails';data=null;busy=false;landTech.reset();landSafety.reset();landStamps.reset()}}
 })()

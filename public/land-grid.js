@@ -1202,6 +1202,9 @@
     const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
     if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
     if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    if(/\.(svg|html?)$/i.test(name))return content.replace(/^(\s*<(?:\?xml|!doctype)[^>]*>)?/i,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    // GeoJSON admet des champs supplémentaires ; les autres JSON gardent leur forme exacte.
+    if(/\.geojson$/i.test(name))try{return JSON.stringify({...JSON.parse(content),export:who})}catch{}
     return content
   }
   function download(name,content,type='text/csv;charset=utf-8'){
@@ -1286,7 +1289,7 @@
       ${links.length?`<h2>Éléments liés</h2>${table(['Registre','Élément'],links.slice(0,60).map(([s,r])=>[s.title,text(s.columns[0],r[s.name])]))}`:''}
       ${d.key==='factures'?'<p><small>Document de l’agence. Il ne constitue pas une facture normalisée électronique (FNE) de la DGI.</small></p>':''}
       ${d.key==='expertises'?'<p><small>Valeurs indicatives calculées avec les références de l’agence. À valider et signer par l’expert compétent.</small></p>':''}
-      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`)
+      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`,{sheet:d.key,ref:id})
   }
 
   globalThis.renderTableur=renderTableur

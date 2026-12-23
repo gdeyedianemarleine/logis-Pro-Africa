@@ -15,6 +15,7 @@ import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
 import {readClient,QUOTA} from './api-access.mjs'
 import {MODULES,actionModule} from './plan-modules.mjs'
+import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
 import {landGuard} from './land-guard.mjs'
 import {createJobs} from './jobs.mjs'
@@ -1472,7 +1473,7 @@ function validateWorkflow(kind,r,old,data) {
     remove:(kind,id,user)=>{if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
   }})
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,signer:()=>store.signer})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
@@ -1482,6 +1483,7 @@ function validateWorkflow(kind,r,old,data) {
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
+  store.signer = docSigner(db,{secrets:store.secrets})
   store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
   store.account = () => null
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
@@ -2696,11 +2698,12 @@ async function respond(req,res,localTerminal=false){
     }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
     if(['tsa-give','tsa-check','tsa-inspect'].includes(data.action))return json(data.action==='tsa-give'?store.stamps.give(data.id):data.action==='tsa-check'?store.stamps.recheck(data.id):store.stamps.inspect(data))
+    if(data.action==='file-check')return json(store.open.fileCheck(data.digest))
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
     }
-    check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh','tsa-file'].includes(data.action)),'Action réservée à la direction habilitée.',403)
+    check(!limits.includes('readOnly')&&(lead||['seal','seal-preview','anchor','anchor-refresh','tsa-file'].includes(data.action)),'Action réservée à la direction habilitée.',403)
     if(/^(device|access)-/.test(String(data.action)))return json(auth.devices.act(current,data,req))
     if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
     if(['tsa-set','tsa-file'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-set'?await store.stamps.set(data,current):await store.stamps.file(data,current))}
@@ -2774,6 +2777,17 @@ async function respond(req,res,localTerminal=false){
     return json(await store.push.manage(data,current))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
+  // QR posé à l’impression d’un document foncier. Les données publiques viennent du registre, jamais de l’écran.
+  if(pathname==='/api/land-seal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(!(current.restrictions||[]).includes('exports'),'Export non autorisé pour ce compte.',403)
+    if(data.sheet!==undefined)check(store.landRows(current).some(r=>r.id===data.ref&&r.sheet===data.sheet),'Fiche introuvable.',404)
+    hitLimit(req,'land-seal',60)
+    return json(store.open.printed(data,current))
+  }
   if(pathname==='/api/land-exports'){
     check(method==='POST','Méthode non autorisée.',405)
     const data=await body(req,kind),current=auth.session(req)

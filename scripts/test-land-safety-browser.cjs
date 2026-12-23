@@ -67,6 +67,24 @@ async function run(width){
     assert.equal((await fetch(base+'/api/v1/parcelles?limit=2',{headers:{Authorization:'Bearer '+token}})).status,200)
     await page.click('[data-calls]');await page.locator(box).getByText('jeton court').waitFor();await look(page,'appels');await page.evaluate(()=>closeModal());await look(page,'logiciels')
     await root.goto(base);await root.waitForFunction(()=>typeof sessionUser!=='undefined'&&sessionUser);await root.evaluate(()=>go('saas-plans'));await root.waitForSelector('[data-plan]');await look(root,'modules')
+    // 5 · QR posé à l’impression, page publique signée, aperçu, contrôle d’un fichier.
+    await page.evaluate(()=>{window.__papers=[];const w=HTMLIFrameElement.prototype;Object.defineProperty(w,'srcdoc',{set(v){window.__papers.push(v)},get(){return ''}});closeModal?.()})
+    const plot=await page.evaluate(()=>landGrid.ctx().rows('parcelles')[0].id)
+    await page.evaluate(()=>go('foncier'));await page.evaluate(id=>landGrid.edit('parcelles',id),plot);await page.waitForSelector(box+'[data-print]');await page.click(box+'[data-print]');await page.waitForFunction(()=>window.__papers.length)
+    const paper=await page.evaluate(()=>window.__papers[0]);assert.match(paper,/data-seal="1\.[a-f0-9]{32}"/);assert.match(paper,/compte \d+/);assert.match(paper,/@bottom-left/)
+    const sheet=await page.context().newPage();await sheet.setContent(paper);if(process.env.SHOTS)await sheet.pdf({path:process.env.SHOTS+'/fiche-'+width+'.pdf',preferCSSPageSize:true,printBackground:true});await sheet.close()
+    // Plan coté à signer : le QR tient dans la marge de la feuille, sans toucher le dessin. Un projet n’en a pas.
+    await page.evaluate(()=>{closeModal();go('atelier-topo')});await page.evaluate(()=>landAtelier.plan('B1 ; 395844,12 ; 593671,40\nB2 ; 395869,12 ; 593671,40\nB3 ; 395869,12 ; 593651,40\nB4 ; 395844,12 ; 593651,40','Parcelle d’essai'));await page.waitForSelector('.sv-sheet')
+    const draft=async()=>{const n=await page.evaluate(()=>window.__papers.length);await page.locator('[data-x=sheet]').first().click();await page.waitForFunction(n=>window.__papers.length>n,n);return page.evaluate(()=>window.__papers.at(-1))}
+    assert.doesNotMatch(await draft(),/data-seal/);await page.selectOption('[name=status]','final');await page.waitForFunction(()=>!document.querySelector('.sv-sheet .mark'));const signed=await draft();assert.match(signed,/data-seal/)
+    if(process.env.SHOTS){const s=await page.context().newPage();await s.setContent(signed);await s.pdf({path:process.env.SHOTS+'/plan-'+width+'.pdf',preferCSSPageSize:true,printBackground:true});await s.close()}
+    await page.evaluate(()=>landShare.tab('documents'));await page.waitForSelector('[data-glimpse]');await page.click('[data-glimpse]')
+    const png=await page.screenshot();await page.setInputFiles(box+'[name=image]',{name:'plan.png',mimeType:'image/png',buffer:png});await page.waitForSelector(box+'[data-seen] img');await look(page,'apercu');await page.click(box+'button.primary');await page.waitForSelector('[data-unglimpse]')
+    await page.setInputFiles('[data-compare]',{name:'recu.pdf',mimeType:'application/pdf',buffer:Buffer.from('inconnu')});await page.waitForSelector('[data-found]');assert.match(await page.textContent('[data-found]'),/Inconnu/);await look(page,'documents')
+    await page.click('[data-show]');const url=await page.getAttribute(box+'a.btn','href');assert.match(url,/~[A-Za-z0-9_-]{86}$/)
+    const pub=await page.context().newPage();await pub.goto(url);await pub.getByText('Signature numérique du cabinet vérifiée').waitFor();await pub.waitForSelector('figure img');await look(pub,'verifier')
+    await pub.goto('about:blank');await pub.goto(url.slice(0,-4)+(url.endsWith('AAAA')?'BBBB':'AAAA'));await pub.getByText('Données modifiées').waitFor();await pub.close();await page.evaluate(()=>closeModal())
+    await page.evaluate(()=>landShare.tab('dates'));await page.waitForSelector('[data-tsaset]');await look(page,'horodatage')
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }
