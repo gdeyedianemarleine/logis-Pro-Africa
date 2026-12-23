@@ -90,6 +90,11 @@ test('registre : réglage essayé, preuves automatiques, réessai, sauvegarde sa
   const got=s.list()[0];assert.match(got.label,/SIGFU · Titre/);const p=s.give(got.id);assert.equal(sha(p.json),got.digest);assert.ok(!p.json.includes('proprietaire'));assert.ok(!Buffer.concat(sent).includes('SIGFU'),'seule l’empreinte part')
   s.daily();await jobs.run({horodatage:s.follow});assert.deepEqual(s.heads(h=>h==='a'.repeat(64)).missing,[]);assert.equal(s.heads(()=>false).missing.length,1,'journal réécrit : visible')
   s.daily();assert.equal(jobs.list().length,0,'une fois par jour')
+  // Document vérifiable : date liée au jeton du QR, pas à son numéro. Une vérification modifiée est datée de nouveau.
+  db.exec("CREATE TABLE open_seals(id INTEGER PRIMARY KEY,token TEXT,sheet TEXT,ref INTEGER,face TEXT,state TEXT,file TEXT,created TEXT,author TEXT)")
+  const seal=(id,token)=>db.prepare("INSERT INTO open_seals VALUES(?,?,'plans',1,?,'x',NULL,'2026-12-01','dir')").run(id,token,JSON.stringify({document:'Plan',reference:'P1'}))
+  seal(1,'1.aaa');s.queue('open_seals',1);await jobs.run({horodatage:s.follow});assert.match(s.ofSeal('1.aaa').autorite,/Horodatage de test/);assert.ok(Date.parse(s.ofSeal('1.aaa').date));db.exec('DELETE FROM open_seals');seal(1,'1.bbb');assert.equal(s.ofSeal('1.bbb'),null)
+  const n=s.list().length;s.queue('verifications',7);await jobs.run({horodatage:s.follow});assert.equal(s.list().length,n);rows[0].cells.resultat='Discordance';s.queue('verifications',7);await jobs.run({horodatage:s.follow});assert.equal(s.list().length,n+1)
   // Restauration : la date vient du jeton, pas du texte de la sauvegarde.
   const data={};attachStamps(db,data);const copy=new DatabaseSync(':memory:');t.after(()=>copy.close());copy.exec('CREATE TABLE audit(action,kind,id,actor)');const c=landStamps(copy,{jobs:createJobs(copy),list:()=>[],head:()=>null,send:async(u,b)=>({status:200,bytes:a.sign(b)})})
   await c.set({url:'https://exemple.org/tsa',roots:a.root,auto:false},user);restoreStamps(copy,data.openStamps.map(r=>({...r,time:'2001-01-01T00:00:00.000Z'})));assert.equal(c.list().at(-1).time,one.time)
