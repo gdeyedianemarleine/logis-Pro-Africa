@@ -11,6 +11,8 @@ import {landOpen} from './land-open.mjs'
 import {landEarth} from './land-earth.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
+import {landPhotos} from './land-photos.mjs'
+import {landHealth} from './land-health.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
@@ -80,7 +82,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='courier'?256:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1458,6 +1460,7 @@ function validateWorkflow(kind,r,old,data) {
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
   store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
+  store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
   store.work = () => store.jobs.run({preuve:store.anchors.follow,...(store.files.ready?{objet:store.files.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
@@ -1497,7 +1500,7 @@ for(const {agencyId} of auth.unbound()){
   else auth.unused(agencyId)
 }
 const peers=new Map()
-const publicHits=new Map(),earth=landEarth(),surroundings=landAround(overtureIndex)
+const publicHits=new Map(),earth=landEarth(),health=landHealth(),surroundings=landAround(overtureIndex)
 scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
 const terminal=desktop&&!cloud?createScannerNetwork((req,res)=>respond(req,res,true)):null
 const scanTimer=!cloud&&setInterval(()=>scannerSessions.cleanup(),60000).unref()
@@ -2649,6 +2652,26 @@ async function respond(req,res,localTerminal=false){
     const f=await store.files.read(Number(id),current)
     res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
     return res.end(f.bytes)
+  }
+  // Photos réduites des messages, preuves et archives. Voir land-photos.mjs.
+  if(kind==='land-photos'){
+    check(!rest.length&&['GET','POST'].includes(method)&&(method==='GET'||!id),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(data){hitLimit(req,'land-photos',30);const saved=store.photos.save(data,current);await settle(store);return json(saved)}
+    if(!id)return json(store.photos.overview(current))
+    const bytes=store.photos.read(id,current)
+    res.setHeader('Content-Type','image/jpeg');res.setHeader('Cache-Control','private, max-age=86400')
+    return res.end(bytes)
+  }
+  // Disponibilité mesurée des sources ouvertes. Voir land-health.mjs.
+  if(pathname==='/api/land-health'){
+    check(method==='GET','Méthode non autorisée.',405)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('connecteurs',user),'Accès réservé au service foncier.',403)
+    hitLimit(req,'land-health',10)
+    return json(await health())
   }
   // Bâtiments et voies autour d’un terrain, lus chez Overture Maps · hôte fixe, taille et durée limitées, voir land-around.mjs.
   if(pathname==='/api/land-around'){

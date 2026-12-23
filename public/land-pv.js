@@ -182,7 +182,29 @@
       <h2>Personnes et signatures</h2><table><thead><tr><th>Nom et qualité</th><th>Convocation et présence</th><th>Signature</th></tr></thead><tbody>${people.map(p=>{const hit=v.list.find(q=>same(q.s,p)),s=hit?.s;return `<tr style="break-inside:avoid"><td style="${cell}"><strong>${esc(p.nom)}</strong><br>${esc(p.qualite)}</td><td style="${cell}">${esc([p.convoque&&'Convoqué(e) le '+fmtDate(p.convoque),p.moyen,p.presence,p.represente&&'par '+p.represente,p.observation].filter(Boolean).join(', '))}</td><td style="${cell};min-width:60mm;height:22mm">${s?s.action==='Refus de signer'?'Refus de signer : '+esc(s.motif):acts.drawing(s.trace):''}${s?`<br><small>${fmtDate(s.date)} à ${esc(s.heure)}${hit.ok?'':' · EMPREINTE INCORRECTE'}</small>`:''}</td></tr>`}).join('')}</tbody></table>
       <p style="font-size:8pt">${v.content?'Contenu conforme à son empreinte':'CONTENU DIFFÉRENT DE SON EMPREINTE'} SHA-256 : ${esc(pv.empreinte||'')}<br>Signatures tracées sur écran et liées à ce contenu. Elles ne sont pas des signatures électroniques qualifiées.</p>`)
   }
+  // --- Photos réduites partagées dans l’agence -------------------------------------------------------------
+  // Le redessin retire les données cachées du fichier (position, appareil).
+  async function shrink(file){
+    if(!/^image\//.test(file.type))throw Error('Choisissez une image.')
+    const img=new Image(),url=URL.createObjectURL(file)
+    try{
+      img.src=url;try{await img.decode()}catch{throw Error('Image illisible.')}
+      for(const [side,q] of [[1280,.72],[1100,.6],[900,.5],[700,.45]]){
+        const k=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k))
+        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height)
+        const text=c.toDataURL('image/jpeg',q).split(',')[1];if(text.length<=780000)return text
+      }
+      throw Error('Photo trop lourde.')
+    }finally{URL.revokeObjectURL(url)}
+  }
+  async function send(file){
+    if(!navigator.onLine)throw Error('Connexion nécessaire pour joindre une photo.')
+    return (await api('land-photos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:await shrink(file)})})).sha
+  }
+  const picture=(sha,alt)=>/^[a-f0-9]{64}$/.test(sha||'')?`<a class="pv-photo" href="/api/land-photos/${sha}" target="_blank" rel="noopener"><img src="/api/land-photos/${sha}" alt="${esc(alt||'Photo jointe')}" loading="lazy"></a>`:''
+  // La ligne qui cite la photo peut arriver au serveur juste après l’affichage : on redemande l’image quelques fois.
+  document.addEventListener('error',e=>{const i=e.target;if(!i.matches?.('.pv-photo img'))return;const n=+(i.dataset.tries||0)+1;if(n>4){i.replaceWith(Object.assign(document.createElement('small'),{textContent:'Photo non disponible'}));return}i.dataset.tries=n;setTimeout(()=>{if(i.isConnected)i.src=i.src.split('?')[0]+'?essai='+n},500*n)},true)
   landPilot.add({'foncier-pv':render})
   // Ouvre un modèle prérempli depuis un autre écran.
-  globalThis.landPv={start(model,links={},more={}){go('foncier-pv');start(null,model,{links,...more})},open(id){m.edit=null;m.open=id;go('foncier-pv')},reset(){m=fresh()},busy:()=>!!m.edit}
+  globalThis.landPv={photo:{send,picture},start(model,links={},more={}){go('foncier-pv');start(null,model,{links,...more})},open(id){m.edit=null;m.open=id;go('foncier-pv')},reset(){m=fresh()},busy:()=>!!m.edit}
 })()

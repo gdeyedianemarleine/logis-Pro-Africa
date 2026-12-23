@@ -79,7 +79,7 @@
         <section class="ls-panel"><header><h2>Pointage du jour</h2><small>${accord(times.length,'personne(s)')}</small></header>${times.map(t=>`<div class="ld-row"><b>${esc(label('personnel',ctx.rows('personnel').find(p=>p.id===t.personne)))}</b><small>${esc(t.arrivee||'—')} → ${esc(t.depart||'en cours')}${ctx.get('pointages','distance',t)===null?'':' · à '+nf(ctx.get('pointages','distance',t))+' m du terrain'}</small>${t.depart||!can('pointages','write')?'':`<button type="button" class="btn" data-leave="${t.id}">Départ</button>`}</div>`).join('')}
           ${can('pointages','write')?`<form class="ld-inline" data-clock><label>Personne<select name="who">${options(people.map(p=>[p.id,p.nom]),m.chef)}</select></label><label class="ld-check"><input type="checkbox" name="gps"> Joindre ma position</label><button class="btn primary">Arrivée</button></form>`:''}</section></div>
       <div class="ls-stack"><section class="ls-panel"><header><h2>Avant de partir</h2><small>${check?nf(ctx.get('controles','faits',check))+' sur '+checks.length:'Non commencé'}</small></header><div class="ld-checks">${checks.map(([k,n])=>`<label><input type="checkbox" data-tick="${k}" ${check?.[k]?'checked':''} ${can('controles','write')?'':'disabled'}> ${n}</label>`).join('')}</div></section>
-        <section class="ls-panel"><header><h2>Messages</h2><small>Terrain et bureau</small></header><div class="ld-talk" role="log">${talk.map(t=>`<p class="${author(t.id)===sessionUser.name?'me':''}"><small>${esc(author(t.id))} · ${fmtDate(t.date)}${t.heure?' à '+esc(t.heure):''}</small>${esc(t.texte)}</p>`).join('')||none('Aucun message sur cette mission.')}</div>${write?'<form class="ld-inline" data-say><label class="ld-grow">Message<textarea name="text" rows="2" maxlength="2000" required></textarea></label><button class="btn primary">Envoyer</button></form>':''}</section></div></div>`,
+        <section class="ls-panel"><header><h2>Messages</h2><small>Terrain et bureau</small></header><div class="ld-talk" role="log">${talk.map(t=>`<p class="${author(t.id)===sessionUser.name?'me':''}"><small>${esc(author(t.id))} · ${fmtDate(t.date)}${t.heure?' à '+esc(t.heure):''}</small>${esc(t.texte)}${landPv.photo.picture(t.photo,'Photo jointe au message du '+fmtDate(t.date))}</p>`).join('')||none('Aucun message sur cette mission.')}</div>${write?`<form class="ld-inline" data-say><label class="ld-grow">Message<textarea name="text" rows="2" maxlength="2000"></textarea></label><label class="btn lx-file">${icon('camera',16)} Joindre une photo<input type="file" accept="image/*" data-shot></label><small data-shot-name role="status"></small><button class="btn primary">Envoyer</button></form>`:''}</section></div></div>`,
     {sos:()=>alarm(m),map:id=>landMap.focus(+id),leave:id=>{try{landGrid.set('pointages',+id,{depart:nowTime()});toast('Départ enregistré');follow()}catch(e){toast(e.message,'error')}}})
     root.querySelector('[data-pick]').onchange=e=>{memory.mission=+e.target.value;memory.draft='';field()}
     root.querySelectorAll('[data-tick]').forEach(box=>box.onchange=()=>{
@@ -90,7 +90,18 @@
     })
     const say=root.querySelector('[data-say]')
     if(say){const t=say.elements.text;t.value=memory.draft;t.oninput=()=>{memory.draft=t.value};if(typing!==null){t.focus({preventScroll:true});t.setSelectionRange(typing,typing)}}
-    if(say)say.onsubmit=e=>{e.preventDefault();const text=say.elements.text.value.trim();if(!text)return;memory.draft='';add('messages',[{texte:text,mission:m.id,dossier:m.dossier,parcelle:m.parcelle,date:day,heure:nowTime()}]);follow()}
+    if(say){
+      const note=say.querySelector('[data-shot-name]'),named=()=>{note.textContent=memory.shot?.mission===m.id?memory.shot.file.name+' sera jointe, réduite et sans données cachées.':''}
+      named();say.querySelector('[data-shot]').onchange=e=>{memory.shot=e.target.files[0]?{mission:m.id,file:e.target.files[0]}:null;named()}
+      say.onsubmit=async e=>{
+        e.preventDefault();const shot=memory.shot?.mission===m.id?memory.shot:null,text=say.elements.text.value.trim()||(shot?'Photo':'');if(!text||memory.sending)return
+        // Si la photo ne part pas, le texte et le choix restent à l’écran.
+        memory.sending=true;const user=sessionUser?.id;let photo=null
+        try{if(shot){note.textContent='Envoi de la photo…';photo=await landPv.photo.send(shot.file)}}catch(err){note.textContent=err.message;toast(err.message,'error');return}finally{memory.sending=false}
+        if(sessionUser?.id!==user)return
+        memory.draft='';memory.shot=null;add('messages',[{texte:text,mission:m.id,dossier:m.dossier,parcelle:m.parcelle,date:day,heure:nowTime(),photo}]);follow()
+      }
+    }
     const clock=root.querySelector('[data-clock]');if(clock)clock.onsubmit=async e=>{
       e.preventDefault()
       const who=+clock.elements.who.value;if(!who)return toast('Ajoutez d’abord une personne dans Équipe.','error')

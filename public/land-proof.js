@@ -64,14 +64,15 @@
       for(const file of files){
         const c=await bitmap(file,2400),lines=S.caption({cabinet:state.agency[0].name,objet:m.form.objet,borne:m.form.borne,at:stampOf(),position:where});engrave(c,lines)
         const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.88)),name=safeName(m.form.objet)+'-'+today()+'-'+Date.now().toString(36)+'.jpg'
-        await keep(blob,name,'Photo',where)
+        let share={};if(m.form.partage){busy('Partage de la copie réduite…');try{share={photo:await landPv.photo.send(blob)}}catch(e){toast('Copie non partagée : '+e.message,'error')}}
+        await keep(blob,name,'Photo',where,share)
         const small=await bitmap(blob,1100);m.shots.unshift({src:small.toDataURL('image/jpeg',.8),legend:lines[0]});m.shots.length=Math.min(m.shots.length,24)
       }
       if(page==='foncier-preuves'&&m.tab==='photo')render()
     }catch(e){busy('');toast(e.message,'error')}
   }
   const busy=t=>{const s=document.querySelector('[data-status]');if(s)s.textContent=t}
-  const photo=()=>`<section class="ls-panel">${fields()}<div class="ls-exports"><label class="btn primary lx-file">${icon('camera',18)} Prendre une photo<input type="file" data-shoot accept="image/*" capture="environment"></label><label class="btn lx-file">Choisir des images<input type="file" data-shoot accept="image/*" multiple></label></div><p role="status" data-status></p>
+  const photo=()=>`<section class="ls-panel">${fields()}<div class="ls-exports"><label class="btn primary lx-file">${icon('camera',18)} Prendre une photo<input type="file" data-shoot accept="image/*" capture="environment"></label><label class="btn lx-file">Choisir des images<input type="file" data-shoot accept="image/*" multiple></label></div><label class="lx-check"><input type="checkbox" name="partage" ${m.form.partage?'checked':''}> Partager une copie réduite avec l’agence, pour les rapports</label><p role="status" data-status></p>
     <p class="ls-note">Le cabinet, la légende, la date et la position sont gravés en bas de l’image. Ils sont relevés au moment de l’ajout, pas à la prise de vue d’une ancienne photo.</p></section>
     ${m.shots.length?`<section class="ls-panel"><header><h2>Photos de cette session</h2><small>${m.shots.length}</small></header><div class="lpr-shots">${m.shots.map(s=>`<img src="${s.src}" alt="${esc(s.legend)}">`).join('')}</div></section>`:''}`
 

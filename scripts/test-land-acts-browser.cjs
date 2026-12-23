@@ -50,6 +50,12 @@ async function run(width){
     // Tous les modèles s’ouvrent.
     for(const k of await page.locator('[data-start]').evaluateAll(l=>l.map(b=>b.dataset.start))){await page.click(`[data-start="${k}"]`);await page.waitForSelector('[data-seal]');await page.click('[data-back]')}
 
+    // 2 · Photo jointe à un message : réduite, partagée, conservée après rechargement.
+    await page.evaluate(()=>go('foncier-terrain'));await page.waitForSelector('[data-say]')
+    const png=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=2400;c.height=1600;const x=c.getContext('2d');x.fillStyle='#7aa06a';x.fillRect(0,0,2400,1600);x.fillStyle='#a33';x.fillRect(200,200,700,500);return c.toDataURL('image/png').split(',')[1]}),'base64')
+    await page.setInputFiles('[data-shot]',{name:'a.txt',mimeType:'text/plain',buffer:Buffer.from('x')});await page.click('[data-say] button.primary');await page.waitForFunction(()=>/Choisissez une image/.test(document.querySelector('[data-shot-name]').textContent))
+    await page.setInputFiles('[data-shot]',{name:'borne.png',mimeType:'image/png',buffer:png});await page.fill('[data-say] textarea','Borne retrouvée');await page.click('[data-say] button.primary');await page.waitForSelector('.pv-photo img');await saved()
+    await page.waitForFunction(()=>{const i=document.querySelector('.pv-photo img');i.scrollIntoView();return i.complete&&i.naturalWidth===1280});await look('message-photo')
     //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();await new Promise(r=>http.close(r));app.close()}
