@@ -209,6 +209,12 @@
 
   // --- Panneau --------------------------------------------------------------------
   const compass=g=>['nord','nord-est','est','sud-est','sud','sud-ouest','ouest','nord-ouest'][Math.round(g/50)%8]
+  // Au centimètre avec un récepteur, avec l’écart est et nord ; au mètre avec le téléphone.
+  function guide(me,goal,d,b){
+    const q=m.me.quality,fine=q&&m.me.accuracy<=.05,cm=v=>(v<0?'−':'+')+nf(Math.abs(v)*100,1).replace(/^(\d[^,]*)$/,'$1,0')+' cm',side=/^[eo]/.test(compass(b))?'l’'+compass(b):'le '+compass(b)
+    if(!fine)return `<strong>${far(d)}</strong> vers ${side}<small>${q?esc(q)+' · ':''}position à ± ${nf(m.me.accuracy,m.me.accuracy<1?2:0)} m${m.me.accuracy>d?' · vous êtes dans la marge du GPS':''}</small>`
+    return `<strong>${d<=.02?'Piquet à planter ici':far(d)+' vers '+side}</strong><small>${cm(goal[0]-me[0])} est · ${cm(goal[1]-me[1])} nord</small><small>${esc(q)} · ± ${nf(m.me.accuracy*100,1)} cm en plan</small>`
+  }
   function measure(){
     const p=m.pts.map(utm),open=p.slice(1).reduce((n,q,i)=>n+landCore.distance(p[i],q),0)
     if(p.length<2)return null
@@ -233,7 +239,7 @@
     box.innerHTML=`<header><h2>${esc(row.designation)}</h2></header>${facts([['Position',at[1].toFixed(6)+', '+at[0].toFixed(6)],['Surface',row.levee||row.surface?nf(row.levee||row.surface,1)+' m²':'—'],...(unit(row)?[['Prix au m²',nf(unit(row))+' FCFA']]:[])])}
       ${issues.map(x=>`<p class="ls-warn">${icon('alert',16)} ${esc(x.title+' · '+x.detail)}</p>`).join('')}
       <div class="lma-acts"><button type="button" class="btn primary" data-check>Contrôle cadastral</button><button type="button" class="btn" data-around>Environnement</button><button type="button" class="btn" data-edit>Modifier</button><button type="button" class="btn" data-fiche>Fiche GPS</button>${tour(ctx,row)?'<button type="button" class="btn" data-tour>Visite 360°</button>':''}<a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${at[1].toFixed(6)},${at[0].toFixed(6)}">Itinéraire</a><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at[1].toFixed(6)},${at[0].toFixed(6)}&zoom=18&basemap=satellite">Vue satellite</a></div>
-      <h3>Guidage</h3><div class="lma-guide"><label>Aller vers<select data-goal>${goals.map(([n],i)=>`<option value="${i}" ${i===(m.goal||0)?'selected':''}>${n}</option>`).join('')}</select></label>${me?`<div class="lma-arrow"><svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true"><path d="M20 4 30 34 20 28 10 34Z" transform="rotate(${(b*.9).toFixed(0)} 20 20)"/></svg><p role="status"><strong>${far(d)}</strong> vers le ${compass(b)}<small>Position à ± ${nf(m.me.accuracy)} m${m.me.accuracy>d?' · vous êtes dans la marge du GPS':''}</small></p></div>`:'<p class="ls-none">Activez « Ma position » pour connaître la distance et la direction.</p>'}</div>
+      <h3>Guidage</h3><div class="lma-guide"><label>Aller vers<select data-goal>${goals.map(([n],i)=>`<option value="${i}" ${i===(m.goal||0)?'selected':''}>${n}</option>`).join('')}</select></label>${me?`<div class="lma-arrow"><svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true"><path d="M20 4 30 34 20 28 10 34Z" transform="rotate(${(b*.9).toFixed(0)} 20 20)"/></svg><p role="status">${guide(me,goal[1],d,b)}</p></div>`:'<p class="ls-none">Activez « Ma position » pour connaître la distance et la direction.</p>'}</div><p class="ls-note">Un téléphone sert à retrouver l’endroit. Pour implanter un piquet, connectez un récepteur RTK dans « Récepteur GNSS », contrôlez-vous sur une borne connue, puis revenez ici.</p>
       <h3>À proximité</h3>${around.length?`<ul class="lpi-mini">${around.map(x=>`<li><span><b>${esc(x.row.nature)}</b><small>${esc(x.row.nom)}</small></span><strong>${x.d?far(x.d):'Sur place'}</strong></li>`).join('')}</ul><p class="ls-note">Distances à vol d’oiseau, d’après vos repères et zones.</p>`:'<p class="ls-none">Aucun repère enregistré à moins de 20 km.</p>'}`
   }
 
@@ -420,6 +426,9 @@
     },{enableHighAccuracy:true,maximumAge:0,timeout:30000})
     draw()
   }
+  // Position du récepteur GNSS connecté : elle remplace celle du téléphone tant qu’elle arrive.
+  const receiver=()=>globalThis.landGnss?.now?.()||null
+  addEventListener('logis-gnss',()=>{const p=watch!==null&&svg?.isConnected&&receiver();if(p&&p.accuracy!==null){m.me=p;draw()}})
   function stop(){if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;m.me=null}
   function locate(){
     if(watch!==null){stop();return render()}
@@ -427,10 +436,11 @@
     let once=true
     watch=navigator.geolocation.watchPosition(pos=>{
       if(!svg?.isConnected)return stop()
+      if(receiver()?.accuracy!=null)return
       m.me={at:[pos.coords.longitude,pos.coords.latitude],accuracy:pos.coords.accuracy}
       if(once){once=false;if(!m.sel)m.view={at:m.me.at,z:Math.max(m.view.z,15)};else fit([m.me.at,...ring(geo.shape(landGrid.ctx().rows('parcelles').find(r=>r.id===m.sel)))])}
       draw()
-    },err=>{stop();if(svg?.isConnected)render();toast(err.code===1?'Position refusée. Autorisez-la dans les réglages du navigateur.':'Position introuvable. Réessayez à ciel ouvert.','error')},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})
+    },err=>{if(receiver()?.accuracy!=null)return;stop();if(svg?.isConnected)render();toast(err.code===1?'Position refusée. Autorisez-la dans les réglages du navigateur.':'Position introuvable. Réessayez à ciel ouvert.','error')},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})
     root.querySelector('[data-me]').setAttribute('aria-pressed','true')
   }
   const listed=()=>{

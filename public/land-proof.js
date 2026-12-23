@@ -123,16 +123,26 @@
       const stream=await media({audio:false,video:{facingMode:{ideal:'environment'}}});if(page!=='foncier-preuves'||m.tab!=='viser'){stream.getTracks().forEach(t=>t.stop());return}
       stop();const box=document.querySelector('.lpr-aim'),v=box.querySelector('video'),mine=live={stream,on:[]}
       box.hidden=false;v.srcObject=stream;v.play().catch(()=>{});document.querySelector('[data-look]').textContent='Arrêter'
-      const s={me:null,cap:null},others=list.filter(t=>t.plot===goal.plot),layer=box.querySelector('[data-layer]')
+      const s={me:null,cap:null},others=list.filter(t=>t.plot===goal.plot),layer=box.querySelector('[data-layer]'),draw=box.querySelector('[data-limits]')
+      const shape=landGeo.shape(landGrid.ctx().rows('parcelles').find(r=>r.id===goal.plot)||{}),ring=shape?.closed?shape.pts:[]
       const paint=()=>{
         if(live!==mine)return
         const fix=number(document.querySelector('[data-fix]')?.value)||0
         if(!s.me)return busy('Recherche de la position…')
         const d=S.toward(s.me,goal);if(s.cap===null)return busy('À '+far(d.distance)+'. Bougez le téléphone en forme de huit pour réveiller la boussole.')
         layer.innerHTML=others.map(t=>({t,a:S.aim(s.me,t,s.cap+fix)})).filter(x=>x.a.visible).map(({t,a})=>`<span class="lpr-pin ${t.id===goal.id?'on':''}" style="left:${(50+a.at*50).toFixed(1)}%"><b>${esc(t.name.split(' · ').at(-1))}</b>${far(a.distance)}</span>`).join('')
+        // Limites du lot posées sur un sol plat, 1,5 m sous l’appareil, dans la partie visible de l’image.
+        const W=box.clientWidth,H=box.clientHeight,vw=v.videoWidth||3,vh=v.videoHeight||4,k=Math.max(W/vw,H/vh),field=Math.min(100,Math.max(30,number(document.querySelector('[data-field]')?.value)||66)),flat=S.heading(0,s.beta,s.gamma)
+        let drawn=0
+        if(ring.length&&flat!==null){
+          const L=landGis.lens({alpha:(flat-s.cap-fix+720)%360,beta:s.beta,gamma:s.gamma,turn:s.turn,view:field,width:vw*k,height:vh*k}),ox=(W-vw*k)/2,oy=(H-vh*k)/2,[x,y]=landCore.toUtm(s.me.lon,s.me.lat,30),at=ring.map(p=>[p[0]-x,p[1]-y,-1.5])
+          draw.setAttribute('viewBox',`0 0 ${W} ${H}`)
+          draw.innerHTML=at.map((p,i)=>{const g=L.line(p,at[(i+1)%at.length]);if(!g)return '';const [q,r]=g.map(z=>[z[0]+ox,z[1]+oy]);if(Math.max(q[0],r[0])<0||Math.min(q[0],r[0])>W||Math.max(q[1],r[1])<0||Math.min(q[1],r[1])>H)return '';drawn++;return `<line x1="${q[0].toFixed(1)}" y1="${q[1].toFixed(1)}" x2="${r[0].toFixed(1)}" y2="${r[1].toFixed(1)}"/>`}).join('')
+        }else draw.innerHTML=''
+        document.querySelector('[data-margin]').textContent=!ring.length?'Ce terrain n’a pas de contour : seul son point est affiché.':(drawn?'Limites affichées':'Aucune limite dans l’image, tournez-vous vers le terrain')+' · GPS ± '+nf(s.me.precision)+' m · boussole '+(s.sure===null?'précision non communiquée':'± '+nf(s.sure)+'°')+' · à 20 m, le tracé peut être décalé d’environ '+nf(s.me.precision+20*Math.tan((s.sure??10)*Math.PI/180))+' m'+(s.sure===null?' pour 10° d’erreur':'')
         const a=S.aim(s.me,goal,s.cap+fix);busy(far(a.distance)+' · '+(Math.abs(a.turn)<4?'droit devant':'tournez à '+(a.turn>0?'droite':'gauche')+' de '+Math.round(Math.abs(a.turn))+'°')+' · GPS ±'+Math.round(s.me.precision)+' m')
       }
-      const turn=e=>{const angle=(screen.orientation?.angle??0);const cap=Number.isFinite(e.webkitCompassHeading)?(e.webkitCompassHeading+angle)%360:e.absolute&&e.alpha!==null?S.heading(e.alpha,e.beta,e.gamma):null;if(cap!==null){s.cap=cap;paint()}}
+      const turn=e=>{const angle=(screen.orientation?.angle??0);const cap=Number.isFinite(e.webkitCompassHeading)?(e.webkitCompassHeading+angle)%360:e.absolute&&e.alpha!==null?S.heading(e.alpha,e.beta,e.gamma):null;if(cap!==null){s.cap=cap;s.beta=e.beta;s.gamma=e.gamma;s.turn=angle;s.sure=Number.isFinite(e.webkitCompassAccuracy)&&e.webkitCompassAccuracy>=0?e.webkitCompassAccuracy:null;paint()}}
       for(const n of ['deviceorientationabsolute','deviceorientation']){addEventListener(n,turn,true);mine.on.push([n,turn])}
       mine.watch=navigator.geolocation.watchPosition(p=>{s.me={lat:p.coords.latitude,lon:p.coords.longitude,precision:p.coords.accuracy};paint()},()=>busy('Position introuvable. Allez à ciel ouvert.'),{enableHighAccuracy:true,maximumAge:2000})
       mine.timer=guard(box);paint()
@@ -141,7 +151,7 @@
   const number=v=>Number(String(v??'').replace(',','.')),far=d=>d>=1000?nf(d/1000,2)+' km':nf(d,d<20?1:0)+' m'
   function viser(){
     const list=targets();if(!list.length)return none('Aucun terrain localisé. Ajoutez un contour ou une position à une parcelle.')
-    return `<section class="ls-panel"><div class="ls-fields"><label class="wide">Point à retrouver<select data-target>${options(list.slice(0,2000).map(t=>[t.id,t.name]),m.target)}</select></label><label>Correction de la boussole (°)<input data-fix inputmode="decimal" value="0"></label></div><div class="ls-exports"><button type="button" class="btn primary" data-look>Ouvrir la caméra</button></div><div class="lpr-aim" hidden><video muted playsinline></video><div data-layer aria-hidden="true"></div></div><p role="status" data-status></p><p class="ls-warn">Aide à la recherche seulement : quelques mètres d’erreur au GPS, plusieurs degrés à la boussole. N’implantez jamais une borne avec cet écran.</p></section>`
+    return `<section class="ls-panel"><div class="ls-fields"><label class="wide">Point à retrouver<select data-target>${options(list.slice(0,2000).map(t=>[t.id,t.name]),m.target)}</select></label><label>Correction de la boussole (°)<input data-fix inputmode="decimal" value="0"></label><label>Champ de la caméra (°)<input data-field inputmode="decimal" value="66"></label></div><div class="ls-exports"><button type="button" class="btn primary" data-look>Ouvrir la caméra</button></div><div class="lpr-aim" hidden><video muted playsinline></video><svg data-limits aria-hidden="true"></svg><div data-layer aria-hidden="true"></div></div><p role="status" data-status></p><p class="ls-note" data-margin></p><p class="ls-note">Visez un repère connu, puis corrigez la boussole jusqu’à ce que le tracé tombe dessus. Le sol est supposé plat et l’appareil tenu à 1,50 m.</p><p class="ls-warn">Aide à la recherche seulement : quelques mètres d’erreur au GPS, plusieurs degrés à la boussole. N’implantez jamais une borne avec cet écran.</p></section>`
   }
 
   // --- 5 · Enquête simplifiée -----------------------------------------------------------------------------------
