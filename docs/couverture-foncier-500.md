@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 175 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 183 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 248 | Une partie fonctionne, la limite est indiquée |
-| Service externe requis | 38 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 13 | Aucun développement livré |
+| Partiel | 251 | Une partie fonctionne, la limite est indiquée |
+| Service externe requis | 35 | Convention, matériel ou contrat à obtenir |
+| Non réalisé | 5 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -21,7 +21,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 5 | Module de vérification des numéros de Titre Foncier (TF) auprès des référentiels de la Conservation Foncière. | Service externe requis | Numéro et contrôle du titre saisis, sans interrogation officielle. |
 | 6 | Vérification croisée des Certificats de Propriété Foncière (CPF) et Certificats de Mutation. | Service externe requis | Vérification consignée à la main. |
 | 7 | Connecteur dédié au FONCIER RURAL (AFOR) : suivi des dossiers de Certificats Fonciers (CF) individuels et collectifs. | Partiel | Suivi des certificats, sans connexion à l’AFOR. |
-| 8 | Import automatisé des référentiels administratifs (Districts, Régions, Départements, Sous-préfectures, Communes, Villages). | Partiel | Principales communes proposées, liste complétée librement. |
+| 8 | Import automatisé des référentiels administratifs (Districts, Régions, Départements, Sous-préfectures, Communes, Villages). | Partiel | Districts, régions, sous-préfectures et villages importés. Départements et liste officielle des communes absents des sources. |
 | 9 | Parser intelligent de fichiers XML/JSON/PDF issus du e-Cadastre de la Direction Générale des Impôts (DGI). | Partiel | GeoJSON et KML importés. Aucun export e-Cadastre XML ou PDF fourni. |
 | 10 | Récupération automatisée des avis d'imposition foncière liés à un numéro de parcelle (Impôt Foncier). | Service externe requis | Avis enregistré à la main. |
 | 11 | Vérification en ligne de la validité des Quitus fiscaux et Attestations de régularité fiscale. | Service externe requis | Quitus et échéance suivis, sans contrôle en ligne. |
@@ -31,7 +31,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 15 | Connecteur OneCI / ONI (pré-architecture) pour la vérification de l'identité des propriétaires et requérants. | Service externe requis | Lecture des pièces, sans vérification ONECI. |
 | 16 | Interface de suivi des Certificats d'Urbanisme (zones constructibles, hauteurs autorisées R+X, emprises). | Partiel | Certificat d’urbanisme suivi, sans règles de constructibilité. |
 | 17 | Interconnexion avec les référentiels des Plans Directeurs d'Urbanisme (PDU) du Grand Abidjan et des villes de l'intérieur. | Service externe requis | Données du PDU non fournies. |
-| 18 | Récupération des couches de servitudes publiques officielles (lignes HT CIE, canalisations SODECI, AGEROUTE). | Service externe requis | Contrainte saisie à la main. |
+| 18 | Récupération des couches de servitudes publiques officielles (lignes HT CIE, canalisations SODECI, AGEROUTE). | Service externe requis | Lignes et canalisations communautaires seulement. Couches CIE, SODECI et AGEROUTE à obtenir. |
 | 19 | Synchronisation avec le registre du commerce (CEPICI / RCCM) pour vérifier l'identité des sociétés civiles immobilières (SCI). | Service externe requis | Référence saisie, sans interrogation du RCCM. |
 | 20 | Système de mise en file d'attente (Webhook/Polling) pour notifier le cabinet dès qu'un statut change au MCLU. | Service externe requis | Dépend des connecteurs officiels. |
 | 21 | Export formaté conforme aux standards d'échange de l'OGE-CI (Ordre des Géomètres-Experts de Côte d'Ivoire). | Service externe requis | Exports DXF et CSV. Format OGE-CI non communiqué. |
@@ -51,7 +51,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 30 | Vérification de cohérence entre la superficie déclarée sur l'attestation villageoise et la superficie réelle levée. | Disponible |  |
 | 31 | Détection de tolérance d'écart de superficie (paramétrable : ex. alerte si écart > 2% ou 5%). | Disponible |  |
 | 32 | Vérification de l'existence légale de l'îlot dans le plan de lotissement approuvé correspondant. | Partiel | Doublons et approbation consignée. L’îlot n’est pas comparé au plan officiel. |
-| 33 | Détection automatique des lots situés en zone non aedificandi (bas-fonds, talus instables, marécages, lits de rivière). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
+| 33 | Détection automatique des lots situés en zone non aedificandi (bas-fonds, talus instables, marécages, lits de rivière). | Partiel | Zones humides et cours d’eau communautaires enregistrables, sans couche officielle. |
 | 34 | Vérification d'empiètement sur le domaine public maritime (littoral) ou lagunaire (lagune Ébrié, etc.). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
 | 35 | Vérification d'empiètement sur les réserves administratives (écoles, hôpitaux, marchés, espaces verts, voiries). | Partiel | Empiètement calculé sur vos zones, sans couche officielle. |
 | 36 | Détection des lots issus de lotissements non approuvés ou frappés d'un arrêté de suspension/annulation. | Disponible |  |
@@ -86,18 +86,18 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 60 | Affichage en temps réel de la position du géomètre sur le terrain avec flèche de guidage vers chaque borne (Stakeout / Implantation). | Disponible |  |
 | 61 | Mesure instantanée sur carte : distances, azimuts, gisements, périmètres et surfaces exactes en m², ares et hectares. | Disponible |  |
 | 62 | Génération automatique de couches de chaleur (Heatmaps) des zones d'intervention, des ventes et des prix au m². | Partiel | Prix au m² par parcelle, sans carte de chaleur des interventions. |
-| 63 | Visualisation des courbes de niveau et du Modèle Numérique de Terrain (MNT) pour détecter les pentes et bassins versants. | Partiel | Pentes, creux et écoulement du terrain levé, sans bassin versant extérieur. |
-| 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Partiel | Écoulement et creux estimés, sans nappe ni ouvrages. |
-| 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Parcelles, zones et repères affichables, sans hiérarchie de calques. |
+| 63 | Visualisation des courbes de niveau et du Modèle Numérique de Terrain (MNT) pour détecter les pentes et bassins versants. | Disponible | Relief à 30 m, toits et arbres compris. Bassin versant limité à la zone étudiée. |
+| 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Partiel | Écoulement, creux et bassin versant estimés, sans nappe, caniveaux ni ouvrages. |
+| 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Parcelles, zones, repères, limites et lieux affichables, sans hiérarchie de calques. |
 | 66 | Filtrage spatial avancé (ex. : "Afficher tous les lots disponibles de plus de 500 m² dans un rayon de 2 km d'un lycée"). | Disponible |  |
 | 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Partiel | DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent. |
 | 68 | Import massif de fichiers SIG/DAO sans perte de projection géographique. | Partiel | Formats et tailles limités, projection à contrôler. |
 | 69 | Snapping (Accrochage aux objets) intelligent sur les bornes et limites cadastrales existantes. | Disponible |  |
-| 70 | Recherche de proximité (Points d'intérêt : écoles, hôpitaux, pharmacies, routes bitumées, arrêts de bus SOTRA, lagune). | Partiel | Repères saisis ou importés, sans base publique intégrée. |
-| 71 | Calcul automatique de la distance linéaire entre le lot et la route bitumée ou le réseau électrique le plus proche. | Partiel | Distance à vol d’oiseau vers les routes et réseaux enregistrés. |
-| 72 | Historique satellitaire (Time-lapse) pour vérifier si le terrain était déjà occupé ou bâti à une date antérieure. | Non réalisé |  |
+| 70 | Recherche de proximité (Points d'intérêt : écoles, hôpitaux, pharmacies, routes bitumées, arrêts de bus SOTRA, lagune). | Disponible | Base ouverte jusqu’à 5 km, communautaire et incomplète. |
+| 71 | Calcul automatique de la distance linéaire entre le lot et la route bitumée ou le réseau électrique le plus proche. | Disponible | Distance à vol d’oiseau. Revêtement et lignes selon la source. |
+| 72 | Historique satellitaire (Time-lapse) pour vérifier si le terrain était déjà occupé ou bâti à une date antérieure. | Disponible | Images de 10 m par pixel depuis 2017. Une petite maison ne se voit pas. |
 | 73 | Génération d'une fiche de localisation GPS imprimable avec QR Code Google Maps et vue satellite cadrée. | Partiel | Fiche imprimable et lien GPS. Satellite par lien externe. |
-| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Non réalisé |  |
+| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Partiel | Ouverture, ajout et modification depuis QGIS. Ni suppression, ni trou, ni contour multiple. Pas de PostGIS. |
 | 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Partiel | Points visés par caméra, boussole et GPS, sans dessin des limites. |
 
 ## 4. Topographie
@@ -106,8 +106,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 76 | Import natif des carnets de terrain GPS/GNSS RTK (CSV, TXT, RINEX, RW5, JOB, DC). | Partiel | CSV, TXT, RW5 et JobXML. RINEX, JOB et DC absents. |
 | 77 | Import natif des levés de Stations Totales (Leica GSI, Trimble SDR, Topcon RAW, Sokkia). | Partiel | Leica GSI et Sokkia SDR, à valider avec vos fichiers réels. Topcon RAW absent. |
-| 78 | Connexion Bluetooth directe aux récepteurs GNSS/RTK pour enregistrer les points sans fichier intermédiaire. | Service externe requis | Matériel et protocole du constructeur requis. |
-| 79 | Traitement des données Post-Processing (PPK) et correction différentielle (compatibilité stations permanentes). | Non réalisé |  |
+| 78 | Connexion Bluetooth directe aux récepteurs GNSS/RTK pour enregistrer les points sans fichier intermédiaire. | Partiel | Récepteurs NMEA 0183 dans Chrome ou Edge, non essayé avec un matériel réel. Ni réglage ni NTRIP. |
+| 79 | Traitement des données Post-Processing (PPK) et correction différentielle (compatibilité stations permanentes). | Disponible | Fichiers RINEX 2 et 3 à fournir. Aucun téléchargement de stations. |
 | 80 | Import des relevés Photogrammétrie Drone (nuages de points LAS/LAZ, orthomosaïques, modèles 3D OBJ). | Partiel | Nuages LAS non compressés, réduits à 4 500 points. Orthomosaïques et OBJ absents. |
 | 81 | Gestion automatique des tolérances de précision (HRMS, VRMS, PDOP, statut Fix/Float) avec rejet des points imprécis. | Disponible |  |
 | 82 | Calcul automatique des cheminements polygonaux (fermés, encadrés, antenne) avec compensation par les moindres carrés. | Disponible |  |
@@ -195,7 +195,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
 | 151 | Workflow complet conforme à la Loi n°98-750 relative au Domaine Foncier Rural. | Partiel | Étapes suivies. Conformité à valider avec l’AFOR. |
-| 152 | Gestion des opérations de Délimitation des Territoires de Villages (DTV). | Partiel | Dossier de délimitation, sans tracé officiel. |
+| 152 | Gestion des opérations de Délimitation des Territoires de Villages (DTV). | Partiel | Village et sous-préfecture suggérés et comparés à la position, sans tracé officiel. |
 | 153 | Enregistrement des Comités Villageois de Gestion Foncière Rurale (CVGFR) et listes des membres. | Disponible |  |
 | 154 | Gestion des Sous-préfets et présidents des Comités de Gestion Foncière Rurale (CGFR). | Disponible |  |
 | 155 | Suivi des Certificats Fonciers (CF) Individuels et Certificats Fonciers Collectifs. | Disponible |  |
@@ -207,7 +207,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 161 | Workflow de conversion du Certificat Foncier en Titre Foncier (pour les nationaux) ou en Bail Emphytéotique (pour les non-nationaux). | Disponible |  |
 | 162 | Inventaire des cultures pérennes (cacao, hévéa, palmier à huile, anacarde, café, teck) avec estimation de surface et âge. | Disponible |  |
 | 163 | Gestion des contrats agraires (bail rural, métayage, planter-partager) conformes aux règles AFOR. | Disponible | Clauses à faire valider. |
-| 164 | Identification et cartographie des forêts sacrées, cimetières villageois et zones de pâturage. | Partiel | Zones sacrées et pâturages tracés à la main. |
+| 164 | Identification et cartographie des forêts sacrées, cimetières villageois et zones de pâturage. | Partiel | Cimetières et bois de la source enregistrables. Forêts sacrées et pâturages à tracer. |
 | 165 | Gestion des sociétés agro-industrielles (grands périmètres de plusieurs milliers d'hectares). | Partiel | Surfaces importantes acceptées, sans découpage en blocs. |
 | 166 | Calcul automatique des redevances et indemnités de déguerpissement / destruction de cultures. | Partiel | Barème saisi par l’agence. |
 | 167 | Interface multilingue audio/visuelle simplifiée pour recueillir les déclarations sur le terrain rural. | Partiel | Voix locales enregistrées par le cabinet, sans traduction automatique. |
@@ -216,7 +216,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 170 | Génération automatique des fiches d'enquête socio-foncière. | Partiel | Fiche imprimable, modèle officiel absent. |
 | 171 | Module d'export conforme aux cahiers des charges des programmes financés par les bailleurs (Banque Mondiale, UE, AFD, etc.). | Partiel | Export CSV, format du bailleur de fonds à fournir. |
 | 172 | Suivi des opérations de sécurisation foncière de masse (tableaux de bord d'avancement par village). | Disponible |  |
-| 173 | Cartographie des cours d'eau, pistes rurales et limites de sous-préfectures. | Partiel | Cours d’eau, pistes et limites tracés, sans fond officiel. |
+| 173 | Cartographie des cours d'eau, pistes rurales et limites de sous-préfectures. | Disponible | Cours d’eau, pistes et sous-préfectures d’après des sources ouvertes, sans valeur officielle. |
 | 174 | Gestion de la traçabilité des opérateurs techniques agréés (OTA) intervenant en sous-traitance. | Partiel | Opérateur saisi, sans contrôle d’agrément. |
 | 175 | Reporting statistique sur le nombre d'hectares sécurisés, le genre (part des femmes propriétaires) et le nombre de CF signés. | Disponible |  |
 
@@ -248,7 +248,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 197 | Gestion des réserves foncières stratégiques conservées par le promoteur. | Partiel | Affectation Hors marché. |
 | 198 | Alerte de retard de paiement d'échéance avec procédure de mise en demeure graduée. | Disponible |  |
 | 199 | Export des listes de bénéficiaires conformes aux formats exigés par le Ministère pour l'approbation finale. | Partiel | Export CSV, format du ministère à fournir. |
-| 200 | Intégration de visites virtuelles 3D / Drone 360° directement rattachées aux lots sur le plan interactif. | Non réalisé |  |
+| 200 | Intégration de visites virtuelles 3D / Drone 360° directement rattachées aux lots sur le plan interactif. | Partiel | Photo 360° avec points d’intérêt. Elle reste sur l’appareil et n’apparaît pas au portail. |
 
 ## 9. Gestion locative
 
@@ -318,7 +318,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 252 | Page web publique de vérification instantanée accessible en scannant le QR Code (affiche authenticité, nom du géomètre, superficie, date, aperçu flouté/miniature). | Partiel | Page publique sans aperçu du document. |
 | 253 | Signature électronique qualifiée du Géomètre-Expert agréé avec intégration du cachet officiel et numéro d'ordre OGE-CI. | Service externe requis | Prestataire de signature qualifiée requis. |
 | 254 | Horodatage cryptographique (RFC 3161 / Hash SHA-256) prouvant la date exacte de création d'un document. | Partiel | Empreinte saisie, sans autorité d’horodatage. |
-| 255 | Option d'ancrage des empreintes numériques (Hash) de titres et plans sur une Blockchain (preuve d'antériorité immuable). | Non réalisé |  |
+| 255 | Option d'ancrage des empreintes numériques (Hash) de titres et plans sur une Blockchain (preuve d'antériorité immuable). | Partiel | Preuve OpenTimestamps codée, envoi et contrôle Bitcoin non vérifiés en conditions réelles. |
 | 256 | Chiffrement de bout en bout (AES-256 / TLS 1.3) pour les documents sensibles stockés et transmis. | Partiel | Sauvegardes chiffrées et HTTPS, sans chiffrement de bout en bout. |
 | 257 | Authentification multi-facteurs (2FA / MFA par SMS, email ou application Authenticator) obligatoire pour les comptes sensibles. | Partiel | Double facteur disponible selon le compte. |
 | 258 | Gestion granulaire des accès (RBAC) : permissions au niveau de la création, lecture, modification, suppression, export et validation. | Déjà présent |  |
@@ -390,7 +390,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 314 | Signalement instantané d'incidents terrain (opposition d'un tiers, menace, terrain inaccessible, borne détruite). | Disponible |  |
 | 315 | Bouton SOS / Alerte sécurité envoyant immédiatement la position GPS de la brigade au cabinet en cas de litige tendu. | Partiel | Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours. |
 | 316 | Mode d'économie d'énergie et d'écran lisible en plein soleil (contraste élevé pour usage extérieur). | Partiel | Thèmes clair et sombre, sans mode plein soleil. |
-| 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Service externe requis | Matériel et protocole du constructeur requis. |
+| 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Partiel | Points mesurés envoyés au carnet, sans données brutes. Non essayé avec un matériel réel. |
 | 318 | Affichage des plans de lotissement et superposition de la position actuelle de l'opérateur pour implanter les piquets. | Partiel | Position et contours, précision du téléphone. |
 | 319 | Outil rapide de mesure de distance et surface par marche GPS (pour une première estimation de visite). | Partiel | Mesure GPS indicative. |
 | 320 | Messagerie terrain intégrée liée au dossier (permet au chef de brigade d'envoyer une photo au bureau pour avis immédiat). | Partiel | Messages par mission, sans photo jointe. |
@@ -529,7 +529,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 428 | Assistant IA juridique et réglementaire : réponses instantanées basées sur le Code de la Construction, la Loi foncière rurale et les arrêtés du MCLU. | Service externe requis | Fournisseur d’IA et base juridique validée requis. |
 | 429 | Estimation automatique de la valeur immobilière par IA (prédiction de prix au m² selon la zone, la proximité des infrastructures et l'historique). | Partiel | Médiane des comparables, sans modèle prédictif. |
 | 430 | Vectorisation IA des vieux plans papier : conversion automatique d'un plan scanné en lignes/polygones exploitables en DAO. | Partiel | Lignes en DXF par calcul local. Texte et symboles non interprétés. |
-| 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Service externe requis | Imagerie et modèle requis. |
+| 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Partiel | Changements repérés par indices entre deux dates, sans modèle d’IA, clôtures ni surveillance automatique. |
 | 432 | Synthèse vocale / Transcription IA des enregistrements audio de PV de palabre et réunions de bornage en comptes rendus structurés. | Partiel | Dictée vocale du navigateur, sans synthèse. |
 | 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Service externe requis | WhatsApp Business et fournisseur d’IA requis. |
 | 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | Médiane et 8 dossiers sur 10, sans modèle prédictif. |
@@ -590,19 +590,19 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 479 | Frontend Web moderne réactif et rapide (Next.js / React / TypeScript) avec moteur cartographique Mapbox GL / OpenLayers / Leaflet. | Partiel | Interface réactive sans React ni TypeScript. |
 | 480 | Application Mobile cross-platform (React Native / Flutter) avec moteur de synchronisation locale Offline-First. | Partiel | Application Android et web, sans React Native. |
 | 481 | Architecture Microservices ou Monolithe Modulaire facilitant la maintenance et l'ajout de nouveaux connecteurs. | Déjà présent |  |
-| 482 | Traitement asynchrone des tâches lourdes (Files de messages Redis / BullMQ pour le traitement des nuages de points drone, OCR, génération de gros PDF). | Non réalisé |  |
-| 483 | Stockage objet compatible S3 (AWS S3 / Cloudflare R2 / MinIO local) pour les orthophotos, DXF, PDF et photos terrain. | Non réalisé |  |
+| 482 | Traitement asynchrone des tâches lourdes (Files de messages Redis / BullMQ pour le traitement des nuages de points drone, OCR, génération de gros PDF). | Partiel | File pour les preuves et les fichiers, sur serveur permanent seulement. |
+| 483 | Stockage objet compatible S3 (AWS S3 / Cloudflare R2 / MinIO local) pour les orthophotos, DXF, PDF et photos terrain. | Disponible | Stockage à configurer. Vérifié avec MinIO, pas avec AWS ni Cloudflare R2. |
 | 484 | CDN (Content Delivery Network) pour accélérer le chargement des tuiles cartographiques et documents partout en Afrique de l'Ouest. | Partiel | Dépend de l’hébergement choisi. |
 | 485 | Support d'un mode Hybride / On-Premise (déploiement possible sur un serveur local sécurisé dans les locaux du cabinet pour les données ultra-sensibles). | Déjà présent |  |
 | 486 | Conformité aux exigences d'hébergement souverain (possibilité d'héberger sur un Datacenter local en Côte d'Ivoire si requis par l'État). | Partiel | Hébergement à choisir par l’agence. |
-| 487 | Optimisation pour connexions internet faibles ou instables (compression Brotli/Gzip, lazy loading des cartes, cache intelligent). | Partiel | Compression et affichage progressif. |
+| 487 | Optimisation pour connexions internet faibles ou instables (compression Brotli/Gzip, lazy loading des cartes, cache intelligent). | Partiel | Réponses compressées et affichage progressif, sans cache partagé. |
 | 488 | Mises à jour logicielles sans interruption de service (Zero-Downtime Deployment / CI-CD). | Partiel | Déploiement Vercel, interruption non mesurée. |
-| 489 | Monitoring technique et alertes de performance en temps réel (Sentry, Prometheus, Grafana). | Non réalisé |  |
+| 489 | Monitoring technique et alertes de performance en temps réel (Sentry, Prometheus, Grafana). | Disponible | Mesures Prometheus protégées. Prometheus et Grafana à installer. Par instance sur Vercel. |
 | 490 | Gestion multi-environnements (Développement, Test/Staging, Production). | Partiel | Développement et production. |
 | 491 | API dédiée pour l'importation massive initiale de l'historique papier/Excel/QGIS d'un cabinet existant (Migration Tool). | Disponible | 5 000 lignes par fichier, CSV ou XLSX. |
 | 492 | Système de Webhooks sortants configurables pour notifier les ERP externes des clients ou promoteurs. | Disponible |  |
 | 493 | Architecture API Gateway gérant l'authentification, le chiffrement et les quotas d'appels externes. | Partiel | Clés, HTTPS et quota par serveur. Quota global non garanti sur Vercel. |
-| 494 | Tests automatisés unitaires, d'intégration et de charge (garantissant la stabilité des calculs géométriques et financiers). | Partiel | Essais unitaires et navigateur, sans campagne de charge complète. |
+| 494 | Tests automatisés unitaires, d'intégration et de charge (garantissant la stabilité des calculs géométriques et financiers). | Partiel | Essais unitaires, navigateur et charge sur une machine. Production non mesurée. |
 | 495 | Support complet des raccourcis clavier pour les opérateurs et dessinateurs travaillant au bureau. | Disponible |  |
 | 496 | Thème Clair / Sombre adaptatif (mode sombre confortable pour les sessions longues de DAO). | Disponible |  |
 | 497 | Documentation technique et fonctionnelle interactive intégrée à la plateforme. | Déjà présent |  |

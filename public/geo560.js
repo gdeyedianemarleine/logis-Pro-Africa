@@ -191,6 +191,9 @@
           if(!live()||saving||!root.isConnected||s!==model||!s.writable)throw Error('Actualisez le registre et vérifiez vos droits.')
           saving=true
           frame.inert=true
+          // Le registre relu, le formulaire suivant accepte la saisie sans attendre l’actualisation générale.
+          let held=true
+          const release=()=>{if(held){held=false;saving=false;frame.inert=false}}
           try{
             const input=draft||{lotId:l.id,kind,data,revision:s.revision,keepConflict:kind==='map'}
             if(input.kind!==kind||input.lotId!==l.id)throw Error('Brouillon incompatible avec ce lot.')
@@ -201,11 +204,12 @@
             toast(result.conflict?'Tracé concurrent conservé. Arbitrage requis.':'Enregistré · n° '+result.id,result.conflict?'error':'success')
             try{
               await refresh()
+              release()
               const next=await api('state?photos=0')
-              if(sessionUser===account&&next){state=next;cacheCurrentState();render()}
+              if(sessionUser===account&&next&&!saving){state=next;cacheCurrentState();render()}
             }catch{notify('Écriture confirmée. Actualisation différée.')}
             return result
-          }finally{saving=false;frame.inert=false}
+          }finally{release()}
         }
         const ctx={...s,lot:l,project,root,select,notify,esc,refresh,
           account:{id:account.id,agencyId:account.agencyId,login:account.login,role:account.role,restrictions:account.restrictions},

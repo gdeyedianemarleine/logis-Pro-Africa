@@ -172,9 +172,12 @@ test('Retraits GEO056 · mobile, suivi depuis la décision et relecture serveur'
   assert.match(await tasks.innerText(),/Diffusion interne suspendue/)
   assert.ok(await page.locator('.geo560').evaluate(n=>n.scrollWidth<=n.clientWidth+1))
   await tasks.locator('textarea').fill('Retrait demandé par téléphone')
+  // Une actualisation générale lente ne bloque pas la saisie suivante.
+  await page.route('**/api/state?photos=0',async route=>{await new Promise(done=>setTimeout(done,1500));await route.continue().catch(()=>{})})
   await tasks.getByRole('button',{name:'Consigner la demande'}).click()
   await tasks.getByText(/Confirmation attendue/).waitFor()
   await tasks.locator('textarea').fill('Courrier du diffuseur n° 120')
+  assert.equal(await tasks.locator('textarea').inputValue(),'Courrier du diffuseur n° 120')
   await tasks.getByRole('button',{name:'Consigner la confirmation'}).click()
   await tasks.getByText(/Retrait confirmé/).waitFor()
   assert.equal(await tasks.locator('form').count(),0)
