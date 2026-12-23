@@ -8,6 +8,7 @@ import './public/property-layout.js'
 import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
+import {landEarth} from './land-earth.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -1457,7 +1458,7 @@ for(const {agencyId} of auth.unbound()){
   else auth.unused(agencyId)
 }
 const peers=new Map()
-const publicHits=new Map()
+const publicHits=new Map(),earth=landEarth()
 scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
 const terminal=desktop&&!cloud?createScannerNetwork((req,res)=>respond(req,res,true)):null
 const scanTimer=!cloud&&setInterval(()=>scannerSessions.cleanup(),60000).unref()
@@ -2510,6 +2511,14 @@ async function respond(req,res,localTerminal=false){
     if(saved.alert)broadcast(user.agencyId,{kind:'landRows',method})
     await settle(store)
     return json(saved)
+  }
+  // Relief et images publiques · lecture seule. Aucun nom ni contour n’est reçu, aucune adresse libre n’est acceptée.
+  if(pathname==='/api/land-earth'){
+    check(method==='GET','Méthode non autorisée.',405)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('parcelles',user),'Accès aux parcelles non autorisé.',403)
+    hitLimit(req,'land-earth',60)
+    return json(await earth.read(url.searchParams,user.agencyId))
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)
