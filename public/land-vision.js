@@ -238,7 +238,35 @@
     const gaps=points.map(p=>{const q=apply([p.px,p.py]);return Math.hypot(q[0]-p.x,q[1]-p.y)})
     return {apply,scale,gaps,rms:n>2?Math.sqrt(gaps.reduce((s,g)=>s+g*g,0)/n):null}
   }
-  function dxf(lines){
+  // Tracés d’un PDF vectoriel, en points PDF, axe Y vers le haut. Les masques et surfaces blanches sans contour sont ignorés.
+  const times=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]]
+  function pdfLines({fnArray:fn,argsArray:args},O,max=60000){
+    let at=[1,0,0,1,0,0],count=0;const stack=[],out=[],paint=new Set([O.stroke,O.closeStroke,O.fillStroke,O.eoFillStroke,O.closeFillStroke,O.closeEOFillStroke]),surface=new Set([O.fill,O.eoFill])
+    fn.forEach((f,i)=>{
+      const v=args[i]
+      if(f===O.save||f===O.paintFormXObjectBegin){stack.push(at);if(f!==O.save&&v?.[0])at=times(at,Array.from(v[0]))}
+      else if(f===O.restore||f===O.paintFormXObjectEnd)at=stack.pop()||at
+      else if(f===O.transform)at=times(at,Array.from(v))
+      else if(f===O.constructPath&&(paint.has(v[0])||surface.has(v[0]))){
+        const d=v[1]?.[0];if(!d)return
+        const put=(x,y)=>[at[0]*x+at[2]*y+at[4],at[1]*x+at[3]*y+at[5]];let line=null,pen=null
+        const end=()=>{if(line?.length>1&&length(line)>.05){count+=line.length;if(count>max)fail('PDF trop chargé : '+max.toLocaleString('fr-FR')+' points au maximum. Exportez une partie du plan.');out.push({points:line,fill:surface.has(v[0])})}line=null}
+        const curve=(...c)=>{const p=pen,n=12;for(let k=1;k<=n;k++){const t=k/n,u=1-t;line.push(c.length===3?put(u*u*u*p[0]+3*u*u*t*c[0][0]+3*u*t*t*c[1][0]+t*t*t*c[2][0],u*u*u*p[1]+3*u*u*t*c[0][1]+3*u*t*t*c[1][1]+t*t*t*c[2][1]):put(u*u*p[0]+2*u*t*c[0][0]+t*t*c[1][0],u*u*p[1]+2*u*t*c[0][1]+t*t*c[1][1]))}pen=c.at(-1)}
+        for(let k=0;k<d.length;){
+          const op=d[k++]
+          if(op===0){end();pen=[d[k++],d[k++]];line=[put(...pen)]}
+          else if(op===1){pen=[d[k++],d[k++]];line?.push(put(...pen))}
+          else if(op===2){curve([d[k++],d[k++]],[d[k++],d[k++]],[d[k++],d[k++]])}
+          else if(op===3){curve([d[k++],d[k++]],[d[k++],d[k++]])}
+          else if(op===4){if(line?.length>1){const [a,b]=[line[0],line.at(-1)];if(Math.hypot(a[0]-b[0],a[1]-b[1])>1e-6)line.push([...a])}}
+          else break
+        }
+        end()
+      }
+    })
+    return out
+  }
+  function dxf(lines,texts=[]){
     const out=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','0','ENDSEC','0','SECTION','2','ENTITIES'],f=v=>v.toFixed(3)
     for(const l of lines){
       const closed=l.length>3&&Math.hypot(l[0][0]-l.at(-1)[0],l[0][1]-l.at(-1)[1])<1e-6,pts=closed?l.slice(0,-1):l
@@ -246,7 +274,10 @@
       for(const p of pts)out.push('0','VERTEX','8','VECTORISATION','10',f(p[0]),'20',f(p[1]),'30','0')
       out.push('0','SEQEND','8','VECTORISATION')
     }
+    // Le format R12 n’accepte que l’ASCII : les autres lettres passent par leur code Unicode.
+    const ascii=t=>String(t).replace(/[\r\n]+/g,' ').slice(0,200).replace(/[^\x20-\x7e]/g,c=>'\\U+'+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0'))
+    for(const t of texts)out.push('0','TEXT','8','TEXTES','10',f(t.at[0]),'20',f(t.at[1]),'30','0','40',f(Math.max(.01,t.size)),'1',ascii(t.text),'50',f(t.angle||0))
     return [...out,'0','ENDSEC','0','EOF',''].join('\r\n')
   }
-  globalThis.landVision=Object.freeze({classify,invoice,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,dxf,length})
+  globalThis.landVision=Object.freeze({classify,invoice,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,pdfLines,dxf,length})
 })()

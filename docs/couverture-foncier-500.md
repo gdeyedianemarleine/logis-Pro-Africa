@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 163 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 175 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 240 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 248 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 38 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 33 | Aucun développement livré |
+| Non réalisé | 13 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -86,8 +86,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 60 | Affichage en temps réel de la position du géomètre sur le terrain avec flèche de guidage vers chaque borne (Stakeout / Implantation). | Disponible |  |
 | 61 | Mesure instantanée sur carte : distances, azimuts, gisements, périmètres et surfaces exactes en m², ares et hectares. | Disponible |  |
 | 62 | Génération automatique de couches de chaleur (Heatmaps) des zones d'intervention, des ventes et des prix au m². | Partiel | Prix au m² par parcelle, sans carte de chaleur des interventions. |
-| 63 | Visualisation des courbes de niveau et du Modèle Numérique de Terrain (MNT) pour détecter les pentes et bassins versants. | Non réalisé |  |
-| 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Non réalisé |  |
+| 63 | Visualisation des courbes de niveau et du Modèle Numérique de Terrain (MNT) pour détecter les pentes et bassins versants. | Partiel | Pentes, creux et écoulement du terrain levé, sans bassin versant extérieur. |
+| 64 | Analyse automatique d'inondabilité (simulation d'écoulement des eaux de pluie sur une parcelle). | Partiel | Écoulement et creux estimés, sans nappe ni ouvrages. |
 | 65 | Gestion des calques SIG hiérarchisés (Parcelles, Bornes, Voiries, Bâti, Réseaux CIE/SODECI, Hydrographie, Toponymie). | Partiel | Parcelles, zones et repères affichables, sans hiérarchie de calques. |
 | 66 | Filtrage spatial avancé (ex. : "Afficher tous les lots disponibles de plus de 500 m² dans un rayon de 2 km d'un lycée"). | Disponible |  |
 | 67 | Export géoréférencé en KML / KMZ (ouvrable directement sur Google Earth), GeoJSON, Shapefile (.SHP) et GeoTIFF. | Partiel | DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent. |
@@ -98,7 +98,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 72 | Historique satellitaire (Time-lapse) pour vérifier si le terrain était déjà occupé ou bâti à une date antérieure. | Non réalisé |  |
 | 73 | Génération d'une fiche de localisation GPS imprimable avec QR Code Google Maps et vue satellite cadrée. | Partiel | Fiche imprimable et lien GPS. Satellite par lien externe. |
 | 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Non réalisé |  |
-| 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Non réalisé |  |
+| 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Partiel | Points visés par caméra, boussole et GPS, sans dessin des limites. |
 
 ## 4. Topographie
 
@@ -156,7 +156,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 120 | Annotations automatiques des noms de riverains (Nord, Sud, Est, Ouest) et des voies adjacentes. | Partiel | Riverains et voies saisis par côté. |
 | 121 | Génération des États Descriptifs de Division (EDD) pour la mise en copropriété d'immeubles. | Partiel | Projet à faire établir par un notaire. |
 | 122 | Mise en page automatique de Plans de Récolement (après travaux VRD ou construction). | Partiel | Plan par codes, sans nomenclature des réseaux. |
-| 123 | Conversion directe de PDF vectoriels en polylignes modifiables dans le module DAO. | Non réalisé |  |
+| 123 | Conversion directe de PDF vectoriels en polylignes modifiables dans le module DAO. | Disponible |  |
 | 124 | Calcul et insertion automatique du bilan des surfaces sur les plans de lotissement (cessible, voirie, équipements, espaces verts). | Disponible |  |
 | 125 | Envoi direct des plans générés vers la file d'attente d'impression grand format (traceurs HP DesignJet, etc.). | Service externe requis | Traceur et pilote de l’agence requis. |
 
@@ -207,16 +207,16 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 161 | Workflow de conversion du Certificat Foncier en Titre Foncier (pour les nationaux) ou en Bail Emphytéotique (pour les non-nationaux). | Disponible |  |
 | 162 | Inventaire des cultures pérennes (cacao, hévéa, palmier à huile, anacarde, café, teck) avec estimation de surface et âge. | Disponible |  |
 | 163 | Gestion des contrats agraires (bail rural, métayage, planter-partager) conformes aux règles AFOR. | Disponible | Clauses à faire valider. |
-| 164 | Identification et cartographie des forêts sacrées, cimetières villageois et zones de pâturage. | Partiel | Zone décrite en observations. |
+| 164 | Identification et cartographie des forêts sacrées, cimetières villageois et zones de pâturage. | Partiel | Zones sacrées et pâturages tracés à la main. |
 | 165 | Gestion des sociétés agro-industrielles (grands périmètres de plusieurs milliers d'hectares). | Partiel | Surfaces importantes acceptées, sans découpage en blocs. |
 | 166 | Calcul automatique des redevances et indemnités de déguerpissement / destruction de cultures. | Partiel | Barème saisi par l’agence. |
-| 167 | Interface multilingue audio/visuelle simplifiée pour recueillir les déclarations sur le terrain rural. | Non réalisé |  |
+| 167 | Interface multilingue audio/visuelle simplifiée pour recueillir les déclarations sur le terrain rural. | Partiel | Voix locales enregistrées par le cabinet, sans traduction automatique. |
 | 168 | Gestion des mandataires de famille dans le cadre des certificats fonciers collectifs (liste de tous les ayants droit). | Disponible |  |
 | 169 | Suivi des dossiers d'immatriculation au nom de l'État pour les terres sans maître. | Disponible |  |
 | 170 | Génération automatique des fiches d'enquête socio-foncière. | Partiel | Fiche imprimable, modèle officiel absent. |
 | 171 | Module d'export conforme aux cahiers des charges des programmes financés par les bailleurs (Banque Mondiale, UE, AFD, etc.). | Partiel | Export CSV, format du bailleur de fonds à fournir. |
 | 172 | Suivi des opérations de sécurisation foncière de masse (tableaux de bord d'avancement par village). | Disponible |  |
-| 173 | Cartographie des cours d'eau, pistes rurales et limites de sous-préfectures. | Non réalisé |  |
+| 173 | Cartographie des cours d'eau, pistes rurales et limites de sous-préfectures. | Partiel | Cours d’eau, pistes et limites tracés, sans fond officiel. |
 | 174 | Gestion de la traçabilité des opérateurs techniques agréés (OTA) intervenant en sous-traitance. | Partiel | Opérateur saisi, sans contrôle d’agrément. |
 | 175 | Reporting statistique sur le nombre d'hectares sécurisés, le genre (part des femmes propriétaires) et le nombre de CF signés. | Disponible |  |
 
@@ -290,7 +290,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 229 | Méthode par capitalisation des revenus et actualisation des flux de trésorerie (DCF). | Disponible |  |
 | 230 | Méthode par coût de remplacement / bilan promoteur (pour les terrains à bâtir). | Partiel | Bâti déprécié et bilan d’opération. |
 | 231 | Génération automatique de rapports d'expertise immobilière complets pour les banques (garantie hypothécaire). | Partiel | Note imprimable à signer par l’expert. |
-| 232 | Modèles de rapports adaptés aux expertises judiciaires (nomination par le tribunal, délimitation, partage successoral). | Non réalisé |  |
+| 232 | Modèles de rapports adaptés aux expertises judiciaires (nomination par le tribunal, délimitation, partage successoral). | Disponible |  |
 | 233 | Module de gestion des partages successoraux (calcul des parts légales entre héritiers et tirage au sort de lots). | Partiel | Parts saisies et tirage vérifiable. Les parts légales ne sont pas calculées. |
 | 234 | Évaluation des indemnités d'expropriation pour cause d'utilité publique (sol + bâtis + cultures + préjudice moral). | Partiel | Cultures et bâti calculés séparément. |
 | 235 | Calcul automatique des coefficients de vétusté du bâti selon l'année de construction et l'état d'entretien. | Disponible |  |
@@ -299,7 +299,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 238 | Génération de tableaux de synthèse de valorisation (valeur de marché, valeur de vente forcée / liquidation, valeur assurable). | Partiel | Valeur par comparaison et liquidation. |
 | 239 | Historisation des évolutions des prix du foncier dans le temps (courbe d'appréciation du quartier). | Partiel | Synthèse par mois. |
 | 240 | Gestion des frais et honoraires d'expertise (barèmes tribunaux ou banques). | Partiel | Votre grille, sans barème officiel des tribunaux ou des banques. |
-| 241 | Annexes photographiques automatiques (légendées et géolocalisées) intégrées dans le rapport PDF. | Non réalisé |  |
+| 241 | Annexes photographiques automatiques (légendées et géolocalisées) intégrées dans le rapport PDF. | Partiel | Photos de la session reprises, les autres ajoutées à la main. |
 | 242 | Workflow de relecture et de validation par un Expert Immobilier / Géomètre agréé près les tribunaux. | Partiel | Étapes Brouillon, En relecture, Validée. |
 | 243 | Gestion des oppositions et contre-expertises avec comparaison côte à côte des rapports. | Partiel | Écart avec le rapport contesté, sans affichage côte à côte. |
 | 244 | Calcul de la valeur des baux emphytéotiques et droits d'usufruit / nue-propriété. | Partiel | Valeur indicative, barème fiscal à saisir. |
@@ -322,10 +322,10 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 256 | Chiffrement de bout en bout (AES-256 / TLS 1.3) pour les documents sensibles stockés et transmis. | Partiel | Sauvegardes chiffrées et HTTPS, sans chiffrement de bout en bout. |
 | 257 | Authentification multi-facteurs (2FA / MFA par SMS, email ou application Authenticator) obligatoire pour les comptes sensibles. | Partiel | Double facteur disponible selon le compte. |
 | 258 | Gestion granulaire des accès (RBAC) : permissions au niveau de la création, lecture, modification, suppression, export et validation. | Déjà présent |  |
-| 259 | Verrouillage géographique / IP (possibilité de restreindre l'accès au back-office aux adresses IP du cabinet). | Non réalisé |  |
+| 259 | Verrouillage géographique / IP (possibilité de restreindre l'accès au back-office aux adresses IP du cabinet). | Disponible |  |
 | 260 | Journal d'audit (Audit Log) immuable : trace de toute action (qui a vu, modifié, supprimé ou téléchargé quel fichier, quand et depuis quel appareil). | Partiel | Modifications tracées, consultations non tracées. |
-| 261 | Protection contre le vol de base de données : filigrane dynamique invisible/visible comportant l'ID de l'utilisateur qui exporte un plan. | Non réalisé |  |
-| 262 | Alerte de sécurité en temps réel en cas de téléchargement massif ou de tentatives de connexion suspectes. | Partiel | Connexions limitées, sans alerte de téléchargement massif. |
+| 261 | Protection contre le vol de base de données : filigrane dynamique invisible/visible comportant l'ID de l'utilisateur qui exporte un plan. | Partiel | Auteur inscrit dans les plans et impressions, amovible du fichier. |
+| 262 | Alerte de sécurité en temps réel en cas de téléchargement massif ou de tentatives de connexion suspectes. | Partiel | Alerte après 15 fichiers en 10 minutes, sans analyse des connexions suspectes. |
 | 263 | Système de validation à double clé (Four-Eyes Principle) avant la suppression d'un dossier ou l'émission d'un document officiel. | Partiel | Double visa sur les dossiers métier. |
 | 264 | Sauvegardes automatisées quotidiennes chiffrées avec réplication multi-zones (RPO < 1h, RTO < 4h). | Partiel | Sauvegarde à lancer ou programmer hors application. |
 | 265 | Plan de reprise d'activité (PRA) automatisé et tests de restauration périodiques. | Partiel | Restauration testée, sans plan de reprise automatisé. |
@@ -336,7 +336,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 270 | Contrôle strict de la liste des appareils mobiles autorisés (Mobile Device Management léger) pour les tablettes terrain. | Disponible | Liste par navigateur, pas par numéro de série. |
 | 271 | Effacement à distance (Remote Wipe) des données hors-ligne sur une tablette perdue ou volée. | Partiel | Effacement quand l’appareil ouvre l’application avec Internet. |
 | 272 | Sécurisation des API par OAuth2 / JWT avec expiration courte et limitation de débit (Rate Limiting). | Partiel | Sessions et limitation des connexions, sans OAuth2. |
-| 273 | Scans de vulnérabilités et journalisation des accès API des partenaires externes (notaires, banques). | Non réalisé |  |
+| 273 | Scans de vulnérabilités et journalisation des accès API des partenaires externes (notaires, banques). | Partiel | Portail journalisé et analyse du code, sans journal des lectures par clé. |
 | 274 | Détection automatique des tentatives d'usurpation de document interne (altération d'un seul pixel = invalidation du hash). | Partiel | Comparaison d’empreintes à faire à la main. |
 | 275 | Espace coffre-fort numérique dédié aux actes authentiques et pièces maîtresses du cabinet. | Partiel | Coffre des pièces cadastrales. |
 
@@ -379,9 +379,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 303 | Téléchargement préalable des fonds de carte et couches SIG d'une zone géographique (cache tuiles hors-ligne). | Partiel | Zone enregistrable, volume limité. |
 | 304 | Réception des ordres de mission quotidiens avec détails du client, type de levé, coordonnées GPS et contact téléphonique. | Partiel | Ordre imprimable, sans notification. |
 | 305 | Guidage GPS routier puis pédestre vers le site d'intervention. | Disponible |  |
-| 306 | Prise de photos géolocalisées et horodatées des bornes implantées (avec filigrane GPS + date + numéro de borne). | Partiel | Photo compressée, sans filigrane GPS. |
-| 307 | Capture vidéo courte du tour du terrain et des limites voisines (preuve de l'état d'occupation). | Non réalisé |  |
-| 308 | Enregistrement audio des témoignages et déclarations coutumières sur le terrain (avec transcription IA optionnelle). | Non réalisé |  |
+| 306 | Prise de photos géolocalisées et horodatées des bornes implantées (avec filigrane GPS + date + numéro de borne). | Disponible |  |
+| 307 | Capture vidéo courte du tour du terrain et des limites voisines (preuve de l'état d'occupation). | Disponible |  |
+| 308 | Enregistrement audio des témoignages et déclarations coutumières sur le terrain (avec transcription IA optionnelle). | Disponible |  |
 | 309 | Saisie guidée du PV de bornage contradictoire directement sur tablette ou smartphone. | Partiel | Contrôles à cocher, PV de bornage sans formulaire tactile dédié. |
 | 310 | Signature tactile du propriétaire, des voisins riverains, des témoins et du géomètre directement sur l'écran. | Partiel | Signature disponible dans les états des lieux. |
 | 311 | Capture photo des pièces d'identité (CNI/Passeport) des personnes présentes avec découpage automatique. | Déjà présent |  |
@@ -416,15 +416,15 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 335 | Portail Promoteurs & Lotisseurs : visualisation en temps réel de l'avancement des ventes et encaissements de leur lotissement. | Disponible |  |
 | 336 | Portail Diaspora : parcours simplifié à distance avec paiement international, procuration électronique et vidéos drone régulières du terrain. | Partiel | Suivi en français ou anglais. Paiement international, procuration électronique et vidéos non inclus. |
 | 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Disponible |  |
-| 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Partiel | Demande de rendez-vous, sans choix de créneau. |
+| 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Disponible |  |
 | 339 | Module de parrainage et satisfaction client (notation automatique après clôture de chaque dossier). | Disponible | Note saisie par l’agence. |
 | 340 | Notifications multicanales personnalisables à chaque changement d'étape (WhatsApp Business API, SMS, Email, Push). | Service externe requis | WhatsApp Business, SMS et courriel à souscrire. |
 | 341 | Partage temporaire et sécurisé d'un dossier avec un tiers (ex: un avocat ou acheteur potentiel) via lien expirant. | Disponible |  |
-| 342 | FAQ interactive intégrée expliquant aux clients les démarches foncières en Côte d'Ivoire (combien de temps pour un ACD, etc.). | Partiel | Manuel intégré, sans FAQ publique. |
-| 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Partiel | Simulateur interne, absent d’un portail public. |
+| 342 | FAQ interactive intégrée expliquant aux clients les démarches foncières en Côte d'Ivoire (combien de temps pour un ACD, etc.). | Disponible |  |
+| 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Disponible |  |
 | 344 | Espace marque blanche (White-Label) : personnalisation du portail aux logo, couleurs et nom de domaine du cabinet. | Partiel | Identité de l’entreprise, sans domaine par portail. |
-| 345 | Signature électronique à distance des devis et mandats directement sur le portail. | Non réalisé |  |
-| 346 | Gestion des multi-comptes clients (ex: un directeur financier d'entreprise gérant les terrains de plusieurs filiales). | Non réalisé |  |
+| 345 | Signature électronique à distance des devis et mandats directement sur le portail. | Partiel | Devis accepté en ligne, sans signature qualifiée ni mandats. |
+| 346 | Gestion des multi-comptes clients (ex: un directeur financier d'entreprise gérant les terrains de plusieurs filiales). | Disponible |  |
 | 347 | Historique complet de tous les échanges et notifications envoyées au client. | Partiel | Échanges saisis à la main. |
 | 348 | Mode d'accessibilité simplifié pour les utilisateurs peu familiarisés avec l'informatique. | Partiel | Texte agrandi et page unique sur le portail. |
 | 349 | Support de la langue Française (et Anglaise en option pour les investisseurs internationaux). | Partiel | Portail en français et anglais, application en français. |
@@ -497,7 +497,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 401 | Base de données unifiée de tous les contacts : particuliers, entreprises, promoteurs, notaires, banques, collectivités, chefferies villageoises. | Déjà présent |  |
 | 402 | Historique 360° sur la fiche client : tous ses terrains, ses dossiers, ses devis, ses factures, ses appels et ses messages. | Partiel | Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM. |
 | 403 | Pipeline commercial (CRM) pour suivre les prospects : Nouveau lead → Qualification → Visite terrain → Devis envoyé → Négociation → Gagné / Perdu. | Déjà présent |  |
-| 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Non réalisé |  |
+| 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Partiel | Répartition calculée, validée par un responsable. |
 | 405 | Gestion des relances programmées (tâches automatiques de rappel de devis non signés). | Partiel | Relances suivies par l’équipe. |
 | 406 | Segmentation avancée des clients (ex: VIP, Diaspora, Promoteurs, Clients inactifs depuis 1 an, Propriétaires terriens). | Partiel | Étapes et filtres, sans segments enregistrés. |
 | 407 | Campagnes SMS / WhatsApp / Email groupées pour annoncer de nouveaux lotissements ou des rappels d'échéances. | Service externe requis | Fournisseur SMS, courriel ou WhatsApp requis. |
@@ -509,10 +509,10 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 413 | Envoi automatique de messages de fidélisation (vœux de fin d'année, anniversaire, alertes sur les nouvelles lois foncières). | Service externe requis | Fournisseur de messagerie requis. |
 | 414 | Détection automatique des doublons de contacts et fusion assistée. | Partiel | Comparaison assistée des clients. |
 | 415 | Gestion des comptes familiaux et indivisions (relier plusieurs membres d'une même famille à un patrimoine commun). | Partiel | Indivision suivie dans les dossiers. |
-| 416 | Cartographie des clients et prospects sur la carte pour organiser les tournées commerciales. | Non réalisé |  |
+| 416 | Cartographie des clients et prospects sur la carte pour organiser les tournées commerciales. | Partiel | Clients localisés par leur terrain, sans les prospects. |
 | 417 | Gestion des appels entrants/sortants (journaux d'appels et notes de compte rendu). | Partiel | Compte rendu saisi à la main. |
 | 418 | Suivi des appels d'offres publics et privés (dates de clôture, pièces administratives requises, caution de soumission). | Disponible |  |
-| 419 | Génération automatique des propositions techniques et financières pour les marchés publics (AFOR, ministères, mairies). | Non réalisé |  |
+| 419 | Génération automatique des propositions techniques et financières pour les marchés publics (AFOR, ministères, mairies). | Disponible |  |
 | 420 | Analyse des canaux d'acquisition les plus rentables (bouche-à-oreille, notaires, réseaux sociaux, site web). | Partiel | Origine du prospect. |
 | 421 | Rappel automatique des échéances de renouvellement des contrats de gestion locative ou d'entretien. | Partiel | Échéances visibles. |
 | 422 | Gestion des listes d'attente pour des zones très demandées (ex: alerte dès qu'un lot se libère à Cocody ou Bingerville). | Disponible |  |
@@ -562,7 +562,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 456 | Analyse du taux de conversion commercial et du coût d'acquisition client. | Partiel | Conversion suivie, coût absent. |
 | 457 | Reporting financier consolidé (Compte de résultat simplifié, marge brute, cash-flow, créances clients, dettes fournisseurs). | Partiel | Résultat et balance de l’agence. |
 | 458 | Suivi des délais moyens administratifs par bureau (GUF, Cadastre, Conservation Foncière, Mairie). | Partiel | Durée moyenne par service dans Synthèse. |
-| 459 | Cartographie stratégique des parts de marché et zones de croissance du cabinet. | Non réalisé |  |
+| 459 | Cartographie stratégique des parts de marché et zones de croissance du cabinet. | Partiel | Activité du cabinet par commune, sans données des confrères. |
 | 460 | Constructeur de rapports personnalisés (glisser-déposer des métriques et filtres). | Partiel | Regroupement et mesure au choix. |
 | 461 | Exportation automatique des rapports en PDF, Excel, CSV, PowerPoint. | Partiel | CSV et PDF, sans PowerPoint. |
 | 462 | Envoi programmé de rapports par email (ex: synthèse hebdomadaire chaque lundi à 8h00 aux associés). | Service externe requis | Service de courriel requis. |
@@ -577,7 +577,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Synthèse par agence sur certains registres. |
 | 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Sept seuils réglables. |
 | 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
-| 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Non réalisé |  |
+| 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Disponible |  |
 | 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Partiel | Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs. |
 
 ## 20. Architecture technique

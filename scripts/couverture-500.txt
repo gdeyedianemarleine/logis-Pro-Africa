@@ -60,8 +60,8 @@
 60 L r:foncier-carte
 61 L r:foncier-carte
 62 P r:foncier-carte Prix au m² par parcelle, sans carte de chaleur des interventions.
-63 N -
-64 N -
+63 P t:eaux Pentes, creux et écoulement du terrain levé, sans bassin versant extérieur.
+64 P t:eaux Écoulement et creux estimés, sans nappe ni ouvrages.
 65 P r:foncier-carte Parcelles, zones et repères affichables, sans hiérarchie de calques.
 66 L r:foncier-carte
 67 P r:foncier-calculs DXF, KML, KMZ, GeoJSON, CSV et Shapefile. GeoTIFF absent.
@@ -72,7 +72,7 @@
 72 N -
 73 P r:foncier-carte Fiche imprimable et lien GPS. Satellite par lien externe.
 74 N -
-75 N -
+75 P r:foncier-preuves Points visés par caméra, boussole et GPS, sans dessin des limites.
 76 P t:carnet CSV, TXT, RW5 et JobXML. RINEX, JOB et DC absents.
 77 P t:carnet Leica GSI et Sokkia SDR, à valider avec vos fichiers réels. Topcon RAW absent.
 78 X - Matériel et protocole du constructeur requis.
@@ -120,7 +120,7 @@
 120 P t:dessin Riverains et voies saisis par côté.
 121 P r:foncier-coproprietes Projet à faire établir par un notaire.
 122 P t:dessin Plan par codes, sans nomenclature des réseaux.
-123 N -
+123 L r:foncier-images
 124 L t:dessin
 125 X - Traceur et pilote de l’agence requis.
 126 L dossiers
@@ -161,16 +161,16 @@
 161 L ruraux
 162 L cultures
 163 L agraires Clauses à faire valider.
-164 P parcelles Zone décrite en observations.
+164 P r:foncier-carte Zones sacrées et pâturages tracés à la main.
 165 P ruraux Surfaces importantes acceptées, sans découpage en blocs.
 166 P cultures Barème saisi par l’agence.
-167 N -
+167 P r:foncier-preuves Voix locales enregistrées par le cabinet, sans traduction automatique.
 168 L ayants
 169 L ruraux
 170 P ruraux Fiche imprimable, modèle officiel absent.
 171 P ruraux Export CSV, format du bailleur de fonds à fournir.
 172 L ruraux
-173 N -
+173 P r:foncier-carte Cours d’eau, pistes et limites tracés, sans fond officiel.
 174 P ruraux Opérateur saisi, sans contrôle d’agrément.
 175 L ruraux
 176 L developments
@@ -229,7 +229,7 @@
 229 L r:foncier-calculs
 230 P expertises Bâti déprécié et bilan d’opération.
 231 P expertises Note imprimable à signer par l’expert.
-232 N -
+232 L r:foncier-preuves
 233 P r:foncier-calculs Parts saisies et tirage vérifiable. Les parts légales ne sont pas calculées.
 234 P cultures Cultures et bâti calculés séparément.
 235 L r:foncier-calculs
@@ -238,7 +238,7 @@
 238 P expertises Valeur par comparaison et liquidation.
 239 P comparables Synthèse par mois.
 240 P tarifs Votre grille, sans barème officiel des tribunaux ou des banques.
-241 N -
+241 P r:foncier-preuves Photos de la session reprises, les autres ajoutées à la main.
 242 P expertises Étapes Brouillon, En relecture, Validée.
 243 P expertises Écart avec le rapport contesté, sans affichage côte à côte.
 244 P droits Valeur indicative, barème fiscal à saisir.
@@ -256,10 +256,10 @@
 256 P r:backup Sauvegardes chiffrées et HTTPS, sans chiffrement de bout en bout.
 257 P r:settings Double facteur disponible selon le compte.
 258 E r:admin
-259 N -
+259 L r:foncier-acces
 260 P r:audit Modifications tracées, consultations non tracées.
-261 N -
-262 P r:security Connexions limitées, sans alerte de téléchargement massif.
+261 P r:tableur Auteur inscrit dans les plans et impressions, amovible du fichier.
+262 P r:security Alerte après 15 fichiers en 10 minutes, sans analyse des connexions suspectes.
 263 P r:caseFiles Double visa sur les dossiers métier.
 264 P r:backup Sauvegarde à lancer ou programmer hors application.
 265 P r:backup Restauration testée, sans plan de reprise automatisé.
@@ -270,7 +270,7 @@
 270 L r:foncier-acces Liste par navigateur, pas par numéro de série.
 271 P r:foncier-acces Effacement quand l’appareil ouvre l’application avec Internet.
 272 P r:security Sessions et limitation des connexions, sans OAuth2.
-273 N -
+273 P r:foncier-acces Portail journalisé et analyse du code, sans journal des lectures par clé.
 274 P plans Comparaison d’empreintes à faire à la main.
 275 P g:files Coffre des pièces cadastrales.
 276 L tarifs
@@ -303,9 +303,9 @@
 303 P g:map Zone enregistrable, volume limité.
 304 P missions Ordre imprimable, sans notification.
 305 L parcelles
-306 P r:scanner Photo compressée, sans filigrane GPS.
-307 N -
-308 N -
+306 L r:foncier-preuves
+307 L r:foncier-preuves
+308 L r:foncier-preuves
 309 P controles Contrôles à cocher, PV de bornage sans formulaire tactile dédié.
 310 P r:inspections Signature disponible dans les états des lieux.
 311 E r:scanner
@@ -335,15 +335,15 @@
 335 L r:foncier-acces
 336 P r:foncier-acces Suivi en français ou anglais. Paiement international, procuration électronique et vidéos non inclus.
 337 L echanges
-338 P r:foncier-acces Demande de rendez-vous, sans choix de créneau.
+338 L r:foncier-acces
 339 L reclamations Note saisie par l’agence.
 340 X - WhatsApp Business, SMS et courriel à souscrire.
 341 L r:foncier-acces
-342 P r:settings Manuel intégré, sans FAQ publique.
-343 P r:foncier-calculs Simulateur interne, absent d’un portail public.
+342 L r:foncier-acces
+343 L r:foncier-acces
 344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
-345 N -
-346 N -
+345 P r:foncier-acces Devis accepté en ligne, sans signature qualifiée ni mandats.
+346 L r:foncier-acces
 347 P courriers Échanges saisis à la main.
 348 P r:foncier-acces Texte agrandi et page unique sur le portail.
 349 P r:foncier-acces Portail en français et anglais, application en français.
@@ -401,7 +401,7 @@
 401 E r:contacts
 402 P r:foncier-clients Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM.
 403 E r:crm
-404 N -
+404 P r:foncier-direction Répartition calculée, validée par un responsable.
 405 P r:crm Relances suivies par l’équipe.
 406 P r:crm Étapes et filtres, sans segments enregistrés.
 407 X - Fournisseur SMS, courriel ou WhatsApp requis.
@@ -413,10 +413,10 @@
 413 X - Fournisseur de messagerie requis.
 414 P r:crm Comparaison assistée des clients.
 415 P r:properties Indivision suivie dans les dossiers.
-416 N -
+416 P r:foncier-direction Clients localisés par leur terrain, sans les prospects.
 417 P courriers Compte rendu saisi à la main.
 418 L marches
-419 N -
+419 L r:foncier-direction
 420 P r:crm Origine du prospect.
 421 P r:mandates Échéances visibles.
 422 L r:foncier-demandes
@@ -456,7 +456,7 @@
 456 P r:crm Conversion suivie, coût absent.
 457 P r:accounting Résultat et balance de l’agence.
 458 P dossiers Durée moyenne par service dans Synthèse.
-459 N -
+459 P r:foncier-direction Activité du cabinet par commune, sans données des confrères.
 460 P tableur Regroupement et mesure au choix.
 461 P tableur CSV et PDF, sans PowerPoint.
 462 X - Service de courriel requis.
@@ -471,7 +471,7 @@
 471 P materiel Synthèse par agence sur certains registres.
 472 P seuils Sept seuils réglables.
 473 L r:foncier-calendrier
-474 N -
+474 L r:foncier-direction
 475 P r:foncier-acces Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs.
 476 E r:agencies
 477 N - SQLite est conservé. Aucune migration vers PostGIS.

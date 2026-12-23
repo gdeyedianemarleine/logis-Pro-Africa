@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
+import { BlockList, isIP } from 'node:net'
 
 const derive=promisify(scrypt)
 const day=ms=>new Date(ms).toISOString().slice(0,10)
@@ -144,7 +145,23 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     JOIN agencies a ON a.id=u.agencyId WHERE s.token=? AND s.expires>? AND u.active=1 AND a.active=1`)
   const demoSpaces=new Map()
   const demoSpace=req=>demoSpaces.get(token(req))??null
-  const session=req=>publicUser(findSession.get(token(req),Date.now()))
+  // Adresse du poste. Sur Vercel seulement, l’en-tête est posé par l’hébergeur ; ailleurs il serait falsifiable.
+  const clientIp=req=>((process.env.VERCEL && typeof req.headers['x-forwarded-for']==='string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '') || req.socket?.remoteAddress || 'local').replace(/^::ffff:(?=\d+\.)/i,'')
+  const networks=new Map(),leads=['manager','superadmin'],field=['agent','inspecteur']
+  function network(agencyId){
+    if(!networks.has(agencyId)){
+      const row=db.prepare('SELECT ranges,field FROM network_rules WHERE agencyId=?').get(agencyId),ranges=JSON.parse(row?.ranges||'[]'),list=new BlockList()
+      for(const r of ranges){const [ip,bits]=r.split('/'),v=isIP(ip);list.addSubnet(ip,Number(bits??(v===4?32:128)),v===4?'ipv4':'ipv6')}
+      networks.set(agencyId,{ranges,field:!!row?.field,list})
+    }
+    return networks.get(agencyId)
+  }
+  // La direction n’est jamais enfermée dehors par une adresse mal saisie ou changée par le fournisseur.
+  function outsideNetwork(req,u){
+    const n=network(u.agencyId);if(!n.ranges.length||leads.includes(u.role)||n.field&&field.includes(u.role))return false
+    const ip=clientIp(req),v=isIP(ip);return !v||!n.list.check(ip,v===4?'ipv4':'ipv6')
+  }
+  const session=req=>{const u=findSession.get(token(req),Date.now());return u&&!outsideNetwork(req,u)?publicUser(u):null}
   function requireAdmin(req) {
     const actor=session(req)
     check(actor,'Authentification requise.',401)
@@ -172,6 +189,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       first TEXT NOT NULL,last TEXT NOT NULL,state TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS session_devices(token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE,device TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS network_rules(agencyId INTEGER PRIMARY KEY,ranges TEXT NOT NULL,field INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS device_rules(agencyId INTEGER PRIMARY KEY,strict INTEGER NOT NULL);
   `)
   let factorKey
@@ -263,7 +281,6 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     })
   }
   // Appareils · l’identifiant est tiré au hasard par l’application, seule son empreinte est conservée.
-  const leads=['manager','superadmin']
   const deviceOf=req=>{const v=req.headers['x-logis-device'];return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)?digest('device:'+v):null}
   const device=id=>id?db.prepare('SELECT * FROM devices WHERE id=?').get(id):undefined
   function deviceLabel(req){
@@ -286,7 +303,8 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   const devices={
     list(actor,req){
       const here=deviceOf(req)
-      return {strict:strict(actor.agencyId),devices:db.prepare('SELECT d.id,d.label,d.first,d.last,d.state,u.name,u.role FROM devices d JOIN users u ON u.id=d.userId WHERE d.agencyId=? ORDER BY d.last DESC LIMIT 300').all(actor.agencyId).map(d=>({...d,here:d.id===here}))}
+      const n=network(actor.agencyId)
+      return {network:{ranges:n.ranges,field:n.field,here:clientIp(req)},strict:strict(actor.agencyId),devices:db.prepare('SELECT d.id,d.label,d.first,d.last,d.state,u.name,u.role FROM devices d JOIN users u ON u.id=d.userId WHERE d.agencyId=? ORDER BY d.last DESC LIMIT 300').all(actor.agencyId).map(d=>({...d,here:d.id===here}))}
     },
     act(actor,data,req){
       return write(()=>{
@@ -294,6 +312,17 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
           check(typeof data.value==='boolean','Choix invalide.')
           db.prepare('INSERT INTO device_rules VALUES(?,?) ON CONFLICT(agencyId) DO UPDATE SET strict=excluded.strict').run(actor.agencyId,data.value?1:0)
           log(actor.login,data.value?'Appareils autorisés seulement':'Tous les appareils acceptés','Agence '+actor.agencyId)
+          return {ok:true}
+        }
+        if(data.action==='device-network'){
+          check(Array.isArray(data.ranges)&&data.ranges.length<=20&&typeof data.field==='boolean','Choix invalide, 20 adresses au maximum.')
+          const ranges=[...new Set(data.ranges.map(r=>{
+            const [ip,bits,...rest]=String(r).trim().toLowerCase().split('/'),v=isIP(ip),n=bits===undefined?(v===4?32:128):/^\d{1,3}$/.test(bits)?Number(bits):-1
+            check(v&&!rest.length&&n>=(v===4?16:32)&&n<=(v===4?32:128),'Adresse invalide : '+String(r).slice(0,50)+'. Exemple : 102.67.10.4 ou 102.67.10.0/24.')
+            return ip+'/'+n
+          }))]
+          db.prepare('INSERT INTO network_rules VALUES(?,?,?) ON CONFLICT(agencyId) DO UPDATE SET ranges=excluded.ranges,field=excluded.field').run(actor.agencyId,JSON.stringify(ranges),data.field?1:0)
+          networks.delete(actor.agencyId);log(actor.login,ranges.length?'Accès limité à des adresses IP':'Accès ouvert à toutes les adresses IP',ranges.join(', ').slice(0,200)||'Agence '+actor.agencyId)
           return {ok:true}
         }
         const d=typeof data.id==='string'&&device(data.id)
@@ -319,8 +348,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const id=typeof data.login==='string'?data.login.trim().toLowerCase().slice(0,101):''
     const bucket='login:'+digest(id)
     db.prepare('DELETE FROM limits WHERE until<=?').run(Date.now())
-    const clientIp=(process.env.VERCEL && typeof req.headers['x-forwarded-for']==='string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '') || req.socket?.remoteAddress || 'local'
-    reserve('ip:'+digest(clientIp),50)
+    reserve('ip:'+digest(clientIp(req)),50)
     reserve(bucket,8)
     check(running<4,'Serveur occupé, veuillez réessayer.',429)
     const u=byLogin(id)
@@ -349,6 +377,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
         return null
       }
       db.prepare('DELETE FROM limits WHERE bucket=?').run(bucket)
+      if(outsideNetwork(req,current)){refusal='Connexion refusée hors des adresses autorisées par votre agence. Prévenez la direction.';log(current.login,'Adresse IP refusée',clientIp(req));return null}
       refusal=admitDevice(req,current)
       if(refusal){log(current.login,'Appareil refusé',deviceLabel(req));return null}
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(token(req),Date.now())

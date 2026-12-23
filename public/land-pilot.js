@@ -25,7 +25,9 @@
   const edit=(sheet,id)=>entry(()=>landGrid.edit(sheet,id))
   function mount(html,actions={}){
     el('content').innerHTML=`<section class="ls lpi">${html}</section>`
-    const root=el('content').firstElementChild
+    const root=el('content').firstElementChild,tab=root.querySelector('.ls-tabs [aria-selected=true]')
+    // Sur téléphone, l’onglet ouvert reste visible.
+    if(tab){const bar=tab.parentElement;bar.scrollTo({left:bar.scrollLeft+tab.getBoundingClientRect().left-bar.getBoundingClientRect().left-(bar.clientWidth-tab.offsetWidth)/2,behavior:'instant'})}
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return
       const d=b.dataset

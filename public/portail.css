@@ -18,4 +18,6 @@ ol.steps{list-style:none;margin:0;padding:0;display:flex;gap:4px}ol.steps li{fle
 .error{color:var(--bad);font-weight:600}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}.talk{border-left:3px solid var(--line);padding-left:12px;display:grid;gap:4px}.talk .answer{border-left:3px solid var(--brand);padding-left:12px;margin-top:4px}
 progress{width:100%;height:10px;accent-color:var(--brand)}ul{margin:0;padding-left:20px}[hidden]{display:none!important}
 .verdict{font-size:1.35rem;font-weight:700}
+label.tick{display:flex;gap:12px;align-items:flex-start;font-weight:400}label.tick input{width:24px;height:24px;min-height:0;flex:none;margin:0}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;font-weight:600}summary:before{content:"+";font-size:1.3em;width:.8em}details[open]>summary:before{content:"−"}
+.total{font-size:1.6rem;font-weight:700}
 @media print{.top button,form,.noprint{display:none!important}body{background:#fff}section{break-inside:avoid}}

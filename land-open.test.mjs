@@ -117,3 +117,53 @@ test('sauvegarde · QR conservés, accès fermés, aucun échange transmis à un
   await guest('portal',{token:one.token,code:one.code},404);assert.equal((await b.rows('echanges')).length,1)
   const two=await make(b,'Second');assert.ok(two.id>one.id);assert.deepEqual((await guest('portal',{token:two.token,code:two.code})).echanges,[])
 })
+
+const ops=(lead,list,key)=>lead('land-rows',{ops:list},200,{'Idempotency-Key':key})
+const soon=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10)
+test('portail · devis accepté tel que lu, comptes regroupés et créneaux',async t=>{
+  const {client,lead,rows}=await open(t),guest=client(),people=(await lead('contacts')).slice(0,3)
+  const bill=(c,more={})=>({reference:'DEV-T'+c.id,type:'Devis',client:c.id,date:soon(0),echeance:soon(10),ht:100000,tva:18,etat:'Envoyé',...more})
+  const saved=(await ops(lead,[...people.map(c=>({op:'add',sheet:'factures',cells:bill(c)})),{op:'add',sheet:'factures',cells:bill(people[0],{reference:'DEV-BROUILLON',etat:'Brouillon'})},{op:'add',sheet:'factures',cells:bill(people[0],{reference:'DEV-VIEUX',echeance:soon(-1),date:soon(-9)})}],'devis-0001')).rows
+  await lead('open',{action:'invite',profile:'Client',name:'Holding',days:30,scope:{clients:[999999]}},404)
+  const a=await lead('open',{action:'invite',profile:'Client',name:'Holding',days:30,scope:{clients:[people[0].id,people[1].id]}}),key={token:a.token,code:a.code},seen=await guest('portal',key)
+  assert.deepEqual(seen.comptes.sort(),[people[0].name,people[1].name].sort());assert.ok(!JSON.stringify(seen.factures).includes('DEV-T'+people[2].id)&&!JSON.stringify(seen).includes('DEV-BROUILLON'))
+  const d=seen.factures.find(f=>f.reference==='DEV-T'+people[0].id),old=seen.factures.find(f=>f.reference==='DEV-VIEUX');assert.equal(d.total,118000);assert.equal(d.compte,people[0].name);assert.equal(old.ouvert,false)
+  const yes={...key,action:'repondre',id:d.id,accord:true,lu:true,nom:'Awa Démo',empreinte:d.empreinte,key:'accord-0001-abcdef'}
+  await guest('portal',{...yes,lu:false},422);await guest('portal',{...yes,nom:''},422);await guest('portal',{...yes,id:old.id,empreinte:old.empreinte},409);await guest('portal',{...yes,id:saved[2].id},404)
+  await ops(lead,[{op:'set',id:d.id,cells:{ht:200000}}],'devis-0002');await guest('portal',yes,409)
+  const again=(await guest('portal',key)).factures.find(f=>f.id===d.id),done=await guest('portal',{...yes,empreinte:again.empreinte});assert.equal(done.factures.find(f=>f.id===d.id).etat,'Accepté')
+  await guest('portal',{...yes,empreinte:again.empreinte});const proof=(await rows('echanges')).filter(e=>e.cells.type==='Accord');assert.equal(proof.length,1);assert.match(proof[0].cells.texte,/Awa Démo.*236000 FCFA.*[a-f0-9]{64}/)
+  await guest('portal',{...yes,accord:false,motif:'Trop cher',empreinte:again.empreinte,key:'accord-0002-abcdef'},409)
+  // Un notaire ne voit aucun devis, même pour un dossier partagé.
+  const n=await lead('open',{action:'invite',profile:'Notaire',name:'Étude',days:30,scope:{clients:[people[0].id]}});assert.equal((await guest('portal',{token:n.token,code:n.code})).factures.length,0)
+  const slots=(await ops(lead,[[2,'09:00'],[0,'10:00'],[3,'11:00']].map(([d,heure])=>({op:'add',sheet:'creneaux',cells:{libelle:'Rendez-vous',date:soon(d),heure,etat:'Libre'}})),'creneaux-0001')).rows
+  assert.equal((await guest('portal',key)).creneaux.length,2)
+  const take={...key,action:'reserver',id:slots[0].id,motif:'Signature',key:'rdv-0001-abcdefgh'},r=await guest('portal',take);assert.deepEqual([r.creneaux.length,r.rendezvous.length,r.rendezvous[0].annulable],[1,1,true])
+  const other={token:n.token,code:n.code};await guest('portal',{...take,...other,key:'rdv-0002-abcdefgh'},409);await guest('portal',{...take,...other,annuler:true,key:'rdv-0003-abcdefgh'},404);await guest('portal',{...take,id:slots[1].id,key:'rdv-0004-abcdefgh'},409)
+  assert.ok(!JSON.stringify(await guest('portal',other)).includes('Holding'))
+  const back=await guest('portal',{...take,annuler:true,key:'rdv-0005-abcdefgh'});assert.deepEqual([back.creneaux.length,back.rendezvous.length],[2,0])
+})
+test('page publique · publiée par choix, tarifs actifs, simulateur et questions',async t=>{
+  const {client,lead}=await open(t),guest=client();await guest('public-page',{token:'1.'+'0'.repeat(24)},404)
+  await ops(lead,[{op:'add',sheet:'tarifs',cells:{prestation:'Bornage essai',forfait:100000,borne:5000,actif:true}},{op:'add',sheet:'tarifs',cells:{prestation:'Tarif retiré',forfait:1}},{op:'add',sheet:'questions',cells:{question:'Combien de temps ?',reponse:'Selon la commune.',publiee:true}},{op:'add',sheet:'questions',cells:{question:'Brouillon interne',reponse:'Non publié'}}],'public-0001')
+  const {token}=await lead('open',{action:'publish'}),p=await guest('public-page',{token});assert.equal((await lead('open',{action:'publish'})).token,token)
+  const raw=JSON.stringify(p);assert.ok(raw.includes('Bornage essai')&&raw.includes('Combien de temps')&&!raw.includes('Tarif retiré')&&!raw.includes('Brouillon interne')&&!raw.includes('100000'))
+  const id=p.tarifs.find(x=>x.nom==='Bornage essai').id,r=await guest('public-page',{token,tarif:id,bornes:4});assert.deepEqual([r.ht,r.tva,r.total],[120000,21600,141600]);await guest('public-page',{token,tarif:id,bornes:-1},422)
+  await lead('open',{action:'unpublish',id:1});await guest('public-page',{token},404)
+})
+test('adresses IP · équipe limitée, direction jamais enfermée ; sorties de fichiers et alerte',async t=>{
+  const {client,lead,rows}=await open(t),admin=client();await admin('auth/login',{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026'})
+  const hire=async(role,login)=>({login,password:'EssaiEquipe!2026',code:(await admin('admin/users',{name:login,role,agencyId:1,login,password:'EssaiEquipe!2026'})).code})
+  await lead('open',{action:'device-network',ranges:['abc'],field:false},422);await lead('open',{action:'device-network',ranges:['10.0.0.0/8'],field:false},422)
+  await lead('open',{action:'device-network',ranges:['102.67.10.0/24','2001:db8::/48'],field:true})
+  const view=await lead('open');assert.deepEqual(view.network.ranges,['102.67.10.0/24','2001:db8::/48']);assert.equal(view.network.here,'127.0.0.1')
+  assert.ok((await rows('parcelles')).length,'la direction garde l’accès')
+  const desk=await hire('comptable','bureau.essai'),field=await hire('agent','terrain.essai'),from=ip=>({'x-forwarded-for':ip});process.env.VERCEL='1';t.after(()=>{delete process.env.VERCEL})
+  const pc=client();await pc('auth/login',desk,403,from('41.0.0.9'));await pc('auth/login',desk,200,from('102.67.10.7, 10.0.0.1'))
+  await pc('land-rows',null,200,from('102.67.10.7'));await pc('land-rows',null,401,from('41.0.0.9'));await client()('auth/login',field,200,from('41.0.0.9'))
+  await lead('open',{action:'device-network',ranges:['102.67.10.0/24'],field:false});await client()('auth/login',{...field},403,from('41.0.0.9'))
+  await lead('open',{action:'device-network',ranges:[],field:false});await pc('land-rows',null,200,from('41.0.0.9'));delete process.env.VERCEL
+  for(let i=0;i<15;i++)await lead('land-exports',{name:'plan-'+i+'.dxf'});await lead('land-exports',{name:'plan-16.dxf'});await client()('land-exports',{name:'x'},401)
+  const alert=(await rows('alertes')).filter(a=>/Téléchargement massif/.test(a.cells.objet));assert.equal(alert.length,1)
+  assert.ok((await lead('audit')).rows.some(a=>a.action==='export'&&a.id==='plan-3.dxf'))
+})

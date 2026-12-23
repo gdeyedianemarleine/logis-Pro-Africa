@@ -1,5 +1,6 @@
 ;(() => {
   const kinds = {
+    landFiles:'Fichier foncier ou impression',open_page:'Page publique',
     client_links:'Partage privé',open_partners:'Accès partenaire',open_files:'Fichier partagé',open_seals:'Document vérifiable',open_keys:'Clé pour logiciel tiers',open_hooks:'Notification sortante',scanner_scans:'Pièce numérisée',caseFiles:'Contrôle métier',conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
     mandates:'Mandat', payments:'Paiement', expenses:'Dépense', tickets:'Maintenance', cashboxes:'Caisse', recoveries:'Recouvrement', prospects:'Prospect CRM',
     rgpd_policy:'Politique RGPD', rgpd_consents:'Consentement RGPD',
@@ -58,7 +59,7 @@
     const records = new Map(Object.keys(kinds).map(k=>[k,new Map((state[k]||[]).map(r=>[r.id,r]))]))
     return rows.slice().sort((a,b)=>b.seq-a.seq).map(r=>{
       const current = r.action==='delete' ? null : records.get(r.kind)?.get(Number(r.id))
-      const title = label(kinds,r.kind)+' n° '+r.id
+      const title = label(kinds,r.kind)+(r.kind==='landFiles'?' · ':' n° ')+r.id
       const detail = current && (current.name || current.receipt ||
         (r.kind==='lots'?'Lot '+current.number:'') ||
         records.get('properties').get(current.propertyId)?.name ||

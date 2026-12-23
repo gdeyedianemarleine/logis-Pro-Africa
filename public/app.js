@@ -58,6 +58,8 @@ tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez
 'foncier-calculs':['Calculs et aides','spark','','Honoraires, devises, flux actualisés, partage, recherche, résumés et exports.'],
 'foncier-acces':['Accès externes','users','','Portails partenaires, documents vérifiables, logiciels et appareils.'],
 'foncier-images':['Analyse d’images','file','','Documents, factures, contrôles de scan, plans papier et orthophotos.'],
+'foncier-preuves':['Preuves de terrain','camera','','Photos datées, vidéos, témoignages, visée des bornes, enquête et rapport illustré.'],
+'foncier-direction':['Direction et développement','trend','','Présentation, zones d’activité, prospects, tournées et offres aux marchés.'],
 'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
@@ -226,7 +228,7 @@ const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
 const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','lots','developments'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-direction','lots','developments'])
 // Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
 const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
@@ -284,7 +286,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={parcellaire:link('foncier-cadastre')+link('foncier-carte'),topo:link('atelier-topo'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
+ const before={parcellaire:link('foncier-cadastre')+link('foncier-carte'),topo:link('atelier-topo')+link('foncier-preuves'),commercial:link('developments')+link('lots')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{
@@ -456,7 +458,10 @@ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'&&
 function refreshView(){
  window.landGrid?.refreshed()
  window.landDesk?.watch()
- if(page==='settings'||onPlatform())return
+ // Une saisie, une caméra ou un enregistrement en cours n’est jamais interrompu par la modification d’un collègue.
+ if(page==='settings'||onPlatform()||!state)return
+ clearTimeout(refreshView.later)
+ if(window.landProof?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea,select)')){refreshView.later=setTimeout(refreshView,3000);return}
  if(el('dialog').open)el('dialog').addEventListener('close',render,{once:true})
  else render()
 }

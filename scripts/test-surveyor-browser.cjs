@@ -35,13 +35,13 @@ async function run(width){
       for(const tab of await page.locator('.ls-topo [data-tab]').evaluateAll(l=>l.map(b=>b.dataset.tab))){
         await page.click('[data-tab='+tab+']');tools++
         await out.locator('.ls-facts,table').first().waitFor()
-        assert.equal(await out.locator('.ls-warn').count(),0,tab+' '+await out.innerText())
+        assert.equal(await out.locator('.ls-warn').count(),tab==='eaux'?1:0,tab+' '+await out.innerText())
         assert.ok(!/NaN|undefined|Infinity/.test(await out.innerHTML()),tab)
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tab+' déborde à '+width)
         await shot(tab)
       }
     }
-    assert.equal(tools,19)
+    assert.equal(tools,20)
 
     // Leica GSI : les mesures vont à la station, les points se calculent puis passent au carnet.
     await open('carnet')

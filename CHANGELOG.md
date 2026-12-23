@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
 - Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
-- Tableur foncier : 60 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Tableur foncier : 63 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Relances des échéances de vente : rappel, relance puis mise en demeure, lettre modifiable, envoi consigné dans les courriers
 - Demandes et lots libres : liste d’attente rapprochée des lots vendables, avec le motif des lots bloqués
 - Objectifs et prévisions : encaissements par mois, comparaison à période égale avec l’an passé, montants attendus et objectifs
+- Preuves de terrain : photo gravée, vidéo, témoignage, visée d’une borne, enquête simplifiée et rapport d’expertise illustré
+- Direction et développement : présentation plein écran, zones d’activité, répartition des demandes, tournée et offre à un marché
+- Portail : devis acceptés ou refusés, rendez-vous par créneau et comptes regroupés ; page publique avec estimation des honoraires (`POST /api/public-page`)
+- Accès limité aux adresses IP du cabinet, auteur inscrit dans les exports et alerte de téléchargement massif (`POST /api/land-exports`)
+- Pentes et écoulement des eaux dans l’atelier topographique, PDF vectoriel converti en DXF
 - Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
 - Copropriétés : état de division, tantièmes, appels de fonds, assemblées, votes, assurances et contrats
 - Journée terrain : pointage, contrôles avant départ, messages et alerte au cabinet

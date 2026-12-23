@@ -118,6 +118,8 @@
         }
       }
       for(const z of zones){
+        // Une limite de sous-préfecture situe le terrain, elle n’interdit rien.
+        if(z.row.nature==='Limite administrative')continue
         const setback=z.row.recul||0
         if(!near(a.s.box,z.s.box,setback))continue
         const link={sheet:'zones',id:z.row.id},name=z.row.nature+' · '+z.row.nom

@@ -299,3 +299,12 @@ Les éléments suivants, parfois mentionnés dans la feuille de route ou dans le
    - `SECURITY_REVIEW.md` évoque un jeton de session `HMAC-SHA256` et un arrondi « en centimes de FCFA » : dans le code réel, le cookie est un jeton aléatoire stocké en `SHA-256`, et les montants sont strictement des **entiers de FCFA** (sauf la conversion `amount * 100` exigée par l’API Paystack).
    - `PRODUCTION_CHECKLIST.md` référence `politique_confidentialite.html`, `cgu.html` et `backup_plan.md`, qui n’existent pas dans le dépôt.
    - `package.json` référence `desktop.mjs` et `*.test.mjs`, tous absents.
+
+## Preuves de terrain, direction et page publique
+- `public/land-studio.js` contient les calculs sans écran (visée, répartition, tournée, zones, offre) ; `land-proof.js` et `land-board.js` les affichent.
+- Les photos, vidéos et sons ne sont jamais envoyés au serveur. Le registre `preuves` garde la légende, la position et l’empreinte SHA-256. Les voix des enquêtes restent dans la base locale `logis_langues`, supprimée par l’effacement à distance.
+- L’actualisation automatique attend la fin d’un enregistrement ou d’une saisie dans ces écrans.
+- `POST /api/public-page` ne publie que le cabinet, les tarifs actifs, les délais d’au moins cinq dossiers et les questions publiées. Le lien contient un jeton révocable.
+- La réponse à un devis exige l’empreinte de ses montants : un devis modifié entre-temps doit être relu.
+- Les adresses IP autorisées sont dans la table `network_rules`. Derrière un proxy, l’adresse vient de la même fonction que la limite de connexions.
+- L’alerte de téléchargement massif compte les exports signalés par l’application (15 en 10 minutes). Elle ne remplace pas les droits d’accès.
