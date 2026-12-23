@@ -262,6 +262,11 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
       }
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rental_access'").get()){
+        db.prepare('DELETE FROM rental_access_log WHERE access IN (SELECT id FROM rental_access WHERE contact=?)').run(id)
+        db.prepare('DELETE FROM rental_access WHERE contact=?').run(id)
+        db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)
+      }
       for(const s of safeList('stays'))if(s.clientId===id){
         const {phone,email,notes,...kept}=s
         db.prepare("UPDATE records SET data=? WHERE kind='stays' AND id=?").run(JSON.stringify({...kept,guest:'Voyageur anonymisé'}),String(s.id))

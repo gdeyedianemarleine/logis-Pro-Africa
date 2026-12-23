@@ -1,5 +1,6 @@
 import {attachLaws,restoreLaws} from './assistant.mjs'
 import {attachCourier,restoreCourier} from './courier.mjs'
+import {attachPay,restorePay} from './pay-online.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
@@ -676,6 +677,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
     attachCourier(db,data)
+    attachPay(db,data)
     attachLaws(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
@@ -804,11 +806,12 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
-      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes'])if(hasTable(t))db.exec('DELETE FROM '+t)
+      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes','rental_access','rental_access_log'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
       restoreAnchors(db,envelope.data.openAnchors)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restoreCourier(db,envelope.data.courier)
+      restorePay(db,envelope.data.pay)
       restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
