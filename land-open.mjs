@@ -26,6 +26,7 @@ const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signat
 const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses','releves','rapprochements','comptes','rapports','surveillances','familles','membres','segments','telephones'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
+const PAPER={...SEALABLE,reglements:'Reçu de règlement'}
 
 // --- Adresses autorisées pour une notification · jamais le réseau interne ----------------------
 export function publicAddress(ip){
@@ -254,6 +255,21 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
       return {id,token,...shown}
     })
   }
+  // Reçu d’un règlement : un numéro qui se suit, jamais réutilisé, et les seules données déjà écrites sur le papier.
+  function receipt(ref,user){
+    check(globalThis.landSheets.right('reglements',user),'Accès non autorisé.',403)
+    const row=known('reglements',ref);check(row.cells.montant>0,'Une annulation ne donne pas de reçu.',409)
+    return tx(()=>{
+      const old=db.prepare("SELECT id,token,face,revoked FROM open_seals WHERE sheet='reglements' AND ref=? ORDER BY id DESC LIMIT 1").get(row.id)
+      if(old){check(!old.revoked,'Ce reçu est annulé.',409);return {id:old.id,token:old.token,numero:JSON.parse(old.face).reference}}
+      check(globalThis.landSheets.right('reglements',user,'write'),'Écriture non autorisée.',403)
+      const year=now().slice(0,4),last=db.prepare("SELECT max(CAST(substr(json_extract(face,'$.reference'),10) AS INTEGER)) AS n FROM open_seals WHERE sheet='reglements' AND json_extract(face,'$.reference') LIKE ?").get('REC-'+year+'-%').n||0
+      const shown={document:PAPER.reglements,reference:'REC-'+year+'-'+String(last+1).padStart(6,'0'),nature:'Référence '+row.cells.reference,date:row.cells.date,montant:row.cells.montant,mode:row.cells.mode},token=agencyId+'.'+randomBytes(16).toString('hex')
+      const id=Number(db.prepare('INSERT INTO open_seals(token,sheet,ref,face,state,file,created,author) VALUES(?,?,?,?,?,?,?,?)').run(token,'reglements',row.id,JSON.stringify(shown),sha(JSON.stringify(row.cells)),null,now(),user.name).lastInsertRowid)
+      audit('create','open_seals',id,user.login);return {id,token,numero:shown.reference}
+    })
+  }
+  const receipts=()=>db.prepare("SELECT id,ref,face,revoked,reason FROM open_seals WHERE sheet='reglements' ORDER BY id").all().map(s=>({id:s.id,ref:s.ref,numero:JSON.parse(s.face).reference,revoked:s.revoked,reason:s.reason}))
   function verify(token){
     const s=/^\d{1,15}\.[a-f0-9]{32}$/.test(String(token))&&db.prepare('SELECT * FROM open_seals WHERE token=?').get(token)
     check(s,'Aucun document ne correspond à ce code.',404)
@@ -403,7 +419,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
 
   // --- Vue et actions de la direction --------------------------------------------------------------
   function overview(full){
-    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason FROM open_seals ORDER BY id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
+    const seals=db.prepare("SELECT id,token,sheet,ref,face,file,created,author,revoked,reason FROM open_seals WHERE sheet<>'reglements' ORDER BY id DESC LIMIT 300").all().map(s=>({...s,face:JSON.parse(s.face)}))
     if(!full)return {full,seals,sealable:SEALABLE}
     return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
@@ -441,5 +457,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {portal,verify,publicPage,exported,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {portal,verify,receipt,receipts,publicPage,exported,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

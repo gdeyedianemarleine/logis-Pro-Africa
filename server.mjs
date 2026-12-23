@@ -2815,7 +2815,9 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
-    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);return json(store.trade.overview(current))}
+    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current);return json({...store.trade.overview(current),recus:sees?store.open.receipts():[]})}
+    if(data.action==='receipt')return json(store.open.receipt(data.id,current))
+    if(data.action==='receipt-revoke'){check(['manager','superadmin'].includes(current.role),'Annulation réservée à la direction.',403);check(store.open.receipts().some(r=>r.id===data.id&&!r.revoked),'Reçu introuvable ou déjà annulé.',404);return json(store.open.manage({action:'unseal',id:data.id,reason:data.reason},current))}
     check(data.action==='compare'||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     const out=store.trade.manage(data,current)
     if(data.action!=='compare')broadcast(user.agencyId,{kind:data.action==='merge'&&data.sheet==='contacts'?'contacts':'landRows',method});await settle(store)

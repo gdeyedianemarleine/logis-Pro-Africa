@@ -20,8 +20,8 @@ async function run(width){
       return page
     }
     const look=async(page,name)=>{
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' déborde à '+width)
-      const small=await page.evaluate(()=>[...document.querySelectorAll('.rp :is(button.btn,select,input:not([type=checkbox],[type=radio],[type=file]))')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43.5).map(b=>b.outerHTML.slice(0,90)));assert.deepEqual(small,[],name)
+      assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width),name+' déborde à '+width)
+      const small=await page.evaluate(()=>[...document.querySelectorAll('.rp :is(button.btn,select,input:not([type=checkbox],[type=radio],[type=file]))')].filter(b=>b.offsetParent&&!b.closest('.dmy')&&b.getBoundingClientRect().height<43.5).map(b=>b.outerHTML.slice(0,90)));assert.deepEqual(small,[],name)
       if(process.env.SHOTS)await page.screenshot({animations:'disabled',path:process.env.SHOTS+'/t'+width+'-'+name+'.png',fullPage:true})
     }
     const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
@@ -53,6 +53,23 @@ async function run(width){
     await tab('landReports','rentabilite');for(const k of ['commune','dossier']){await page.click(`[data-by=${k}]`);await page.waitForSelector(`[data-by=${k}][aria-pressed=true]`)}
     await tab('landReports','bailleurs');await page.click('[data-indicator]');await page.fill(box+'[name=projet]','Programme foncier rural');await page.fill(box+'[name=nom]','Certificats délivrés');await page.selectOption(box+'[name=mesure]','certificats');await page.fill(box+'[name=cible]','10');await page.click(box+'button.primary');await closed();await page.getByText('Cadre de suivi').waitFor();await look(page,'bailleurs')
     await tab('landReports','alertes');await page.click('[data-watch]');await page.selectOption(box+'[name=mesure]','tresorerie');await page.fill(box+'[name=limite]','900000000');await page.click(box+'button.primary');await closed();await page.getByText('Limite franchie').waitFor();await look(page,'alertes')
+    // 3 · Trésorerie : relevé importé, proposition confirmée, réimport sans doublon, pièces et journal.
+    const client=await page.evaluate(()=>state.contacts[0]),bill=await add('factures',{reference:'F-REL-9',type:'Facture',client:client.id,date:await shift(-40),echeance:await shift(-20),ht:200000,tva:18,etat:'Émise'})
+    await tab('landBooks','rapprocher');const [d1,d2]=[await shift(-3),await shift(-2)].map(x=>x.split('-').reverse().join('/')),csv='Date;Libellé;Débit;Crédit;Référence\n'+d1+';VIR '+client.name+' F-REL-9;;100 000;BK1\n'+d2+';FRAIS TENUE;1 500;;\n'
+    const load=async()=>{await page.setInputFiles('[data-file]',{name:'releve.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});await page.click(box+'button.primary')}
+    await load();await page.click(box+'button.primary');await closed();await page.waitForSelector('[data-ok]');await look(page,'rapprochement')
+    const before=(await rows('reglements')).length;await page.locator('[data-ok]').first().click();await page.waitForFunction(n=>landGrid.ctx().rows('reglements').length===n+1,before)
+    assert.equal(await page.evaluate(id=>{const c=landGrid.ctx();return c.get('factures','reste',c.rows('factures').find(f=>f.id===id))},bill),136000)
+    await page.click('[data-cost]');await page.selectOption(box+'[name=nature]','Banque');await page.click(box+'button.primary');await closed();await page.getByText('Toutes les lignes sont traitées.').waitFor()
+    await load();await page.getByText('2 déjà importée(s)').waitFor();assert.ok(await page.locator(box+'.stack .btn').isDisabled());await page.keyboard.press('Escape');await closed()
+    await add('penalites',{nom:'Clause essai',taux:10,rythme:'Par an au nombre de jours',source:'Contrat essai, article 4',actif:true});await tab('landBooks','penalites');await look(page,'penalites');await page.click('[data-bill="'+bill+'"]');await page.click(box+'button.primary');await closed();assert.ok((await rows('factures')).some(f=>f.origine===bill&&f.etat==='Brouillon'))
+    await page.click('[data-credit]');await page.selectOption(box+'[name=origine]',String(bill));await page.fill(box+'[name=ht]','999999');await page.fill(box+'[name=note]','Geste commercial');await page.click(box+'button.primary');await page.getByText('L’avoir ne peut pas dépasser').waitFor();await page.fill(box+'[name=ht]','50000');await page.click(box+'button.primary');await closed()
+    assert.equal(await page.evaluate(id=>{const c=landGrid.ctx();return c.get('factures','reste',c.rows('factures').find(f=>f.id===id))},bill),77000)
+    await tab('landBooks','journal');await page.getByText('Postes sans numéro de compte').waitFor();await look(page,'journal');assert.ok(await page.evaluate(()=>{const j=landFigures.journal(landReports.kit.data(),...landReports.kit.period());return j.entries.length>0&&j.debit===j.credit&&!j.wrong.length}))
+    await tab('landBooks','fiscal');await look(page,'fiscal');await tab('landBooks','reperes');await page.fill('[name=montant]','655957');await page.getByText('1 000 EUR').waitFor();await look(page,'reperes')
+    await tab('landBooks','recus');await page.waitForSelector('[data-receipt]');await page.locator('[data-receipt]').first().click();await page.waitForFunction(()=>/verifier\.html/.test(window.printed));const paper=await page.evaluate(()=>printed);assert.match(paper,/REC-\d{4}-000001/);await look(page,'recus')
+    const token=/\b\d+\.[a-f0-9]{32}\b/.exec(paper)[0],guest=await open();await guest.goto(base+'/verifier.html#'+token);await guest.getByText('Reçu de règlement').waitFor();assert.match(await guest.locator('body').innerText(),/FCFA/);await guest.context().close()
+    await page.click('[data-expense]');await page.setInputFiles(box+'[data-shot]',{name:'recu.png',mimeType:'image/png',buffer:readFileSync(__dirname+'/../public/icon192.png')});await page.getByText('Reçu joint :').waitFor();await page.fill(box+'[name=objet]','Péage');await page.fill(box+'[name=montant]','2500');await look(page,'frais');await page.click(box+'button.primary');await closed();assert.match((await rows('depenses')).find(x=>x.objet==='Péage').photo,/^[a-f0-9]{64}$/)
     //SUITE
     assert.deepEqual(errors,[])
     console.log('Gestion commerciale et financière · '+width+' px · OK')

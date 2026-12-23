@@ -72,6 +72,8 @@
     return {net,remise:num(r.ht)-net,tva,airsi,debours:num(r.debours),total:net+tva+airsi+num(r.debours)}
   }
   const ttc=r=>amounts(r).total
+  // Avoirs émis et reliés à cette facture : ils diminuent ce que le client doit.
+  const credited=(r,c)=>(c.index('factures','origine').get(r.id)||[]).filter(x=>x.type==='Avoir'&&!['Brouillon','Annulée'].includes(x.etat||'Brouillon')).reduce((n,x)=>n+ttc(x),0)
   // Option de réservation · fin à l’heure saisie, sinon à la fin du jour. Heure d’Abidjan, identique au temps universel.
   const optionEnd=r=>r.expiration?r.expiration+'T'+(/^\d{1,2}[:hH]\d{2}$/.test(r.heure||'')?r.heure.replace(/h/i,':').padStart(5,'0'):'23:59')+':59Z':''
   const optionPaid=(r,paid)=>paid>0&&paid>=num(r.acompte)
@@ -295,8 +297,8 @@
     {key:'factures',group:'finances',title:'Devis & factures',one:'une pièce',hint:'Honoraires et débours séparés. Ce registre ne transmet pas de facture normalisée à la DGI.',finance:true,
       cols:['reference*|Référence|text','type|Type|pick:Devis,Facture,Avoir','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','prestation|Prestation|pick+:Bornage,Morcellement,Dossier technique,ACD,Lotissement,Expertise,VRD,Foncier rural','date|Date|date','echeance|Échéance|date','ht|Honoraires HT|money','remise|Remise (%)|num','tva|TVA (%)|num','airsi|AIRSI (%)|num','airsibase|Base de l’AIRSI|pick:Montant TTC,Montant HT','debours|Débours (FCFA)|money','total|Total TTC|calc:money','encaisse|Encaissé|calc:money','reste|Reste dû|calc:money','age|Ancienneté|calc:tag','etat|État|pick:Brouillon,Envoyé,Accepté,Refusé,Émise,Annulée','fne|N° de facture normalisée (FNE)|text','vendeur|Suivi commercial|ref:personnel','canal|Canal|pick+:'+CANAUX,'origine|Facture d’origine|ref:factures','arrete|Pénalités arrêtées au|date','note|Observations|text'],
       validate:r=>{if(num(r.airsi)&&!r.airsibase)fail('Choisissez la base de l’AIRSI avec votre expert-comptable.');if(r.origine&&r.origine===r.id)fail('Une pièce ne peut pas être sa propre origine.')},
-      stage:'etat',report:'facture',calc:{total:r=>r.type==='Avoir'?-ttc(r):ttc(r),encaisse:(r,c)=>sumBy(c,'reglements','facture',r.id,'montant'),reste:(r,c)=>r.type==='Facture'&&r.etat!=='Annulée'?ttc(r)-sumBy(c,'reglements','facture',r.id,'montant'):0,
-        age:(r,c)=>{if(r.type!=='Facture'||r.etat==='Annulée')return '';const left=ttc(r)-sumBy(c,'reglements','facture',r.id,'montant');if(left<=0)return 'Soldée';if(!r.echeance||r.echeance>=c.today)return 'À échoir';const n=days(r.echeance,c.today);return n<=30?'1 à 30 j':n<=60?'31 à 60 j':n<=90?'61 à 90 j':'Plus de 90 j'}}},
+      stage:'etat',report:'facture',calc:{total:r=>r.type==='Avoir'?-ttc(r):ttc(r),encaisse:(r,c)=>sumBy(c,'reglements','facture',r.id,'montant'),reste:(r,c)=>r.type==='Facture'&&r.etat!=='Annulée'?ttc(r)-sumBy(c,'reglements','facture',r.id,'montant')-credited(r,c):0,
+        age:(r,c)=>{if(r.type!=='Facture'||r.etat==='Annulée')return '';const left=ttc(r)-sumBy(c,'reglements','facture',r.id,'montant')-credited(r,c);if(left<=0)return 'Soldée';if(!r.echeance||r.echeance>=c.today)return 'À échoir';const n=days(r.echeance,c.today);return n<=30?'1 à 30 j':n<=60?'31 à 60 j':n<=90?'61 à 90 j':'Plus de 90 j'}}},
     {key:'reglements',group:'finances',title:'Règlements',one:'un règlement',hint:'Un règlement est définitif. Pour l’annuler, saisissez un montant négatif avec un motif.',finance:true,final:true,
       cols:['reference*|N° de reçu ou référence|text','date*|Date|date','facture|Facture|ref:factures','vente|Vente de lot|ref:ventes','client|Client|ref:contacts','montant*|Montant (FCFA)|money','mode*|Mode|pick:Espèces,Virement,Chèque,Mobile Money (constaté),Paiement en ligne (Paystack)','motif|Motif d’annulation|text'],
       validate:r=>{if(!r.montant)fail('Montant non nul requis.');if(!r.facture===!r.vente)fail('Rattachez le règlement à une facture ou à une vente.');if(r.montant<0&&!r.motif)fail('Motif requis pour une annulation.')}},

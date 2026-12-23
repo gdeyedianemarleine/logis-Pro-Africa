@@ -15,7 +15,7 @@
   // Tableau : {title,heads,types,rows,ids?,total?,formula?,note?,more?}. « ids » ouvre la fiche depuis la première colonne ; « more » ajoute des boutons.
   function table(t,limit=200){
     const cell=(v,i)=>`<td class="${t.types[i]!=='t'?'n':''}">${show(v,t.types[i])}</td>`,rows=t.rows.slice(0,limit)
-    return `<section class="ls-panel rp-table"><header><h2>${esc(t.title)}</h2><small>${t.count??nf(t.rows.length)+' ligne'+(t.rows.length>1?'s':'')}</small></header>${t.lead||''}${t.rows.length?`<div class="ls-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table class="ld-table"><thead><tr>${t.heads.map((h,i)=>`<th${t.types[i]!=='t'?' class="n"':''} scope="col">${esc(h)}</th>`).join('')}${t.more?'<th><span class="rp-hide">Actions</span></th>':''}</tr></thead><tbody>${rows.map((r,i)=>`<tr>${r.map((v,j)=>j||!t.ids?.[i]?cell(v,j):`<td><button type="button" class="ph-link" data-edit="${t.ids[i]}">${show(v,t.types[0])}</button></td>`).join('')}${t.more?`<td>${t.more(i)}</td>`:''}</tr>`).join('')}</tbody>${t.total?`<tfoot><tr>${t.total.map(cell).join('')}${t.more?'<td></td>':''}</tr></tfoot>`:''}</table></div>${t.rows.length>limit?`<p class="ls-note">Les ${limit} premières lignes sont affichées. Les exports contiennent tout.</p>`:''}`:none(t.empty||'Aucune donnée sur cette période.')}${t.formula?`<p class="ls-note rp-formula"><b>Calcul.</b> ${esc(t.formula)}</p>`:''}</section>`
+    return `<section class="ls-panel rp-table"><header><h2>${esc(t.title)}</h2><small>${t.count??nf(t.rows.length)+' ligne'+(t.rows.length>1?'s':'')}</small></header>${t.lead||''}${t.rows.length?`<div class="ls-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table class="ld-table"><thead><tr>${t.heads.map((h,i)=>`<th${t.types[i]!=='t'?' class="n"':''} scope="col">${esc(h)}</th>`).join('')}${t.more?'<th><span class="rp-hide">Actions</span></th>':''}</tr></thead><tbody>${rows.map((r,i)=>`<tr>${r.map((v,j)=>j||!t.ids?.[i]?cell(v,j):`<td><button type="button" class="ph-link" data-edit="${t.ids[i]}">${show(v,t.types[0])}</button></td>`).join('')}${t.more?`<td>${t.more(i)}</td>`:''}</tr>`).join('')}</tbody>${t.total?`<tfoot><tr>${t.total.map((v,i)=>v===''||v===null?'<td></td>':cell(v,i)).join('')}${t.more?'<td></td>':''}</tr></tfoot>`:''}</table></div>${t.rows.length>limit?`<p class="ls-note">Les ${limit} premières lignes sont affichées. Les exports contiennent tout.</p>`:''}`:none(t.empty||'Aucune donnée sur cette période.')}${t.formula?`<p class="ls-note rp-formula"><b>Calcul.</b> ${esc(t.formula)}</p>`:''}</section>`
   }
   const bars=(list,unit=fcfa)=>{const top=Math.max(1,...list.map(x=>Math.abs(x[1])));return `<div class="rp-bars">${list.map(([n,v])=>`<div title="${esc(n)} · ${esc(unit(v))}"><span>${esc(n)}</span><i aria-hidden="true"><b class="${v<0?'neg':''}" style="width:${(Math.abs(v)/top*100).toFixed(1)}%"></b></i><strong>${unit(v)}</strong></div>`).join('')}</div>`}
   // Colonnes dans le temps : une ou deux séries, même échelle, détail au survol et au clavier.
@@ -31,7 +31,7 @@
     if(!o||!canExport())return
     const name=(landSheets.plain(o.title).toLowerCase().replaceAll(' ','-')||'rapport')+'-'+today(),agency=state.agency[0],list=o.tables.filter(t=>t.rows.length)
     try{
-      if(kind==='csv')officeKit.download(name+'.csv',officeKit.csv(list.flatMap((t,i)=>[...(i?[[]]:[]),...(list.length>1?[[t.title]]:[]),t.heads,...t.rows.map(r=>r.map((v,j)=>plainCell(v,t.types[j]))),...(t.total?[t.total.map((v,j)=>plainCell(v,t.types[j]))]:[])])))
+      if(kind==='csv')landGrid.trace(name+'.csv'),officeKit.download(name+'.csv',officeKit.csv(list.flatMap((t,i)=>[...(i?[[]]:[]),...(list.length>1?[[t.title]]:[]),t.heads,...t.rows.map(r=>r.map((v,j)=>plainCell(v,t.types[j]))),...(t.total?[t.total.map((v,j)=>plainCell(v,t.types[j]))]:[])])))
       if(kind==='xlsx'){if(!list.length)throw Error('Aucune ligne à exporter.');save(name+'.xlsx',landXport.xlsx({title:o.title,author:agency.name,sheets:list.map(t=>({name:t.title,title:o.title+' · '+t.title+(o.subtitle?' · '+o.subtitle:''),heads:t.heads,types:t.types,rows:t.total?[...t.rows,t.total]:t.rows,notes:[t.formula,'Établi le '+fmtDate(today())+' par '+sessionUser.name].filter(Boolean)}))}),landXport.XLSX)}
       if(kind==='pptx')save(name+'.pptx',landXport.pptx({title:o.title,subtitle:o.subtitle,agency:agency.name,date:fmtDate(today()),author:sessionUser.name,slides:[...(o.cards?.length?[{title:'Chiffres clés',cards:o.cards}]:[]),...(o.bars?.list.length?[{title:o.bars.title,bars:o.bars.list.slice(0,10).map(([n,v])=>[n,v,(o.bars.unit||fcfa)(v)])}]:[]),...list.map(t=>({title:t.title,note:t.formula,table:{heads:t.heads.slice(0,8),right:t.types.map((x,i)=>x==='t'?-1:i).filter(i=>i>=0),rows:[...t.rows.slice(0,110),...(t.total?[t.total]:[])].map(r=>r.slice(0,8).map((v,j)=>v===null||v===undefined||v===''?'—':t.types[j]==='t'?String(v):t.types[j]==='d'?fmtDate(v):t.types[j]==='p'?pct(v):nf(v,t.types[j]==='n'?2:0)))}}))]}),landXport.PPTX)
       if(kind==='pdf'){
@@ -40,7 +40,7 @@
       }
     }catch(e){toast(e.message,'error')}
   }
-  function save(name,bytes,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+  function save(name,bytes,type){landGrid.trace(name);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
   // Période commune aux écrans de gestion.
   const span={kind:'annee',from:'',to:''}
   function period(){
@@ -60,7 +60,7 @@
   const waiting=new Map()
   async function commit(slot,ops){
     if(landGrid.pending())throw Error('Une saisie est encore en cours d’envoi. Réessayez dans un instant.')
-    const body=JSON.stringify(ops),old=waiting.get(slot),key=old?.body===body?old.key:crypto.randomUUID();waiting.set(slot,{body,key})
+    const body=JSON.stringify(ops),old=waiting.get(slot),key=old?.body===body?old.key:crypto.randomUUID();waiting.set(slot,{body,key});landGrid.own(key)
     const user=sessionUser,out=await api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({ops})})
     waiting.delete(slot);if(user!==sessionUser)return out.rows
     const map=new Map(state.landRows.map(r=>[r.id,r]));for(const r of out.rows)r.deleted?map.delete(r.id):map.set(r.id,r)

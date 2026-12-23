@@ -13,7 +13,7 @@
       if(!r.ok)throw Error(d.error)
       const gone=d.etat==='Révoqué'
       box.innerHTML=`<p class="verdict ${gone?'bad':'ok'}">${gone?'Document révoqué':'Émis par '+esc(d.cabinet)}</p>${gone?`<p>Motif : ${esc(d.motif)}</p>`:''}${d.evolution?'<p class="warn"><strong>Le dossier a été modifié depuis l’émission.</strong> Demandez au cabinet s’il existe une version plus récente.</p>':''}
-        <dl>${[['Document',d.document],['Référence',d.reference],['Nature',d.nature],['Commune',d.commune],['Superficie',d.superficie&&Number(d.superficie).toLocaleString('fr-FR')+' m²'],['Date du document',d.date&&date(d.date)],['Auteur',d.auteur],['QR créé le',date(d.emis)]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+        <dl>${[['Document',d.document],['Référence',d.reference],['Nature',d.nature],['Commune',d.commune],['Superficie',d.superficie&&Number(d.superficie).toLocaleString('fr-FR')+' m²'],['Montant',d.montant&&Number(d.montant).toLocaleString('fr-FR')+' FCFA'],['Mode',d.mode],['Date du document',d.date&&date(d.date)],['Auteur',d.auteur],['QR créé le',date(d.emis)]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         <p class="soft">Comparez ces lignes avec le papier : un vrai QR peut être recopié sur un faux document. Cette page confirme l’émission par le cabinet, pas la validité d’un titre auprès de l’administration.</p>`
       print=d.empreinte;$('compare').hidden=!print
     }catch(e){if(mine===turn)box.innerHTML=`<p class="verdict warn">Vérification impossible</p><p>${esc(e.message&&!/fetch/i.test(e.message)?e.message:'Connexion interrompue. Réessayez.')}</p>`}

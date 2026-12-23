@@ -56,6 +56,13 @@ test('Fusion : liens déplacés, trace gardée, fiches validées protégées',()
   await (await login('rental'))('GET','trade',null,403)
 }))
 
+test('Reçu : un numéro par règlement, vérifiable, jamais réattribué',()=>lab(async({login,origin})=>{
+  const {land,add,person}=await tools(login),client=await person('Client Reçu'),bill=await add('factures',{reference:'F-REC',type:'Facture',client,date:day(-3),ht:9000,etat:'Émise'}),pay=async m=>add('reglements',{reference:'R'+m,facture:bill,date:day(0),montant:m,mode:'Espèces',...(m<0?{motif:'Erreur'}:{})})
+  const a=await pay(1000),b=await pay(2000),bad=await pay(-500),make=(id,status)=>land('POST','trade',{action:'receipt',id},status),one=await make(a),two=await make(b);assert.match(one.numero,/-000001$/);assert.match(two.numero,/-000002$/);assert.deepEqual(await make(a),one);await make(bad,409)
+  const view=await (await fetch(origin+'/api/verify-document/'+one.token)).json();assert.equal(view.montant,1000);assert.equal(view.reference,one.numero);assert.ok(!JSON.stringify(view).includes('Client Reçu'))
+  await land('POST','trade',{action:'receipt-revoke',id:two.id,reason:'Doublon papier'});await make(b,409);assert.match((await make(await pay(300))).numero,/-000003$/);assert.equal((await (await fetch(origin+'/api/verify-document/'+two.token)).json()).etat,'Révoqué');assert.equal((await land('GET','open')).seals.length,0)
+}))
+
 const book=()=>{
   const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE audit(at TEXT,action TEXT,kind TEXT,id TEXT,actor TEXT);CREATE TABLE records(kind TEXT,id TEXT,data TEXT)')
   const rec={landRows:[],contacts:[],lots:[],developments:[],payments:[],agency:[{id:1,name:'Cabinet essai',phone:'0700'}],caseFiles:[],leases:[],properties:[],rentRevisions:[]};return {db,rec,list:k=>rec[k]||[]}
