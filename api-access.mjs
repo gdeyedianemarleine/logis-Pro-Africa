@@ -25,13 +25,13 @@ export function apiAccess(db,{agencyId}){
     // Un jeton peut demander moins que la clé, jamais davantage.
     if(sheets.some(s=>!mine.includes(s))||asked.includes('write')&&!k.writable)refuse(400,'invalid_scope','Périmètre supérieur à celui de la clé.')
     const kept=sheets.length?[...new Set(sheets)]:mine,writable=asked.length?asked.includes('write'):!!k.writable
-    const token='lpt_'+agencyId+'_'+randomBytes(24).toString('hex'),expires=Math.min(Date.now()+TOKEN_LIFE*1000,k.expires)
-    db.prepare('DELETE FROM open_tokens WHERE expires<=?').run(Date.now())
+    const token='lpt_'+agencyId+'_'+randomBytes(24).toString('hex'),at=Date.now(),expires=Math.min(at+TOKEN_LIFE*1000,k.expires)
+    db.prepare('DELETE FROM open_tokens WHERE expires<=?').run(at)
     // Un client en boucle garde ses vingt derniers jetons seulement.
     db.prepare('DELETE FROM open_tokens WHERE key=? AND digest NOT IN (SELECT digest FROM open_tokens WHERE key=? ORDER BY expires DESC LIMIT 19)').run(k.id,k.id)
     db.prepare('INSERT INTO open_tokens VALUES(?,?,?,?,?)').run(sha(token),k.id,JSON.stringify(kept),writable?1:0,expires)
     note(k,{route:'jeton',lines:0})
-    return {access_token:token,token_type:'Bearer',expires_in:Math.floor((expires-Date.now())/1000),scope:[...kept,...(writable?['write']:[])].join(' ')}
+    return {access_token:token,token_type:'Bearer',expires_in:Math.floor((expires-at)/1000),scope:[...kept,...(writable?['write']:[])].join(' ')}
   }
   function revoke({id,secret,token}){
     const k=keyOf(secret);if(!k||id!==clientId(k.id))refuse(401,'invalid_client','Identifiant ou secret incorrect, expiré ou révoqué.')

@@ -1,6 +1,9 @@
 // Jetons courts, journal des lectures et quota : essais de contournement compris.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {DatabaseSync} from 'node:sqlite'
+import {apiAccess} from './api-access.mjs'
 import {open} from './fixtures/agence-essai.mjs'
 
 const form=(base,data,headers={})=>fetch(base+'v1/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(data)}).then(async r=>({status:r.status,data:await r.json(),headers:r.headers}))
@@ -62,4 +65,12 @@ test('en ligne sans serveur permanent : le journal des lectures est gardé, donc
   const token=(await call('v1/oauth/token',{grant_type:'client_credentials',client_id:k.client,client_secret:k.secret},{'content-type':'application/x-www-form-urlencoded'})).data.access_token;assert.ok(token)
   for(const left of ['119','118'])assert.equal((await call('v1/parcelles?limit=1',undefined,{authorization:'Bearer '+token})).headers['x-ratelimit-remaining'],left)
   assert.equal((await call('open',{action:'key-log',id:k.id})).data.calls.filter(c=>c.route==='lecture').length,2)
+})
+
+test('la durée annoncée d’un jeton ne dépend pas de la lenteur du serveur',t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close())
+  db.exec('CREATE TABLE open_keys(id INTEGER PRIMARY KEY,label TEXT,digest TEXT,scope TEXT,writable INTEGER,expires INTEGER)')
+  let at=Date.now();db.prepare('INSERT INTO open_keys VALUES(1,?,?,?,0,?)').run('ERP',createHash('sha256').update('secret').digest('hex'),'["parcelles"]',at+86400000)
+  const api=apiAccess(db,{agencyId:1});t.mock.method(Date,'now',()=>at+=7)
+  assert.equal(api.issue({grant:'client_credentials',id:'lpa-1-1',secret:'secret'}).expires_in,900)
 })
