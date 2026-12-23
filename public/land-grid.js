@@ -97,7 +97,7 @@
   function viewOf(key){
     if(!views.has(key)){
       const p=prefs().sheets?.[key]||{}
-      views.set(key,{mode:p.mode||(matchMedia('(max-width:760px)').matches?'fiches':'grille'),sort:null,filters:{},search:'',hidden:new Set(p.hidden||[]),widths:p.widths||{},order:null,cur:[0,0],anchor:[0,0],scroll:[0,0],draft:{},by:null,sum:null,shown:60})
+      views.set(key,{mode:p.mode||(matchMedia('(max-width:760px)').matches?'fiches':'grille'),sort:null,filters:{},search:'',hidden:new Set(p.hidden||all[key]?.hide||[]),widths:p.widths||{},order:null,cur:[0,0],anchor:[0,0],scroll:[0,0],draft:{},by:null,sum:null,shown:60})
     }
     return views.get(key)
   }
@@ -1294,6 +1294,7 @@
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
     edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
     set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
+    remove(key,id){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
     current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}

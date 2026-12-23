@@ -450,7 +450,7 @@
         if(r.etat==='Clos'){const done=new Set(x.rows('signatures').filter(s=>s.proces===r.id).map(s=>who(s.nom,s.qualite))),left=list.filter(p=>['Présent','Représenté'].includes(p.presence)&&!done.has(who(p.nom,p.qualite)));if(!done.size||left.length)fail(left.length?'Signature ou refus à recueillir : '+left.map(p=>p.nom).join(', ')+'.':'Aucune signature recueillie.')}
       },
       calc:{signataires:(r,c)=>(c.index('signatures','proces').get(r.id)||[]).filter(s=>s.action!=='Refus de signer').length}},
-    {key:'signatures',team:true,final:true,group:'dossiers',title:'Signatures recueillies',one:'une signature',hint:'Tracés faits à l’écran, datés et liés au contenu par empreinte. Ce ne sont pas des signatures électroniques qualifiées. Ce registre est définitif.',
+    {key:'signatures',team:true,hide:['trace'],final:true,group:'dossiers',title:'Signatures recueillies',one:'une signature',hint:'Tracés faits à l’écran, datés et liés au contenu par empreinte. Ce ne sont pas des signatures électroniques qualifiées. Ce registre est définitif.',
       cols:['nom*|Signataire|text','proces*|Procès-verbal|ref:proces','qualite|Qualité|text','action|Action|pick:Signé,Refus de signer','motif|Motif du refus|text','date*|Date|date','heure*|Heure|text','trace|Tracé (données)|long','empreinte*|Empreinte du contenu signé|text','sceau*|Empreinte de la signature|text'],
       validate:r=>{times('heure')(r);if(r.action==='Refus de signer'?!has(r.motif):!strokesOk(r.trace))fail(r.action==='Refus de signer'?'Indiquez le motif du refus.':'Tracé de signature absent ou illisible.')},
       guard:(r,x)=>{

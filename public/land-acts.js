@@ -36,7 +36,7 @@
   const REPORTS={'Bornage contradictoire':'Procès-verbal de bornage contradictoire','Commission de bornage':'Procès-verbal de la commission de bornage contradictoire','Palabre villageoise':'Procès-verbal de palabre','Ouverture d’enquête':'Procès-verbal d’ouverture d’enquête','Clôture d’enquête':'Procès-verbal de clôture d’enquête','Constat d’existence continue et paisible':'Constat d’existence continue et paisible de droits coutumiers','Fiche socio-foncière':'Fiche d’enquête socio-foncière','Remise du lot':'Procès-verbal de remise du lot','Constat de mise en valeur':'Constat de mise en valeur'}
   // Reprend ce que les registres savent déjà. Rien n’est déduit.
   function prefill(ctx,model,{parcelle,rural,dossier}={}){
-    const p=ctx.rows('parcelles').find(x=>x.id===parcelle),r=ctx.rows('ruraux').find(x=>x.id===rural),d=ctx.rows('dossiers').find(x=>x.id===dossier),out={},know=new Set(fields(model).map(f=>f.label)),set=(k,v)=>{if(know.has(k)&&has(v))out[k]=String(v)}
+    const p=ctx.rows('parcelles').find(x=>x.id===parcelle),r=ctx.rows('ruraux').find(x=>x.id===rural),d=ctx.rows('dossiers').find(x=>x.id===dossier),out={},know=new Set(fields(model).map(f=>f.label)),set=(k,v)=>{if(know.has(k)&&has(v))out[k]=typeof v==='number'?String(v).replace('.',','):String(v)}
     if(p){set('Titre et pièces examinés',[p.titre,p.numero].filter(Boolean).join(' n° '));set('Surface mesurée (m²)',p.levee);set('Surface montrée (m²)',p.levee??p.surface)
       if(p.contour)set('Bornes posées ou retrouvées',String(p.contour).trim())
       if(has(p.levee)&&p.surface)set('Écart avec le titre',nf(p.levee-p.surface,2)+' m² ('+nf((p.levee-p.surface)/p.surface*100,2)+' %)')}
