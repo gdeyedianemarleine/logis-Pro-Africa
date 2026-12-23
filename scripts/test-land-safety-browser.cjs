@@ -33,6 +33,7 @@ async function run(width){
     // 1 · Double authentification imposée à un rôle, puis inscription guidée.
     const root=await open();await root.goto(base);await root.click('#demoButton');await root.waitForFunction(()=>sessionUser)
     const created=await root.evaluate(async()=>{try{return await api('admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'terrain',name:'Agent Essai',role:'agent',agencyId:1,password:'MotDePasse!2026'})})}catch(e){return e.message}});assert.ok(created.user,JSON.stringify(created))
+    await root.evaluate(()=>api('admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'adjoint',name:'Adjoint Essai',role:'manager',agencyId:1,password:'MotDePasse!2026'})}))
     await page.evaluate(()=>landShare.tab('securite'));await page.waitForSelector('[data-access]')
     await page.locator('[name=roles][value=manager]').check();await page.click('[data-access] button.primary');await page.locator('[data-access] .g-error',{hasText:'Activez d’abord'}).waitFor()
     await page.locator('[name=roles][value=manager]').uncheck();await page.locator('[name=roles][value=agent]').check();await page.selectOption('[name=idle]','30');await page.click('[data-access] button.primary')
@@ -45,7 +46,20 @@ async function run(width){
     await field.waitForFunction(()=>JSON.parse(localStorage.getItem('logis_idle')||'{}').minutes===30)
     // Sans geste, la session se ferme seule.
     await field.evaluate(()=>localStorage.setItem('logis_idle',JSON.stringify({minutes:30,last:Date.now()-31*60000})));await field.waitForSelector('[name=login]',{timeout:20000})
-    // Suite du parcours : voir plus bas.
+
+    // 2 · Double visa : règle, demande depuis le tableur, accord par une autre personne.
+    await page.evaluate(()=>landShare.tab('visas'));await page.waitForSelector('[data-rule=delete]');await page.locator('[data-rule=delete]').check();await page.getByText('Règle appliquée').waitFor();await page.locator('[data-rule=issue]').check();await page.waitForFunction(()=>!document.querySelector('[data-rule=issue]:not(:checked)'))
+    const plan=await page.evaluate(async()=>(await api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'add',sheet:'plans',cells:{titre:'Plan à émettre',etat:'Brouillon'}}]})})).rows[0].id)
+    await page.waitForFunction(id=>state.landRows.some(r=>r.id===id),plan)
+    await page.evaluate(id=>landGrid.commit?.([])||api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'set',id,cells:{etat:'Validé'}}]})}).catch(()=>{}),plan)
+    await page.waitForSelector(box+'[name=motif]');await look(page,'visa-demande');await page.fill(box+'[name=motif]','Plan relu par la brigade');await page.click(box+'button.primary');await page.getByText('Demande envoyée à la direction').waitFor()
+    await page.evaluate(()=>landShare.tab('visas'));await page.getByText('Retirer ma demande').waitFor();assert.equal(await page.locator('[data-visaok]').count(),0)
+    const chief=await open();await chief.context().request.post(base+'/api/auth/login',{data:{login:'adjoint',password:'MotDePasse!2026',space:'land'}});await chief.goto(base);await chief.waitForFunction(()=>typeof sessionUser!=='undefined'&&sessionUser&&state?.landRows?.length)
+    await chief.waitForSelector('#logisOnboardingGate');await chief.evaluate(()=>{document.querySelector('#logisOnboardingGate').remove();landShare.tab('visas')});await chief.waitForSelector('[data-visaok]');await chief.locator('.lt-help summary').first().click();await look(chief,'visas');await chief.click('[data-visaok]');await chief.getByText('Demande accordée et exécutée').waitFor()
+    await page.waitForFunction(id=>state.landRows.find(r=>r.id===id)?.cells.etat==='Validé',plan)
+    // 3 · Journal contrôlé et exporté.
+    await page.evaluate(()=>landShare.tab('securite'));await page.click('[data-journalcheck]');await page.getByText('Aucune altération trouvée').waitFor();await page.locator('[data-trace]').check();await page.getByText('Ouvertures de fiches notées').waitFor();await look(page,'journal')
+    const [file]=await Promise.all([page.waitForEvent('download'),page.click('[data-journalexport]')]);assert.match(file.suggestedFilename(),/^journal-.*\.json$/)
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }

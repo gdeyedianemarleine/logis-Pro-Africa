@@ -629,7 +629,13 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
   }
   const account=id=>{const u=publicUser(user(id));return u?.active&&agency(u.agencyId)?.active?u:null}
-  return {account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  // Appareil de la session, pour le journal : modèle déclaré par le navigateur et début de l’identifiant tiré au hasard.
+  function place(req){
+    const d=db.prepare('SELECT d.id,d.label FROM session_devices s JOIN devices d ON d.id=s.device WHERE s.token=?').get(token(req))
+    return d?d.label+' · '+d.id.slice(0,6):deviceLabel(req)
+  }
+  const teamLeads=agencyId=>db.prepare("SELECT id,restrictions FROM users WHERE agencyId=? AND active=1 AND role IN ('manager','superadmin')").all(agencyId).filter(u=>!JSON.parse(u.restrictions||'[]').includes('readOnly'))
+  return {place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

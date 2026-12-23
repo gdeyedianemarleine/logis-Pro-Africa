@@ -47,6 +47,7 @@
   // --- Pièces volumineuses ---------------------------------------------------------------------------------
   async function raw(k,path,options){
     let r;try{r=await fetch(k.base()+'/api/'+path,{credentials:'include',...options,headers:{'X-User-Id':sessionUser.id,...options?.headers}})}catch{throw Error('Connexion au serveur interrompue.')}
+    if(r.status===428)setTimeout(()=>landSafety.propose(path,options),150)
     if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'Erreur serveur ('+r.status+')')
     return r
   }

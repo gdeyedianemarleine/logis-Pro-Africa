@@ -161,6 +161,8 @@ async function api(path,options){
  if(!r.ok){
  const err=Error(data.error||('Erreur serveur ('+r.status+')'))
  err.status=r.status
+ // Double visa : l’écran propose de transmettre la demande à un second responsable.
+ if(r.status===428)setTimeout(()=>window.landSafety?.propose(path,options),150)
  throw err
  }
  if(path==='state?photos=0'){

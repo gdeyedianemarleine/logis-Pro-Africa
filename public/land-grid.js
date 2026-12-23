@@ -1132,6 +1132,7 @@
     const locked=c=>id!==null&&!!editable(row,c)
     const flags=d.key==='parcelles'&&id!==null?ctx().risk(row):null
     const links=id===null?[]:linked(d,id)
+    if(id>0&&state.landGuard?.trace&&navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:id})}).catch(()=>{})
     const box=modal(id===null?'Ajouter · '+d.title:text(d.columns[0],row[d.name])||d.title,`<form class="tb-form" data-land-row="${id??''}" novalidate>
       ${flags?`<div class="tb-risk" data-level="${flags.score>=50?'danger':flags.score>=20?'warn':'ok'}"><strong>${flags.score}<small>/100</small></strong><div><b>${riskLabel(flags)}</b>${flags.flags.length?`<ul>${flags.flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:'<p>Aucun signal dans les données saisies.</p>'}<small>Aide à la revue. Seul le service compétent confirme un droit.</small></div></div>`:''}
       ${d.key==='parcelles'&&id!==null&&Number.isFinite(row.lat)&&Number.isFinite(row.lon)?`<div class="tb-go"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}">${icon('route',16)} Itinéraire</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Position du terrain · https://www.google.com/maps?q='+row.lat+','+row.lon)}">${icon('phone',16)} Partager par WhatsApp</a></div>`:''}
