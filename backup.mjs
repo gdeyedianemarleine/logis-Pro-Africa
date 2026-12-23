@@ -33,7 +33,24 @@ function witnessGeo(events,lots){
   }
   return {events:events.length,contours:shapes.size,links:links.length,witness:sha256Hex(JSON.stringify([[...shapes.values()],links,events]))}
 }
+// Les QR déjà imprimés doivent rester vérifiables après une restauration.
+const sealColumns=['token','sheet','ref','face','state','file','created','author','revoked','reason']
+function attachSeals(db,data){
+  if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_seals'").get())return
+  const rows=db.prepare('SELECT '+sealColumns.join(',')+' FROM open_seals ORDER BY id').all()
+  if(rows.length)data.openSeals=rows
+}
+function restoreSeals(db,rows){
+  if(rows===undefined||!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_seals'").get())return
+  check(Array.isArray(rows)&&rows.length<=100000,'Registre des documents vérifiables invalide.')
+  const insert=db.prepare('INSERT INTO open_seals('+sealColumns.join(',')+') VALUES('+sealColumns.map(()=>'?').join(',')+') ON CONFLICT(token) DO UPDATE SET revoked=coalesce(open_seals.revoked,excluded.revoked),reason=coalesce(open_seals.reason,excluded.reason)')
+  for(const r of rows){
+    check(isPlainObject(r)&&/^\d{1,15}\.[a-f0-9]{32}$/.test(r.token)&&Number.isSafeInteger(r.ref)&&isPlainObject(JSON.parse(r.face))&&(r.file===null||/^[a-f0-9]{64}$/.test(r.file)),'Document vérifiable invalide.')
+    insert.run(...sealColumns.map(k=>r[k]??null))
+  }
+}
 function attachGeo(db,data){
+  attachSeals(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
   const events=geoRows(db)
   if(events.length)data.geo560={events,control:witnessGeo(events,data.records.lots||[])}
@@ -779,6 +796,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
+      for(const t of ['open_partners','open_log','open_files','open_queue'])if(hasTable(t))db.exec('DELETE FROM '+t)
+      restoreSeals(db,envelope.data.openSeals)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
         const events=envelope.data.stockEvents

@@ -4,11 +4,11 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 150 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 163 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 231 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 240 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 38 | Convention, matériel ou contrat à obtenir |
-| Non réalisé | 55 | Aucun développement livré |
+| Non réalisé | 33 | Aucun développement livré |
 
 ## 1. Interconnexions administratives
 
@@ -307,15 +307,15 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 246 | Comparaison de plusieurs scénarios d'aménagement (ex: construire R+2 vs R+5 sur une même parcelle). | Partiel | Une ligne par scénario. |
 | 247 | Export des données d'expertise vers des tableaux Excel / CSV pour les analystes bancaires. | Disponible |  |
 | 248 | Gestion des audits de portefeuilles immobiliers (multi-actifs pour assurances, banques ou fonds d'investissement). | Partiel | Liste et synthèse des évaluations. |
-| 249 | Certification et horodatage des rapports d'expertise via QR Code anti-falsification. | Non réalisé |  |
+| 249 | Certification et horodatage des rapports d'expertise via QR Code anti-falsification. | Partiel | QR vérifiable et horodaté par le serveur, sans certification externe. |
 | 250 | Archivage légal de 10+ ans pour répondre aux réquisitions judiciaires ultérieures. | Partiel | Export et sauvegarde, durée à organiser par l’agence. |
 
 ## 11. Sécurité et authentification
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 251 | Génération automatique d'un QR Code cryptographique unique sur chaque plan, extrait, devis, facture et rapport. | Partiel | QR sur les lots et reçus, sans signature cryptographique. |
-| 252 | Page web publique de vérification instantanée accessible en scannant le QR Code (affiche authenticité, nom du géomètre, superficie, date, aperçu flouté/miniature). | Non réalisé |  |
+| 251 | Génération automatique d'un QR Code cryptographique unique sur chaque plan, extrait, devis, facture et rapport. | Partiel | QR à créer document par document, sans pose automatique ni signature cryptographique. |
+| 252 | Page web publique de vérification instantanée accessible en scannant le QR Code (affiche authenticité, nom du géomètre, superficie, date, aperçu flouté/miniature). | Partiel | Page publique sans aperçu du document. |
 | 253 | Signature électronique qualifiée du Géomètre-Expert agréé avec intégration du cachet officiel et numéro d'ordre OGE-CI. | Service externe requis | Prestataire de signature qualifiée requis. |
 | 254 | Horodatage cryptographique (RFC 3161 / Hash SHA-256) prouvant la date exacte de création d'un document. | Partiel | Empreinte saisie, sans autorité d’horodatage. |
 | 255 | Option d'ancrage des empreintes numériques (Hash) de titres et plans sur une Blockchain (preuve d'antériorité immuable). | Non réalisé |  |
@@ -333,8 +333,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 267 | Gestion des consentements clients pour le traitement des données personnelles et biométriques. | Déjà présent |  |
 | 268 | Anonymisation automatique des données sensibles lors de l'exportation pour des études statistiques. | Disponible |  |
 | 269 | Déconnexion automatique des sessions inactives (délai paramétrable). | Partiel | Session expirée côté serveur, délai non réglable ici. |
-| 270 | Contrôle strict de la liste des appareils mobiles autorisés (Mobile Device Management léger) pour les tablettes terrain. | Non réalisé |  |
-| 271 | Effacement à distance (Remote Wipe) des données hors-ligne sur une tablette perdue ou volée. | Non réalisé |  |
+| 270 | Contrôle strict de la liste des appareils mobiles autorisés (Mobile Device Management léger) pour les tablettes terrain. | Disponible | Liste par navigateur, pas par numéro de série. |
+| 271 | Effacement à distance (Remote Wipe) des données hors-ligne sur une tablette perdue ou volée. | Partiel | Effacement quand l’appareil ouvre l’application avec Internet. |
 | 272 | Sécurisation des API par OAuth2 / JWT avec expiration courte et limitation de débit (Rate Limiting). | Partiel | Sessions et limitation des connexions, sans OAuth2. |
 | 273 | Scans de vulnérabilités et journalisation des accès API des partenaires externes (notaires, banques). | Non réalisé |  |
 | 274 | Détection automatique des tentatives d'usurpation de document interne (altération d'un seul pixel = invalidation du hash). | Partiel | Comparaison d’empreintes à faire à la main. |
@@ -404,31 +404,31 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 326 | Portail Client individuel (responsive web/mobile) permettant de suivre son dossier 24h/24. | Partiel | Aperçu depuis l’agence, sans espace client foncier autonome. |
-| 327 | Barre de progression visuelle des étapes du dossier (ex: Devis validé → Levé effectué → Traitement DAO → Dépôt GUF → ACD obtenu). | Partiel | Kanban interne. |
-| 328 | Dépôt sécurisé des pièces manquantes par le client depuis son téléphone (photo de CNI, ancienne attestation). | Non réalisé |  |
-| 329 | Téléchargement sécurisé des devis, factures, reçus de paiement, plans validés et titres finaux. | Non réalisé |  |
+| 326 | Portail Client individuel (responsive web/mobile) permettant de suivre son dossier 24h/24. | Disponible |  |
+| 327 | Barre de progression visuelle des étapes du dossier (ex: Devis validé → Levé effectué → Traitement DAO → Dépôt GUF → ACD obtenu). | Disponible |  |
+| 328 | Dépôt sécurisé des pièces manquantes par le client depuis son téléphone (photo de CNI, ancienne attestation). | Disponible | Images et PDF, 700 Ko par fichier. |
+| 329 | Téléchargement sécurisé des devis, factures, reçus de paiement, plans validés et titres finaux. | Partiel | Le cabinet dépose chaque fichier sur le portail, 700 Ko au maximum. |
 | 330 | Paiement direct en ligne des tranches dues depuis le portail client (Wave, OM, MTN, CB). | Service externe requis | Prestataire de paiement requis. |
-| 331 | Portail Notaires : espace multi-dossiers dédié aux études notariales partenaires. | Non réalisé |  |
-| 332 | Envoi direct par le notaire de demandes de certificats de localisation, bornages et dossiers techniques. | Non réalisé |  |
-| 333 | Accès en lecture seule pour le notaire aux rapports de vérification anti-fraude avant signature d'un acte de vente. | Non réalisé |  |
-| 334 | Portail Banques & Établissements Financiers : suivi des demandes d'expertise immobilière et de garantie hypothécaire. | Non réalisé |  |
-| 335 | Portail Promoteurs & Lotisseurs : visualisation en temps réel de l'avancement des ventes et encaissements de leur lotissement. | Non réalisé |  |
-| 336 | Portail Diaspora : parcours simplifié à distance avec paiement international, procuration électronique et vidéos drone régulières du terrain. | Non réalisé |  |
-| 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Partiel | Échanges internes, sans accès du client ni du notaire. |
-| 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Partiel | Rendez-vous pris par l’agence. |
+| 331 | Portail Notaires : espace multi-dossiers dédié aux études notariales partenaires. | Disponible |  |
+| 332 | Envoi direct par le notaire de demandes de certificats de localisation, bornages et dossiers techniques. | Disponible |  |
+| 333 | Accès en lecture seule pour le notaire aux rapports de vérification anti-fraude avant signature d'un acte de vente. | Disponible | Alertes issues des registres du cabinet. |
+| 334 | Portail Banques & Établissements Financiers : suivi des demandes d'expertise immobilière et de garantie hypothécaire. | Disponible |  |
+| 335 | Portail Promoteurs & Lotisseurs : visualisation en temps réel de l'avancement des ventes et encaissements de leur lotissement. | Disponible |  |
+| 336 | Portail Diaspora : parcours simplifié à distance avec paiement international, procuration électronique et vidéos drone régulières du terrain. | Partiel | Suivi en français ou anglais. Paiement international, procuration électronique et vidéos non inclus. |
+| 337 | Messagerie contextuelle intégrée à chaque dossier (historique centralisé entre client, géomètre et notaire). | Disponible |  |
+| 338 | Prise de rendez-vous en ligne avec le cabinet ou pour une visite de terrain selon les créneaux disponibles. | Partiel | Demande de rendez-vous, sans choix de créneau. |
 | 339 | Module de parrainage et satisfaction client (notation automatique après clôture de chaque dossier). | Disponible | Note saisie par l’agence. |
 | 340 | Notifications multicanales personnalisables à chaque changement d'étape (WhatsApp Business API, SMS, Email, Push). | Service externe requis | WhatsApp Business, SMS et courriel à souscrire. |
-| 341 | Partage temporaire et sécurisé d'un dossier avec un tiers (ex: un avocat ou acheteur potentiel) via lien expirant. | Partiel | Partage de sélections de biens. |
+| 341 | Partage temporaire et sécurisé d'un dossier avec un tiers (ex: un avocat ou acheteur potentiel) via lien expirant. | Disponible |  |
 | 342 | FAQ interactive intégrée expliquant aux clients les démarches foncières en Côte d'Ivoire (combien de temps pour un ACD, etc.). | Partiel | Manuel intégré, sans FAQ publique. |
 | 343 | Simulateur de frais et honoraires indicatifs intégré au portail public du cabinet. | Partiel | Simulateur interne, absent d’un portail public. |
 | 344 | Espace marque blanche (White-Label) : personnalisation du portail aux logo, couleurs et nom de domaine du cabinet. | Partiel | Identité de l’entreprise, sans domaine par portail. |
 | 345 | Signature électronique à distance des devis et mandats directement sur le portail. | Non réalisé |  |
 | 346 | Gestion des multi-comptes clients (ex: un directeur financier d'entreprise gérant les terrains de plusieurs filiales). | Non réalisé |  |
 | 347 | Historique complet de tous les échanges et notifications envoyées au client. | Partiel | Échanges saisis à la main. |
-| 348 | Mode d'accessibilité simplifié pour les utilisateurs peu familiarisés avec l'informatique. | Non réalisé |  |
-| 349 | Support de la langue Française (et Anglaise en option pour les investisseurs internationaux). | Partiel | Interface en français. |
-| 350 | Journal des connexions et téléchargements effectués par chaque client ou partenaire. | Partiel | Actions des comptes internes. |
+| 348 | Mode d'accessibilité simplifié pour les utilisateurs peu familiarisés avec l'informatique. | Partiel | Texte agrandi et page unique sur le portail. |
+| 349 | Support de la langue Française (et Anglaise en option pour les investisseurs internationaux). | Partiel | Portail en français et anglais, application en français. |
+| 350 | Journal des connexions et téléchargements effectués par chaque client ou partenaire. | Disponible |  |
 
 ## 15. Matériel et logistique
 
@@ -525,17 +525,17 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
 | 426 | OCR & IA Vision pour documents fonciers : lecture automatique d'un extrait topo scanné (coordonnées X/Y, numéros de bornes, superficie, lot, îlot, nom du géomètre). | Partiel | Lecture de texte locale, contrôle humain nécessaire. |
-| 427 | Détection IA d'anomalies visuelles sur les attestations et plans scannés (ratures suspectes, police incohérente, tampon dupliqué). | Non réalisé |  |
+| 427 | Détection IA d'anomalies visuelles sur les attestations et plans scannés (ratures suspectes, police incohérente, tampon dupliqué). | Partiel | Zones recopiées, compression inégale et logiciel de retouche. Polices non comparées. |
 | 428 | Assistant IA juridique et réglementaire : réponses instantanées basées sur le Code de la Construction, la Loi foncière rurale et les arrêtés du MCLU. | Service externe requis | Fournisseur d’IA et base juridique validée requis. |
 | 429 | Estimation automatique de la valeur immobilière par IA (prédiction de prix au m² selon la zone, la proximité des infrastructures et l'historique). | Partiel | Médiane des comparables, sans modèle prédictif. |
-| 430 | Vectorisation IA des vieux plans papier : conversion automatique d'un plan scanné en lignes/polygones exploitables en DAO. | Non réalisé |  |
+| 430 | Vectorisation IA des vieux plans papier : conversion automatique d'un plan scanné en lignes/polygones exploitables en DAO. | Partiel | Lignes en DXF par calcul local. Texte et symboles non interprétés. |
 | 431 | Analyse satellitaire par IA (Computer Vision) : détection automatique des nouvelles constructions, clôtures ou déforestations sur un périmètre surveillé. | Service externe requis | Imagerie et modèle requis. |
 | 432 | Synthèse vocale / Transcription IA des enregistrements audio de PV de palabre et réunions de bornage en comptes rendus structurés. | Partiel | Dictée vocale du navigateur, sans synthèse. |
 | 433 | Chatbot WhatsApp / Web IA 24h/24 pour répondre aux questions fréquentes des clients sur l'état de leur dossier ou les tarifs. | Service externe requis | WhatsApp Business et fournisseur d’IA requis. |
 | 434 | Prédiction IA des délais d'obtention d'ACD selon la commune, le type de dossier et l'encombrement actuel des services. | Partiel | Médiane et 8 dossiers sur 10, sans modèle prédictif. |
 | 435 | Rédaction assistée par IA des mémoires techniques, courriers administratifs, rapports d'expertise et mises en demeure. | Service externe requis | Fournisseur d’IA requis. |
-| 436 | Classification automatique et nommage intelligent de tout document uploadé (reconnaît si c'est une CNI, une LA, un ACD ou un reçu). | Non réalisé |  |
-| 437 | Extraction automatique des limites d'une parcelle à partir d'une orthophoto drone haute résolution. | Non réalisé |  |
+| 436 | Classification automatique et nommage intelligent de tout document uploadé (reconnaît si c'est une CNI, une LA, un ACD ou un reçu). | Partiel | Nature proposée par lecture du texte, à confirmer. |
+| 437 | Extraction automatique des limites d'une parcelle à partir d'une orthophoto drone haute résolution. | Partiel | Limite par teinte homogène à partir d’un point touché, à confirmer au levé. |
 | 438 | Optimisation IA du découpage de lotissement (propose plusieurs plans de morcellement maximisant la surface cessible). | Partiel | Parts égales, sans optimisation. |
 | 439 | Scoring IA des risques d'impayés sur les ventes de lots échelonnées et les locataires. | Partiel | Retards signalés, sans prédiction. |
 | 440 | Détection automatique des incohérences entre le texte d'un contrat et les données techniques du dossier. | Partiel | Écarts de surface, titres et doublons par règles. |
@@ -547,7 +547,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 446 | Auto-complétion intelligente des formulaires à partir des données déjà présentes sur le dossier. | Partiel | Champs préremplis depuis une pièce. |
 | 447 | Assistant de recherche en langage naturel (ex: "Montre-moi tous les lots litigieux de plus de 600 m² à Songon"). | Partiel | Phrases simples sur les terrains, par règles. |
 | 448 | Détection de fraude interne (IA détectant des comportements anormaux de modification de prix ou de suppression). | Partiel | Signaux par règles, sans apprentissage. |
-| 449 | Extraction automatique des données de factures fournisseurs (carburant, matériel) pour la pré-comptabilité. | Non réalisé |  |
+| 449 | Extraction automatique des données de factures fournisseurs (carburant, matériel) pour la pré-comptabilité. | Partiel | Total, date, numéro et fournisseur proposés, à relire. |
 | 450 | Génération automatique de textes marketing et descriptions de lots/biens pour la vitrine en ligne. | Disponible |  |
 
 ## 19. Pilotage
@@ -578,7 +578,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Sept seuils réglables. |
 | 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
 | 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Non réalisé |  |
-| 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Non réalisé |  |
+| 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Partiel | Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs. |
 
 ## 20. Architecture technique
 
@@ -586,7 +586,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 476 | Architecture Multi-Tenant (un seul socle logiciel capable d'héberger des centaines de cabinets de géomètres avec isolation stricte des données). | Déjà présent |  |
 | 477 | Base de données géographique haute performance PostgreSQL + PostGIS (indexation spatiale GiST pour requêtes ultra-rapides sur millions de parcelles). | Non réalisé | SQLite est conservé. Aucune migration vers PostGIS. |
-| 478 | API RESTful et GraphQL documentées (OpenAPI / Swagger) pour l'interconnexion aux systèmes tiers. | Non réalisé |  |
+| 478 | API RESTful et GraphQL documentées (OpenAPI / Swagger) pour l'interconnexion aux systèmes tiers. | Partiel | REST documenté en OpenAPI, sans GraphQL. |
 | 479 | Frontend Web moderne réactif et rapide (Next.js / React / TypeScript) avec moteur cartographique Mapbox GL / OpenLayers / Leaflet. | Partiel | Interface réactive sans React ni TypeScript. |
 | 480 | Application Mobile cross-platform (React Native / Flutter) avec moteur de synchronisation locale Offline-First. | Partiel | Application Android et web, sans React Native. |
 | 481 | Architecture Microservices ou Monolithe Modulaire facilitant la maintenance et l'ajout de nouveaux connecteurs. | Déjà présent |  |
@@ -600,8 +600,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 489 | Monitoring technique et alertes de performance en temps réel (Sentry, Prometheus, Grafana). | Non réalisé |  |
 | 490 | Gestion multi-environnements (Développement, Test/Staging, Production). | Partiel | Développement et production. |
 | 491 | API dédiée pour l'importation massive initiale de l'historique papier/Excel/QGIS d'un cabinet existant (Migration Tool). | Disponible | 5 000 lignes par fichier, CSV ou XLSX. |
-| 492 | Système de Webhooks sortants configurables pour notifier les ERP externes des clients ou promoteurs. | Non réalisé |  |
-| 493 | Architecture API Gateway gérant l'authentification, le chiffrement et les quotas d'appels externes. | Non réalisé |  |
+| 492 | Système de Webhooks sortants configurables pour notifier les ERP externes des clients ou promoteurs. | Disponible |  |
+| 493 | Architecture API Gateway gérant l'authentification, le chiffrement et les quotas d'appels externes. | Partiel | Clés, HTTPS et quota par serveur. Quota global non garanti sur Vercel. |
 | 494 | Tests automatisés unitaires, d'intégration et de charge (garantissant la stabilité des calculs géométriques et financiers). | Partiel | Essais unitaires et navigateur, sans campagne de charge complète. |
 | 495 | Support complet des raccourcis clavier pour les opérateurs et dessinateurs travaillant au bureau. | Disponible |  |
 | 496 | Thème Clair / Sombre adaptatif (mode sombre confortable pour les sessions longues de DAO). | Disponible |  |

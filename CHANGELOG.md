@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
 - Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
-- Tableur foncier : 59 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Tableur foncier : 60 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Journée terrain : pointage, contrôles avant départ, messages et alerte au cabinet
 - Équipe et matériel : production, rapport hebdomadaire, signaux à revoir, étiquettes QR, inventaire, éléments de paie, notes de service
 - Calculs et aides : honoraires, devises, flux actualisés, partage et tirage au sort, recherche en phrase, résumés, délais, annonces, exports Shapefile et KMZ
+- Accès externes : portails notaire, banque, diaspora, client et promoteur, en français ou en anglais, avec lien expirant, code séparé et journal des visites
+- Documents vérifiables : QR public, comparaison du fichier remis, révocation (`/verifier.html`)
+- Interface pour logiciels tiers : lecture, écriture, CSV, description OpenAPI, clés limitées et notifications signées (`/api/v1`)
+- Appareils : liste autorisée, blocage et effacement des copies hors ligne à la reconnexion
+- Analyse d’images sur l’appareil : nature d’un document, facture fournisseur, contrôle d’un scan, plan papier vers DXF, contour sur orthophoto
 - Registres : groupements d’acquéreurs, retenues de garantie, usufruit et emphytéose, carnet de vol, documents signalés, seuils d’alerte réglables
 - Atelier du géomètre : fichiers d’instruments (GSI, SDR, RW5, JobXML, LandXML, DXF, LAS), station, station libre et réseau par moindres carrés, nivellement compensé, intersections, relèvement, calage et raccordement circulaire
 - Modèle de terrain, courbes de niveau, volumes entre surfaces, plateforme équilibrée, profils en long et en travers

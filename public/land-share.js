@@ -1,0 +1,141 @@
+// Accès externes · portails partenaires, documents vérifiables, logiciels tiers et appareils.
+;(()=>{
+  const {mount,none,register,tag,edit,create}=landPilot.kit,{sheets}=landSheets
+  let tab='portails',data=null,busy=false,owner=null
+  const lead=()=>['manager','superadmin'].includes(sessionUser?.role)&&!sessionUser.restrictions?.includes('exports'),write=()=>!sessionUser.restrictions?.includes('readOnly')
+  const local=()=>/^(127\.|localhost$|\[?::1)/.test(new URL(base()).hostname)
+  const base=()=>(window.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||location.origin).replace(/\/+$/,'')
+  const post=body=>api('open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const when=s=>s?new Date(s).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}):'jamais',ago=n=>new Date(n).toLocaleDateString('fr-FR')
+  const qr=text=>{const q=qrcode(0,'M');q.addData(text,'Byte');q.make();return q.createSvgTag({scalable:true})}
+  const copy=async(text,b)=>{try{await navigator.clipboard.writeText(text);toast('Copié')}catch{const f=b?.closest('.stack,form,section')?.querySelector('[data-secret]');f?.focus();f?.select();toast('Sélectionnez puis copiez le texte.','error')}}
+  const warn=()=>local()?'<p class="ls-warn">Cette installation est sur ce poste uniquement. Les liens et QR ne s’ouvriront pas depuis l’extérieur : créez-les dans votre espace en ligne.</p>':''
+  async function load(){
+    const user=sessionUser
+    try{const next=await api('open');if(user!==sessionUser||page!=='foncier-acces')return;data=next;draw()}
+    catch(e){if(page==='foncier-acces'&&user===sessionUser)mount(`${none(esc(e.message))}<button type="button" class="btn" data-again>Réessayer</button>`,{again:render})}
+  }
+  function render(){
+    // Rien de l’écran d’un autre compte ne reste en mémoire.
+    if(owner!==sessionUser){owner=sessionUser;data=null}
+    if(!lead()&&sessionUser.role!=='foncier')return mount(none('Accès réservé à la direction et au service foncier.'))
+    if(!lead())tab='documents'
+    data?draw():mount('<p class="ls-none" role="status">Chargement…</p>');load()
+  }
+  // Une action à la fois ; l’écran est relu après chaque réponse du serveur.
+  async function act(body,done){
+    if(busy)return;busy=true
+    try{const r=await post(body);if(typeof done==='string')toast(done);await load();if(typeof done==='function')done(r);return r}catch(e){toast(e.message,'error');throw e}finally{busy=false}
+  }
+  const quiet=(...a)=>act(...a).catch(()=>{})
+  function confirm_(title,text,label,go,danger=true){
+    const root=modal(title,`<form class="stack"><p>${text}</p><div class="ls-exports"><button class="btn ${danger?'ld-red':'primary'}">${label}</button></div><p class="g-error" role="alert"></p></form>`),form=root.querySelector('form')
+    form.onsubmit=async e=>{e.preventDefault();form.querySelector('button').disabled=true;try{await go(form);closeModal()}catch(err){form.querySelector('.g-error').textContent=err.message;form.querySelector('button').disabled=false}}
+  }
+  function ask(title,html,label,go){
+    const root=modal(title,`<form class="ls-fields">${html}<p class="g-error wide" role="alert"></p><button class="btn primary wide">${label}</button></form>`),form=root.querySelector('form')
+    form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button.primary');b.disabled=true;form.querySelector('.g-error').textContent='';try{await go(form)}catch(err){form.querySelector('.g-error').textContent=err.message;b.disabled=false}}
+    return form
+  }
+  const picks=(name,title,list)=>list.length?`<fieldset class="wide lx-picks"><legend>${title}</legend>${list.map(([id,n])=>`<label><input type="checkbox" name="${name}" value="${esc(id)}"> ${esc(n)}</label>`).join('')}</fieldset>`:''
+  const checked=(form,name)=>[...form.querySelectorAll(`[name="${name}"]:checked`)].map(i=>i.value)
+  const days='<label>Durée de l’accès<select name="days"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option><option value="180">6 mois</option><option value="365">1 an</option></select></label>'
+  const opens=()=>data.open.map(k=>[k,sheets[k].title]).sort((a,b)=>a[1].localeCompare(b[1]))
+
+  // --- Portails ------------------------------------------------------------------------------------
+  function invite(){
+    const ctx=landGrid.ctx(),list=(s,f)=>ctx.rows(s).map(r=>[r.id,f(r)])
+    const form=ask('Ouvrir un accès',`<label>Partenaire<select name="profile">${Object.keys(data.profiles).map(p=>`<option>${p}</option>`).join('')}</select></label><label>Nom de l’étude, de la banque ou de la personne<input name="name" required maxlength="150"></label>${days}
+      <label>Fiche contact, facultative<select name="contact"><option value="">Aucune</option>${state.contacts.filter(c=>!c.anonymizedAt).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <p class="ls-note wide" data-hint></p>${picks('dossiers','Dossiers visibles',list('dossiers',r=>r.objet))}${picks('parcelles','Terrains visibles',list('parcelles',r=>r.designation))}${picks('ventes','Achats visibles',list('ventes',r=>r.reference))}${picks('developments','Lotissements visibles',state.developments.map(d=>[d.id,d.name]))}`,'Créer l’accès',async()=>{
+      const f=form.elements,scope=Object.fromEntries(['dossiers','parcelles','ventes','developments'].map(k=>[k,checked(form,k).map(Number)])),name=f.name.value,profile=f.profile.value
+      const r=await act({action:'invite',profile,name,days:+f.days.value,contact:+f.contact.value||undefined,scope});secret(name,r)
+    })
+    const hint=()=>{form.querySelector('[data-hint]').textContent={Notaire:'Voit l’état des dossiers, le numéro des titres et les alertes internes des terrains choisis.',Banque:'Voit aussi les évaluations validées des terrains choisis.',Diaspora:'Suit ses dossiers et ses achats, reçoit photos et documents. Français ou anglais.',Client:'Suit ses dossiers et ses achats, dépose ses pièces.',Promoteur:'Voit l’avancement des ventes et des encaissements des lotissements choisis.'}[form.elements.profile.value]}
+    form.elements.profile.onchange=hint;hint()
+  }
+  function secret(name,r){
+    const link=base()+'/portail.html#'+r.token
+    const root=modal('Accès créé · '+name,`<div class="stack"><p>Envoyez le lien par un moyen et le code par un autre. Ils ne seront plus affichés.</p>${warn()}<label>Lien<textarea data-secret readonly rows="3">${esc(link)}</textarea></label><button type="button" class="btn primary" data-link>Copier le lien</button><p class="lx-code">Code <strong>${r.code}</strong></p><button type="button" class="btn" data-code>Copier le code</button><small>Valable jusqu’au ${ago(r.expires)}. Vous pouvez le révoquer à tout moment.</small></div>`)
+    root.querySelector('[data-link]').onclick=e=>copy(link,e.target);root.querySelector('[data-code]').onclick=e=>copy(r.code,e.target)
+  }
+  async function send(id,input){
+    const file=input.files[0];if(!file)return
+    try{
+      if(!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.type))throw Error('Image JPEG, PNG, WebP ou PDF requis.')
+      if(file.size>700*1024)throw Error('Fichier trop lourd : 700 Ko au maximum.')
+      const body=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsDataURL(file)})
+      await act({action:'send',id,file:{name:file.name.slice(-120),data:body}},'Document envoyé sur le portail')
+    }catch(e){toast(e.message,'error')}
+  }
+  async function save(id){try{const f=await post({action:'file',id}),bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0)),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:f.type}));a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}catch(e){toast(e.message,'error')}}
+  function portals(){
+    const fresh=landGrid.ctx().rows('echanges').filter(e=>['Nouveau','En cours'].includes(e.etat||'Nouveau')&&e.type!=='Message du cabinet')
+    return `${warn()}<div class="lpi-bar">${write()?`<button type="button" class="btn primary" data-invite>${icon('plus',16)} Ouvrir un accès</button>`:''}${register('echanges','Tous les échanges')}</div>
+      ${fresh.length?`<section class="ls-panel"><header><h2>À traiter</h2><small>${fresh.length}</small></header>${fresh.slice(-20).reverse().map(e=>`<div class="ld-row"><button type="button" class="ph-link" data-edit="echanges:${e.id}">${esc(e.objet)}</button><small>${esc(String(e.texte||'').slice(0,140))}</small><span>${tag('warn',e.etat||'Nouveau')}</span></div>`).join('')}</section>`:''}
+      ${data.partners.map(p=>{const files=data.files.filter(f=>f.partner===p.id),n=Object.values(p.scope).flat().length,over=p.expires<Date.now(),log=data.log.filter(l=>l.partner===p.id).slice(0,8);return `<section class="ls-panel"><header><h2>${esc(p.name)}</h2><small>${esc(p.profile)}</small></header><p class="ls-note">${over?'Accès expiré':'Ouvert jusqu’au '+ago(p.expires)} · ${accord(n,'élément(s) partagé(s)')} · dernière visite : ${when(p.seen)}</p>
+        ${files.map(f=>`<div class="ld-row"><button type="button" class="ph-link" data-save="${f.id}">${esc(f.name)}</button><small>${f.way==='reçu'?'Déposé par le partenaire':'Envoyé par le cabinet'} · ${when(f.at)}</small>${write()?`<button type="button" class="btn" data-unfile="${f.id}">Supprimer</button>`:''}</div>`).join('')}
+        ${log.length?`<details><summary>Journal des visites</summary>${log.map(l=>`<p class="ls-note">${when(l.at)} · ${esc(l.action)}${l.detail?' · '+esc(l.detail):''}</p>`).join('')}</details>`:''}
+        ${write()?`<div class="ls-exports">${over?'':`<label class="btn lx-file">Envoyer un document<input type="file" data-send="${p.id}" accept="image/jpeg,image/png,image/webp,application/pdf"></label><button type="button" class="btn" data-reply="${p.id}">Écrire un message</button>`}<button type="button" class="btn" data-uninvite="${p.id}">Révoquer</button></div>`:''}</section>`}).join('')||none('Aucun accès ouvert. Un notaire, une banque ou un client ne voit que les éléments que vous choisissez.')}`
+  }
+  // --- Documents vérifiables -------------------------------------------------------------------------
+  function seal(){
+    const ctx=landGrid.ctx(),ready={plans:r=>r.etat==='Validé',expertises:r=>r.etat==='Validée'},items=Object.entries(data.sealable).flatMap(([s,n])=>landSheets.right(s,sessionUser)?ctx.rows(s).filter(ready[s]||(()=>true)).map(r=>[s+':'+r.id,n+' · '+(r[sheets[s].name]||'n° '+r.id)]):[])
+    if(!items.length)return toast('Validez d’abord un plan ou une évaluation.','error')
+    const form=ask('Créer un QR de vérification',`<label class="wide">Document<select name="source">${items.map(([v,n])=>`<option value="${v}">${esc(n)}</option>`).join('')}</select></label><label class="wide">Fichier remis au client, facultatif<input type="file" name="file"></label><p class="ls-note wide">Le fichier n’est pas envoyé : seule son empreinte est enregistrée. La page publique montre la référence, la commune, la superficie, la date et l’auteur. Elle ne montre ni nom de client, ni montant.</p>`,'Créer le QR',async()=>{
+      const [sheet,ref]=form.elements.source.value.split(':'),f=form.elements.file.files[0];if(landGrid.pending())throw Error('Attendez la fin de l’enregistrement en cours.')
+      const file=f?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join(''):undefined
+      const r=await act({action:'seal',sheet,ref:+ref,file});show(r.id)
+    })
+  }
+  const address=s=>base()+'/verifier.html#'+s.token
+  function show(id){
+    const s=data.seals.find(x=>x.id===id);if(!s)return
+    const root=modal('QR de vérification',`<div class="stack">${warn()}<div class="lx-qr">${qr(address(s))}</div><p><strong>${esc(s.face.document)} · ${esc(s.face.reference)}</strong></p><p class="lx-small">${esc(s.token)}</p><button type="button" class="btn primary" data-print>${icon('print',16)} Imprimer l’étiquette</button><a class="btn" href="${esc(address(s))}" target="_blank" rel="noopener">Ouvrir la page publique</a></div>`)
+    root.querySelector('[data-print]').onclick=()=>printSheet('QR · '+s.face.reference,`<div style="display:flex;gap:6mm;align-items:center;border:1px solid #8aa;padding:5mm;max-width:120mm"><div style="width:34mm;flex:none">${qr(address(s))}</div><div><strong>${esc(state.agency[0].name)}</strong><p>${esc(s.face.document)}<br>${esc(s.face.reference)}</p><p style="font-size:8pt">Vérifiez ce document : scannez le QR ou saisissez ce code sur ${esc(base())}/verifier.html<br>${esc(s.token)}</p></div></div>`)
+  }
+  function documents(){
+    return `${warn()}<div class="lpi-bar">${write()?`<button type="button" class="btn primary" data-seal>${icon('plus',16)} Créer un QR</button>`:''}</div>${data.seals.length?`<section class="ls-panel">${data.seals.map(s=>`<div class="ld-row"><button type="button" class="ph-link" data-show="${s.id}">${esc(s.face.reference)}</button><small>${esc(s.face.document)} · ${when(s.created)} · ${esc(s.author)}${s.file?' · fichier comparable':''}${s.revoked?'<br>Motif : '+esc(s.reason):''}</small><span>${s.revoked?tag('danger','Révoqué'):tag('ok','Vérifiable')}${!s.revoked&&write()&&data.full?`<button type="button" class="btn" data-unseal="${s.id}">Révoquer</button>`:''}</span></div>`).join('')}</section>`:none('Aucun document vérifiable. Le QR permet à un notaire ou à un acheteur de confirmer que le document vient du cabinet.')}<p class="ls-note">Un QR prouve l’émission par votre cabinet. Il ne remplace pas une signature électronique qualifiée.</p>`
+  }
+  // --- Logiciels tiers -------------------------------------------------------------------------------
+  function key(){
+    const form=ask('Nouvelle clé',`<label>Logiciel<input name="label" required maxlength="80" placeholder="Power BI, ERP…"></label>${days}<label class="wide lx-check"><input type="checkbox" name="writable"> Autoriser l’ajout et la modification de lignes, hors finances</label>${picks('scope','Registres accessibles',opens())}`,'Créer la clé',async()=>{
+      const f=form.elements,r=await act({action:'key',label:f.label.value,days:+f.days.value,writable:f.writable.checked,scope:checked(form,'scope')});once('Clé créée',r.secret,'Collez cette clé dans le logiciel concerné. Elle ne sera plus affichée.')
+    })
+  }
+  function once(title,secret,text){const root=modal(title,`<div class="stack"><p>${text}</p><label>Valeur secrète<textarea data-secret readonly rows="2">${esc(secret)}</textarea></label><button type="button" class="btn primary">Copier</button></div>`);root.querySelector('.stack .btn').onclick=e=>copy(secret,e.target)}
+  function hook(){
+    const form=ask('Nouvelle notification',`<label class="wide">Adresse HTTPS du logiciel<input name="url" type="url" required maxlength="400" placeholder="https://"></label>${picks('scope','Registres suivis',[...opens(),['echanges','Échanges partenaires']])}<p class="ls-note wide">L’avis indique le registre et le numéro de la ligne, jamais son contenu.</p>`,'Ajouter',async()=>{
+      const r=await act({action:'hook',url:form.elements.url.value,scope:checked(form,'scope')});once('Notification ajoutée',r.secret,'Le logiciel utilise ce secret pour vérifier la signature des avis. Il ne sera plus affiché.')
+    })
+  }
+  function software(){
+    const names=s=>s.length>3?accord(s.length,'registre(s)'):s.map(k=>esc(sheets[k].title)).join(', ')
+    return `<section class="ls-panel"><header><h2>Clés d’accès</h2><small>${data.keys.length}</small></header>${data.keys.map(k=>`<div class="ld-row"><span>${esc(k.label)}</span><small>…${esc(k.tail)} · ${names(k.scope)} · ${k.writable?'lecture et écriture':'lecture seule'} · ${k.expires<Date.now()?'expirée':'jusqu’au '+ago(k.expires)} · utilisée : ${when(k.used)}</small>${write()?`<button type="button" class="btn" data-unkey="${k.id}">Révoquer</button>`:''}</div>`).join('')||none('Aucune clé.')}${write()?'<div class="ls-exports"><button type="button" class="btn primary" data-key>Créer une clé</button></div>':''}</section>
+      <section class="ls-panel"><header><h2>Notifications sortantes</h2><small>${data.hooks.length}</small></header>${data.hooks.map(h=>`<div class="ld-row"><span>${esc(h.url)}</span><small>${names(h.scope)} · ${h.status?esc(h.status)+' · '+when(h.last):'aucun envoi'}${h.waiting?' · '+accord(h.waiting,'avis en attente'):''}</small>${write()?`<button type="button" class="btn" data-unhook="${h.id}">Retirer</button>`:''}</div>`).join('')||none('Aucune notification.')}${write()?'<div class="ls-exports"><button type="button" class="btn" data-hook>Ajouter une notification</button></div>':''}</section>
+      <section class="ls-panel"><header><h2>Pour l’informaticien</h2></header><p>Adresse : <code>${esc(base())}/api/v1/parcelles</code></p><p>En-tête : <code>Authorization: Bearer lpa_…</code></p><p>Description complète au format OpenAPI : <code>/api/v1/openapi.json</code>. Ajoutez <code>?format=csv</code> pour un tableur ou un outil d’analyse. 120 appels par minute et par clé.</p></section>`
+  }
+  // --- Appareils ---------------------------------------------------------------------------------------
+  function machines(){
+    const names={ok:['ok','Autorisé'],wait:['warn','En attente'],wipe:['danger','Effacement demandé'],wiped:['','Effacé et bloqué']}
+    return `<section class="ls-panel"><label class="lx-check"><input type="checkbox" data-strict ${data.strict?'checked':''} ${write()?'':'disabled'}> N’accepter que les appareils autorisés</label><p class="ls-note">Un nouvel appareil attend alors votre accord. La direction garde toujours l’accès.</p></section>
+      <section class="ls-panel"><header><h2>Appareils connus</h2><small>${data.devices.length}</small></header>${data.devices.map(d=>`<div class="ld-row"><span>${esc(d.label)}${d.here?' · cet appareil':''}</span><small>${esc(d.name)} · dernière connexion ${when(d.last)}</small><span>${tag(...names[d.state])}${write()&&!d.here?`${d.state!=='ok'?`<button type="button" class="btn" data-allow="${d.id}">Autoriser</button>`:''}${['ok','wait'].includes(d.state)?`<button type="button" class="btn" data-wipe="${d.id}">Effacer à distance</button>`:''}${d.state==='wiped'?`<button type="button" class="btn" data-forget="${d.id}">Retirer</button>`:''}`:''}</span></div>`).join('')||none('Les appareils apparaissent à leur prochaine connexion.')}</section>
+      <p class="ls-note">L’effacement ferme les sessions tout de suite. Les copies locales sont retirées dès que l’appareil ouvre l’application avec Internet. Un appareil jamais reconnecté garde ses copies : changez aussi le mot de passe de la personne et signalez le vol.</p>`
+  }
+  function draw(){
+    if(document.querySelector('dialog[open]')&&!busy)return
+    const tabs=lead()?[['portails','Portails'],['documents','Documents vérifiables'],['logiciels','Logiciels'],['appareils','Appareils']]:[['documents','Documents vérifiables']]
+    const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Accès externes">${tabs.map(([k,n])=>`<button type="button" role="tab" data-share="${k}" aria-selected="${k===tab}">${n}</button>`).join('')}</div>${{portails:portals,documents,logiciels:software,appareils:machines}[tab]()}`,{
+      share:k=>{tab=k;draw()},invite,seal,key,hook,show:id=>show(+id),save:id=>save(+id),reply:id=>{const p=data.partners.find(x=>x.id===+id);create('echanges',{objet:'Message · '+p.name,partenaire:p.name,profil:p.profile,acces:p.id,type:'Message du cabinet',date:today(),etat:'Traité'})},
+      unfile:id=>confirm_('Supprimer ce fichier ?','Il ne sera plus disponible sur le portail.','Supprimer',()=>act({action:'unfile',id:+id},'Fichier supprimé')),
+      uninvite:id=>confirm_('Révoquer cet accès ?','Le lien cesse de fonctionner. Les fichiers échangés et le journal des visites sont supprimés ; les demandes restent dans le registre.','Révoquer',()=>act({action:'uninvite',id:+id},'Accès révoqué')),
+      unseal:id=>confirm_('Révoquer ce document ?','<label>Motif affiché sur la page publique<input name="reason" required maxlength="200"></label>','Révoquer',f=>act({action:'unseal',id:+id,reason:f.elements.reason.value},'Document révoqué')),
+      unkey:id=>confirm_('Révoquer cette clé ?','Le logiciel perd immédiatement l’accès.','Révoquer',()=>act({action:'unkey',id:+id},'Clé révoquée')),unhook:id=>confirm_('Retirer cette notification ?','Les avis en attente sont supprimés.','Retirer',()=>act({action:'unhook',id:+id},'Notification retirée')),
+      allow:id=>quiet({action:'device-allow',id},'Appareil autorisé'),forget:id=>confirm_('Retirer cet appareil ?','Il pourra se reconnecter comme un nouvel appareil.','Retirer',()=>act({action:'device-forget',id},'Appareil retiré')),
+      wipe:id=>confirm_('Effacer cet appareil ?','Ses sessions sont fermées maintenant. Les saisies hors ligne non envoyées seront perdues.','Effacer à distance',()=>act({action:'device-wipe',id},'Effacement demandé'))})
+    root.querySelectorAll('[data-send]').forEach(i=>i.onchange=()=>send(+i.dataset.send,i))
+    const s=root.querySelector('[data-strict]');if(s)s.onchange=()=>act({action:'device-strict',value:s.checked},s.checked?'Appareils autorisés seulement':'Tous les appareils sont acceptés').catch(()=>{s.checked=!s.checked})
+  }
+  landPilot.add({'foncier-acces':render})
+  globalThis.landShare={tab(k){tab=k;go('foncier-acces')},reset(){tab='portails';data=null;busy=false}}
+})()

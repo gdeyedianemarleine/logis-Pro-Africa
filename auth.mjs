@@ -167,6 +167,12 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       actor TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,expires INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS demo_key(id INTEGER PRIMARY KEY,secret BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS devices(
+      id TEXT PRIMARY KEY,userId INTEGER NOT NULL REFERENCES users(id),agencyId INTEGER NOT NULL,label TEXT NOT NULL,
+      first TEXT NOT NULL,last TEXT NOT NULL,state TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS session_devices(token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE,device TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS device_rules(agencyId INTEGER PRIMARY KEY,strict INTEGER NOT NULL);
   `)
   let factorKey
   if (!production) {
@@ -256,6 +262,58 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
       return {enabled:true,recovery}
     })
   }
+  // Appareils · l’identifiant est tiré au hasard par l’application, seule son empreinte est conservée.
+  const leads=['manager','superadmin']
+  const deviceOf=req=>{const v=req.headers['x-logis-device'];return typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)?digest('device:'+v):null}
+  const device=id=>id?db.prepare('SELECT * FROM devices WHERE id=?').get(id):undefined
+  function deviceLabel(req){
+    const ua=String(req.headers['user-agent']||''),find=list=>list.find(([re])=>re.test(ua))?.[1]
+    return (find([[/iPad/,'iPad'],[/iPhone/,'iPhone'],[/Android/,/Mobile/.test(ua)?'Téléphone Android':'Tablette Android'],[/Windows/,'Windows'],[/Macintosh/,'Mac'],[/Linux/,'Linux']])||'Appareil')+' · '+
+      (find([[/Edg\//,'Edge'],[/Firefox\//,'Firefox'],[/Chrome\//,'Chrome'],[/Safari\//,'Safari']])||'Application')
+  }
+  const strict=agencyId=>!!db.prepare('SELECT strict FROM device_rules WHERE agencyId=?').get(agencyId)?.strict
+  // Renvoie un motif de refus, ou rien. Un appareil bloqué le reste, même avec un autre compte.
+  function admitDevice(req,u){
+    const id=deviceOf(req),old=device(id),now=new Date().toISOString()
+    if(old&&['wipe','wiped'].includes(old.state))return 'Cet appareil a été bloqué par la direction.'
+    const guard=strict(u.agencyId)&&!leads.includes(u.role)
+    if(!id)return guard?'Votre agence limite l’accès aux appareils autorisés. Mettez l’application à jour.':''
+    const state=guard&&(!old||old.agencyId!==u.agencyId||old.state==='wait')?'wait':'ok'
+    db.prepare(`INSERT INTO devices VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET userId=excluded.userId,agencyId=excluded.agencyId,label=excluded.label,last=excluded.last,state=excluded.state`)
+      .run(id,u.id,u.agencyId,deviceLabel(req),old?.first||now,now,state)
+    return state==='wait'?'Appareil en attente d’autorisation. Prévenez la direction de votre agence.':''
+  }
+  const devices={
+    list(actor,req){
+      const here=deviceOf(req)
+      return {strict:strict(actor.agencyId),devices:db.prepare('SELECT d.id,d.label,d.first,d.last,d.state,u.name,u.role FROM devices d JOIN users u ON u.id=d.userId WHERE d.agencyId=? ORDER BY d.last DESC LIMIT 300').all(actor.agencyId).map(d=>({...d,here:d.id===here}))}
+    },
+    act(actor,data,req){
+      return write(()=>{
+        if(data.action==='device-strict'){
+          check(typeof data.value==='boolean','Choix invalide.')
+          db.prepare('INSERT INTO device_rules VALUES(?,?) ON CONFLICT(agencyId) DO UPDATE SET strict=excluded.strict').run(actor.agencyId,data.value?1:0)
+          log(actor.login,data.value?'Appareils autorisés seulement':'Tous les appareils acceptés','Agence '+actor.agencyId)
+          return {ok:true}
+        }
+        const d=typeof data.id==='string'&&device(data.id)
+        check(d&&d.agencyId===actor.agencyId,'Appareil introuvable.',404)
+        check(user(d.userId).role!=='superadmin'||actor.role==='superadmin','Appareil de l’administrateur : action refusée.',403)
+        const cut=()=>db.prepare('DELETE FROM sessions WHERE token IN (SELECT token FROM session_devices WHERE device=?)').run(d.id)
+        if(data.action==='device-allow')db.prepare("UPDATE devices SET state='ok' WHERE id=?").run(d.id)
+        else if(data.action==='device-wipe'){
+          check(d.id!==deviceOf(req),'Vous utilisez cet appareil. Déconnectez-vous plutôt.',409)
+          db.prepare("UPDATE devices SET state='wipe' WHERE id=?").run(d.id);cut()
+        }else if(data.action==='device-forget'){
+          check(d.id!==deviceOf(req),'Vous utilisez cet appareil.',409)
+          check(d.state!=='wipe','Effacement en attente : l’ordre serait perdu.',409)
+          cut();db.prepare('DELETE FROM devices WHERE id=?').run(d.id)
+        }else check(false,'Action inconnue.',404)
+        log(actor.login,{'device-allow':'Appareil autorisé','device-wipe':'Effacement à distance demandé','device-forget':'Appareil retiré'}[data.action],d.label)
+        return {ok:true}
+      })
+    }
+  }
   let running=0
   async function signIn(req,res,data) {
     const id=typeof data.login==='string'?data.login.trim().toLowerCase().slice(0,101):''
@@ -279,6 +337,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     const codeOK=hasCode ? same(digest(input),candidate.code) : true
     const secret=random(32)
     const expiresAt=Date.now()+lifetime*1000
+    let refusal=''
     const authenticated=write(()=>{
       const current=u && user(u.id)
       if (!passwordOK || !codeOK || !valid || !current?.active || current.version!==u.version || !agency(current.agencyId)?.active) {
@@ -290,12 +349,16 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
         return null
       }
       db.prepare('DELETE FROM limits WHERE bucket=?').run(bucket)
+      refusal=admitDevice(req,current)
+      if(refusal){log(current.login,'Appareil refusé',deviceLabel(req));return null}
       db.prepare('DELETE FROM sessions WHERE token=? OR expires<=?').run(token(req),Date.now())
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(secret),u.id,expiresAt)
+      if(deviceOf(req))db.prepare('INSERT INTO session_devices VALUES(?,?)').run(digest(secret),deviceOf(req))
       if(!production&&u.agencyId===1&&['rental','land'].includes(data.space))demoSpaces.set(digest(secret),data.space)
       log(u.login,'Connexion',u.login)
       return publicUser(current)
     })
+    check(!refusal,refusal,403)
     check(authenticated,deny,401)
     cookie(res,secret)
     return {user:authenticated,expiresAt}
@@ -414,6 +477,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
         .run(nextCreds.salt,nextCreds.hash,u.id)
       db.prepare('DELETE FROM sessions WHERE userId=?').run(u.id)
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(freshSecret),u.id,Date.now()+lifetime*1000)
+      if(deviceOf(req))db.prepare('INSERT INTO session_devices VALUES(?,?)').run(digest(freshSecret),deviceOf(req))
       log(u.login,'Changement de mot de passe',u.login)
       return publicUser(user(u.id))
     })
@@ -426,7 +490,15 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     if (pathname==='/api/auth/me' && method==='GET') {
       const user=session(req)
       const expiresAt=user ? db.prepare('SELECT expires FROM sessions WHERE token=?').get(token(req)).expires : null
-      return {user,demo:!production,expiresAt}
+      return {user,demo:!production,expiresAt,...(device(deviceOf(req))?.state==='wipe'?{wipe:true}:{})}
+    }
+    // L’appareil confirme lui-même l’effacement de ses copies locales.
+    if (pathname==='/api/auth/device-wiped' && method==='POST') {
+      const d=device(deviceOf(req))
+      check(d?.state==='wipe','Aucun effacement demandé.',404)
+      db.prepare("UPDATE devices SET state='wiped' WHERE id=?").run(d.id)
+      log('Système','Appareil effacé à distance',d.label)
+      return {ok:true}
     }
     if (pathname==='/api/auth/login' && method==='POST') return signIn(req,res,data)
     if (pathname==='/api/auth/change-password' && method==='POST') return changePassword(req,res,data)
@@ -507,7 +579,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     return Boolean(account?.active && agency(account.agencyId)?.active &&
       !account.restrictions.includes('scanner') && !account.restrictions.includes('readOnly'))
   }
-  return {handle,session,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  return {devices,handle,session,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

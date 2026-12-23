@@ -183,6 +183,23 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 - Les lignes sont stockées dans `records` sous `landRows` et suivent sauvegarde, restauration et audit. Le service `rental` reçoit 403.
 - Après modification de `scripts/couverture-500.txt`, lancez `node scripts/couverture-500.mjs`.
 
+### 4.5 Accès externes du service foncier (`land-open.mjs`)
+
+| Route | Accès | Rôle |
+| :--- | :--- | :--- |
+| `POST /api/portal` | jeton du lien + code à 8 chiffres | `action` : `voir`, `demander`, `deposer`, `fichier` |
+| `GET /api/verify-document/<code>` | public | État d’un document vérifiable, sans client ni montant |
+| `GET, POST /api/v1/<registre>` | `Authorization: Bearer lpa_…` | Lecture (`limit`, `after`, `since`, `format=csv`) et écriture avec `Idempotency-Key` |
+| `GET /api/v1/openapi.json` | clé | Description OpenAPI 3.1 |
+| `GET, POST /api/open` | session | Gestion des accès, QR, clés, notifications et appareils |
+
+- Une clé agit au plus comme un agent `foncier`. Seules les empreintes des jetons, codes et clés sont conservées.
+- Avis sortant : `POST` HTTPS avec `X-Logis-Date` et `X-Logis-Signature: sha256=HMAC(secret, date + "." + corps)`. Les adresses privées sont refusées et l’adresse IP vérifiée est celle utilisée. Nouvel essai après 1, 5, 25, 125 et 625 minutes.
+- **Sur Vercel**, chaque instance a sa propre mémoire : les quotas et la limite d’essais ne sont pas partagés, les dates de dernier usage lues par `GET` ne sont pas conservées, et les avis en attente partent lors d’une écriture suivante. Pour une passerelle à quota global, utilisez un serveur permanent.
+- L’API est de type REST. Il n’y a pas de GraphQL.
+- Appareils : `X-Logis-Device` identifie un navigateur, pas un matériel. Effacer les données du site crée un nouvel identifiant ; activez la liste autorisée pour bloquer les inconnus. Un appareil jamais reconnecté garde ses copies.
+- Une sauvegarde contient les documents vérifiables. Les accès partenaires et leurs fichiers n’y figurent pas et sont fermés après une restauration.
+
 ---
 
 ## 5. Mécanismes de sécurité

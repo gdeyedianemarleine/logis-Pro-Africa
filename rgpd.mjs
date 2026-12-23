@@ -257,6 +257,10 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       db.prepare("UPDATE records SET data = ? WHERE kind = 'contacts' AND id = ?").run(JSON.stringify(anonymized), String(id))
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_links'").get())
         db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_partners'").get()){
+        for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
+        db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
+      }
       logAudit('anonymize', 'contacts', String(id), actorName)
       return anonymized
     })

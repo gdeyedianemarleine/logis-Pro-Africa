@@ -32,3 +32,12 @@
 .ls-facts dd a{color:var(--accent-text)}
 [data-out]>p{margin:8px 0;line-height:1.55}
 .ld-table .ph-link{min-width:44px;text-align:left}
+/* Accès externes et analyse d’images. */
+.lx-picks{border:1px solid var(--tb-line);border-radius:10px;padding:10px 14px;margin:0;display:grid;gap:4px;max-height:260px;overflow:auto;min-width:0}
+.lx-picks legend{font-weight:600;padding:0 6px}.lx-picks>label,.lx-check{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;min-height:40px;font-weight:400}.lx-picks input[type=checkbox],.lx-check input{width:22px;height:22px;min-height:0;flex:none;margin:0}
+.lx-file{position:relative;cursor:pointer;overflow:hidden}.lx-file input{position:absolute;inset:0;opacity:0;cursor:pointer}.lx-file:focus-within{outline:3px solid #d08a1c;outline-offset:2px}
+.lx-code strong{font-size:26px;letter-spacing:.12em;margin-left:8px;font-variant-numeric:tabular-nums}.lx-qr{width:min(220px,70%);margin:auto;background:#fff;padding:10px;border-radius:10px}.lx-qr svg{display:block;width:100%;height:auto}.lx-small{font-size:13px;overflow-wrap:anywhere;user-select:all}
+.lx-image{display:block;max-width:100%;max-height:72vh;margin:auto;cursor:crosshair;border-radius:8px}.lx-mark{display:grid;grid-template-columns:24px 1fr 1fr 44px;gap:8px;align-items:center}.lx-mark input{min-width:0;width:100%}.lx-cols .ls-panel{align-content:start;min-width:0}
+.lpi .lx-file{display:inline-flex!important;flex-direction:row!important;align-items:center;justify-content:center;gap:8px}.ld-row .lp-tone{align-self:center}
+#modalBody .stack label:has(textarea){display:grid;gap:6px}#modalBody .stack textarea{width:100%}#modalBody .stack a.btn{display:flex;justify-content:center}
+.lx-cols label:has(input[type=range]){display:grid;gap:6px}.lx-cols input[type=range]{width:100%;min-height:32px;accent-color:#0b6b4f}.lx-cols .lx-picks{max-height:none;gap:8px;margin:10px 0 14px}
