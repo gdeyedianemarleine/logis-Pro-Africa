@@ -136,7 +136,7 @@ const types = {
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',
   '.webmanifest':'application/manifest+json', '.pdf':'application/pdf', '.vtt':'text/vtt; charset=utf-8'
 }
-const compressStatic=promisify(gzip),compressBrotli=b=>promisify(brotliCompress)(b,{params:{[zlib.BROTLI_PARAM_QUALITY]:9,[zlib.BROTLI_PARAM_SIZE_HINT]:b.length}})
+const compressStatic=promisify(gzip),compressBrotli=b=>promisify(brotliCompress)(b,{params:{[zlib.BROTLI_PARAM_QUALITY]:5,[zlib.BROTLI_PARAM_SIZE_HINT]:b.length}})
 const compressedAssets=new Map()
 async function serveFile(req,res,path) {
   if(path==='/formation.mp4'){
