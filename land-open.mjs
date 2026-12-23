@@ -2,12 +2,13 @@
 // Rien n’est public par défaut : chaque accès est créé par la direction, limité, journalisé et révocable.
 import './public/land-core.js'
 import './public/land-schema.js'
+import './public/land-office.js'
 import {createHash,createHmac,randomBytes,randomInt} from 'node:crypto'
 import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
 
-const {sheets,context,clean,right,riskLabel,schedule}=globalThis.landSheets
+const {sheets,context,clean,right,riskLabel,schedule}=globalThis.landSheets,office=globalThis.landOffice
 const sha=v=>createHash('sha256').update(v).digest('hex')
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const text=(v,max,label)=>{check(typeof v==='string'&&v.trim()&&v.trim().length<=max,label+' requis, '+max+' caractères au maximum.');return v.trim()}
@@ -22,7 +23,7 @@ export const PROFILES={
 const DAYS=[7,30,90,180,365],FILE=700*1024,FILES=12,TOTAL=8*1024*1024
 const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signature','Obtenu','Remis']
 // Registres jamais ouverts à l’extérieur : paie, évaluations, échanges internes, réglages et données d’autres tiers.
-const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants'])
+const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
 
@@ -65,6 +66,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     CREATE TABLE IF NOT EXISTS open_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,partner INTEGER NOT NULL,at TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS open_files(id INTEGER PRIMARY KEY AUTOINCREMENT,partner INTEGER NOT NULL,way TEXT NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,sha TEXT NOT NULL,data TEXT NOT NULL,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS open_seals(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,sheet TEXT NOT NULL,ref INTEGER NOT NULL,face TEXT NOT NULL,state TEXT NOT NULL,file TEXT,created TEXT NOT NULL,author TEXT NOT NULL,revoked TEXT,reason TEXT);
+    CREATE TABLE IF NOT EXISTS open_page(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS open_keys(id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,tail TEXT NOT NULL,scope TEXT NOT NULL,writable INTEGER NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,used TEXT);
     CREATE TABLE IF NOT EXISTS open_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT,url TEXT NOT NULL,secret TEXT NOT NULL,scope TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created TEXT NOT NULL,last TEXT,status TEXT);
     CREATE TABLE IF NOT EXISTS open_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,hook INTEGER NOT NULL,event TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL);`)
@@ -76,17 +78,18 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
 
   // --- Portails partenaires --------------------------------------------------------------------
   function scopeOf(input){
-    const out={parcelles:[],dossiers:[],ventes:[],developments:[]}
+    const out={parcelles:[],dossiers:[],ventes:[],developments:[],clients:[]}
     for(const key of Object.keys(out)){
       const ids=input?.[key]??[]
       check(Array.isArray(ids)&&ids.length<=200&&ids.every(n=>Number.isSafeInteger(n)&&n>0),'Sélection invalide.')
       for(const id of new Set(ids)){
-        if(key==='developments')check(list('developments').some(d=>d.id===id),'Lotissement introuvable.',404)
+        if(key==='clients')check(list('contacts').some(c=>c.id===id&&!c.anonymizedAt),'Contact introuvable.',404)
+        else if(key==='developments')check(list('developments').some(d=>d.id===id),'Lotissement introuvable.',404)
         else known(key,id)
         out[key].push(id)
       }
     }
-    check(Object.values(out).some(a=>a.length),'Choisissez au moins un terrain, un dossier, une vente ou un lotissement.')
+    check(Object.values(out).some(a=>a.length),'Choisissez au moins un terrain, un dossier, une vente, un lotissement ou un client.')
     return out
   }
   function invite(data,user){
@@ -117,16 +120,18 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
   }
   function view(p){
     const c=ctx(),bank=['Notaire','Banque'].includes(p.profile),get=(s,k,r)=>c.get(s,k,r)??null
-    const pick=(sheet,key=sheet)=>c.rows(sheet).filter(r=>p.scope[key].includes(r.id))
+    // Un compte regroupé suit plusieurs clients : leurs fiches présentes et à venir sont incluses.
+    const clients=p.scope.clients||[],owner={parcelles:'proprietaire',dossiers:'client',ventes:'client'},names=new Map(list('contacts').filter(x=>clients.includes(x.id)&&!x.anonymizedAt).map(x=>[x.id,x.name]))
+    const compte=id=>names.get(id)||'',pick=sheet=>c.rows(sheet).filter(r=>p.scope[sheet].includes(r.id)||names.has(r[owner[sheet]]))
     const parcelles=pick('parcelles').map(r=>{
-      const risk=c.risk(r),out={id:r.id,nom:r.designation,commune:r.commune||'',lotissement:r.lotissement||'',ilot:r.ilot||'',lot:r.lot||'',titre:r.titre||'',surface:r.surface??null,levee:r.levee??null,controle:r.controle||'À faire'}
+      const risk=c.risk(r),out={id:r.id,compte:compte(r.proprietaire),nom:r.designation,commune:r.commune||'',lotissement:r.lotissement||'',ilot:r.ilot||'',lot:r.lot||'',titre:r.titre||'',surface:r.surface??null,levee:r.levee??null,controle:r.controle||'À faire'}
       // Les alertes détaillées sont réservées aux professionnels désignés par la direction.
       if(bank)Object.assign(out,{numero:r.numero||'',niveau:riskLabel(risk),alertes:risk.flags})
       if(p.profile==='Banque')out.evaluations=(c.index('expertises','parcelle').get(r.id)||[]).filter(e=>e.etat==='Validée').map(e=>({objet:e.objet,comparaison:get('expertises','comparaison',e),liquidation:get('expertises','liquidation',e)}))
       return out
     })
-    const dossiers=pick('dossiers').map(d=>({id:d.id,objet:d.objet,procedure:d.procedure||'',commune:d.commune||'',etape:d.etape||'Constitution',rang:STEPS.indexOf(d.etape==='Complément demandé'?'En instruction':d.etape||'Constitution'),complement:d.etape==='Complément demandé',depot:d.depot||null,echeance:get('dossiers','echeance',d)||null,obtenu:d.obtenu||null,manquantes:get('dossiers','manquantes',d)||''}))
-    const ventes=pick('ventes').map(v=>({id:v.id,reference:v.reference,etat:v.etat||'',prix:v.prix||0,encaisse:get('ventes','encaisse',v)||0,solde:get('ventes','solde',v)||0,exigible:get('ventes','exigible',v)||0,echeances:schedule(v).slice(0,240)}))
+    const dossiers=pick('dossiers').map(d=>({id:d.id,compte:compte(d.client),objet:d.objet,procedure:d.procedure||'',commune:d.commune||'',etape:d.etape||'Constitution',rang:STEPS.indexOf(d.etape==='Complément demandé'?'En instruction':d.etape||'Constitution'),complement:d.etape==='Complément demandé',depot:d.depot||null,echeance:get('dossiers','echeance',d)||null,obtenu:d.obtenu||null,manquantes:get('dossiers','manquantes',d)||''}))
+    const ventes=pick('ventes').map(v=>({id:v.id,compte:compte(v.client),reference:v.reference,etat:v.etat||'',prix:v.prix||0,encaisse:get('ventes','encaisse',v)||0,solde:get('ventes','solde',v)||0,exigible:get('ventes','exigible',v)||0,echeances:schedule(v).slice(0,240)}))
     const lots=list('lots')
     const lotissements=list('developments').filter(d=>p.scope.developments.includes(d.id)).map(d=>{
       const own=lots.filter(l=>l.developmentId===d.id),count={}
@@ -134,11 +139,40 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       const ids=new Set(own.map(l=>l.id)),sales=c.rows('ventes').filter(v=>ids.has(v.lot)&&v.etat!=='Désistement')
       return {id:d.id,nom:d.name,ville:d.city,lots:own.length,etats:count,vendu:sales.reduce((n,v)=>n+(v.prix||0),0),encaisse:sales.reduce((n,v)=>n+(get('ventes','encaisse',v)||0),0)}
     })
-    const agency=list('agency')[0]||{}
+    const agency=list('agency')[0]||{},today=now().slice(0,10)
     return {profil:p.profile,nom:p.name,expire:p.expires,cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||''},etapes:STEPS,natures:PROFILES[p.profile],
-      parcelles,dossiers,ventes,lotissements,
+      parcelles,dossiers,ventes,lotissements,comptes:[...names.values()],factures:billsOf(p).map(f=>bill(c,f,compte(f.client))),
+      creneaux:c.rows('creneaux').filter(s=>s.date>today&&(s.etat||'Libre')==='Libre').sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure)).slice(0,60).map(s=>({id:s.id,date:s.date,heure:s.heure,duree:s.duree||null,lieu:s.lieu||''})),
+      rendezvous:c.rows('creneaux').filter(s=>s.date>=today&&s.etat==='Réservé'&&s.acces===p.id).map(s=>({id:s.id,date:s.date,heure:s.heure,lieu:s.lieu||'',motif:s.motif||'',annulable:s.date>today})),
       echanges:rows('echanges').filter(e=>e.acces===p.id).slice(-100).map(e=>({id:e.id,type:e.type,nature:e.nature||'',texte:e.texte||'',date:e.date,etat:e.etat||'Nouveau',reponse:e.reponse||'',repondu:!!e.reponse,cabinet:e.type==='Message du cabinet'})),
       fichiers:db.prepare('SELECT id,way,name,type,size,sha,at FROM open_files WHERE partner=? ORDER BY id').all(p.id)}
+  }
+  // Devis et factures : réservés aux clients désignés sur l’accès, jamais les brouillons.
+  const billsOf=p=>{const ids=new Set([p.contact,...(p.scope.clients||[])].filter(Boolean));return ['Client','Diaspora','Promoteur'].includes(p.profile)?ctx().rows('factures').filter(f=>ids.has(f.client)&&!['Brouillon','Annulée'].includes(f.etat||'Brouillon')):[]}
+  const terms=f=>sha(JSON.stringify(['reference','type','prestation','client','dossier','date','echeance','ht','remise','tva','debours'].map(k=>f[k]??null)))
+  const bill=(c,f,compte)=>({id:f.id,compte,type:f.type||'Facture',reference:f.reference,prestation:f.prestation||'',date:f.date||null,echeance:f.echeance||null,ht:f.ht||0,remise:f.remise||0,tva:f.tva||0,debours:f.debours||0,total:c.get('factures','total',f)||0,reste:f.type==='Devis'?null:c.get('factures','reste',f)??null,etat:f.etat,empreinte:terms(f),
+    ouvert:f.type==='Devis'&&f.etat==='Envoyé'&&(!f.echeance||f.echeance>=now().slice(0,10))})
+  const line=(p,type,more)=>({op:'add',sheet:'echanges',cells:{partenaire:p.name,profil:p.profile,acces:p.id,type,date:now().slice(0,10),etat:'Nouveau',...more}})
+  // Le client accepte exactement ce qu’il a vu : une modification entre-temps annule l’accord.
+  function answer(p,data){
+    const f=billsOf(p).find(x=>x.id===data.id);check(f,'Devis introuvable.',404)
+    const shown=bill(ctx(),f,''),yes=data.accord===true,name=text(data.nom,120,'Nom du signataire')
+    check(shown.type==='Devis'&&f.etat==='Envoyé','Ce devis a déjà reçu une réponse.',409);check(shown.ouvert,'Ce devis a expiré. Demandez-en un nouveau.',409)
+    check(data.empreinte===shown.empreinte,'Le devis a été modifié. Relisez-le avant de répondre.',409)
+    const reason=yes?'':text(data.motif,500,'Motif du refus')
+    if(yes)check(data.lu===true,'Confirmez avoir lu le devis.')
+    return [{op:'set',id:f.id,cells:{etat:yes?'Accepté':'Refusé'},was:{etat:'Envoyé'}},line(p,'Accord',{objet:'Devis '+f.reference+(yes?' accepté':' refusé')+' · '+p.name,nature:yes?'Devis accepté':'Devis refusé',texte:(yes?'Accepté':'Refusé')+' par '+name+' le '+now()+' (UTC). Total '+shown.total+' FCFA. Empreinte du devis : '+shown.empreinte+'.'+(reason?' Motif : '+reason:''),...(f.dossier?{dossier:f.dossier}:{})})]
+  }
+  function book(p,data){
+    const today=now().slice(0,10),mine=s=>s.etat==='Réservé'&&s.acces===p.id,all=rows('creneaux'),s=all.find(x=>x.id===data.id)
+    if(data.annuler===true){
+      check(s&&mine(s),'Rendez-vous introuvable.',404);check(s.date>today,'Rendez-vous trop proche. Appelez le cabinet.',409)
+      return [{op:'set',id:s.id,cells:{etat:'Libre',partenaire:null,acces:null,motif:null}},line(p,'Rendez-vous',{objet:'Rendez-vous annulé · '+p.name,nature:'Annulation',texte:'Créneau du '+s.date+' à '+s.heure+' rendu.'})]
+    }
+    check(s&&s.date>today&&(s.etat||'Libre')==='Libre','Ce créneau vient d’être pris. Choisissez-en un autre.',409)
+    check(all.filter(x=>mine(x)&&x.date>=today).length<3,'Trois rendez-vous à venir au maximum.',409)
+    const motif=text(data.motif,200,'Objet du rendez-vous')
+    return [{op:'set',id:s.id,cells:{etat:'Réservé',partenaire:p.name,acces:p.id,motif}},line(p,'Rendez-vous',{objet:'Rendez-vous le '+s.date.split('-').reverse().join('/')+' à '+s.heure+' · '+p.name,nature:s.lieu||'Rendez-vous',texte:motif})]
   }
   // Une demande reçue devient une ligne du registre « Échanges partenaires », relue et traitée par le cabinet.
   function ask(p,data){
@@ -172,13 +206,13 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     const p=enter(data)
     if(data.action==='fichier'){const f=fileOf(data.id,p.id);note(p,'Téléchargement',f.name);return f}
     if(data.action==='deposer')return tx(()=>{const id=keepFile(p.id,'reçu',data.file);note(p,'Dépôt',data.file.name);return {id,...view(p)}})
-    if(data.action==='demander'){
+    if(['demander','repondre','reserver'].includes(data.action)){
       const key='portail-'+p.id+'-'+String(data.key||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40)
       check(key.length>=20,'Identifiant d’envoi requis.')
       // Un renvoi après coupure du réseau reproduit la même ligne, sans doublon.
       if(!db.prepare("SELECT 1 FROM idempotency_keys WHERE kind='landRows' AND token=?").get(key)){
-        const cells=ask(p,data)
-        batch([{op:'add',sheet:'echanges',cells}],key,writer(p));note(p,cells.type,cells.objet)
+        const ops=data.action==='demander'?[{op:'add',sheet:'echanges',cells:ask(p,data)}]:data.action==='repondre'?answer(p,data):book(p,data),cells=ops.at(-1).cells
+        batch(ops,key,writer(p));note(p,cells.type,cells.objet)
       }
       return {...view(p),changed:true}
     }
@@ -214,6 +248,23 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     const row=list('landRows').find(r=>r.id===s.ref&&r.sheet===s.sheet)
     return {etat:s.revoked?'Révoqué':'Émis par le cabinet',motif:s.revoked?s.reason:'',cabinet:list('agency')[0]?.name||'',emis:s.created,empreinte:s.file,
       evolution:!s.revoked&&(!row||sha(JSON.stringify(row.cells))!==s.state),...JSON.parse(s.face)}
+  }
+
+  // --- Page publique du cabinet · simulateur de frais, délais constatés et questions fréquentes ----
+  function publicPage(data){
+    const page=/^\d{1,15}\.[a-f0-9]{24}$/.test(String(data.token))&&db.prepare('SELECT token FROM open_page WHERE token=?').get(data.token)
+    check(page,'Cette page n’est pas publiée.',404)
+    const c=ctx(),agency=list('agency')[0]||{},tarifs=c.rows('tarifs').filter(t=>t.actif)
+    if(data.tarif!==undefined){
+      const t=tarifs.find(x=>x.id===data.tarif);check(t,'Prestation introuvable.',404)
+      const q=Object.fromEntries([['m2',1e8],['lots',10000],['bornes',10000],['km',5000]].map(([k,max])=>{const v=data[k]??0;check(typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=max,'Quantité invalide.');return [k,v]}))
+      const r=office.fee(t,{...q,tva:18});return {lignes:r.lines,plancher:r.floor,ht:r.net,tva:r.tax,total:r.total}
+    }
+    const steps=[...new Set(c.rows('dossiers').map(d=>d.procedure).filter(Boolean))].map(procedure=>({procedure,...office.delays(c,{procedure})})).filter(d=>d.reliable)
+    return {cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||'',adresse:agency.address||''},
+      tarifs:tarifs.map(t=>({id:t.id,nom:t.prestation,zone:t.zone||'Toutes',champs:[(t.m2||t.hectare)&&'m2',t.lot&&'lots',t.borne&&'bornes',t.km&&'km'].filter(Boolean)})),
+      delais:steps.map(d=>({procedure:d.procedure,median:d.median,safe:d.safe,count:d.count})),
+      questions:c.rows('questions').filter(q=>q.publiee).sort((a,b)=>(a.rang??999)-(b.rang??999)||a.id-b.id).slice(0,60).map(q=>({q:q.question,r:q.reponse}))}
   }
 
   // --- Interface pour logiciels tiers ------------------------------------------------------------
@@ -322,11 +373,27 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     }finally{flushing=false}
   }
 
+  // --- Sorties de fichiers · journal et alerte de téléchargement massif --------------------------------
+  const MASS=15,WINDOW=600
+  function exported(data,user){
+    const name=text(data.name,160,'Nom du fichier')
+    return tx(()=>{
+      audit('export','landFiles',name,user.login)
+      const n=db.prepare("SELECT count(*) AS n FROM audit WHERE action='export' AND kind='landFiles' AND actor=? AND at>=datetime('now',?)").get(user.login,'-'+WINDOW+' seconds').n
+      return {n}
+    }).n===MASS?warnMass(user):{alert:false}
+  }
+  function warnMass(user){
+    const at=now()
+    batch([{op:'add',sheet:'alertes',cells:{objet:'Téléchargement massif · '+user.name,date:at.slice(0,10),heure:at.slice(11,16),etat:'Ouverte',suite:MASS+' fichiers sortis en moins de dix minutes. Heure en temps universel. Vérifiez avec la personne.'}}],'masse-'+randomBytes(8).toString('hex'),{id:'surveillance',login:'Surveillance',name:'Surveillance',role:'manager'})
+    return {alert:true}
+  }
+
   // --- Vue et actions de la direction --------------------------------------------------------------
   function overview(full){
     const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason FROM open_seals ORDER BY id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
     if(!full)return {full,seals,sealable:SEALABLE}
-    return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,
+    return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
       log:db.prepare('SELECT partner,at,action,detail FROM open_log ORDER BY seq DESC LIMIT 200').all(),
       files:db.prepare('SELECT id,partner,way,name,type,size,at FROM open_files ORDER BY id DESC').all(),
@@ -343,6 +410,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       case 'send':return tx(()=>{check(db.prepare('SELECT 1 FROM open_partners WHERE id=?').get(data.id),'Accès introuvable.',404);const id=keepFile(data.id,'envoyé',data.file);audit('create','open_files',id,user.login);return {id}})
       case 'file':{const f=fileOf(data.id);audit('read','open_files',data.id,user.login);return f}
       case 'unfile':return remove('open_files')
+      case 'publish':return tx(()=>{const token=agencyId+'.'+randomBytes(12).toString('hex');db.prepare('INSERT INTO open_page VALUES(1,?,?,?) ON CONFLICT(id) DO NOTHING').run(token,now(),user.name);audit('create','open_page',1,user.login);return db.prepare('SELECT token FROM open_page').get()})
+      case 'unpublish':return remove('open_page')
       case 'key':return key(data,user)
       case 'unkey':return remove('open_keys')
       case 'hook':return hook(data,user)
@@ -350,6 +419,15 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       default:check(false,'Action inconnue.',404)
     }
   }
-  function forget(contact){const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)}
-  return {portal,verify,overview,manage,access,read,push,openapi,notify,flush,forget}
+  function forget(contact){
+    // La personne quitte aussi les accès regroupés ; un accès devenu vide est fermé.
+    for(const r of db.prepare('SELECT id,scope FROM open_partners').all()){
+      const scope=JSON.parse(r.scope);if(!scope.clients?.includes(contact))continue
+      scope.clients=scope.clients.filter(id=>id!==contact)
+      if(Object.values(scope).some(a=>a.length))db.prepare('UPDATE open_partners SET scope=? WHERE id=?').run(JSON.stringify(scope),r.id)
+      else{drop([r.id]);db.prepare('DELETE FROM open_partners WHERE id=?').run(r.id)}
+    }
+    const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
+  }
+  return {portal,verify,publicPage,exported,overview,manage,access,read,push,openapi,notify,flush,forget}
 }

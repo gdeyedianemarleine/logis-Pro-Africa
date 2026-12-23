@@ -1611,6 +1611,13 @@ async function respond(req,res,localTerminal=false){
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
+  if(pathname==='/api/public-page'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'public-page',60)
+    const data=await body(req,kind)
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
+    return json(outside(Number(data.token.split('.')[0])).open.publicPage(data))
+  }
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
@@ -2492,6 +2499,17 @@ async function respond(req,res,localTerminal=false){
     check(!limits.includes('readOnly')&&(lead||data.action==='seal'),'Action réservée à la direction habilitée.',403)
     if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
     return json(store.open.manage(data,current))
+  }
+  // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
+  if(pathname==='/api/land-exports'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const saved=store.open.exported(data,current)
+    if(saved.alert)broadcast(user.agencyId,{kind:'landRows',method})
+    await settle(store)
+    return json(saved)
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)

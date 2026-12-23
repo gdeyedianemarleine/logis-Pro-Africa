@@ -18,14 +18,16 @@
     const again=()=>{if(page===here&&pages[here]&&!document.querySelector('dialog[open]'))pages[here]()}
     again()
     let n=0
-    watching=setInterval(()=>{if(++n>60||!landGrid.pending()){clearInterval(watching);again()}},250)
+    watching=setInterval(()=>{if(++n<=60&&(landGrid.pending()||window.landProof?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea)')))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
   }
   function entry(fn){fn();const box=el('dialog');if(box.open)box.addEventListener('close',()=>setTimeout(follow),{once:true});else follow()}
   const create=(sheet,preset)=>entry(()=>landGrid.create(sheet,preset))
   const edit=(sheet,id)=>entry(()=>landGrid.edit(sheet,id))
   function mount(html,actions={}){
     el('content').innerHTML=`<section class="ls lpi">${html}</section>`
-    const root=el('content').firstElementChild
+    const root=el('content').firstElementChild,tab=root.querySelector('.ls-tabs [aria-selected=true]')
+    // Sur téléphone, l’onglet ouvert reste visible.
+    if(tab){const bar=tab.parentElement;bar.scrollTo({left:bar.scrollLeft+tab.getBoundingClientRect().left-bar.getBoundingClientRect().left-(bar.clientWidth-tab.offsetWidth)/2,behavior:'instant'})}
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return
       const d=b.dataset

@@ -265,6 +265,55 @@
     }
     return null
   }
+  // Pente de chaque triangle, en pour cent.
+  function slopes(m){return corners(m).map(([a,b,c])=>{const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],f=Math.abs(n[2])/2;return {flat:f,slope:f?Math.hypot(n[0],n[1])/Math.abs(n[2])*100:0}})}
+  // Écoulement de surface sur une grille tirée du modèle. Les creux sont remplis depuis les bords, puis chaque
+  // maille verse vers sa voisine la plus basse. Ni infiltration mesurée, ni réseau enterré, ni apport extérieur au levé.
+  function drain(m,{rain,runoff,size=0}){
+    if(!(rain>0)||rain>1000)fail('Pluie attendue entre 1 et 1 000 mm.')
+    if(!(runoff>0)||runoff>1)fail('Coefficient de ruissellement attendu entre 0 et 1.')
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+    for(const p of m.pts){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y)}
+    const cell=size||Math.max(x1-x0,y1-y0)/70,w=Math.ceil((x1-x0)/cell),h=Math.ceil((y1-y0)/cell)
+    if(!(cell>0)||w*h>40000)fail('Maille trop fine pour ce terrain.')
+    const z=new Float64Array(w*h).fill(NaN),at=(i,j)=>[x0+(i+.5)*cell,y0+(j+.5)*cell]
+    // Chaque triangle remplit ses propres mailles : le temps ne dépend pas du produit mailles × triangles.
+    for(const t of m.tri){
+      const [a,b,c]=t.map(i=>m.pts[i]),d=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(!d)continue
+      const lo=(u,o)=>Math.max(0,Math.floor((u-o)/cell-.5)),i1=Math.min(w-1,Math.ceil((Math.max(a.x,b.x,c.x)-x0)/cell)),j1=Math.min(h-1,Math.ceil((Math.max(a.y,b.y,c.y)-y0)/cell))
+      for(let i=lo(Math.min(a.x,b.x,c.x),x0);i<=i1;i++)for(let j=lo(Math.min(a.y,b.y,c.y),y0);j<=j1;j++){
+        const [x,y]=at(i,j),u=((b.y-c.y)*(x-c.x)+(c.x-b.x)*(y-c.y))/d,v=((c.y-a.y)*(x-c.x)+(a.x-c.x)*(y-c.y))/d
+        if(u>=-1e-9&&v>=-1e-9&&u+v<=1+1e-9)z[j*w+i]=u*a.z+v*b.z+(1-u-v)*c.z
+      }
+    }
+    const near=k=>{const i=k%w,j=(k-i)/w,out=[];for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)if((a||b)&&i+a>=0&&j+b>=0&&i+a<w&&j+b<h&&!Number.isNaN(z[(j+b)*w+i+a]))out.push([(j+b)*w+i+a,a&&b?Math.SQRT2:1]);return out}
+    const level=new Float64Array(w*h),down=new Int32Array(w*h).fill(-1),seen=new Uint8Array(w*h),order=[],heap=[]
+    const less=(a,b)=>level[a]<level[b]||level[a]===level[b]&&rank[a]<rank[b],rank=new Float64Array(w*h);let turn=0
+    const put=k=>{rank[k]=turn++;let i=heap.push(k)-1;while(i){const p=i-1>>1;if(!less(heap[i],heap[p]))break;[heap[i],heap[p]]=[heap[p],heap[i]];i=p}}
+    const take=()=>{const top=heap[0],end=heap.pop();if(heap.length){heap[0]=end;for(let i=0;;){let c=2*i+1;if(c>=heap.length)break;if(c+1<heap.length&&less(heap[c+1],heap[c]))c++;if(!less(heap[c],heap[i]))break;[heap[i],heap[c]]=[heap[c],heap[i]];i=c}}return top}
+    let cells=0
+    for(let k=0;k<w*h;k++)if(!Number.isNaN(z[k])){cells++;if(near(k).length<8){seen[k]=1;level[k]=z[k];put(k)}}
+    if(!cells)fail('Aucune maille dans le terrain levé.')
+    while(heap.length){const k=take();order.push(k);for(const [n] of near(k))if(!seen[n]){seen[n]=1;level[n]=Math.max(z[n],level[k]);down[n]=k;put(n)}}
+    for(const k of order){let best=0;for(const [n,d] of near(k)){const s=(level[k]-level[n])/d;if(s>best+1e-12){best=s;down[k]=n}}}
+    const up=new Float64Array(w*h).fill(1);for(let i=order.length-1;i>=0;i--){const k=order[i];if(down[k]>=0)up[down[k]]+=up[k]}
+    // Un creux ne garde que l’eau reçue : son remplissage est plafonné par la pluie tombée en amont.
+    const area=cell*cell,pool=new Int32Array(w*h).fill(-1),pools=[]
+    for(const k of order)if(pool[k]<0&&level[k]-z[k]>.01){
+      const list=[],stack=[k],id=pools.length;pool[k]=id
+      while(stack.length){const q=stack.pop();list.push(q);for(const [n] of near(q))if(pool[n]<0&&level[n]-z[n]>.01&&Math.abs(level[n]-level[q])<1e-9){pool[n]=id;stack.push(n)}}
+      const volume=list.reduce((n,q)=>n+(level[q]-z[q])*area,0),catchment=list.reduce((n,q)=>n+(down[q]<0||pool[down[q]]!==id?up[q]:0),0)*area,inflow=catchment*rain/1000*runoff,low=list.reduce((a,b)=>z[b]<z[a]?b:a)
+      const water=Math.min(volume,inflow);let a=z[low],b=level[k]
+      // Niveau d’eau pour le volume réellement reçu.
+      for(let i=0;i<50;i++){const mid=(a+b)/2;list.reduce((n,q)=>n+Math.max(0,mid-z[q])*area,0)<water?a=mid:b=mid}
+      pools.push({at:at(low%w,(low-low%w)/w),volume,catchment,inflow,water,surface:list.filter(q=>b-z[q]>.01).length*area,depth:b-z[low],level:b,full:inflow>=volume,cells:list})
+    }
+    const wet=new Float64Array(w*h);for(const p of pools)for(const q of p.cells)wet[q]=Math.max(0,p.level-z[q])
+    const flows=[],mark=new Uint8Array(w*h),least=Math.max(6,cells*.02)
+    for(const k of order.slice().sort((a,b)=>up[a]-up[b]))if(up[k]>=least&&!mark[k]){const line=[];let q=k;while(q>=0){line.push(at(q%w,(q-q%w)/w));if(mark[q])break;mark[q]=1;q=down[q]}if(line.length>1)flows.push({line,share:up[k]/cells})}
+    const exits=order.filter(k=>down[k]<0).sort((a,b)=>up[b]-up[a]).slice(0,5).map(k=>({at:at(k%w,(k-k%w)/w),area:up[k]*area}))
+    return {cell,w,h,x0,y0,z,wet,flows,exits,pools:pools.map(({cells:_,...p})=>p).filter(p=>p.water>0).sort((a,b)=>b.water-a.water),area:cells*area,ponded:wet.reduce((n,d)=>n+(d>.1?1:0),0)*area,volume:cells*area*rain/1000*runoff}
+  }
   // Courbes de niveau, chaînées par les arêtes partagées.
   function contours(m,step,major=5){
     const {low,high}=surface(m)
@@ -548,5 +597,5 @@
       '<CgPoints>'+points.map(p=>'<CgPoint name="'+xml(p.name)+'"'+(p.code?' code="'+xml(p.code)+'"':'')+'>'+n(p.y)+' '+n(p.x)+(Number.isFinite(p.z)?' '+n(p.z):'')+'</CgPoint>').join('')+'</CgPoints>'+
       (m?'<Surfaces><Surface name="Terrain"><Definition surfType="TIN"><Pnts>'+m.pts.map((p,i)=>'<P id="'+(i+1)+'">'+n(p.y)+' '+n(p.x)+' '+n(p.z)+'</P>').join('')+'</Pnts><Faces>'+m.tri.map(t=>'<F>'+t.map(i=>i+1).join(' ')+'</F>').join('')+'</Faces></Definition></Surface></Surfaces>':'')+'</LandXML>'
   }
-  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,dxf,exportXml,wrap,small,inRing})
+  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,slopes,drain,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,dxf,exportXml,wrap,small,inRing})
 })()

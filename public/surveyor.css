@@ -16,3 +16,8 @@
 
 .ls-topo td:first-child,.ls-topo th:first-child{white-space:nowrap}
 @media(max-width:700px){.sv-paper svg{min-width:620px}.sv text{font-size:17px}}
+
+/* Pentes, du clair au foncé, et eau de pluie. */
+.sv .sv-s1,.sv .sv-s2,.sv .sv-s3,.sv .sv-s4{stroke:#5b3410;stroke-width:.4}.sv .sv-s1{fill:#fbeedd}.sv .sv-s2{fill:#eec08a}.sv .sv-s3{fill:#c98035}.sv .sv-s4{fill:#7e430d}
+.sv .sv-wet{stroke:none;fill:#7cc4ea;fill-opacity:.75}.sv .sv-deep{stroke:none;fill:#1c6fb0;fill-opacity:.85}.sv .sv-stream{stroke:#2f86c6;stroke-width:1.4}.sv .sv-river{stroke:#1c6fb0;stroke-width:3.2}
+.ls-legend i.sv-s1{background:#fbeedd;outline:1px solid #5b3410}.ls-legend i.sv-s2{background:#eec08a}.ls-legend i.sv-s3{background:#c98035}.ls-legend i.sv-s4{background:#7e430d}.ls-legend i.sv-river,.ls-legend i.sv-deep{background:#1c6fb0}.ls-legend i.sv-wet{background:#7cc4ea}

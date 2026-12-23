@@ -1,7 +1,7 @@
 // Analyse d’images · tout se passe sur l’appareil. Le lecteur de texte est local, les autres contrôles sont des calculs.
 ;(()=>{
   const {mount,none,create,can}=landPilot.kit,V=landVision
-  const first=()=>({tool:'document',file:null,img:null,scale:1,out:null,marks:[],lines:null,ring:null,tol:28,min:40,turn:0})
+  const first=()=>({tool:'document',file:null,img:null,scale:1,out:null,marks:[],lines:null,ring:null,tol:28,min:40,turn:0,sheet:1,sheets:1,ratio:'',fills:false})
   let m=first(),owner=null
   const nf=(v,d=0)=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:d})
   const TOOLS={
@@ -9,18 +9,25 @@
     facture:{name:'Facture fournisseur',hint:'Ticket de carburant, facture de matériel ou reçu.',go:'Lire la facture'},
     controle:{name:'Contrôle d’un scan',hint:'Recherche un tampon recopié, une zone retouchée ou un logiciel de retouche.',go:'Contrôler l’image'},
     plan:{name:'Plan papier vers DAO',hint:'Plan scanné bien contrasté. Les traits deviennent des lignes modifiables.',go:'Tracer les lignes'},
+    pdf:{name:'PDF vers DAO',hint:'Plan PDF sorti d’un logiciel de dessin. Ses vraies lignes et ses textes deviennent modifiables.',go:'Extraire les lignes'},
     ortho:{name:'Parcelle sur orthophoto',hint:'Touchez l’intérieur du terrain : la zone de même teinte devient un contour.',go:null}
   }
-  async function open(file){
+  // Le lecteur PDF est local : aucun fichier ne sort de l’appareil.
+  async function pdfPage(file,number,job){
+    const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
+    const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,stopAtErrors:true,maxImageSize:16000000})
+    try{const doc=await task.promise,p=await doc.getPage(Math.min(number,doc.numPages)),v0=p.getViewport({scale:1}),scale=1600/Math.max(v0.width,v0.height);return await job(p,p.getViewport({scale}),pdf,doc,scale)}finally{await task.destroy()}
+  }
+  async function open(file,sheet=1){
     if(!file)return
     const turn=++m.turn
     try{
       let canvas
       if(file.type==='application/pdf'){
-        const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
-        const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,stopAtErrors:true,maxImageSize:16000000})
-        try{const p=await (await task.promise).getPage(1),v0=p.getViewport({scale:1}),v=p.getViewport({scale:1600/Math.max(v0.width,v0.height)});canvas=document.createElement('canvas');canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise}finally{await task.destroy()}
+        canvas=document.createElement('canvas')
+        await pdfPage(file,sheet,async(p,v,pdf,doc)=>{m.sheets=doc.numPages;canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise})
       }else{
+        m.sheets=1
         if(!/^image\//.test(file.type))throw Error('Image ou PDF requis.')
         const img=new Image(),url=URL.createObjectURL(file)
         try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible. Essayez un fichier JPEG ou PNG.')}
@@ -30,7 +37,7 @@
         }finally{URL.revokeObjectURL(url)}
       }
       if(turn!==m.turn||page!=='foncier-images')return
-      Object.assign(m,{file,img:canvas,out:null,marks:[],lines:null,ring:null});render()
+      Object.assign(m,{file,sheet,texts:null,img:canvas,out:null,marks:[],lines:null,ring:null});render()
     }catch(e){if(turn===m.turn)toast(e.message,'error')}
   }
   const pixels=()=>m.img.getContext('2d',{willReadFrequently:true}).getImageData(0,0,m.img.width,m.img.height)
@@ -49,8 +56,19 @@
       const up=b=>({x:b.x/k,y:b.y/k,w:b.w/k,h:b.h/k})
       return {soft:V.software(new Uint8Array(await m.file.slice(0,65536).arrayBuffer())),dup:dup.map(d=>({from:up(d.from),to:up(d.to)})),odd}
     },
+    async pdf(){
+      if(m.file.type!=='application/pdf')throw Error('Choisissez un fichier PDF.')
+      return pdfPage(m.file,m.sheet,async(p,v,pdf,doc,scale)=>{
+        const T=v.transform,put=([x,y])=>[T[0]*x+T[2]*y+T[4],T[1]*x+T[3]*y+T[5]],paths=V.pdfLines(await p.getOperatorList(),pdf.OPS),items=(await p.getTextContent()).items
+        if(!paths.length)throw Error('Aucune ligne dans ce PDF : c’est sans doute une image scannée. Utilisez « Plan papier vers DAO ».')
+        m.unit=scale;m.paths=paths.map(l=>({fill:l.fill,points:l.points.map(put)}))
+        m.texts=items.filter(t=>t.str?.trim()).slice(0,5000).map(t=>({text:t.str.trim(),at:put([t.transform[4],t.transform[5]]),up:put([t.transform[4]+t.transform[0],t.transform[5]+t.transform[1]]),size:Math.hypot(t.transform[2],t.transform[3])*scale}))
+        keep();return {count:m.lines.length}
+      })
+    },
     async plan(){m.lines=V.vectorize(V.gray(pixels()),m.img.width,m.img.height,{min:m.min});return {count:m.lines.length}}
   }
+  const keep=()=>{m.lines=m.paths.filter(l=>m.fills||!l.fill).map(l=>l.points)}
   async function run(){
     const b=document.querySelector('[data-run]'),s=document.querySelector('[data-status]'),turn=++m.turn,tool=m.tool;if(b)b.disabled=true;if(s)s.textContent='Analyse en cours…';await pause()
     try{const out=await jobs[tool]();if(turn!==m.turn||page!=='foncier-images'||tool!==m.tool)return;m.out=out;render()}
@@ -65,8 +83,15 @@
     piece:()=>create('pieces',{nom:name(),nature:sheetsHas('pieces','nature',m.out.type)?m.out.type:'Autre',numero:m.out.numero||undefined,controle:'À contrôler'}),
     depense:()=>create('depenses',{objet:[m.out.fournisseur,m.out.numero].filter(Boolean).join(' · ')||'Achat',nature:m.out.nature||'Autre',date:m.out.date||today(),montant:m.out.total||undefined,justificatif:true,etat:'À valider'}),
     signaler:()=>create('signalements',{numero:name(),nature:'Tampon ou signature suspect',date:today(),etat:'À vérifier',note:summary().join('\n')}),
-    dxf(){if(!canExport())return toast('Export non autorisé pour ce compte.','error');let c=null;try{c=ready()}catch(e){if(m.marks.some(p=>p.x||p.y))return toast(e.message,'error')}
-      const at=c?c.apply:([x,y])=>[x,m.img.height-y];landGrid.download('trace-'+today()+'.dxf',V.dxf(m.lines.map(l=>l.map(at))),'application/dxf');toast(c?'Tracé exporté en UTM':'Tracé exporté sans échelle')},
+    dxf(){
+      if(!canExport())return toast('Export non autorisé pour ce compte.','error')
+      let c=null;try{c=ready()}catch(e){if(m.marks.some(p=>p.x||p.y))return toast(e.message,'error')}
+      const ratio=m.tool==='pdf'&&String(m.ratio).trim()?number(m.ratio):0
+      if(!c&&ratio&&!(ratio>=1&&ratio<=1e6))return toast('Échelle attendue entre 1 et 1 000 000.','error')
+      // Sur un PDF, un point vaut 1/72 de pouce : l’échelle du plan suffit pour retrouver les mètres.
+      const k=ratio?.0254/72*ratio/m.unit:1,at=c?c.apply:([x,y])=>[x*k,(m.img.height-y)*k],texts=m.tool==='pdf'?m.texts.map(t=>{const p=at(t.at),q=at(t.up);return {text:t.text,at:p,size:t.size*(c?c.scale:k),angle:Math.atan2(q[1]-p[1],q[0]-p[0])*180/Math.PI}}):[]
+      landGrid.download((m.tool==='pdf'?'plan-':'trace-')+today()+'.dxf',V.dxf(m.lines.map(l=>l.map(at)),texts),'application/dxf');toast(c?'Tracé exporté en UTM':ratio?'Tracé exporté en mètres, sans position':'Tracé exporté sans échelle')
+    },
     parcelle(){try{const c=ready(),pts=m.ring.ring.map(c.apply),bad=landCore.defects(pts);if(bad.length)throw Error(bad[0]);create('parcelles',{designation:name(),levee:Math.round(landCore.area(pts)*10)/10,contour:pts.map((p,i)=>'B'+(i+1)+' ; '+p[0].toFixed(2)+' ; '+p[1].toFixed(2)).join('\n'),note:'Contour lu sur une image, à confirmer par un levé.'})}catch(e){toast(e.message,'error')}}
   }
   const sheetsHas=(s,k,v)=>landSheets.sheets[s].columns.find(c=>c.key===k).options.includes(v)
@@ -77,6 +102,7 @@
     if(m.tool==='facture'&&o)return `<h2>${o.total?nf(o.total)+' FCFA':'Total non trouvé'}</h2><p class="ls-note">Comparez chaque valeur avec le papier avant d’enregistrer.</p>${fact([['Fournisseur',o.fournisseur],['Numéro',o.numero],['NCC',o.ncc],['Date',o.date&&fmtDate(o.date)],['Nature',o.nature]])}${text}${can('depenses','write')?'<button type="button" class="btn primary" data-do="depense">Préparer la dépense</button>':'<p class="ls-note">La comptabilité enregistre la dépense.</p>'}`
     if(m.tool==='controle'&&o){const s=summary();return `<h2>${s.length?accord(s.length,'indice(s) à examiner'):'Aucun indice trouvé'}</h2>${s.length?`<ul>${s.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}<p class="ls-note">${s.length?'Un logo répété ou une simple conversion peut aussi donner un indice. Comparez avec l’original.':'Cela ne prouve pas que le document est authentique. Vérifiez le titre auprès du service compétent.'}</p>${s.length&&can('signalements','write')?'<button type="button" class="btn primary" data-do="signaler">Ajouter aux documents signalés</button>':''}`}
     if(m.tool==='plan'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) tracée(s)')}</h2><label>Longueur minimale (pixels)<input type="range" data-min min="10" max="200" step="5" value="${m.min}"></label><p class="ls-note">Augmentez la longueur pour retirer le texte et les petits signes.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
+    if(m.tool==='pdf'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) extraite(s)')}</h2><p>${accord(m.texts.length,'texte(s)')} dans le calque TEXTES.</p><label class="lx-check"><input type="checkbox" data-fills ${m.fills?'checked':''}> Garder le contour des surfaces pleines</label><label>Échelle du plan, 1/<input data-ratio inputmode="numeric" placeholder="500" value="${esc(m.ratio)}"></label><p class="ls-note">L’échelle suffit si le PDF est au format d’origine. Le calage donne en plus la position réelle.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
     if(m.tool==='ortho')return `${m.ring?`<h2>${accord(m.ring.ring.length,'sommet(s)')}</h2>${m.ring.edge?'<p class="ls-warn">La zone touche le bord de l’image : le contour est incomplet.</p>':''}`:'<p>Touchez l’intérieur du terrain sur l’image.</p>'}<label>Tolérance de teinte<input type="range" data-tol min="6" max="90" value="${m.tol}"></label>${marks()}${m.ring&&can('parcelles','write')?'<button type="button" class="btn primary" data-do="parcelle">Créer la parcelle</button>':''}`
     return none('Lancez l’analyse.')
   }
@@ -90,17 +116,17 @@
     const x=canvas.getContext('2d'),u=Math.max(1,m.img.width/700);x.drawImage(m.img,0,0)
     const box=(b,color)=>{x.strokeStyle=color;x.lineWidth=3*u;x.strokeRect(b.x,b.y,b.w,b.h)},path=(l,close)=>{x.beginPath();l.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));if(close)x.closePath()}
     if(m.tool==='controle'&&m.out){for(const d of m.out.dup){box(d.from,'#c2410c');box(d.to,'#c2410c')}for(const c of m.out.odd)box(c,'#7c3aed')}
-    if(m.tool==='plan'&&m.lines){x.fillStyle='#ffffffb0';x.fillRect(0,0,canvas.width,canvas.height);x.strokeStyle='#0b6b4f';x.lineWidth=2*u;for(const l of m.lines){path(l);x.stroke()}}
+    if(['plan','pdf'].includes(m.tool)&&m.lines){x.fillStyle='#ffffffb0';x.fillRect(0,0,canvas.width,canvas.height);x.strokeStyle='#0b6b4f';x.lineWidth=2*u;for(const l of m.lines){path(l);x.stroke()}}
     if(m.tool==='ortho'&&m.ring){path(m.ring.ring,true);x.fillStyle='#ffd54a55';x.fill();x.strokeStyle='#b42318';x.lineWidth=3*u;x.stroke();x.fillStyle='#b42318';for(const p of m.ring.ring){x.beginPath();x.arc(...p,4*u,0,7);x.fill()}}
-    if(['plan','ortho'].includes(m.tool))m.marks.forEach((p,i)=>{x.fillStyle='#1d4ed8';x.beginPath();x.arc(p.px,p.py,9*u,0,7);x.fill();x.fillStyle='#fff';x.font='bold '+12*u+'px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(i+1,p.px,p.py)})
+    if(['plan','pdf','ortho'].includes(m.tool))m.marks.forEach((p,i)=>{x.fillStyle='#1d4ed8';x.beginPath();x.arc(p.px,p.py,9*u,0,7);x.fill();x.fillStyle='#fff';x.font='bold '+12*u+'px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(i+1,p.px,p.py)})
   }
   function select(){try{m.ring=V.region(pixels(),...m.seed,m.tol)}catch(e){m.ring=null;toast(e.message,'error')}render()}
-  const pick=k=>{if(k!==m.tool)Object.assign(m,{tool:k,out:null,placing:false,turn:m.turn+1})}
+  const pick=k=>{if(k!==m.tool)Object.assign(m,{tool:k,out:null,lines:null,placing:false,turn:m.turn+1})}
   function render(){
     if(owner!==sessionUser){owner=sessionUser;m={...first(),tool:m.tool,turn:m.turn+1}}
     const t=TOOLS[m.tool]
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Analyses">${Object.entries(TOOLS).map(([k,x])=>`<button type="button" role="tab" data-lens="${k}" aria-selected="${k===m.tool}">${x.name}</button>`).join('')}</div>
-      <div class="lpi-bar"><label class="btn primary lx-file">${icon('up',16)} ${m.img?'Changer d’image':'Choisir une image'}<input type="file" data-image accept="image/*,application/pdf"></label>${m.img&&t.go?`<button type="button" class="btn" data-run>${t.go}</button>`:''}<span role="status" data-status></span></div>
+      <div class="lpi-bar"><label class="btn primary lx-file">${icon('up',16)} ${m.img?'Changer d’image':'Choisir une image'}<input type="file" data-image accept="image/*,application/pdf"></label>${m.img&&t.go?`<button type="button" class="btn" data-run>${t.go}</button>`:''}${m.img&&m.sheets>1?`<label>Page<select data-sheet>${Array.from({length:Math.min(m.sheets,200)},(_,i)=>`<option ${i+1===m.sheet?'selected':''}>${i+1}</option>`).join('')}</select></label>`:''}<span role="status" data-status></span></div>
       <p class="ls-note">${t.hint} L’image reste sur cet appareil.</p>${m.img?`<div class="ls-cols lx-cols"><section class="ls-panel"><canvas class="lx-image" role="img" aria-label="${esc(m.file.name)}"></canvas></section><section class="ls-panel">${result()}</section></div>`:none('Aucune image. Les résultats sont des propositions à relire, jamais une décision.')}`,{
       lens:k=>{pick(k);render()},run,do:k=>actions[k](),place:()=>{m.placing=!m.placing;render()},unmark:i=>{m.marks.splice(+i,1);render()}})
     root.querySelector('[data-image]').onchange=e=>open(e.target.files[0])
@@ -111,6 +137,9 @@
       else if(m.tool==='ortho'){m.seed=p;select()}
     }}
     root.querySelectorAll('[data-mark]').forEach(i=>i.oninput=()=>{const [n,k]=i.dataset.mark.split(':');m.marks[n][k]=i.value;root.querySelector('[data-fit]').innerHTML=fitText(fit())})
+    const sheet=root.querySelector('[data-sheet]');if(sheet)sheet.onchange=()=>open(m.file,+sheet.value)
+    const fills=root.querySelector('[data-fills]');if(fills)fills.onchange=()=>{m.fills=fills.checked;keep();render()}
+    const ratio=root.querySelector('[data-ratio]');if(ratio)ratio.oninput=()=>{m.ratio=ratio.value}
     const min=root.querySelector('[data-min]');if(min)min.onchange=()=>{m.min=+min.value;run()}
     const tol=root.querySelector('[data-tol]');if(tol)tol.onchange=()=>{m.tol=+tol.value;m.seed?select():render()}
   }

@@ -20,9 +20,12 @@ function printSheet(title,html){
   win.focus()
   win.print()
  }
+ // Dans le service foncier, chaque page imprimée porte le nom de la personne et la date.
+ const mark=typeof landRoutes!=='undefined'&&landRoutes.has(page)&&sessionUser?`<p style="margin-top:10mm;font-size:7pt;color:#667">Imprimé par ${esc(sessionUser.name)} · compte ${sessionUser.id} · ${new Date().toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})}</p>`:''
+ if(mark)globalThis.landGrid?.trace?.(title)
  frame.srcdoc=`<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>${esc(title)}</title>
  <style>@page{size:A4;margin:16mm}*{box-sizing:border-box}body{margin:0;color:#18273a;font:10pt/1.5 Arial,sans-serif;overflow-wrap:anywhere}h1,h2,h3{break-after:avoid;color:#00664e}h1{font-size:18pt;letter-spacing:-.5pt}h2{font-size:13pt}h3{font-size:11pt}p{margin:6pt 0}table{width:100%;border-collapse:collapse;font-size:9pt;margin:10pt 0 16pt}th,td{text-align:left;padding:6pt 4pt;border-bottom:1px solid #dce5e7;vertical-align:top;max-width:65mm}th{background:#edf7f3;color:#14523e}img{max-width:45mm;max-height:42mm;object-fit:contain}tr,footer,figure{break-inside:avoid}footer{margin-top:20pt;padding-top:12pt;border-top:1px solid #ccd9dc}small{color:#586977}.ins-report{line-height:1.22}.ins-report h2{font-size:11pt;margin:8pt 0 4pt}.ins-report table{margin:4pt 0}.ins-report :is(th,td){padding:3pt 4pt}.ins-report p{margin:4pt 0}*{print-color-adjust:exact}</style>
- <body>${state?.agency?.[0]?.license==='DÉMO'?'<small>SPÉCIMEN · DONNÉES DE DÉMONSTRATION</small>':''}${html}</body></html>`
+ <body>${state?.agency?.[0]?.license==='DÉMO'?'<small>SPÉCIMEN · DONNÉES DE DÉMONSTRATION</small>':''}${html}${mark}</body></html>`
 }
 const fieldPages={
  visits:['Visites','visit','Planifier une visite','Organisez les rendez-vous et consignez les comptes rendus.','renderVisits','editVisit'],

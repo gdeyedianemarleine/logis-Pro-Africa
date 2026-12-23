@@ -1185,7 +1185,19 @@
 
   // --- Fichiers et impression --------------------------------------------------
   const safe=v=>{v=String(v);return '"'+(/^[=+\-@\t\r]/.test(v)&&!/^-?\d+(,\d+)?$/.test(v)?"'":'')+v.replace(/"/g,'""')+'"'}
+  // Chaque fichier sorti porte le nom de la personne, et la sortie est inscrite au journal quand le serveur répond.
+  function trace(name){
+    try{if(navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:String(name).slice(0,160)})}).catch(()=>{})}catch{}
+  }
+  function signed(name,content){
+    if(typeof content!=='string')return content
+    const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
+    if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
+    if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    return content
+  }
   function download(name,content,type='text/csv;charset=utf-8'){
+    content=signed(name,content);trace(name)
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([content],{type}))
     a.download=name
@@ -1270,7 +1282,7 @@
   }
 
   globalThis.renderTableur=renderTableur
-  globalThis.landGrid={open:openSheet,
+  globalThis.landGrid={trace,open:openSheet,
     // Saisie depuis un autre écran, sans le quitter.
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
     edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
