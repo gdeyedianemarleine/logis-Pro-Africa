@@ -141,14 +141,14 @@
   function keep(){
     if(!sessionUser||!window.logisNavigation?.scope)return
     try{
-      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending&&{key:sending.key,ops:sending.ops},queue}))
+      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}))
       else localStorage.removeItem(mark())
       kept=true
     }catch{kept=false}
   }
   let adopting=null
   function adopt(){
-    if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks||!navigator.onLine)return
+    if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks)return
     return adopting??=recover().catch(()=>{}).finally(()=>{adopting=null})
   }
   async function recover(){
@@ -163,7 +163,7 @@
         const saved=JSON.parse(localStorage.getItem(name)||'null')
         if(!saved)return
         // Même clé pour le lot déjà parti : le serveur ne l’enregistre qu’une fois.
-        temp=Math.min(temp,saved.temp||0)
+        temp=Math.min(temp,saved.temp||0,...state.landRows.map(r=>r.id))
         sending=saved.sending?{...saved.sending,user}:null
         if(sending)own.add(sending.key)
         queue.push(...saved.queue||[])
@@ -189,6 +189,7 @@
     node.dataset.state=trouble?'off':n?'busy':'ok'
     node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} ${kept?'en attente · conservée':'non enregistrée'}${n>1?'s':''}${kept?' sur cet appareil':' · gardez cette page ouverte'}</span><button type="button" data-act="retry">Réessayer</button>`
       :n?'<i class="tb-spin"></i><span>Enregistrement…</span>':icon('check',15)+'<span>Enregistré</span>'
+    const waiting=aside();if(waiting.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(waiting.length,'saisie(s)')} à vérifier</button>`)
   }
   const local=id=>state.landRows.find(r=>r.id===id)
   function patch(id,cells){
@@ -199,7 +200,8 @@
     r.cells=next
   }
   function applyLocal(op){
-    if(op.op==='add')state.landRows.push({id:op.id,sheet:op.sheet,cells:Object.fromEntries(Object.entries(op.cells).filter(([,v])=>v!==null)),editor:sessionUser.name})
+    // Une ligne déjà présente, reprise d’une copie locale, n’est pas ajoutée deux fois.
+    if(op.op==='add'){state.landRows=state.landRows.filter(r=>r.id!==op.id);state.landRows.push({id:op.id,sheet:op.sheet,cells:Object.fromEntries(Object.entries(op.cells).filter(([,v])=>v!==null)),editor:sessionUser.name})}
     else if(op.op==='del')state.landRows=state.landRows.filter(r=>r.id!==op.id)
     else patch(op.id,op.cells)
   }
@@ -285,9 +287,41 @@
     }
     for(const form of document.querySelectorAll('form[data-land-row]')){const id=ids.get(Number(form.dataset.landRow));if(id)form.dataset.landRow=id}
   }
+  // Saisies refusées par le serveur, conservées jusqu’à la décision de l’utilisateur.
+  const asideKey=()=>'logis.tableur.conflits.v1.'+logisNavigation.scope(sessionUser,false)
+  function aside(){try{const l=JSON.parse(localStorage.getItem(asideKey())||'[]');return Array.isArray(l)?l:[]}catch{return []}}
+  function setAside(list){
+    try{if(list.length)localStorage.setItem(asideKey(),JSON.stringify(list));else localStorage.removeItem(asideKey());return true}
+    catch{toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return false}
+  }
+  const tag=(op,why)=>{
+    const sheet=op.sheet||local(op.id)?.sheet,d=all[sheet],r=local(op.id)?.cells||op.cells||{}
+    return {id:token(),at:new Date().toISOString(),sheet,row:op.id,op:op.op,cells:op.cells||{},was:op.was||{},name:String(r[d?.name]??'').slice(0,120),why}
+  }
+  // Même ligne modifiée plusieurs fois : une seule décision, première valeur connue et dernière saisie.
+  function hold(found){
+    const list=aside()
+    for(const x of found){
+      const old=list.find(y=>y.sheet===x.sheet&&y.row===x.row&&y.op!=='del'&&x.op==='set'&&(x.row>0||found.includes(y)))
+      if(old){old.cells={...old.cells,...x.cells};old.was={...x.was,...old.was}}else list.push(x)
+    }
+    return setAside(list)
+  }
   async function refused(batch,err){
-    const dropped=new Set(batch.ops.map(o=>o.id))
-    for(let i=queue.length-1;i>=0;i--)if(dropped.has(queue[i].id)||waits(queue[i]))queue.splice(i,1)
+    // Une ligne refusée ne bloque pas les autres : elle est mise de côté, le reste repart.
+    if(batch.ops.length){
+      const at=/^Ligne (\d+) · /.exec(err.message),bad=batch.ops.length===1?0:at?Number(at[1])-1:-1,why=err.message.replace(/^Ligne \d+ · /,''),first=batch.ops[bad]
+      const lost=bad<0?batch.ops.slice():batch.ops.filter(o=>o.id===first.id),rest=batch.ops.filter(o=>!lost.includes(o)),ids=new Set(lost.map(o=>o.id)),found=lost.map(o=>tag(o,why))
+      const gone=new Set(lost.filter(o=>o.op==='add').map(o=>o.id))
+      queue.unshift(...rest)
+      for(let i=0;i<queue.length;i++){
+        const o=queue[i],tied=Object.entries(o.cells||{}).some(([k,v])=>gone.has(v)&&all[o.sheet||local(o.id)?.sheet]?.columns.find(c=>c.key===k)?.type==='ref')
+        if(!ids.has(o.id)&&!tied)continue
+        found.push(tag(o,ids.has(o.id)?why:'Dépend d’une ligne refusée.'));queue.splice(i,1);if(o.op==='add'){gone.add(o.id);ids.add(o.id);i=-1}else i--
+      }
+      // L’envoi reste réservé pendant la relecture du serveur.
+      sending={key:batch.key,ops:[],user:batch.user};hold(found);sync()
+    }
     history.length=future.length=0
     toast(err.message,'error')
     try{
@@ -308,8 +342,35 @@
     if(root?.isConnected)draw()
     if(queue.length)flush()
   }
-  addEventListener('online',()=>{if(sending&&trouble)send();else adopt()})
+  addEventListener('online',()=>{if(sending&&trouble)send();else if(queue.length)flush();else adopt()})
   addEventListener('beforeunload',e=>{if(pending()&&sessionUser&&!kept){e.preventDefault();e.returnValue=''}})
+
+  // Saisies refusées : valeur saisie, valeur du serveur et choix explicite.
+  function review(){
+    const list=aside();if(!list.length)return toast('Aucune saisie à vérifier.')
+    const box=modal('Saisies à vérifier',`<p class="ls-note">Le serveur n’a pas accepté ces saisies. Elles restent sur cet appareil jusqu’à votre choix.</p><ul class="tb-conflicts">${list.map(x=>{
+      const d=all[x.sheet],r=x.row>0?local(x.row):null,show=(k,v)=>{const c=d?.columns.find(c=>c.key===k);return v===null||v===undefined||v===''?'vide':c?.type==='ref'&&v<0?'ligne non enregistrée':c?text(c,v):String(v)}
+      const lines=Object.entries(x.cells).filter(([,v])=>x.op==='set'||v!==null)
+      return `<li><h3>${esc(d?.title||x.sheet)} · ${esc(x.name||(x.op==='add'?'nouvelle ligne':'ligne '+x.row))}</h3><p>${esc(x.why)} <small>${esc(fmtDate(x.at.slice(0,10)))} à ${esc(new Date(x.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))}</small></p>
+        ${x.op==='del'?'<p>Suppression demandée.</p>':`<table><thead><tr><th>Champ</th><th>Votre saisie</th>${x.op==='set'?'<th>Valeur du serveur</th>':''}</tr></thead><tbody>${lines.map(([k,v])=>`<tr><th>${esc(d?.columns.find(c=>c.key===k)?.label||k)}</th><td>${esc(show(k,v))}</td>${x.op==='set'?`<td>${r?esc(show(k,r.cells[k])):'ligne supprimée'}</td>`:''}</tr>`).join('')}</tbody></table>`}
+        <div class="lma-acts">${x.op==='add'?`<button type="button" class="btn primary" data-take="${x.id}">Corriger et enregistrer</button>`:r?`<button type="button" class="btn primary" data-take="${x.id}">${x.op==='del'?'Redemander la suppression':'Appliquer ma saisie'}</button>`:''}<button type="button" class="btn" data-drop="${x.id}">${x.op==='add'?'Abandonner ma saisie':'Garder la valeur du serveur'}</button></div></li>`}).join('')}</ul>`)
+    box.onclick=e=>{
+      const b=e.target.closest('[data-take],[data-drop]');if(!b)return
+      const x=aside().find(y=>y.id===(b.dataset.take||b.dataset.drop));if(!x)return review()
+      if(b.dataset.take){
+        if(!right(x.sheet,sessionUser,x.op==='del'?'del':'write'))return toast('Droits insuffisants pour cette opération.','error')
+        const r=local(x.row)
+        if(x.op==='add'){
+          closeModal();setAside(aside().filter(y=>y.id!==x.id));focusOn(x.sheet)
+          // Un lien vers une ligne jamais enregistrée ne peut pas être repris.
+          return openForm(null,Object.fromEntries(Object.entries(x.cells).filter(([k,v])=>v!==null&&!(v<0&&all[x.sheet].columns.find(c=>c.key===k)?.type==='ref'))))
+        }
+        focusOn(x.sheet);setAside(aside().filter(y=>y.id!==x.id))
+        commit([{id:x.row,sheet:x.sheet,before:x.op==='del'?{...r.cells}:Object.fromEntries(Object.keys(x.cells).map(k=>[k,r.cells[k]??null])),after:x.op==='del'?null:x.cells}])
+      }else setAside(aside().filter(y=>y.id!==x.id))
+      sync();if(aside().length)review();else closeModal()
+    }
+  }
 
   // Une action annulable = liste d’états avant/après par ligne.
   function commit(list,{track=true}={}){
@@ -913,7 +974,7 @@
       if(d.col)return columnMenu(b,d.col)
       if(d.open)return openForm(+d.open)
       if(d.more){view.shown+=60;return draw()}
-      const act={new:()=>def.native?editRecord(def.key):view.mode==='grille'&&!def.final&&!matchMedia('(max-width:760px)').matches?(move(order().length,0),edit()):openForm(null),retry:()=>{if(sending)send();else flush()},undo:()=>replay(history,future,true),redo:()=>replay(future,history,false),
+      const act={new:()=>def.native?editRecord(def.key):view.mode==='grille'&&!def.final&&!matchMedia('(max-width:760px)').matches?(move(order().length,0),edit()):openForm(null),retry:()=>{if(sending)send();else flush()},conflicts:()=>review(),undo:()=>replay(history,future,true),redo:()=>replay(future,history,false),
         columns:()=>columnsMenu(b),import:importFile,export:exportCsv,print:()=>{const id=order()[view.cur[0]];id===undefined?toast('Sélectionnez une ligne à imprimer.'):printRow(id)},help:shortcuts,
         draft:()=>{const r=saveDraft();if(r!==true)toast(r,'error');else toast('Ligne enregistrée')}}[d.act]
       act?.()
@@ -1294,7 +1355,7 @@
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
     edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
     set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
     reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
-    refreshed(){stamp++;for(const v of views.values())v.order=null}}
+    refreshed(){stamp++;if(state?.landRows)[...(sending?.ops||[]),...queue].forEach(applyLocal);for(const v of views.values())v.order=null}}
 })()
