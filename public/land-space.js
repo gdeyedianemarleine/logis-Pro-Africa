@@ -13,6 +13,7 @@
     each('parcelles',r=>{const x=ctx.risk(r);if(x.score>=50)add(2,'parcelles',r,x.flags[0])})
     const geo=landGeo.spatial(ctx)
     each('parcelles',r=>{const x=geo.get(r.id)?.find(f=>f.tone==='danger');if(x)add(2,'parcelles',r,x.title+' · '+x.detail)})
+    each('constats',r=>{if((r.etat||'À vérifier')==='À vérifier')add(1,'constats',r,'Signal satellite à vérifier sur place · '+nf(r.surface||0,0)+' m²')})
     each('verifications',(r,g)=>{const s=g('suivi');if(['Discordance','Introuvable'].includes(s))add(2,'verifications',r,r.plateforme+' · '+s.toLowerCase())})
     each('dossiers',(r,g)=>{const a=g('alerte');if(a==='En retard')add(2,'dossiers',r,'Délai dépassé depuis le '+landGrid.text({type:'date'},g('echeance')));else if(a==='Proche')add(1,'dossiers',r,'Échéance le '+landGrid.text({type:'date'},g('echeance')))})
     each('ruraux',(r,g)=>{const n=g('reste');if(r.etape==='Publicité'&&n!==null&&n<=15)add(1,'ruraux',r,n?'Publicité terminée dans '+n+' j':'Publicité terminée, validation à préparer')})
@@ -98,7 +99,7 @@
   // La saisie de chaque outil est gardée tant que l’onglet du navigateur reste ouvert.
   const memory={tab:'contour',values:{
     contour:{nom:'Parcelle',zone:'30',points:'B1 ; 395844,12 ; 593671,40\nB2 ; 395869,12 ; 593671,40\nB3 ; 395869,12 ; 593651,40\nB4 ; 395844,12 ; 593651,40'},
-    conversion:{from:'geo',datum:'wgs84',zone:'30',points:'Pyramide ; 5.3247 ; -4.0207'},
+    conversion:{from:'geo',datum:'wgs84',to:'abidjan87',zone:'30',helmert:'',turn:'position',origin:'',known:'',points:'Pyramide ; 5.3247 ; -4.0207'},
     cheminement:{x:'395000',y:'593000',ex:'',ey:'',points:'50,0000 ; 82,41\n148,5000 ; 64,20\n252,1000 ; 79,95\n347,9000 ; 66,60'},
     division:{n:'4',side:'0',zone:'30',points:'B1 ; 395800 ; 593700\nB2 ; 395880 ; 593706\nB3 ; 395876 ; 593660\nB4 ; 395802 ; 593655'},
     cubature:{points:'0 ; 4,2 ; 0\n20 ; 6,8 ; 0,5\n40 ; 3,1 ; 2,4\n60 ; 0,8 ; 5,6'},
@@ -137,18 +138,29 @@
           exports:['dxf','kml','geojson','csv','plan','save','maps'],plots:[{name:v.nom||'Parcelle',ring,names}],center:[lat,lon]}
       }},
     conversion:{
-      form:v=>`<label>Coordonnées de départ<select name="from"><option value="geo" ${v.from==='geo'?'selected':''}>Latitude ; Longitude</option><option value="utm" ${v.from==='utm'?'selected':''}>X ; Y (UTM)</option></select></label><label>Système de départ<select name="datum">${Object.entries(core.datums).map(([k,d])=>`<option value="${k}" ${v.datum===k?'selected':''}>${d.title}</option>`).join('')}</select></label>${zoneField(v)}${area(v,'Points · Nom ; valeur 1 ; valeur 2. Les degrés, minutes et secondes sont acceptés.')}`,
+      form:v=>`<label>Coordonnées de départ<select name="from"><option value="geo" ${v.from==='geo'?'selected':''}>Latitude ; Longitude</option><option value="utm" ${v.from==='utm'?'selected':''}>X ; Y (UTM)</option></select></label><label>Système de départ<select name="datum">${Object.entries(core.datums).map(([k,d])=>`<option value="${k}" ${v.datum===k?'selected':''}>${d.title}</option>`).join('')}</select></label><label>Système local d’arrivée<select name="to">${Object.entries(core.datums).filter(([k])=>k!=='wgs84').map(([k,d])=>`<option value="${k}" ${v.to===k?'selected':''}>${d.title}</option>`).join('')}</select></label>${zoneField(v)}${area(v,'Points · Nom ; valeur 1 ; valeur 2. Les degrés, minutes et secondes sont acceptés.')}
+        <label class="wide">Paramètres Helmert vers WGS 84 (facultatif)<input name="helmert" value="${esc(v.helmert)}" placeholder="TX ; TY ; TZ (m) ; RX ; RY ; RZ (″) ; échelle (ppm)"></label><label>Sens des rotations<select name="turn"><option value="position" ${v.turn==='position'?'selected':''}>Vecteur position</option><option value="frame" ${v.turn==='frame'?'selected':''}>Rotation du repère</option></select></label><label>Origine des paramètres<input name="origin" value="${esc(v.origin)}" maxlength="160" placeholder="Document, service, date"></label>
+        ${area(v,'Points connus dans le système local, pour contrôler (facultatif) · Nom ; X ; Y','known',3)}`,
       run(v){
-        const zone=+v.zone,d=core.datums[v.datum],rows=grid(v.points).slice(0,2000).map(c=>{
+        // Paramètres fournis par un géomètre ou un service : ils remplacent les translations EPSG du système local.
+        let params;const local=v.datum==='wgs84'?v.to:v.datum
+        if(v.helmert.trim()){
+          const p=v.helmert.split(/[;\t]/).map(number);if(p.length!==3&&p.length!==7)throw Error('Trois translations, ou sept paramètres, séparés par des points-virgules.')
+          if(!v.origin.trim())throw Error('Indiquez l’origine des paramètres Helmert.')
+          if(p.slice(0,3).some(n=>Math.abs(n)>2000)||p.slice(3,6).some(n=>Math.abs(n)>60)||Math.abs(p[6]||0)>200)throw Error('Paramètres hors des ordres de grandeur attendus. Vérifiez les unités.')
+          const s=v.turn==='frame'?-1:1;params={shift:p.slice(0,3),rotation:(p.length===7?p.slice(3,6):[0,0,0]).map(n=>s*n||0),scale:p[6]||0}
+        }
+        const zone=+v.zone,d=core.datums[v.datum],to=core.datums[local],rows=grid(v.points).slice(0,2000).map(c=>{
           if(c.length<3)c.unshift('P')
           const [lon,lat]=v.from==='geo'?[core.parseAngle(c[2]),core.parseAngle(c[1])]:core.fromUtm(number(c[1]),number(c[2]),zone,d.ellipsoid)
-          const [wlon,wlat]=core.toWgs84(lon,lat,v.datum),utm=core.toUtm(wlon,wlat,zone),old=core.fromWgs84(wlon,wlat,'abidjan87')
+          const [wlon,wlat]=core.toWgs84(lon,lat,v.datum,params),utm=core.toUtm(wlon,wlat,zone),old=core.fromWgs84(wlon,wlat,local,params)
           return {name:c[0],lat:wlat,lon:wlon,utm,old:core.toUtm(old[0],old[1],zone,'clarke')}
         })
         if(!rows.length)throw Error('Saisissez au moins un point.')
-        return {html:table(['Point','Latitude WGS 84','Longitude WGS 84','X UTM '+zone,'Y UTM '+zone,'X Abidjan 87','Y Abidjan 87'],rows.map(r=>[esc(r.name),r.lat.toFixed(8),r.lon.toFixed(8),nf(r.utm[0],3),nf(r.utm[1],3),nf(r.old[0],3),nf(r.old[1],3)]))+
-          facts(rows.slice(0,3).map(r=>[esc(r.name),core.dms(r.lat,'lat')+' · '+core.dms(r.lon,'lon')]))+'<p class="ls-note">Les systèmes locaux utilisent les translations publiées par le registre EPSG. Contrôlez toujours le résultat sur un point connu avant une implantation.</p>',
-          exports:['csv','kml'],plots:rows.map(r=>({name:r.name,ring:[[r.lon,r.lat]]})),geo:true,csv:[['Point','Latitude','Longitude','X UTM','Y UTM','X Abidjan 87','Y Abidjan 87'],...rows.map(r=>[r.name,r.lat,r.lon,...r.utm,...r.old])]}
+        const title=to.title.split(' ·')[0],known=v.known.trim()?grid(v.known).map(c=>{if(c.length<3)throw Error('Point connu · Nom ; X ; Y attendus.');const r=rows.find(x=>x.name===c[0]);if(!r)throw Error('Point connu « '+c[0].slice(0,40)+' » absent de la liste à convertir.');const dx=r.old[0]-number(c[1]),dy=r.old[1]-number(c[2]);return [c[0],dx,dy,Math.hypot(dx,dy)]}):[]
+        return {html:table(['Point','Latitude WGS 84','Longitude WGS 84','X UTM '+zone,'Y UTM '+zone,'X '+title,'Y '+title],rows.map(r=>[esc(r.name),r.lat.toFixed(8),r.lon.toFixed(8),nf(r.utm[0],3),nf(r.utm[1],3),nf(r.old[0],3),nf(r.old[1],3)]))+
+          facts(rows.slice(0,3).map(r=>[esc(r.name),core.dms(r.lat,'lat')+' · '+core.dms(r.lon,'lon')]))+(known.length?'<h3>Écarts sur vos points connus</h3>'+table(['Point','Écart X (m)','Écart Y (m)','Écart total (m)'],known.map(k=>[esc(k[0]),...k.slice(1).map(n=>nf(Math.round(n*1e3)/1e3+0,3))])):'')+'<p class="ls-note">'+(params?'Paramètres saisis pour '+esc(title)+' · origine : '+esc(v.origin.trim())+'.':'Les systèmes locaux utilisent les translations publiées par le registre EPSG.')+' Contrôlez toujours le résultat sur un point connu avant une implantation.</p>',
+          exports:['csv','kml'],plots:rows.map(r=>({name:r.name,ring:[[r.lon,r.lat]]})),geo:true,csv:[['Point','Latitude','Longitude','X UTM','Y UTM','X '+title,'Y '+title],...rows.map(r=>[r.name,r.lat,r.lon,...r.utm,...r.old])]}
       }},
     cheminement:{
       form:v=>`<label>X de départ<input name="x" value="${esc(v.x)}" inputmode="decimal"></label><label>Y de départ<input name="y" value="${esc(v.y)}" inputmode="decimal"></label><label>X d’arrivée connu<input name="ex" value="${esc(v.ex)}" inputmode="decimal" placeholder="Vide si fermé"></label><label>Y d’arrivée connu<input name="ey" value="${esc(v.ey)}" inputmode="decimal" placeholder="Vide si fermé"></label>${area(v,'Côtés · Gisement en grades ; Distance en mètres')}`,

@@ -65,3 +65,5 @@
 .lb-tour{display:grid;gap:8px;padding-left:24px;margin:0}.lb-tour small{display:block;color:var(--logis-muted)}
 .lb-line{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(4,minmax(70px,1fr)) auto;gap:10px;align-items:end;padding:8px 0;border-bottom:1px solid var(--tb-line)}.lb-line label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}.lb-line input,.lb-line select{width:100%;min-width:0}@media(max-width:860px){.lb-line{grid-template-columns:1fr 1fr}.lb-line label:first-child,.lb-line .btn{grid-column:1/-1}}
 .lpi .ls-panel>details>summary{padding:12px 0;line-height:20px;font-weight:600;cursor:pointer}.lt-help summary{line-height:44px;font-weight:600;cursor:pointer}.lt-help ol{padding-left:20px;display:grid;gap:6px}
+
+.lpr-aim [data-limits]{position:absolute;inset:0;width:100%;height:100%}.lpr-aim [data-limits] line{stroke:#ffd54a;stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 0 2px #000)}

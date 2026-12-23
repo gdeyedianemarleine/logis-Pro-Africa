@@ -859,6 +859,15 @@
     return 'Anomalie la plus ancienne · '+(days?days+' j ':'')+(hours||days?hours+' h ':'')+(elapsed%60)+' min'
   }
 
+  // La file du tableur foncier est distincte ; elle se consulte au même endroit.
+  function gridStatus(){
+    if(!globalThis.landGrid||typeof state==='undefined'||!state?.landRows)return ''
+    const n=landGrid.pending(),k=landGrid.aside()
+    return `<section class="lp-card" data-grid-queue style="margin-bottom:18px"><h3>Tableur foncier</h3><p>${n?accord(n,'modification(s)')+' à envoyer dès le retour du réseau.':'Aucune modification en attente.'}</p>
+      ${n||k?'<p style="color:var(--logis-muted);font-size:13px">Ces saisies sont gardées sans chiffrement dans ce navigateur. Protégez l’appareil par un code.</p>':''}
+      ${k?`<button type="button" class="btn" data-grid-review>${accord(k,'saisie(s)')} à vérifier</button>`:''}</section>`
+  }
+
   async function showMySync() {
     const owner=scope()
     const root=modal('Mes synchronisations','<div class="stack" data-mine>Lecture des opérations locales…</div>').querySelector('[data-mine]')
@@ -885,10 +894,12 @@
           ${i.conflict?'<button class="btn" data-compare="'+Number(i.id)+'">Comparer les versions</button>':''}
           ${i.status==='intent'?'<button class="btn" data-discard="'+Number(i.id)+'">Retirer cette intention locale</button>':''}
         </section>`).join('')}
+        ${gridStatus()}
         <small>${accord(all.length-rows.length,'opération(s) synchronisée(s)')} dans l’historique local.</small>`
       root.onclick=async e=>{
         if(!stillActive(owner))return
         const action=e.target.closest('button')?.dataset
+        if(action?.gridReview!==undefined)return landGrid.review()
         try{
           if(action?.compare)await openConflict(action.compare)
           if(action?.discard && confirm('Retirer cette intention de cet appareil ? Aucun changement ne sera fait sur le lot.')){
@@ -1082,6 +1093,8 @@
           </button>
         </div>
 
+        ${gridStatus()}
+
         <section class="lp-card" style="margin-bottom:18px">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
             <div>
@@ -1167,6 +1180,7 @@
     `
 
     // Liaisons d'événements
+    const grid=container.querySelector('[data-grid-review]');if(grid)grid.onclick=()=>landGrid.review()
     el('lpBtnNewOfflineOp').onclick = () => openOfflineOperationModal(snap)
     el('lpBtnExportSnapshot').onclick = () => exportSnapshot()
 

@@ -13,31 +13,34 @@
     ortho:{name:'Parcelle sur orthophoto',hint:'Touchez l’intérieur du terrain : la zone de même teinte devient un contour.',go:null}
   }
   // Le lecteur PDF est local : aucun fichier ne sort de l’appareil.
-  async function pdfPage(file,number,job){
+  async function pdfPage(file,number,job,side=1600){
     const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
     const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,stopAtErrors:true,maxImageSize:16000000})
-    try{const doc=await task.promise,p=await doc.getPage(Math.min(number,doc.numPages)),v0=p.getViewport({scale:1}),scale=1600/Math.max(v0.width,v0.height);return await job(p,p.getViewport({scale}),pdf,doc,scale)}finally{await task.destroy()}
+    try{const doc=await task.promise,p=await doc.getPage(Math.min(number,doc.numPages)),v0=p.getViewport({scale:1}),scale=side/Math.max(v0.width,v0.height);return await job(p,p.getViewport({scale}),pdf,doc,scale)}finally{await task.destroy()}
+  }
+  // Fichier image ou page PDF vers une toile, au plus « side » points de côté. Sert aussi au calage sur la carte.
+  async function raster(file,sheet=1,side=1600){
+    if(file.type==='application/pdf'){
+      const canvas=document.createElement('canvas');let sheets=1
+      await pdfPage(file,sheet,async(p,v,pdf,doc)=>{sheets=doc.numPages;canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise},side)
+      return {canvas,sheets,scale:null}
+    }
+    if(!/^image\//.test(file.type))throw Error('Image ou PDF requis.')
+    const img=new Image(),url=URL.createObjectURL(file)
+    try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible. Essayez un fichier JPEG ou PNG.')}
+      if(img.naturalWidth*img.naturalHeight>64e6)throw Error('Image trop grande : 64 millions de points au maximum.')
+      const k=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*k));canvas.height=Math.max(1,Math.round(img.naturalHeight*k))
+      const x=canvas.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,canvas.width,canvas.height);x.drawImage(img,0,0,canvas.width,canvas.height)
+      return {canvas,sheets:1,scale:[canvas.width/img.naturalWidth,canvas.height/img.naturalHeight]}
+    }finally{URL.revokeObjectURL(url)}
   }
   async function open(file,sheet=1){
     if(!file)return
     const turn=++m.turn
     try{
-      let canvas
-      if(file.type==='application/pdf'){
-        canvas=document.createElement('canvas')
-        await pdfPage(file,sheet,async(p,v,pdf,doc)=>{m.sheets=doc.numPages;canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise})
-      }else{
-        m.sheets=1
-        if(!/^image\//.test(file.type))throw Error('Image ou PDF requis.')
-        const img=new Image(),url=URL.createObjectURL(file)
-        try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible. Essayez un fichier JPEG ou PNG.')}
-          if(img.naturalWidth*img.naturalHeight>64e6)throw Error('Image trop grande : 64 millions de points au maximum.')
-          const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*k));canvas.height=Math.max(1,Math.round(img.naturalHeight*k))
-          const x=canvas.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,canvas.width,canvas.height);x.drawImage(img,0,0,canvas.width,canvas.height)
-        }finally{URL.revokeObjectURL(url)}
-      }
+      const {canvas,sheets}=await raster(file,sheet)
       if(turn!==m.turn||page!=='foncier-images')return
-      Object.assign(m,{file,sheet,texts:null,img:canvas,out:null,marks:[],lines:null,ring:null});render()
+      Object.assign(m,{file,sheet,sheets,texts:null,img:canvas,out:null,marks:[],lines:null,ring:null});render()
     }catch(e){if(turn===m.turn)toast(e.message,'error')}
   }
   const pixels=()=>m.img.getContext('2d',{willReadFrequently:true}).getImageData(0,0,m.img.width,m.img.height)
@@ -148,5 +151,5 @@
     const tol=root.querySelector('[data-tol]');if(tol)tol.onchange=()=>{m.tol=+tol.value;m.seed?select():render()}
   }
   landPilot.add({'foncier-images':render})
-  globalThis.landLens={tool(k){pick(k);go('foncier-images')},reset(){m=first()}}
+  globalThis.landLens={raster,tool(k){pick(k);go('foncier-images')},reset(){m=first()}}
 })()

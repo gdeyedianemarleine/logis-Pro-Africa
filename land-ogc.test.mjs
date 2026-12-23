@@ -61,6 +61,19 @@ test('écriture · création, version, conflit, contrôle du tracé et décimale
   assert.equal((await rows('parcelles')).length,count);await put({version:(await q(items+'/'+id)).data.properties.version},{body:{geometry:null},status:422})
   const audit=(await lead('land-rows')).find(r=>r.id===id);assert.match(audit.editor,/^API · QGIS/)
 })
+test('suppression · droit distinct, objet lié ou dépassé refusé, trace au journal',async t=>{
+  const {base,lead,key,ogc,edit,rows}=await open(t),scope=['parcelles','zones','points'],items='/collections/parcelles/items/',secret=async more=>(await lead('open',{action:'key',label:'QGIS',scope,days:30,...more})).secret
+  const plain=ogc(await secret({writable:true}));await plain(items+'1',{method:'DELETE',status:405})
+  // Le droit de suppression seul ne suffit pas.
+  const lone=ogc(await secret({removable:true}));await lone(items+'1',{method:'DELETE',status:405})
+  const q=ogc(await secret({writable:true,removable:true})),polygon=async name=>(await q('/collections/parcelles/items',{method:'POST',data:{type:'Feature',properties:{designation:name},geometry:ring(396000,593600,30,20)},headers:inUtm,status:201})).data.id
+  const a=await polygon('A'),b=await polygon('B');assert.equal((await q(items+a,{method:'OPTIONS',status:204})).headers.get('allow'),'GET, PUT, DELETE, OPTIONS')
+  await edit(b,{mere:a});const linked=await q(items+a,{method:'DELETE',status:409});assert.match(linked.data.description,/Ligne utilisée/)
+  await q(items+b,{method:'DELETE',headers:{'If-Match':'"autre"'},status:412});assert.equal((await rows('parcelles')).filter(r=>[a,b].includes(r.id)).length,2)
+  await q(items+b,{method:'DELETE',status:204});await q(items+a,{method:'DELETE',status:204});await q(items+a,{method:'DELETE',status:404});assert.equal((await rows('parcelles')).some(r=>[a,b].includes(r.id)),false)
+  await q('/collections/parcelles/items',{method:'DELETE',status:405})
+  assert.ok(JSON.stringify(await lead('audit')).includes('API · QGIS'))
+})
 test('bornes et lignes · système du levé, déplacement et refus hors WGS 84',async t=>{
   const {lead,key,ogc,rows}=await open(t),q=ogc(await key(['zones','points','leves'],true)),leve=(await lead('land-rows',{ops:[{op:'add',sheet:'leves',cells:{chantier:'Ancien',systeme:'Abidjan 1987 / UTM 30N'}}]},{'Idempotency-Key':'leve-0001'})).rows[0].id
   const old=(await lead('land-rows',{ops:[{op:'add',sheet:'points',cells:{nom:'A1',code:'BD',leve,x:395844,y:593671}}]},{'Idempotency-Key':'point-0001'})).rows[0].id,items='/collections/bornes/items/'

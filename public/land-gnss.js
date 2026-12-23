@@ -94,8 +94,10 @@
       if(why.length){shot.refused++;shot.why=why}
       else{shot.list.push(e);if(shot.list.length>=shot.need){shot.done=true;shot.p=G.average(shot.list);shot.bad=G.refuse(shot.p,shot.limits);if(shot.p.spread>shot.limits.hrms)shot.bad.push('Dispersion de '+cm(shot.p.spread)+' : la canne a bougé');controls();navigator.vibrate?.(80)}}
     }
-    signal()
+    signal();dispatchEvent(new Event('logis-gnss'))
   }
+  // Dernière position fraîche du récepteur, pour les autres écrans.
+  function now(){const l=link,e=l?.epoch;return l?.state==='reçu'&&e&&G.QUALITY[e.quality]?.[2]&&Date.now()-l.at<5000?{at:[e.lon,e.lat],accuracy:Number.isFinite(e.hrms)?e.hrms:null,quality:G.QUALITY[e.quality][0],name:l.name}:null}
   function measure(){
     try{
       if(!link||link.state!=='reçu')throw Error('Aucune position reçue.')
@@ -299,5 +301,5 @@
     controls();signal()
   }
   landPilot.add({'foncier-gnss':render})
-  globalThis.landGnss={tab(k){m.tab=k;go('foncier-gnss')},close,reset(){close();stop();shot=null;m=fresh();owner=null}}
+  globalThis.landGnss={now,tab(k){m.tab=k;go('foncier-gnss')},close,reset(){close();stop();shot=null;m=fresh();owner=null}}
 })()

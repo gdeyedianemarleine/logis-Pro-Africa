@@ -312,3 +312,11 @@ textarea.tb-editor{padding:8px!important}
 .ls-tabs small{font-size:11px;background:var(--tb-mut-bg);color:var(--tb-mut);border-radius:99px;padding:1px 7px}
 .ls-pane{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .ls-pane[hidden]{display:none}
+
+.tb-sync .tb-aside{min-height:44px;color:var(--tb-danger);font-weight:700}
+.tb-conflicts{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.tb-conflicts li{border-top:1px solid var(--logis-line,#dde5e2);padding-top:12px}
+.tb-conflicts h3{margin:0;font-size:15px}.tb-conflicts p{margin:4px 0 8px}
+.tb-conflicts table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px}
+.tb-conflicts th,.tb-conflicts td{text-align:left;padding:6px;border-bottom:1px solid var(--logis-line,#dde5e2);overflow-wrap:anywhere}
+.tb-conflicts .btn{min-height:44px}

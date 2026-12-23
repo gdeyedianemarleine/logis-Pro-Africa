@@ -10,6 +10,7 @@ import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
 import {landVote} from './land-vote.mjs'
 import {landEarth} from './land-earth.mjs'
+import {landWatches} from './land-watch.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
 import {landPhotos} from './land-photos.mjs'
@@ -1540,7 +1541,7 @@ function validateWorkflow(kind,r,old,data) {
   store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
   store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
   store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
-  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.files.ready?{objet:store.files.erase}:{})})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
@@ -1589,6 +1590,8 @@ function storeFor(user){
     const path=DB_PATH===':memory:'||id===1 ? DB_PATH : DB_PATH+'.agency-'+id+'.sqlite'
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
+    // Les images datent de plusieurs jours : seul un serveur permanent programme leur lecture.
+    if(!cloud)store.watches=landWatches({list:store.list,jobs:store.jobs,agencyId:id,earth:{read:(...a)=>earth.read(...a)},batch:(ops,key,user)=>{store.landBatch(ops,key,user);broadcast(id,{kind:'landRows',method:'POST'});settle(store)}})
     store.service=()=>auth.service(id)
     store.leads=()=>auth.leads(id);store.modulesOff=()=>auth.modulesOff(id)
     store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
@@ -1660,7 +1663,7 @@ const copyTimer=!cloud&&DB_PATH!==':memory:'&&setInterval(async()=>{for(const {a
 const settle=async store=>{const sent=Promise.all([store.modulesOff().includes('api')?0:store.open.flush(),store.push.flush(),cloud&&store.jobs.run({horodatage:store.stamps.follow},2)]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
 const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
   settle(store)
-  try{store.anchors.sync();store.stamps.daily();store.watch.daily().catch(()=>console.warn('Contrôle des documents différé'));store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
+  try{store.anchors.sync();store.stamps.daily();if(store.service()!=='rental')store.watches?.sync();store.watch.daily().catch(()=>console.warn('Contrôle des documents différé'));store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
   if(!store.modulesOff().includes('messagerie'))store.courier.tick().catch(()=>console.warn('Messages différés'))
 }},60000).unref()
 function uploadBackup(agencyId){
