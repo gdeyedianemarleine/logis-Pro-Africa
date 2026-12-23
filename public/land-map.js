@@ -3,7 +3,7 @@
   const geo=landGeo,nf=(v,d=0)=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:d})
   const far=m=>m>=1000?nf(m/1000,2)+' km':nf(m,m<20?1:0)+' m'
   const can=(sheet,perm='read')=>landSheets.right(sheet,sessionUser,perm)
-  const first=()=>({view:null,sel:null,mode:'voir',pts:[],base:false,color:'risque',hide:{limites:true,lieux:true},filter:{q:'',area:'',price:'',nature:'',radius:'1000'},me:null})
+  const first=()=>({view:null,sel:null,mode:'voir',pts:[],base:false,color:'risque',hide:{limites:true,lieux:true},filter:{q:'',area:'',price:'',nature:'',radius:'1000',side:''},me:null})
   let m=first(),watch=null,sizes=null,root=null,svg=null
   const steps=['#cfe8e1','#8fcdbd','#4aa892','#1b7f6b','#0b5344']
 
@@ -26,12 +26,14 @@
   }
 
   // --- Données ------------------------------------------------------------------
+  // Façade saisie sur la fiche, sinon côté qui longe une voie enregistrée.
+  function fronts(ctx,r,side){const x=planCore.facade(ctx,r,[],true);return side==='Angle'?x.corner:x.side===side}
   function plots(ctx){
     const f=m.filter,q=landSheets.plain(f.q),near=f.nature?ctx.rows('reperes').concat(ctx.rows('zones')).filter(r=>r.nature===f.nature).map(geo.shape).filter(Boolean):null
     const min=parseFloat(String(f.area).replace(/\s/g,'').replace(',','.'))||0,max=parseFloat(String(f.price).replace(/\s/g,'').replace(',','.'))||0,radius=+f.radius
     return ctx.rows('parcelles').map(r=>({r,s:geo.shape(r)})).filter(({r,s})=>s&&
       (!q||landSheets.plain([r.designation,r.commune,r.quartier,r.lotissement,r.ilot&&'ilot '+r.ilot,r.lot&&'lot '+r.lot,r.section,r.numero].filter(Boolean).join(' ')).includes(q))&&
-      (!min||(r.levee||r.surface||0)>=min)&&(!max||r.prix&&r.prix<=max)&&(!near||near.some(t=>geo.gap(s,t)<=radius)))
+      (!min||(r.levee||r.surface||0)>=min)&&(!max||r.prix&&r.prix<=max)&&(!near||near.some(t=>geo.gap(s,t)<=radius))&&(!f.side||fronts(ctx,r,f.side)))
   }
   const tone=(ctx,r)=>{const n=ctx.risk(r).score;return n>=50||geo.spatial(ctx).get(r.id)?.some(x=>x.tone==='danger')?'danger':n>=20?'warn':'ok'}
   // Vue 360° de la parcelle ou du lot du stock qui lui correspond.
@@ -144,9 +146,10 @@
       <details class="ls-panel lma-filters" ${m.more?'open':''}><summary>Filtres et affichage</summary><div class="ls-fields">
         <label>Surface minimale (m²)<input data-f="area" inputmode="decimal" value="${esc(f.area)}"></label><label>Prix maximal (FCFA)<input data-f="price" inputmode="numeric" value="${esc(f.price)}"></label>
         <label>Proche de<select data-f="nature"><option value="">Peu importe</option>${natures.map(n=>`<option ${n===f.nature?'selected':''}>${esc(n)}</option>`).join('')}</select></label><label>Dans un rayon de<select data-f="radius">${[[250,'250 m'],[500,'500 m'],[1000,'1 km'],[2000,'2 km'],[5000,'5 km']].map(([v,n])=>`<option value="${v}" ${String(v)===f.radius?'selected':''}>${n}</option>`).join('')}</select></label>
+        <label>Façade<select data-f="side"><option value="">Toutes</option>${[...planCore.WINDS,'Angle'].map(n=>`<option value="${n}" ${n===f.side?'selected':''}>${n==='Angle'?'Lot d’angle':n}</option>`).join('')}</select></label>
         <label>Couleur des terrains<select data-color><option value="risque" ${m.color==='risque'?'selected':''}>Niveau de risque</option><option value="prix" ${m.color==='prix'?'selected':''}>Prix au m²</option></select></label></div>
         <div class="lma-layers">${[['zones','Zones et servitudes'],['reperes','Repères'],['limites','Limites administratives'],['lieux','Villes et villages']].map(([k,n])=>`<label><input type="checkbox" data-layer="${k}" ${m.hide[k]?'':'checked'}> ${n}</label>`).join('')}<label><input type="checkbox" data-base ${m.base?'checked':''}> Fond OpenStreetMap</label></div>
-        <p class="ls-note" data-base-note>Le fond de rue est chargé depuis OpenStreetMap, qui voit alors la zone consultée. Vos terrains ne sont pas transmis.</p></details>
+        <p class="ls-note" data-base-note>Le fond de rue est chargé depuis OpenStreetMap, qui voit alors la zone consultée. Vos terrains ne sont pas transmis. La façade vient de la fiche ou, à défaut, des voies du registre Zones et servitudes.</p></details>
       <div class="lma-main"><div class="lma-left"><div class="lma-map ${m.mode}"><div class="lma-tiles" data-tiles aria-hidden="true"></div><svg data-map tabindex="0" role="group" aria-label="Carte des terrains. Flèches pour se déplacer, plus et moins pour zoomer."></svg>
           <div class="lma-zoom"><button type="button" data-zoom="1" aria-label="Agrandir">${icon('plus',18)}</button><button type="button" data-zoom="-1" aria-label="Réduire"><span aria-hidden="true">−</span></button></div><div class="lma-scale" data-scale></div>${m.base?'<a class="lma-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© contributeurs OpenStreetMap</a>':''}</div><div class="lma-legend" data-legend></div></div>
         <aside class="ls-panel lma-panel" data-panel></aside></div>

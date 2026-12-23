@@ -1515,7 +1515,7 @@ function validateWorkflow(kind,r,old,data) {
       if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
       return done
     }),
-    landRows:land.visible,
+    landRows:land.visible, planNumbers:land.numbers,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -3040,6 +3040,15 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId&&['manager','superadmin'].includes(current.role)&&!current.restrictions?.length,'Réservé à la direction.',403)
     if(!data)return json(store.fraud.review())
     const out=store.fraud.judge(data,current);store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('update','signal',?,?)").run(String(data.key).slice(0,120),current.login);return json(out)
+  }
+  // Numéros des plans émis · contrôle d’intégrité et préfixe du cabinet.
+  if(pathname==='/api/land-plans'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(globalThis.landSheets.right('plans',current),'Accès aux plans non autorisé.',403)
+    return json(input?store.planNumbers.setPrefix(input.prefix,current):store.planNumbers.audit())
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)

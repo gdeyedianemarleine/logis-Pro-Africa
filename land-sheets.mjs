@@ -2,7 +2,10 @@
 import {noteMove} from './fraud-watch.mjs'
 import './public/land-core.js'
 import './public/land-schema.js'
+import './public/land-geo.js'
+import './public/plan-core.js'
 import {createHash} from 'node:crypto'
+import {planNumbers} from './plan-numbers.mjs'
 
 const {sheets,clean,complete,right,context,valuationSnapshot,snapshotText}=globalThis.landSheets
 const native=['contacts','lots','developments']
@@ -12,7 +15,7 @@ function check(ok,message,status=422){
 const same=(a,b)=>(a??null)===(b??null)
 
 export function landSheets(db,list){
-  const kind='landRows'
+  const kind='landRows',numbers=planNumbers(db,{list})
   const read=db.prepare("SELECT data FROM records WHERE kind='landRows' AND id=?")
   const store=db.prepare("INSERT INTO records VALUES('landRows',?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data")
   const row=id=>{
@@ -48,6 +51,13 @@ export function landSheets(db,list){
     return {...cells,instantane:{...snap,empreinte:sha(snapshotText(snap))}}
   }
   const step=(def,old,cells)=>Object.keys(cells).length>0&&Object.keys(cells).every(k=>def.free?.includes(k))||def.steps&&cells.etat&&Object.entries(cells).every(([k,v])=>def.steps[k]===true||def.steps[k]?.[old[k]]?.includes(v))
+  // Une vente rattachée à une campagne de remise respecte ses conditions, y compris le nombre de lots.
+  function promotion(sale,before){
+    if(!sale.campagne||before&&['campagne','prix','public','date','mois','lot','etat'].every(k=>same(sale[k],before[k]))||sale.etat==='Désistement')return
+    const lot=sale.lot&&db.prepare("SELECT data FROM records WHERE kind='lots' AND id=?").get(String(sale.lot))
+    const {errors}=globalThis.planCore.campaign({...row(sale.campagne).cells,id:sale.campagne},sale,lot&&JSON.parse(lot.data),list(kind).filter(r=>r.sheet==='ventes').map(r=>({...r.cells,id:r.id})))
+    check(!errors.length,'Campagne de remise · '+errors.join(' '))
+  }
   function apply(op,user,now){
     check(op&&typeof op==='object'&&['add','set','del'].includes(op.op),'Opération inconnue.')
     const audit=(action,id)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),user.login)
@@ -57,9 +67,9 @@ export function landSheets(db,list){
       for(const k of Object.keys(cells))if(cells[k]===null)delete cells[k]
       complete(op.sheet,cells)
       references(op.sheet,cells)
-      guard(op.sheet,cells)
+      guard(op.sheet,cells);if(op.sheet==='ventes')promotion(cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
-      const record={id,sheet:op.sheet,cells:freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
+      const record={id,sheet:op.sheet,cells:op.sheet==='plans'&&cells.etat==='Validé'?numbers.issue(id,cells,user,now):freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
       store.run(String(id),JSON.stringify(record))
       audit('create',id)
       return record
@@ -87,7 +97,8 @@ export function landSheets(db,list){
     for(const k of Object.keys(next))if(next[k]===null)delete next[k]
     complete(old.sheet,next)
     references(old.sheet,cells)
-    guard(old.sheet,next,old.id,old.cells)
+    guard(old.sheet,next,old.id,old.cells);if(old.sheet==='ventes')promotion({...next,id:old.id},old.cells)
+    if(old.sheet==='plans'&&next.etat==='Validé'&&old.cells.etat!=='Validé'&&!next.emission)Object.assign(next,numbers.issue(old.id,next,user,now))
     const record={...old,cells:freeze(old.sheet,next,old.id,old.cells,now),updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
@@ -117,5 +128,5 @@ export function landSheets(db,list){
     return {rows}
   }
   const visible=user=>list(kind).filter(r=>right(r.sheet,user))
-  return {batch,visible,uses}
+  return {batch,visible,uses,numbers}
 }
