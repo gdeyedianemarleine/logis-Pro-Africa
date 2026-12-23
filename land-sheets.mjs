@@ -102,9 +102,16 @@ export function landSheets(db,list){
       const rows=JSON.parse(previous.recordId).map(id=>{const r=read.get(String(id));return r?JSON.parse(r.data):{id,deleted:true}})
       return {rows,replay:true}
     }
-    const now=new Date().toISOString()
+    const now=new Date().toISOString(),made=new Map()
+    // Dans un même envoi, une ligne peut citer une ligne ajoutée avant elle : « as » lui donne un numéro provisoire négatif.
+    const settle=op=>{
+      if(!made.size||!op||typeof op!=='object')return op
+      const def=sheets[op.sheet]||op.op==='set'&&sheets[row(op.id).sheet],cells=op.cells&&typeof op.cells==='object'&&def?{...op.cells}:op.cells
+      if(def&&cells)for(const c of def.inputs)if(c.type==='ref'&&!native.includes(c.ref)&&cells[c.key]<0){check(made.has(cells[c.key]),c.label+' · fiche introuvable.');cells[c.key]=made.get(cells[c.key])}
+      return {...op,cells}
+    }
     const rows=ops.map((op,i)=>{
-      try{return apply(op,user,now)}
+      try{const saved=apply(settle(op),user,now);if(op.op==='add'&&Number.isSafeInteger(op.as)&&op.as<0){check(!made.has(op.as),'Numéro provisoire déjà utilisé.');made.set(op.as,saved.id)}return saved}
       catch(e){
         if(e.status===undefined&&!(e instanceof TypeError))e.status=422
         if(e.status&&ops.length>1)e.message='Ligne '+(i+1)+' · '+e.message

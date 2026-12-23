@@ -4,6 +4,8 @@
   const COMMUNES='Abobo,Adjamé,Anyama,Attécoubé,Bingerville,Cocody,Koumassi,Marcory,Plateau,Port-Bouët,Songon,Treichville,Yopougon,Grand-Bassam,Assinie,Jacqueville,Dabou,Yamoussoukro,Bouaké,San-Pédro,Korhogo,Daloa,Gagnoa,Man'
   const TITRES='ACD,Titre foncier,CPF,Lettre d’attribution,ACP,Attestation villageoise,Certificat foncier,Aucun'
   const OUI='Oui,Non,À vérifier'
+  const CANAUX='Bouche-à-oreille,Notaire,Apporteur,Réseaux sociaux,Site web,Affichage,Radio,Salon'
+  const ACTIVITES='Urbain,Foncier rural,VRD,Expertise,Lotissement,Gestion locative'
   const num=v=>typeof v==='number'&&Number.isFinite(v)?v:0
   const has=v=>v!==undefined&&v!==null&&v!==''
   const day=86400000
@@ -64,7 +66,22 @@
   const saleDue=(r,ctx)=>r.date&&r.date<=ctx.today?num(r.apport)+schedule(r).filter(e=>e.date<=ctx.today).reduce((n,e)=>n+e.amount,0)+(num(r.mois)?0:Math.max(0,num(r.prix)-num(r.apport))):0
   const FINISHED=['Obtenu','Remis','Abandonné']
   const ruralEnd=r=>r.publicite?addMonths(r.publicite,3):''
-  const ttc=r=>{const net=Math.round(num(r.ht)*(1-num(r.remise)/100));return net+Math.round(net*num(r.tva)/100)+num(r.debours)}
+  // Net HT, TVA, AIRSI et total d’une pièce. L’AIRSI n’entre dans le total que si l’agence a saisi son taux et sa base.
+  function amounts(r){
+    const net=Math.round(num(r.ht)*(1-num(r.remise)/100)),tva=Math.round(net*num(r.tva)/100),airsi=Math.round((r.airsibase==='Montant HT'?net:net+tva)*num(r.airsi)/100)
+    return {net,remise:num(r.ht)-net,tva,airsi,debours:num(r.debours),total:net+tva+airsi+num(r.debours)}
+  }
+  const ttc=r=>amounts(r).total
+  // Option de réservation · fin à l’heure saisie, sinon à la fin du jour. Heure d’Abidjan, identique au temps universel.
+  const optionEnd=r=>r.expiration?r.expiration+'T'+(/^\d{1,2}[:hH]\d{2}$/.test(r.heure||'')?r.heure.replace(/h/i,':').padStart(5,'0'):'23:59')+':59Z':''
+  const optionPaid=(r,paid)=>paid>0&&paid>=num(r.acompte)
+  function optionState(r,c,now){
+    if(r.etat!=='Option')return ''
+    if(optionPaid(r,sumBy(c,'reglements','vente',r.id,'montant')))return 'Acompte reçu'
+    const end=optionEnd(r);if(!end)return 'Sans date'
+    const at=now||(c.today+'T00:00:00Z');return end<at?'Expirée':days(c.today,r.expiration)<=2?'Expire bientôt':'En cours'
+  }
+  const activeSale=(s,c)=>s.etat!=='Désistement'&&optionState(s,c)!=='Expirée'
 
   // Listes internes, à adapter aux exigences du service saisi.
   const needed={
@@ -219,12 +236,20 @@
       cols:['objet*|Objet|text','type|Type|pick:Bail rural,Métayage,Planter-partager,Bail emphytéotique','proprietaire|Propriétaire|ref:contacts','exploitant|Exploitant|text','surface|Surface (ha)|num','debut|Début|date','fin|Fin|date','statut|Validité|calc:tag','redevance|Redevance annuelle|money','partage|Part du propriétaire (%)|num','note|Clauses|long'],calc:{statut:(r,c)=>expiry(r.fin,c,90)}},
 
     {key:'ventes',group:'commercial',title:'Ventes échelonnées',one:'une vente',hint:'Échéancier mensuel calculé. L’encaissé provient du registre Règlements.',
-      cols:['reference*|Référence|text','client|Acquéreur|ref:contacts','lot|Lot|ref:lots','date|Date|date','prix|Prix (FCFA)|money','apport|Apport (FCFA)|money','mois|Mensualités|num','mensualite|Mensualité|calc:money','encaisse|Encaissé|calc:money','solde|Solde|calc:money','exigible|En retard|calc:money','paiement|Paiement|calc:tag','etat|Contrat|pick:Option,Réservation,Promesse,Vente définitive,Désistement','expiration|Option jusqu’au|date','apporteur|Apporteur|text','taux|Commission (%)|num','commission|Commission|calc:money','note|Observations|long'],
-      stage:'etat',report:'echeancier',calc:{mensualite:r=>schedule(r)[0]?.amount??null,encaisse:(r,c)=>sumBy(c,'reglements','vente',r.id,'montant'),solde:(r,c)=>num(r.prix)-sumBy(c,'reglements','vente',r.id,'montant'),
+      cols:['reference*|Référence|text','client|Acquéreur|ref:contacts','lot|Lot|ref:lots','date|Date|date','prix|Prix (FCFA)|money','apport|Apport (FCFA)|money','mois|Mensualités|num','mensualite|Mensualité|calc:money','encaisse|Encaissé|calc:money','solde|Solde|calc:money','exigible|En retard|calc:money','paiement|Paiement|calc:tag','etat|Contrat|pick:Option,Réservation,Promesse,Vente définitive,Désistement','expiration|Option jusqu’au|date','heure|Heure limite|text','acompte|Acompte attendu (FCFA)|money','option|Option|calc:tag','vendeur|Vendu par|ref:personnel','canal|Canal|pick+:'+CANAUX,'apporteur|Apporteur|text','taux|Commission (%)|num','commission|Commission|calc:money','clos|Désistement le|date','motif|Motif du désistement|text','note|Observations|long'],
+      validate:times('heure'),
+      // Un lot ne peut pas porter deux ventes en cours, ni être vendu pendant une réserve du promoteur.
+      guard(r,{old,rows}){
+        if(!r.lot||r.etat==='Désistement'||old&&old.lot===r.lot&&(old.etat==='Désistement')===(r.etat==='Désistement'))return
+        const c=context(['ventes','reglements'].flatMap(k=>rows(k).map(({id,...cells})=>({id,sheet:k,cells}))),new Date().toISOString().slice(0,10)),other=c.rows('ventes').find(x=>x.id!==r.id&&x.lot===r.lot&&activeSale(x,c))
+        if(other)fail('Ce lot porte déjà la vente '+other.reference+' ('+(other.etat||'en cours')+').')
+        if(rows('reserves').some(x=>x.lot===r.lot&&x.etat!=='Libérée'))fail('Ce lot est en réserve foncière. Libérez-le avant de le vendre.')
+      },
+      stage:'etat',report:'echeancier',calc:{option:(r,c)=>optionState(r,c),mensualite:r=>schedule(r)[0]?.amount??null,encaisse:(r,c)=>sumBy(c,'reglements','vente',r.id,'montant'),solde:(r,c)=>num(r.prix)-sumBy(c,'reglements','vente',r.id,'montant'),
         exigible:(r,c)=>r.etat==='Désistement'?0:Math.max(0,saleDue(r,c)-sumBy(c,'reglements','vente',r.id,'montant')),
         paiement:(r,c)=>{const p=sumBy(c,'reglements','vente',r.id,'montant');return r.etat==='Désistement'?'Annulé':r.prix&&p>=r.prix?'Soldé':saleDue(r,c)>p?'En retard':'À jour'},commission:r=>r.prix&&r.taux?Math.round(r.prix*r.taux/100):null}},
     {key:'attentes',group:'commercial',title:'Demandes de terrain',one:'une demande',hint:'Liste d’attente par commune, surface et budget. L’écran Demandes et lots libres la rapproche des lots vendables.',
-      cols:['demandeur*|Demandeur|text','client|Client|ref:contacts','telephone|Téléphone|text','courriel|Courriel|text','commune|Commune|pick+:'+COMMUNES,'surface|Surface minimale (m²)|num','budget|Budget maximal (FCFA)|money','date|Demande du|date','etat|Suivi|pick:En attente,Lot proposé,Visite prévue,Satisfaite,Abandonnée','agent|Suivi par|ref:personnel','lot|Lot proposé|ref:lots','origine|Origine|text','accord|Accord pour être rappelé|date','note|Observations|long'],stage:'etat',dates:['date']},
+      cols:['demandeur*|Demandeur|text','client|Client|ref:contacts','telephone|Téléphone|text','courriel|Courriel|text','commune|Commune|pick+:'+COMMUNES,'surface|Surface minimale (m²)|num','budget|Budget maximal (FCFA)|money','date|Demande du|date','etat|Suivi|pick:En attente,Lot proposé,Visite prévue,Satisfaite,Abandonnée','agent|Suivi par|ref:personnel','lot|Lot proposé|ref:lots','origine|Origine|pick+:'+CANAUX,'apporteur|Apporteur|text','accord|Accord pour être rappelé|date','note|Observations|long'],stage:'etat',dates:['date']},
     {key:'travaux',group:'commercial',title:'Travaux VRD',one:'un poste',hint:'Budget, engagé et avancement par poste de viabilisation.',
       cols:['poste*|Poste|pick+:Décapage,Ouverture de voies,Reprofilage,Assainissement,Adduction d’eau,Électrification,Bornage,Clôture','programme|Lotissement|ref:developments','entreprise|Entreprise|text','budget|Budget (FCFA)|money','engage|Engagé (FCFA)|money','ecart|Reste au budget|calc:money','avancement|Avancement (%)|num','fin|Fin prévue|date','etat|État|pick:À lancer,En cours,Réceptionné,Suspendu','alerte|Alerte|calc:tag','note|Observations|text'],
       stage:'etat',calc:{ecart:r=>num(r.budget)-num(r.engage),alerte:(r,c)=>r.budget&&num(r.engage)>r.budget?'Budget dépassé':r.etat!=='Réceptionné'&&r.fin&&r.fin<c.today?'En retard':''}},
@@ -268,14 +293,16 @@
       calc:{echeance:r=>r.fin?addDays(r.fin,-num(r.preavis)):'',suivi:(r,c)=>!r.fin?'':r.fin<c.today?r.reconduction?'Reconduit':'Expiré':days(c.today,addDays(r.fin,-num(r.preavis)))<=30?'À renouveler':'Valide'}},
 
     {key:'factures',group:'finances',title:'Devis & factures',one:'une pièce',hint:'Honoraires et débours séparés. Ce registre ne transmet pas de facture normalisée à la DGI.',finance:true,
-      cols:['reference*|Référence|text','type|Type|pick:Devis,Facture,Avoir','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','prestation|Prestation|pick+:Bornage,Morcellement,Dossier technique,ACD,Lotissement,Expertise,VRD,Foncier rural','date|Date|date','echeance|Échéance|date','ht|Honoraires HT|money','remise|Remise (%)|num','tva|TVA (%)|num','debours|Débours (FCFA)|money','total|Total TTC|calc:money','encaisse|Encaissé|calc:money','reste|Reste dû|calc:money','age|Ancienneté|calc:tag','etat|État|pick:Brouillon,Envoyé,Accepté,Refusé,Émise,Annulée','note|Observations|text'],
+      cols:['reference*|Référence|text','type|Type|pick:Devis,Facture,Avoir','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','prestation|Prestation|pick+:Bornage,Morcellement,Dossier technique,ACD,Lotissement,Expertise,VRD,Foncier rural','date|Date|date','echeance|Échéance|date','ht|Honoraires HT|money','remise|Remise (%)|num','tva|TVA (%)|num','airsi|AIRSI (%)|num','airsibase|Base de l’AIRSI|pick:Montant TTC,Montant HT','debours|Débours (FCFA)|money','total|Total TTC|calc:money','encaisse|Encaissé|calc:money','reste|Reste dû|calc:money','age|Ancienneté|calc:tag','etat|État|pick:Brouillon,Envoyé,Accepté,Refusé,Émise,Annulée','fne|N° de facture normalisée (FNE)|text','vendeur|Suivi commercial|ref:personnel','canal|Canal|pick+:'+CANAUX,'origine|Facture d’origine|ref:factures','arrete|Pénalités arrêtées au|date','note|Observations|text'],
+      validate:r=>{if(num(r.airsi)&&!r.airsibase)fail('Choisissez la base de l’AIRSI avec votre expert-comptable.');if(r.origine&&r.origine===r.id)fail('Une pièce ne peut pas être sa propre origine.')},
       stage:'etat',report:'facture',calc:{total:r=>r.type==='Avoir'?-ttc(r):ttc(r),encaisse:(r,c)=>sumBy(c,'reglements','facture',r.id,'montant'),reste:(r,c)=>r.type==='Facture'&&r.etat!=='Annulée'?ttc(r)-sumBy(c,'reglements','facture',r.id,'montant'):0,
         age:(r,c)=>{if(r.type!=='Facture'||r.etat==='Annulée')return '';const left=ttc(r)-sumBy(c,'reglements','facture',r.id,'montant');if(left<=0)return 'Soldée';if(!r.echeance||r.echeance>=c.today)return 'À échoir';const n=days(r.echeance,c.today);return n<=30?'1 à 30 j':n<=60?'31 à 60 j':n<=90?'61 à 90 j':'Plus de 90 j'}}},
     {key:'reglements',group:'finances',title:'Règlements',one:'un règlement',hint:'Un règlement est définitif. Pour l’annuler, saisissez un montant négatif avec un motif.',finance:true,final:true,
       cols:['reference*|N° de reçu ou référence|text','date*|Date|date','facture|Facture|ref:factures','vente|Vente de lot|ref:ventes','client|Client|ref:contacts','montant*|Montant (FCFA)|money','mode*|Mode|pick:Espèces,Virement,Chèque,Mobile Money (constaté),Paiement en ligne (Paystack)','motif|Motif d’annulation|text'],
       validate:r=>{if(!r.montant)fail('Montant non nul requis.');if(!r.facture===!r.vente)fail('Rattachez le règlement à une facture ou à une vente.');if(r.montant<0&&!r.motif)fail('Motif requis pour une annulation.')}},
     {key:'depenses',group:'finances',title:'Frais & débours',one:'des frais',hint:'Frais de mission et avances payées pour le compte des clients.',finance:true,
-      cols:['objet*|Objet|text','nature|Nature|pick:Débours client,Carburant,Péage,Hébergement,Per diem,Main-d’œuvre,Location,Sous-traitance,Fournitures,Autre','dossier|Dossier|ref:dossiers','mission|Mission|ref:missions','date|Date|date','montant|Montant (FCFA)|money','agent|Payé par|ref:personnel','justificatif|Justificatif reçu|bool','etat|État|pick:À valider,Validé,Refusé,Remboursé','note|Observations|text'],stage:'etat'},
+      cols:['objet*|Objet|text','nature|Nature|pick:Débours client,Carburant,Péage,Hébergement,Per diem,Main-d’œuvre,Location,Sous-traitance,Fournitures,Salaires et charges,Loyer et charges,Impôts et taxes,Publicité,Assurance,Banque,Télécommunications,Acquisition foncière,Autre','dossier|Dossier|ref:dossiers','mission|Mission|ref:missions','programme|Lotissement|ref:developments','activite|Activité|pick:'+ACTIVITES,'canal|Canal d’acquisition|pick+:'+CANAUX,'date|Date|date','montant|Montant (FCFA)|money','taxe|TVA récupérable (FCFA)|money','commande|Commande réglée|ref:commandes','compte|Compte débité|ref:comptes','paye|Payé le|date','agent|Payé par|ref:personnel','justificatif|Justificatif reçu|bool','etat|État|pick:À valider,Validé,Refusé,Remboursé','photo|Photo du reçu (empreinte)|text','note|Observations|text'],hide:['photo'],stage:'etat',
+      validate:r=>{mark(r);if(num(r.taxe)>Math.abs(num(r.montant)))fail('La TVA récupérable dépasse le montant.')}},
 
     {key:'tarifs',group:'finances',title:'Grille tarifaire',one:'un tarif',hint:'Vos prix HT. Le simulateur d’honoraires additionne le forfait et les quantités, sans descendre sous le minimum.',
       cols:['prestation*|Prestation|text','zone|Zone|pick:Toutes,Abidjan,Intérieur,Rural','forfait|Forfait (FCFA)|money','m2|Par m² (FCFA)|num','hectare|Par hectare (FCFA)|money','lot|Par lot (FCFA)|money','borne|Par borne (FCFA)|money','km|Par km (FCFA)|money','minimum|Minimum (FCFA)|money','tranches|Barème par tranches de valeur (jusqu’à ; %)|long','autorite|Tribunal, banque ou cabinet|text','source|Référence du barème|text','actif|Actif|bool','note|Conditions|text']},
@@ -283,8 +310,8 @@
       cols:['objet*|Marché ou travaux|text','marche|Appel d’offres|ref:marches','client|Client|ref:contacts','montant|Montant des travaux (FCFA)|money','taux|Retenue (%)|num','retenue|Retenue|calc:money','reception|Réception provisoire|date','mois|Garantie (mois)|num','liberation|Libérable le|calc:date','recu|Libérée le|date','suivi|Suivi|calc:tag','note|Réserves|long'],
       calc:{retenue:r=>r.montant&&r.taux?Math.round(r.montant*r.taux/100):null,liberation:r=>r.reception&&has(r.mois)?addMonths(r.reception,Math.trunc(r.mois)):'',suivi:(r,c)=>r.recu?'Libérée':!r.reception||!has(r.mois)?'En cours':addMonths(r.reception,Math.trunc(r.mois))<=c.today?'À réclamer':'En garantie'}},
     {key:'objectifs',group:'finances',title:'Objectifs annuels',one:'un objectif',hint:'Un objectif par année, pour l’agence ou pour un lotissement. Le réalisé vient des registres.',finance:true,
-      cols:['nom*|Objectif|text','annee*|Année|num','lotissement|Lotissement|ref:developments','encaissement|Encaissements visés (FCFA)|money','lots|Lots à vendre|num','dossiers|Dossiers à obtenir|num','note|Observations|text'],
-      validate:r=>{if(!Number.isInteger(r.annee)||r.annee<2000||r.annee>2100)fail('Année attendue, par exemple 2026.');if(!r.encaissement&&!r.lots&&!r.dossiers)fail('Indiquez au moins un objectif chiffré.');if(r.lotissement&&r.dossiers)fail('Les dossiers à obtenir se fixent pour toute l’agence.')}},
+      cols:['nom*|Objectif|text','annee*|Année|num','lotissement|Lotissement|ref:developments','periode|Mois (1 à 12)|num','vendeur|Vendeur|ref:personnel','encaissement|Encaissements visés (FCFA)|money','ventes|Ventes visées (FCFA)|money','lots|Lots à vendre|num','dossiers|Dossiers à obtenir|num','note|Observations|text'],
+      validate:r=>{if(!Number.isInteger(r.annee)||r.annee<2000||r.annee>2100)fail('Année attendue, par exemple 2026.');if(!r.encaissement&&!r.lots&&!r.dossiers&&!r.ventes)fail('Indiquez au moins un objectif chiffré.');if(has(r.periode)&&(!Number.isInteger(r.periode)||r.periode<1||r.periode>12))fail('Mois de 1 à 12.');if((r.periode||r.vendeur)&&(r.encaissement||r.dossiers))fail('Par mois ou par vendeur, fixez des lots ou un montant de ventes.');if(r.lotissement&&r.dossiers)fail('Les dossiers à obtenir se fixent pour toute l’agence.')}},
     {key:'comparables',group:'expertise',title:'Transactions comparables',one:'une transaction',hint:'Références de prix observées par l’agence. Notez toujours la source.',
       cols:['reference*|Référence|text','commune|Commune|pick+:'+COMMUNES,'quartier|Quartier|text','type|Type|pick:Terrain nu,Villa,Appartement,Immeuble,Commerce,Terrain agricole','titre|Titre|pick:'+TITRES,'surface|Surface (m²)|num','prix|Prix (FCFA)|money','prixm2|Prix au m²|calc:money','date|Date|date','source|Source|text','note|Observations|text'],calc:{prixm2:r=>r.prix&&r.surface?Math.round(r.prix/r.surface):null}},
     {key:'expertises',group:'expertise',title:'Évaluations',one:'une évaluation',hint:'La comparaison utilise le prix médian de la commune et du type choisis. Le rapport doit être signé par l’expert compétent.',
@@ -333,12 +360,12 @@
       cols:['objet*|Objet|text','materiel|Appareil|ref:materiel','vehicule|Véhicule|ref:vehicules','nature|Nature|pick:Panne,Réparation,Étalonnage,Vidange,Perte ou casse,Vol','date|Date|date','retour|Remis en service le|date','jours|Immobilisation (jours)|calc:num','cout|Coût (FCFA)|money','garantie|Sous garantie|bool','prestataire|Prestataire|text','etat|État|pick:Signalé,En réparation,Terminé','note|Observations|text'],
       stage:'etat',calc:{jours:(r,c)=>r.date?Math.max(0,days(r.date,r.retour||c.today)):null}},
     {key:'commandes',group:'moyens',title:'Commandes & sous-traitants',one:'une commande',hint:'Achats, prestations externes et respect des délais.',
-      cols:['objet*|Objet|text','fournisseur|Fournisseur ou sous-traitant|text','dossier|Dossier|ref:dossiers','date|Date|date','livraison|Livraison prévue|date','recu|Reçu le|date','delai|Délai|calc:tag','montant|Montant (FCFA)|money','note10|Qualité sur 10|num','etat|État|pick:À valider,Commandée,Reçue,Payée,Annulée','note|Observations|text'],
+      cols:['objet*|Objet|text','fournisseur|Fournisseur ou sous-traitant|text','dossier|Dossier|ref:dossiers','date|Date|date','livraison|Livraison prévue|date','recu|Reçu le|date','delai|Délai|calc:tag','montant|Montant (FCFA)|money','taxe|TVA récupérable (FCFA)|money','programme|Lotissement|ref:developments','activite|Activité|pick:'+ACTIVITES,'echeance|À payer avant|date','paye|Payée le|date','compte|Compte débité|ref:comptes','note10|Qualité sur 10|num','etat|État|pick:À valider,Commandée,Reçue,Payée,Annulée','note|Observations|text'],
       stage:'etat',calc:{delai:(r,c)=>r.etat==='Annulée'?'':late(r.livraison,r.recu,c)?'En retard':r.recu?'Terminé':r.livraison?'Dans les temps':''}},
     {key:'absences',group:'moyens',title:'Absences & formations',one:'une absence',hint:'Indisponibilités prises en compte dans le planning des missions. N’indiquez aucun motif médical.',
       cols:['objet*|Libellé|text','personne|Personne|ref:personnel','nature|Nature|pick:Congé,Absence,Formation,Repos','debut|Début|date','fin|Fin|date','remplacant|Remplaçant|ref:personnel','etat|État|pick:Demandée,Validée,Refusée'],stage:'etat'},
     {key:'temps',group:'moyens',title:'Feuilles de temps',one:'une saisie',hint:'Temps passé par dossier.',
-      cols:['tache*|Tâche|pick+:Levé,Calcul,Dessin,Démarches,Réunion,Retouche,Déplacement','personne|Personne|ref:personnel','dossier|Dossier|ref:dossiers','date|Date|date','heures|Heures|num','facturable|Facturable|bool','note|Observations|text']},
+      cols:['tache*|Tâche|pick+:Levé,Calcul,Dessin,Démarches,Réunion,Retouche,Déplacement','personne|Personne|ref:personnel','dossier|Dossier|ref:dossiers','date|Date|date','heures|Heures|num','facturable|Facturable|bool','activite|Activité hors dossier|pick:'+ACTIVITES,'note|Observations|text']},
 
     {key:'controles',team:true,group:'moyens',title:'Contrôles avant départ',one:'un contrôle',hint:'Liste à cocher avant de quitter le terrain. L’écran Journée terrain la présente mission par mission.',
       cols:['objet*|Contrôle|text','mission*|Mission|ref:missions','date|Date|date',...CHECKS.map(([k,l])=>k+'|'+l+'|bool'),'faits|Points vérifiés|calc:num','resultat|Résultat|calc:tag','note|Points restants|long'],
@@ -384,7 +411,7 @@
     {key:'seuils',group:'suivi',title:'Seuils d’alerte',one:'un seuil',hint:'Remplacez les seuils standards de l’application. La dernière valeur saisie s’applique.',writers:['manager','superadmin'],
       cols:['seuil*|Seuil|pick:'+Object.values(SEUILS).map(x=>x[0]).join(','),'valeur*|Valeur|num','standard|Valeur standard|calc:num','note|Motif|text'],calc:{standard:r=>Object.values(SEUILS).find(x=>x[0]===r.seuil)?.[1]??null}},
     {key:'reclamations',group:'suivi',title:'Réclamations & satisfaction',one:'une réclamation',hint:'Suivi des réclamations et note après livraison.',
-      cols:['objet*|Objet|text','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','date|Reçue le|date','limite|À traiter avant|date','delai|Délai|calc:tag','etat|État|pick:Ouverte,En cours,Résolue','note10|Note sur 10|num','resolution|Résolution|long'],stage:'etat',calc:{delai:(r,c)=>r.etat==='Résolue'?'Terminé':late(r.limite,false,c)?'En retard':r.limite?'Dans les temps':''}},
+      cols:['objet*|Objet|text','client|Client|ref:contacts','dossier|Dossier|ref:dossiers','motif|Motif|pick+:Délai,Information du client,Erreur de mesure,Erreur de document,Prix ou facture,Accueil,Litige avec un tiers','date|Reçue le|date','limite|À traiter avant|date','delai|Délai|calc:tag','etat|État|pick:Ouverte,En cours,Résolue','resolue|Résolue le|date','note10|Note sur 10|num','nps10|Recommandation sur 10|num','resolution|Résolution|long'],stage:'etat',calc:{delai:(r,c)=>r.etat==='Résolue'?'Terminé':late(r.limite,false,c)?'En retard':r.limite?'Dans les temps':''}},
     {key:'connecteurs',group:'suivi',title:'Services externes',one:'un service',hint:'État des conventions avec les administrations. Aucune connexion automatique n’est active.',
       cols:['service*|Service|pick+:SIGFU,GUFH,Cadastre DGI,Conservation foncière,AFOR,OGE-CI,ONECI,CEPICI,CIE,SODECI,AGEROUTE,SODEFOR','usage|Usage attendu|text','convention|Convention|pick:À demander,Demandée,Signée,Refusée,Sans objet','contact|Interlocuteur|text','portail|Adresse du portail|text','verification|Dernière consultation|date','etat|Disponibilité|pick:Non testé,Disponible,Indisponible','note|Observations|text'],stage:'convention'}
   ]
@@ -556,6 +583,89 @@
       cols:['nom*|Portefeuille|text','commanditaire|Commanditaire|ref:contacts','objet|Objet|pick:Garantie bancaire,Assurance,Fonds d’investissement,Succession,Autre','date|Date de valeur|date','biens|Biens|calc:num','marche|Valeur de marché|calc:money','forcee|Vente forcée|calc:money','assurable|Valeur assurable|calc:money','valides|Rapports validés|calc:num','etat|État|pick:En cours,Remis','note|Observations|long'],stage:'etat',
       calc:(()=>{const list=(r,c)=>c.index('expertises','portefeuille').get(r.id)||[],sum=k=>(r,c)=>list(r,c).reduce((n,e)=>n+num(c.get('expertises',k,e)),0);return {biens:(r,c)=>list(r,c).length,marche:sum('marche'),forcee:sum('liquidation'),assurable:sum('assurable'),valides:(r,c)=>list(r,c).filter(e=>e.etat==='Validée').length}})()}
   )
+  // --- Ventes, finances, relation client et pilotage ---------------------------------------------------
+  const POSTES='Clients,Avances de clients,Honoraires,Ventes de lots,Débours refacturés,TVA collectée,TVA récupérable,AIRSI,Banque,Mobile Money,Caisse,Fournisseurs,Frais de mission,Salaires et charges,Loyer et charges,Impôts et taxes,Publicité,Assurance,Frais bancaires,Télécommunications,Achats et sous-traitance,Travaux,Retenues de garantie,Commissions,Débours avancés,Acquisition foncière,Autres charges'
+  const TARGETS={reglement:['reglements',r=>num(r.montant)],depense:['depenses',r=>-num(r.montant)],commande:['commandes',r=>-num(r.montant)],decompte:['decomptes',(r,rows)=>-billNet(r,rows)],commission:['commissions',r=>-num(r.montant)]}
+  // Attachements saisis : leur total fait foi ; sinon le montant brut du décompte.
+  const billGross=(r,list)=>{const a=list.filter(x=>x.decompte===r.id);return a.length?a.reduce((n,x)=>n+Math.round(num(x.quantite)*num(x.prix)),0):num(r.brut)}
+  const billNet=(r,rows)=>{const g=billGross(r,rows('attachements'));return g-Math.round(g*num(r.retenue)/100)-num(r.avance)}
+  const linked=(c,r)=>sumBy(c,'rapprochements','releve',r.id,'montant')
+  defs.push(
+    {key:'decomptes',group:'commercial',title:'Décomptes d’entrepreneurs',one:'un décompte',hint:'Situation de travaux par poste. Le net déduit la retenue de garantie et l’avance remboursée.',finance:true,
+      cols:['objet*|N° du décompte|text','travaux|Poste de travaux|ref:travaux','programme|Lotissement|ref:developments','entreprise*|Entreprise|text','date*|Date|date','brut|Travaux de la période (FCFA)|money','attache|Montant retenu|calc:money','retenue|Retenue de garantie (%)|num','avance|Avance remboursée (FCFA)|money','net|Net à payer|calc:money','cumul|Cumul du poste|calc:money','controle|Contrôle|calc:tag','etat|État|pick:Reçu,Validé,Payé,Refusé','paye|Payé le|date','compte|Compte débité|ref:comptes','note|Observations|text'],
+      stage:'etat',validate:r=>{if(r.etat==='Payé'&&!r.paye)fail('Indiquez la date de paiement.')},
+      calc:(()=>{const gross=(r,c)=>billGross(r,c.index('attachements','decompte').get(r.id)||[]),cumul=(r,c)=>r.travaux?(c.index('decomptes','travaux').get(r.travaux)||[]).filter(x=>x.etat!=='Refusé'&&(x.date<r.date||x.date===r.date&&x.id<=r.id)).reduce((n,x)=>n+gross(x,c),0):gross(r,c)
+        return {attache:gross,net:(r,c)=>billNet(r,k=>c.index(k,'decompte').get(r.id)||[]),cumul,controle:(r,c)=>{const t=c.rows('travaux').find(x=>x.id===r.travaux),limit=num(t?.engage)||num(t?.budget);return !gross(r,c)?'À chiffrer':limit&&cumul(r,c)>limit?'Marché dépassé':has(r.brut)&&(c.index('attachements','decompte').get(r.id)||[]).length&&gross(r,c)!==r.brut?'Écart avec les attachements':'Conforme'}}})()},
+    {key:'attachements',group:'commercial',title:'Attachements de travaux',one:'un attachement',hint:'Quantités constatées sur le chantier. Leur total fait foi pour le décompte choisi.',
+      cols:['designation*|Ouvrage constaté|text','travaux|Poste de travaux|ref:travaux','decompte|Décompte|ref:decomptes','date|Constaté le|date','unite|Unité|pick+:m,m²,m³,unité,forfait','quantite*|Quantité|num','prix|Prix unitaire (FCFA)|money','total|Montant|calc:money','agent|Constaté par|ref:personnel','plan|Plan d’exécution|ref:plans','note|Observations|text'],calc:{total:r=>has(r.prix)?Math.round(num(r.quantite)*r.prix):null}},
+    {key:'transferts',group:'commercial',title:'Transferts de lots',one:'un transfert',hint:'Cession d’une vente en cours à un autre acquéreur. L’assistant de l’écran Force de vente change l’acquéreur dans la même opération.',final:true,
+      cols:['acte*|Référence de l’acte|text','vente*|Vente|ref:ventes','ancien|Acquéreur précédent|ref:contacts','nouveau*|Nouvel acquéreur|ref:contacts','date*|Date|date','encaisse|Versé à cette date (FCFA)|money','frais|Frais de transfert (FCFA)|money','motif|Motif|text','suivi|Suivi|calc:tag'],
+      validate:r=>{if(r.ancien&&r.ancien===r.nouveau)fail('Le nouvel acquéreur doit être différent.')},
+      guard(r,{rows}){const v=rows('ventes').find(x=>x.id===r.vente);if(v&&(v.client||null)!==(r.ancien||null))fail('L’acquéreur de cette vente a changé. Recommencez le transfert.');if(v?.etat==='Désistement')fail('Cette vente est annulée.')},
+      calc:{suivi:(r,c)=>{const last=(c.index('transferts','vente').get(r.vente)||[]).at(-1),v=c.rows('ventes').find(x=>x.id===r.vente);return last?.id!==r.id?'Suivi d’un autre transfert':v?.client===r.nouveau?'Appliqué':'Acquéreur à mettre à jour'}}},
+    {key:'commissions',group:'commercial',title:'Commissions versées',one:'un versement',hint:'Versements aux apporteurs et aux vendeurs. La commission due vient du taux saisi sur la vente.',finance:true,
+      cols:['beneficiaire*|Bénéficiaire|text','vente*|Vente|ref:ventes','date*|Versée le|date','montant*|Montant (FCFA)|money','mode|Mode|pick:Espèces,Virement,Chèque,Mobile Money (constaté)','reference|Référence|text','note|Observations|text'],
+      validate:r=>{if(!(r.montant>0))fail('Montant positif requis.')},
+      guard(r,{rows}){const v=rows('ventes').find(x=>x.id===r.vente),due=v?.prix&&v.taux?Math.round(v.prix*v.taux/100):0,paid=rows('commissions').filter(x=>x.vente===r.vente&&x.id!==r.id).reduce((n,x)=>n+num(x.montant),0);if(paid+r.montant>due)fail('Le total versé dépasserait la commission due : '+due.toLocaleString('fr-FR')+' FCFA.')}},
+    {key:'reserves',group:'commercial',title:'Réserves foncières',one:'une réserve',hint:'Lots que le promoteur garde hors de la vente. Un lot réservé ne peut pas recevoir de vente.',
+      cols:['objet*|Réserve|text','programme|Lotissement|ref:developments','lot|Lot|ref:lots','surface|Surface (m²)|num','valeur|Valeur estimée (FCFA)|money','motif|Raison|pick+:Hausse de prix attendue,Équipement futur,Part du propriétaire,Extension,Garantie','depuis|Réservé le|date','revoir|À réexaminer le|date','suivi|Suivi|calc:tag','etat|État|pick:Conservée,Libérée','note|Décision|text'],stage:'etat',
+      guard(r,{rows,old}){if(r.lot&&r.etat!=='Libérée'&&old?.lot!==r.lot){if(rows('reserves').some(x=>x.id!==r.id&&x.lot===r.lot&&x.etat!=='Libérée'))fail('Ce lot est déjà en réserve.');const v=rows('ventes').find(x=>x.lot===r.lot&&!['Désistement','Option'].includes(x.etat));if(v)fail('Ce lot porte déjà la vente '+v.reference+'.')}},
+      calc:{suivi:(r,c)=>r.etat==='Libérée'?'Libérée':r.revoir&&r.revoir<=c.today?'À réexaminer':'Conservée'}},
+
+    {key:'comptes',group:'finances',title:'Comptes de trésorerie',one:'un compte',hint:'Banques, Mobile Money et caisse. Le solde part du solde relevé à une date.',finance:true,
+      cols:['nom*|Compte|text','type*|Type|pick:Banque,Mobile Money,Caisse','numero|Derniers caractères du numéro|text','depuis|Solde relevé le|date','initial|Solde relevé (FCFA)|money','lignes|Lignes importées|calc:num','attente|À rapprocher|calc:num','actif|Actif|bool'],
+      calc:{lignes:(r,c)=>countBy(c,'releves','compte',r.id),attente:(r,c)=>(c.index('releves','compte').get(r.id)||[]).filter(x=>c.get('releves','etat',x)!=='Rapprochée'&&c.get('releves','etat',x)!=='Classée').length}},
+    {key:'releves',group:'finances',title:'Lignes de relevé',one:'une ligne de relevé',hint:'Lignes importées d’un relevé bancaire ou Mobile Money. L’écran Trésorerie propose les rapprochements.',finance:true,hide:['empreinte'],
+      cols:['libelle*|Libellé|text','compte*|Compte|ref:comptes','date*|Date|date','montant*|Montant (FCFA)|money','reference|Référence|text','rapproche|Déjà rapproché|calc:money','etat|État|calc:tag','classe|Classée sans pièce (motif)|text','fichier|Fichier importé|text','empreinte*|Empreinte de la ligne|text'],
+      validate:r=>{if(!r.montant)fail('Montant non nul requis.')},
+      guard(r,{old,rows}){
+        if(old&&['compte','date','montant','empreinte'].some(k=>old[k]!==r[k]))fail('Une ligne importée ne se modifie pas.')
+        if(!old&&rows('releves').some(x=>x.compte===r.compte&&x.empreinte===r.empreinte))fail('Cette ligne de relevé est déjà enregistrée.')
+        if(r.classe&&rows('rapprochements').some(x=>x.releve===r.id))fail('Cette ligne est déjà rapprochée.')
+      },
+      calc:{rapproche:(r,c)=>linked(c,r),etat:(r,c)=>r.classe?'Classée':linked(c,r)===r.montant?'Rapprochée':linked(c,r)?'En partie':'À rapprocher'}},
+    {key:'rapprochements',group:'finances',title:'Rapprochements',one:'un rapprochement',hint:'Lien confirmé par une personne entre une ligne de relevé et une pièce. Pour corriger, la direction supprime le lien et le refait.',finance:true,
+      cols:['objet*|Rapprochement|text','releve*|Ligne de relevé|ref:releves','reglement|Règlement|ref:reglements','depense|Dépense|ref:depenses','commande|Commande|ref:commandes','decompte|Décompte|ref:decomptes','commission|Commission|ref:commissions','montant*|Montant (FCFA)|money','date|Confirmé le|date'],
+      validate:r=>{if(Object.keys(TARGETS).filter(k=>r[k]).length!==1)fail('Choisissez une seule pièce.')},
+      guard(r,{old,rows}){
+        if(old)fail('Un rapprochement ne se modifie pas. Supprimez-le puis refaites-le.')
+        const line=rows('releves').find(x=>x.id===r.releve),key=Object.keys(TARGETS).find(k=>r[k]),[sheet,amount]=TARGETS[key],piece=rows(sheet).find(x=>x.id===r[key]),all=rows('rapprochements').filter(x=>x.id!==r.id)
+        const fits=(total,used)=>Math.sign(total)===Math.sign(r.montant)&&Math.abs(used+r.montant)<=Math.abs(total),sum=(k,v)=>all.filter(x=>x[k]===v).reduce((n,x)=>n+num(x.montant),0)
+        if(!line||line.classe)fail('Cette ligne de relevé est classée.')
+        if(!fits(line.montant,sum('releve',r.releve)))fail('Le montant dépasse ce qui reste sur la ligne de relevé.')
+        if(!piece||!fits(amount(piece,rows),sum(key,r[key])))fail('Cette pièce est déjà rapprochée ou son montant ne correspond pas.')
+      }},
+    {key:'penalites',group:'finances',title:'Conditions de pénalité',one:'une condition',hint:'Recopiez la clause de votre contrat. L’application ne propose aucun taux.',finance:true,
+      cols:['nom*|Condition|text','taux*|Taux (%)|num','rythme*|Calcul|pick:Par an au nombre de jours,Par mois commencé','franchise|Délai de grâce (jours)|num','plafond|Plafond (% du montant dû)|num','depuis|Pièces émises depuis le|date','source*|Clause ou texte|text','actif|Active|bool']},
+    {key:'taux',group:'finances',title:'Taux fiscaux',one:'un taux',hint:'Taux retenus par votre expert-comptable, avec leur référence. Aucun taux n’est fourni par l’application.',finance:true,
+      cols:['taxe*|Taxe|pick:TVA,AIRSI','taux*|Taux (%)|num','base|Base de l’AIRSI|pick:Montant TTC,Montant HT','depuis*|Applicable depuis le|date','fin|Jusqu’au|date','source*|Référence du texte|text'],validate:r=>{if(r.taxe==='AIRSI'&&!r.base)fail('Indiquez la base de l’AIRSI.')}},
+    {key:'postes',group:'finances',title:'Comptes comptables',one:'un poste',hint:'Numéros de votre plan SYSCOHADA, fournis par votre expert-comptable. Un poste sans numéro bloque l’export du journal.',finance:true,
+      cols:['poste*|Poste|pick:'+POSTES,'numero*|N° de compte|text','intitule|Intitulé|text'],guard(r,{rows}){if(rows('postes').some(x=>x.id!==r.id&&x.poste===r.poste))fail('Ce poste a déjà un compte.')},validate:r=>{if(!/^\d{2,12}$/.test(String(r.numero)))fail('N° de compte · de 2 à 12 chiffres.')}},
+    {key:'mentions',group:'finances',title:'Mentions des factures',one:'une mention',hint:'Mentions exigées, relevées dans le texte applicable à votre cabinet. Chaque facture est contrôlée avant son envoi.',finance:true,
+      cols:['mention*|Mention|text','controle*|Vérifiée par|pick:Texte imprimé,Référence,Date,Échéance,Client,Adresse du client,Prestation,Honoraires HT,Taux de TVA,Taux d’AIRSI,N° FNE,Nom du cabinet,Adresse du cabinet,Téléphone du cabinet','texte|Texte à imprimer|long','source*|Référence du texte|text','actif|Active|bool'],validate:r=>{if(r.controle==='Texte imprimé'&&!r.texte)fail('Saisissez le texte à imprimer.')}},
+    {key:'devises',group:'finances',title:'Cours des devises',one:'un cours',hint:'Cours relevés par l’agence avec leur date et leur source. La conversion reste indicative.',finance:true,
+      cols:['devise*|Devise|pick+:EUR,USD,GBP,CAD,CHF,CNY,GHS,NGN','date*|Date du cours|date','cours*|FCFA pour 1 unité|num','source*|Source|text'],validate:r=>{if(!(r.cours>0))fail('Cours positif requis.');if(r.devise==='EUR'&&Math.abs(r.cours-655.957)>.0005)fail('Parité fixe de l’euro : 655,957 FCFA.')}},
+    {key:'couts',group:'finances',title:'Coûts horaires',one:'un coût',hint:'Coût complet d’une heure par personne. Il sert à la marge des dossiers et reste réservé à la direction et au comptable.',readers:['manager','superadmin','comptable'],
+      cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','cout*|Coût d’une heure (FCFA)|money','depuis*|Depuis le|date']},
+
+    {key:'rapports',common:true,group:'suivi',title:'Rapports enregistrés',one:'un rapport',hint:'Modèles créés dans l’écran Rapports. Un rapport n’affiche que les registres ouverts à son lecteur.',hide:['modele'],
+      cols:['nom*|Rapport|text','source*|Registre|text','modele*|Modèle|long','note|Observations|text']},
+    {key:'surveillances',group:'suivi',title:'Alertes sur mesures',one:'une alerte',hint:'Un avis part quand une mesure franchit votre limite. L’écran Rapports en propose la liste.',writers:['manager','superadmin'],readers:['manager','superadmin','comptable'],
+      cols:['nom*|Alerte|text','mesure*|Mesure|text','sens*|Alerter si la mesure est|pick:En dessous de,Au-dessus de','limite*|Valeur limite|num','canal|Avis|pick:À l’écran,Notification,Courriel,Notification et courriel','courriel|Adresse de l’équipe|text','actif|Active|bool'],
+      validate:r=>{if(/ourriel/.test(r.canal||'')&&!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(r.courriel||''))fail('Indiquez l’adresse de courriel qui reçoit l’avis.')}},
+    {key:'indicateurs',common:true,group:'suivi',title:'Indicateurs des programmes',one:'un indicateur',hint:'Cadre de suivi d’un bailleur : valeur de départ, cible et réalisé. Une mesure de l’application remplit le réalisé.',
+      cols:['nom*|Indicateur|text','projet*|Programme et bailleur|text','rang|Ordre|num','unite|Unité|text','mesure|Mesure de l’application|text','depart|Valeur de départ|num','cible*|Cible|num','constate|Réalisé saisi|num','debut|Du|date','fin|Au|date','preuve|Source de vérification|text','note|Commentaire|text']},
+    {key:'segments',common:true,group:'suivi',title:'Segments de clients',one:'un segment',hint:'Sélections enregistrées dans l’écran Relation client. La liste se recalcule à chaque ouverture.',hide:['criteres'],
+      cols:['nom*|Segment|text','criteres*|Critères|long','note|Usage|text']},
+    {key:'telephones',common:true,group:'suivi',title:'Journal des appels',one:'un appel',hint:'Appels reçus et passés, avec leur compte rendu. L’application n’enregistre pas les conversations.',
+      cols:['objet*|Objet de l’appel|text','sens*|Sens|pick:Reçu,Passé','client|Client|ref:contacts','demande|Demande de terrain|ref:attentes','dossier|Dossier|ref:dossiers','numero|Numéro|text','date*|Date|date','heure|Heure|text','duree|Durée (min)|num','issue|Issue|pick:Joint,Sans réponse,Message laissé,À rappeler','rappel|Rappeler le|date','suivi|Rappel|calc:tag','agent|Suivi par|ref:personnel','note|Compte rendu|long'],validate:times('heure'),
+      calc:{suivi:(r,c)=>!r.rappel?'':(r.client||r.demande)&&c.rows('telephones').some(x=>x.id!==r.id&&x.sens==='Passé'&&x.date>=r.date&&x.id>r.id&&(r.client?x.client===r.client:x.demande===r.demande))?'Fait':r.rappel<c.today?'En retard':r.rappel===c.today?'Aujourd’hui':'Prévu'}},
+    {key:'familles',common:true,group:'suivi',title:'Familles et indivisions',one:'une famille',hint:'Relie plusieurs clients à un patrimoine commun. Les droits de chacun relèvent du notaire.',
+      cols:['nom*|Famille ou indivision|text','type|Type|pick:Famille,Indivision,Succession','referent|Représentant|ref:contacts','acte|Acte ou mandat|text','personnes|Membres|calc:num','parts|Quotes-parts (%)|calc:num','note|Observations|long'],calc:{personnes:(r,c)=>countBy(c,'membres','famille',r.id),parts:(r,c)=>Math.round(sumBy(c,'membres','famille',r.id,'quote')*100)/100}},
+    {key:'membres',common:true,group:'suivi',title:'Membres des familles',one:'un membre',hint:'Un client par ligne, avec son lien et sa quote-part.',
+      cols:['lien*|Lien ou qualité|pick+:Conjoint,Enfant,Parent,Frère ou sœur,Héritier,Indivisaire,Mandataire','famille*|Famille|ref:familles','client*|Client|ref:contacts','quote|Quote-part (%)|num','note|Observations|text'],
+      guard(r,{rows}){const same=rows('membres').filter(x=>x.famille===r.famille&&x.id!==r.id);if(same.some(x=>x.client===r.client))fail('Ce client est déjà membre de cette famille.');if(same.reduce((n,x)=>n+num(x.quote),num(r.quote))>100.005)fail('Les quotes-parts dépassent 100 %.')}}
+  )
   function pointState(r){
     if(!['hrms','vrms','pdop','statut'].some(k=>has(r[k])))return 'Non qualifié'
     return (r.statut&&r.statut!=='Fix')||num(r.hrms)>.03||num(r.vrms)>.05||num(r.pdop)>4?'Rejeté':'Conforme'
@@ -584,7 +694,7 @@
       if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)bad('nombre attendu.')
       if(col.type==='money'&&!Number.isInteger(Math.round(n)))bad('montant invalide.')
       if(/ sur 10$/.test(col.label)&&n>10)bad('note de 0 à 10.')
-      if(n<0&&!(col.type==='coord'||['ajustement','montant','cstanding','cvetuste','cemplacement','cvue','ctitre'].includes(col.key)))bad('valeur positive attendue.')
+      if(n<0&&!(col.type==='coord'||['ajustement','montant','initial','limite','cstanding','cvetuste','cemplacement','cvue','ctitre'].includes(col.key)))bad('valeur positive attendue.')
       if(/%/.test(col.label)&&n>100)bad('pourcentage de 0 à 100.')
       if(/%/.test(col.label)&&n<=-100)bad('baisse de moins de 100 %.')
       if(col.key==='lat'&&Math.abs(n)>90||col.key==='lon'&&Math.abs(n)>180)bad('coordonnée invalide.')
@@ -653,7 +763,7 @@
     if(perm==='read')return def.finance?['comptable','caisse','foncier','agent','viewer'].includes(role):true
     if(perm==='del')return role==='foncier'&&!def.finance&&!def.final
     if(def.finance||def.readers)return role==='comptable'||role==='caisse'&&sheet==='reglements'
-    if(['agent','foncier'].includes(role)||def.team&&['juriste','inspecteur'].includes(role))return true
+    if(['agent','foncier'].includes(role)||def.common&&role==='comptable'||def.team&&['juriste','inspecteur'].includes(role))return true
     if(role==='juriste')return ['parcellaire','dossiers','rural'].includes(def.group)
     return role==='inspecteur'&&(def.group==='topo'||sheet==='missions')
   }
@@ -688,5 +798,5 @@
     }
     return ctx
   }
-  globalThis.landSheets=Object.freeze({valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
+  globalThis.landSheets=Object.freeze({amounts,optionEnd,optionPaid,optionState,activeSale,valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
 })()

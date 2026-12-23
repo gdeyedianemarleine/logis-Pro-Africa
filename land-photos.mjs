@@ -5,7 +5,7 @@ import './public/land-schema.js'
 import {createHash} from 'node:crypto'
 
 const {right}=globalThis.landSheets
-export const HOLDERS=['messages','preuves','archives'],ONE=600*1024,LOCAL=20*1024*1024,CLOUD=6*1024*1024
+export const HOLDERS=['messages','preuves','archives','depenses'],ONE=600*1024,LOCAL=20*1024*1024,CLOUD=6*1024*1024
 const columns=['sha','bytes','author','at']
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const hash=b=>createHash('sha256').update(b).digest('hex')

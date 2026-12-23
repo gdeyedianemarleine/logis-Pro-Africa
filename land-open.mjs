@@ -23,7 +23,7 @@ export const PROFILES={
 const DAYS=[7,30,90,180,365],FILE=700*1024,FILES=12,TOTAL=8*1024*1024
 const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signature','Obtenu','Remis']
 // Registres jamais ouverts à l’extérieur : paie, évaluations, échanges internes, réglages et données d’autres tiers.
-const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses'])
+const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses','releves','rapprochements','comptes','rapports','surveillances','familles','membres','segments','telephones'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
 
@@ -149,8 +149,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
   }
   // Devis et factures : réservés aux clients désignés sur l’accès, jamais les brouillons.
   const billsOf=p=>{const ids=new Set([p.contact,...(p.scope.clients||[])].filter(Boolean));return ['Client','Diaspora','Promoteur'].includes(p.profile)?ctx().rows('factures').filter(f=>ids.has(f.client)&&!['Brouillon','Annulée'].includes(f.etat||'Brouillon')):[]}
-  const terms=f=>sha(JSON.stringify(['reference','type','prestation','client','dossier','date','echeance','ht','remise','tva','debours'].map(k=>f[k]??null)))
-  const bill=(c,f,compte)=>({id:f.id,compte,type:f.type||'Facture',reference:f.reference,prestation:f.prestation||'',date:f.date||null,echeance:f.echeance||null,ht:f.ht||0,remise:f.remise||0,tva:f.tva||0,debours:f.debours||0,total:c.get('factures','total',f)||0,reste:f.type==='Devis'?null:c.get('factures','reste',f)??null,etat:f.etat,empreinte:terms(f),
+  const terms=f=>sha(JSON.stringify(['reference','type','prestation','client','dossier','date','echeance','ht','remise','tva','debours',...(f.airsi?['airsi','airsibase']:[])].map(k=>f[k]??null)))
+  const bill=(c,f,compte)=>({id:f.id,compte,type:f.type||'Facture',reference:f.reference,prestation:f.prestation||'',date:f.date||null,echeance:f.echeance||null,ht:f.ht||0,remise:f.remise||0,tva:f.tva||0,...(f.airsi?{airsi:f.airsi,airsibase:f.airsibase}:{}),debours:f.debours||0,total:c.get('factures','total',f)||0,reste:f.type==='Devis'?null:c.get('factures','reste',f)??null,etat:f.etat,empreinte:terms(f),
     ouvert:f.type==='Devis'&&f.etat==='Envoyé'&&(!f.echeance||f.echeance>=now().slice(0,10))})
   const line=(p,type,more)=>({op:'add',sheet:'echanges',cells:{partenaire:p.name,profil:p.profile,acces:p.id,type,date:now().slice(0,10),etat:'Nouveau',...more}})
   // Le client accepte exactement ce qu’il a vu : une modification entre-temps annule l’accord.
