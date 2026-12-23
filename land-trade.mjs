@@ -163,8 +163,9 @@ export function landTrade(db,{list,batch,uses,agencyId=1,courier,push,drop=()=>{
       case 'invite':write('reclamations');return invite(data,user)
       case 'publish':check(leader(user),'Publication réservée à la direction.',403);return publish(data,user)
       case 'history':{
-        check(S.right('ventes',user),'Accès non autorisé.',403);check(Number.isInteger(data.contact)&&list('contacts').some(c=>c.id===data.contact),'Client introuvable.',404)
-        return {messages:db.prepare("SELECT 1 FROM sqlite_master WHERE name='courier_outbox'").get()?db.prepare("SELECT subject,state,coalesce(sent,created) AS at FROM courier_outbox WHERE contact=? AND kind<>'essai' ORDER BY id DESC LIMIT 300").all(data.contact):[]}
+        // La messagerie est réservée à la direction : l’objet des messages d’un client ne s’ouvre qu’aux comptes qui suivent les ventes.
+        check(S.right('ventes',user,'write'),'Messages visibles par les comptes qui suivent les ventes.',403);check(Number.isInteger(data.contact)&&list('contacts').some(c=>c.id===data.contact),'Client introuvable.',404)
+        return {messages:db.prepare("SELECT 1 FROM sqlite_master WHERE name='courier_outbox'").get()?db.prepare("SELECT subject,state,coalesce(sent,created) AS at FROM courier_outbox WHERE contact=? AND kind NOT IN ('essai','appel','quittance') ORDER BY id DESC LIMIT 300").all(data.contact):[]}
       }
       case 'compare':{check(leader(user),'Fusion réservée à la direction.',403);const {fill,differ,links,blocks}=pair(data);return {fill,differ,links:links.length,blocks}}
       case 'merge':return merge(data,user)

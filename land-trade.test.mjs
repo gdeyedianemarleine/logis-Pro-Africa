@@ -83,3 +83,13 @@ test('Relance d’un devis : accord requis, un message par délai, annulée si l
   assert.equal(c.schedule(),0);await c.manage({action:'allow',contacts:[5],purposes:['dossier'],source:'Fiche signée'},u);assert.equal(c.schedule(),1);assert.equal(c.schedule(),0);await c.tick();assert.equal(sent.length,1);assert.match(sent[0].text,/118 000 FCFA/)
   now+=8*86400000;assert.equal(c.schedule(),1);rec.landRows[0].cells.etat='Accepté';await c.tick();assert.equal(sent.length,1)
 })
+test('Contrat à renouveler : un seul avis par échéance',()=>{
+  const {db,rec,list}=book(),notes=[],t=landTrade(db,{list,batch(){},uses:()=>[],clock:()=>Date.parse('2026-06-10T09:00:00Z'),courier:()=>({siteUrl:()=>'',alert(){},allowed:()=>false}),push:()=>({notice:(...a)=>notes.push(a)})}),fin=v=>{rec.landRows[0].cells.fin=v;t.tick();t.tick()}
+  rec.landRows.push({id:1,sheet:'contrats',cells:{objet:'Assurance',fin:'2026-12-31',preavis:15}});fin('2026-12-31');assert.equal(notes.length,0)
+  fin('2026-07-01');assert.equal(notes.length,1);assert.equal(notes[0][1],'contrats');fin('2027-07-01');assert.equal(notes.length,1);fin('2026-07-10');assert.equal(notes.length,2)
+})
+test('Historique des messages : client connu et droit sur les ventes',()=>lab(async({login})=>{
+  const {land,person}=await tools(login),client=await person('Client Historique');assert.deepEqual((await land('POST','trade',{action:'history',contact:client})).messages,[])
+  await land('POST','trade',{action:'history',contact:999999},404);await land('POST','trade',{action:'history'},404)
+  const {db,list}=book(),t=landTrade(db,{list,batch(){},uses:()=>[],courier:()=>({}),push:()=>({})});for(const u of [{role:'viewer'},{role:'inspecteur'},{role:'comptable'},{role:'agent',restrictions:['readOnly']}])assert.throws(()=>t.manage({action:'history',contact:1},u),e=>e.status===403)
+}))
