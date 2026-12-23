@@ -96,6 +96,7 @@ jobs:
           node scripts/test-land-around-browser.cjs
           node scripts/test-gnss-browser.cjs
           node scripts/test-office-browser.cjs
+          node scripts/test-portails-browser.cjs
           node scripts/test-land-suite-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs
