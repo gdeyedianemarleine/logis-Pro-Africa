@@ -1,2 +1,4 @@
 # Conserver les octets produits par scripts/generate-ex-catalog.mjs sur tous les postes.
 /public/ex-catalog.js text eol=lf
+# Fichiers d’essai : relus à l’octet près, sans conversion des fins de ligne sous Windows.
+fixtures/** -text
