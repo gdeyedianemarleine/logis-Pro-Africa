@@ -12,7 +12,7 @@
 .lca-services li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:12px 0;border-top:1px solid var(--tb-line);font-size:14px;align-items:start}
 .lca-act{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:7px}
 .lca-import form{margin-top:14px}
-.lca-file{position:relative;display:inline-flex;cursor:pointer}.lca-file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.lca-file:focus-within{outline:3px solid var(--tb-pick);outline-offset:2px}
+.lca-file{position:relative;display:inline-flex;align-items:center;gap:7px;cursor:pointer}.lca-file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.lca-file:focus-within{outline:3px solid var(--tb-pick);outline-offset:2px}
 .lma-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start}
 .lma-map{position:relative;height:min(62vh,580px);min-height:380px;border:1px solid var(--tb-line);border-radius:14px;overflow:hidden;background:#edf3f1}
 .lma-map svg[data-map]{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none}
@@ -88,3 +88,4 @@
 .lca-extract .btn{min-height:44px}.lca-shot{overflow:auto;max-height:340px;margin:10px 0;border:1px solid var(--tb-line);border-radius:10px}.lca-shot:empty{display:none}.lca-shot canvas{display:block;width:100%;min-width:640px;height:auto}
 .lca-table .doubt input{border-color:var(--tone-warn);background:var(--tone-warn-bg)}
 @media(max-width:700px){.lca-table .lov-points tr>:nth-child(n){grid-column:auto;grid-row:auto}.lca-table .lov-points tr{grid-template-columns:1fr 44px}.lca-table .lov-points tr>:nth-child(1){grid-column:1}.lca-table .lov-points tr>:nth-child(5){grid-column:2;grid-row:1}.lca-table .lov-points tr>:nth-child(2),.lca-table .lov-points tr>:nth-child(3),.lca-table .lov-points tr>:nth-child(4){grid-column:1/3}.lca-table .lov-points tr>:nth-child(5)::before{content:none}}
+.lma-acts a.btn,.lca-act a.btn{display:inline-flex;align-items:center;gap:7px}

@@ -62,7 +62,7 @@
     }
     try{
       const row=geo.geojson(JSON.stringify({type:'Feature',properties:{nom},geometry:x.forme==='Ligne'?{type:'LineString',coordinates:x.pts}:{type:'Polygon',coordinates:[x.pts]}})).rows[0]
-      create('zones',{nom,nature:x.zone,forme:x.forme==='Ligne'?'Ligne':'Surface',contour:row.contour,source:(origin+' · ODbL 1.0').slice(0,240),date:x.version.slice(0,10),note})
+      create('zones',{nom,nature:x.zone,...(landSheets.sheets.zones.columns.find(c=>c.key==='voie').options.includes(x.nature)?{voie:x.nature}:x.zone==='Piste rurale'?{voie:'Piste rurale'}:{}),forme:x.forme==='Ligne'?'Ligne':'Surface',contour:row.contour,source:(origin+' · ODbL 1.0').slice(0,240),date:x.version.slice(0,10),note})
     }catch(e){toast(e.message,'error')}
   }
 

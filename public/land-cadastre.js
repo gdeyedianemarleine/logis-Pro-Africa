@@ -30,9 +30,11 @@
   // Les limites administratives arrivent après le premier affichage, sans couper une recherche en cours.
   let asked=false
   function limits(){
-    if(asked||landRef.data)return
-    asked=true
-    landRef.load().then(()=>{if(page==='foncier-cadastre'&&!el('dialog').open&&memory.tab!=='import'&&!document.activeElement?.matches('.lpi input'))render()},()=>{asked=false})
+    const spots=landGrid.ctx().rows('parcelles').map(geo.shape).filter(Boolean).map(s=>geo.lonlat(s.at)).filter(p=>geo.country(...p)),key=[...new Set(spots.map(p=>p.map(v=>v.toFixed(1)).join()))].sort().join(' ')
+    // Un terrain ajouté ailleurs demande d’autres cases ; les mêmes ne sont pas relues.
+    if(asked===key)return
+    asked=key
+    Promise.all([landRef.load(),landRef.prepare(spots)]).then(()=>{if(page==='foncier-cadastre'&&!el('dialog').open&&memory.tab!=='import'&&!document.activeElement?.matches('.lpi input'))render()},()=>{asked=false})
   }
   function render(){
     if(memory.tab==='import')return importer()

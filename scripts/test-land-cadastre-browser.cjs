@@ -42,6 +42,8 @@ async function run(width){
     await page.locator('.lca-checks',{hasText:'Chevauche une autre parcelle'}).waitFor()
     assert.match(await page.locator('.lca-checks').innerText(),/Parcelle Songon 7 · 72/)
     assert.equal(await page.locator('.lca-services a[href="https://sigfu.gouv.ci"]').getAttribute('rel'),'noopener noreferrer')
+    // Eau et aires protégées lues dans les données ouvertes embarquées.
+    await page.locator('.lca-checks',{hasText:'Mer et lagune'}).waitFor();assert.match(await page.locator('.lca-checks').innerText(),/forêts classées/)
     await wide('fiche');await shot('fiche')
     // Une consultation consignée devient un constat et ne se modifie plus.
     await page.locator('.lca-services li',{hasText:'Conservation foncière'}).locator('[data-log]').click()

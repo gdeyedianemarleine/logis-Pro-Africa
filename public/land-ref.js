@@ -126,6 +126,20 @@
     const lists=await Promise.all(names.map(async n=>{if(!cells.has(n))cells.set(n,await json('/ref-ci/milieu/'+n+'.json'));return cells.get(n)}))
     return near(index,lists.flat(),lon,lat,radius)
   }
+  // Lecture immédiate, une fois les cases voisines chargées par prepare(). Sans elles : null, jamais « rien trouvé ».
+  const ready=new Map()
+  function names(lon,lat,radius){const dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600,out=[];for(let x=Math.floor(lon-dx);x<=Math.floor(lon+dx);x++)for(let y=Math.floor(lat-dy);y<=Math.floor(lat+dy);y++)if(index.cases.includes(x+'_'+y))out.push(x+'_'+y);return out}
+  async function prepare(spots,radius=4000){
+    await about();const need=new Set(spots.flatMap(([lon,lat])=>names(lon,lat,radius)))
+    await Promise.all([...need].map(async n=>{if(!cells.has(n))cells.set(n,await json('/ref-ci/milieu/'+n+'.json'));if(!ready.has(n))ready.set(n,cells.get(n).filter(x=>['eau','sensible'].includes(index.natures[x[0]].groupe)).map(([k,nom,form,text,source])=>{const parts=text.split(' ').map(x=>decode(x,index.echelle));return {...index.natures[k],nom,forme:['Point','Ligne','Surface'][form],pts:parts[0],trous:parts.slice(1),source,box:box(parts[0])}}))}))
+    return need.size
+  }
+  function sense(lon,lat,radius){
+    if(!index)return null
+    const need=names(lon,lat,radius);if(need.some(n=>!ready.has(n)))return null
+    const dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600
+    return need.flatMap(n=>ready.get(n).filter(x=>x.box[0]<=lon+dx&&x.box[2]>=lon-dx&&x.box[1]<=lat+dy&&x.box[3]>=lat-dy))
+  }
   const about=async()=>index??=await json('/ref-ci/milieu.json')
   function near(meta,list,lon,lat,radius){
     const p=[lon,lat],dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600,out=[]
@@ -138,5 +152,5 @@
     return out.sort((a,b)=>a.d-b.d)
   }
 
-  globalThis.landRef=Object.freeze({encode,decode,box,within,inPoly,toLine,adopt,load,locate,check,village,around,suggest,field,milieu,about,near,alike,get data(){return data}})
+  globalThis.landRef=Object.freeze({encode,decode,box,within,inPoly,toLine,adopt,load,locate,check,village,around,suggest,field,milieu,prepare,sense,get release(){return index?.version||''},about,near,alike,get data(){return data}})
 })()

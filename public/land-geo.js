@@ -109,7 +109,8 @@
     plots.forEach((a,i)=>{
       if(a.s.closed)for(let j=i+1;j<plots.length&&plots[j].s.box[0]<=a.s.box[2];j++){
         const b=plots[j]
-        if(!b.s.closed)continue
+        // Une parcelle issue d’un morcellement recouvre normalement sa parcelle mère.
+        if(!b.s.closed||a.row.mere===b.row.id||b.row.mere===a.row.id)continue
         const common=overlap(a.s.pts,b.s.pts)
         // Un mètre carré ou un demi pour cent · marge de levé, pas un empiètement.
         if(common>Math.max(1,Math.min(area(a.s),area(b.s))*.005)){
@@ -120,7 +121,9 @@
       for(const z of zones){
         // Une limite de sous-préfecture situe le terrain, elle n’interdit rien.
         if(z.row.nature==='Limite administrative')continue
-        const setback=z.row.recul||0
+        // Recul propre à la zone, sinon règle saisie pour ce type de voie, de réseau ou d’eau.
+        const kind=z.row.voie||{'Ligne haute tension':'Ligne haute tension','Canalisation':'Canalisation','Cours d’eau':'Cours d’eau','Piste rurale':'Piste rurale'}[z.row.nature],norm=!z.row.recul&&kind?globalThis.landChecks?.rule(ctx,kind,a.row.commune):null
+        const setback=z.row.recul||norm?.distance||0
         if(!near(a.s.box,z.s.box,setback))continue
         const link={sheet:'zones',id:z.row.id},name=z.row.nature+' · '+z.row.nom
         if(HOLDS.includes(z.row.nature)){
@@ -132,7 +135,11 @@
         const common=a.s.closed&&z.s.closed?overlap(a.s.pts,z.s.pts):0,d=gap(a.s,z.s)
         if(common>1)add(a.row.id,{tone:'danger',title:'Empiète sur une zone',detail:name+' · '+nf(common,1)+' m²',...link})
         else if(d===0&&!(a.s.closed&&z.s.closed))add(a.row.id,{tone:'danger',title:'Située dans une zone',detail:name,...link})
-        else if(setback&&d<setback)add(a.row.id,{tone:'danger',title:'Recul insuffisant',detail:name+' · '+nf(d,1)+' m pour '+nf(setback,1)+' m demandés',...link})
+        else if(setback&&d<setback){
+          // Un recul compté depuis l’axe ne se juge pas depuis le bord d’une emprise : la mesure revient au terrain.
+          const unsure=norm?.depuis==='Axe'&&z.s.closed
+          add(a.row.id,{tone:unsure?'warn':'danger',title:unsure?'Recul à mesurer depuis l’axe':'Recul insuffisant',detail:name+' · '+nf(d,1)+' m pour '+(norm?globalThis.landChecks.cited(norm):nf(setback,1)+' m demandés'),...link})
+        }
       }
     })
     memo.set(ctx,out)
@@ -258,11 +265,12 @@
       add(bare?'warn':'ok','Références cadastrales',bare?many(bare,'lot(s) sans IDUFCI ni référence'):'Tous les lots sont référencés')
       const sold=list.filter(l=>l.status==='Vendu').length
       if(sold&&!approval(ctx,row))add('warn','Ventes sans approbation vérifiée',many(sold,'lot(s) vendu(s)'))
-      const part=list.filter(l=>l.usageType==='Compensation').length
+      const part=globalThis.landChecks?0:list.filter(l=>l.usageType==='Compensation').length
       if(part)add('ok','Compensation villageoise',many(part,'lot(s) affecté(s)'))
       const homonyms=developments.filter(d=>d.id!==row.id&&plain(d.name)===plain(row.name))
       if(homonyms.length)add('warn','Homonymie',homonyms.map(d=>d.name+' · '+(d.city||'commune non précisée')).join(' · '))
     }
+    globalThis.landChecks?.extra(data,kind,row,add,kind==='parcelles'?match(data,kind,row):null)
     for(const p of services(ctx,kind,row))if(p.last?.resultat==='Discordance'||p.last?.resultat==='Introuvable')add('danger',p.name,p.last.resultat+' le '+p.last.date.split('-').reverse().join('/'),{sheet:'verifications',id:p.last.id})
     return out.sort((a,b)=>rank[a.tone]-rank[b.tone])
   }
