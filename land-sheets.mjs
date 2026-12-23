@@ -36,6 +36,11 @@ export function landSheets(db,list){
       else check(row(id).sheet===col.ref,col.label+' · fiche d’un autre registre.')
     }
   }
+  // Contrôles qui dépendent d’autres lignes : empreintes, signatures, boucles et durées de conservation.
+  const sha=text=>createHash('sha256').update(text,'utf8').digest('hex')
+  const rows=sheet=>db.prepare("SELECT data FROM records WHERE kind='landRows' AND json_extract(data,'$.sheet')=?").all(sheet).map(r=>JSON.parse(r.data)).map(r=>({...r.cells,id:r.id}))
+  const guard=(sheet,cells,id,old)=>sheets[sheet].guard?.({...cells,id},{old,rows,sha})
+  const step=(def,old,cells)=>def.steps&&cells.etat&&Object.entries(cells).every(([k,v])=>def.steps[k]===true||def.steps[k]?.[old[k]]?.includes(v))
   function apply(op,user,now){
     check(op&&typeof op==='object'&&['add','set','del'].includes(op.op),'Opération inconnue.')
     const audit=(action,id)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),user.login)
@@ -45,6 +50,7 @@ export function landSheets(db,list){
       for(const k of Object.keys(cells))if(cells[k]===null)delete cells[k]
       complete(op.sheet,cells)
       references(op.sheet,cells)
+      guard(op.sheet,cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
       const record={id,sheet:op.sheet,cells,createdAt:now,author:user.name,updatedAt:now,editor:user.name}
       store.run(String(id),JSON.stringify(record))
@@ -55,6 +61,7 @@ export function landSheets(db,list){
     if(op.op==='del'){
       check(right(old.sheet,user,'del'),'Suppression non autorisée dans ce registre.',403)
       check(!def.locked?.(old.cells),'Ligne validée et verrouillée.',409)
+      const kept=def.keep?.(old.cells,now.slice(0,10));check(!kept,kept,409)
       const links=uses(old.sheet,old.id)
       check(!links.length,'Ligne utilisée dans '+[...new Set(links.map(r=>sheets[r.sheet].title))].join(', ')+'. Retirez d’abord ces liens.',409)
       db.prepare("DELETE FROM records WHERE kind='landRows' AND id=?").run(String(old.id))
@@ -64,7 +71,7 @@ export function landSheets(db,list){
     check(right(old.sheet,user,'write'),'Écriture non autorisée dans ce registre.',403)
     check(!def.final,'Écriture définitive. Saisissez une annulation motivée.',409)
     const cells=clean(old.sheet,op.cells)
-    if(def.locked?.(old.cells))check(['manager','superadmin'].includes(user.role)&&Object.entries(cells).every(([k,v])=>def.unlock?.[k]?.includes(v)),
+    if(def.locked?.(old.cells)&&!step(def,old.cells,cells))check(['manager','superadmin'].includes(user.role)&&Object.entries(cells).every(([k,v])=>def.unlock?.[k]?.includes(v)),
       'Ligne validée et verrouillée. Créez une nouvelle version.',409)
     // Deux personnes peuvent modifier des cellules différentes d’une même ligne.
     if(op.was)for(const key of Object.keys(cells))if(Object.hasOwn(op.was,key)&&!same(op.was[key],old.cells[key])&&!same(cells[key],old.cells[key]))
@@ -73,6 +80,7 @@ export function landSheets(db,list){
     for(const k of Object.keys(next))if(next[k]===null)delete next[k]
     complete(old.sheet,next)
     references(old.sheet,cells)
+    guard(old.sheet,next,old.id,old.cells)
     const record={...old,cells:next,updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
