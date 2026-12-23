@@ -70,6 +70,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     CREATE TABLE IF NOT EXISTS open_keys(id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,tail TEXT NOT NULL,scope TEXT NOT NULL,writable INTEGER NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,used TEXT);
     CREATE TABLE IF NOT EXISTS open_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT,url TEXT NOT NULL,secret TEXT NOT NULL,scope TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created TEXT NOT NULL,last TEXT,status TEXT);
     CREATE TABLE IF NOT EXISTS open_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,hook INTEGER NOT NULL,event TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL);`)
+  // Les clés créées avant ce droit ne suppriment rien.
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('open_keys') WHERE name='removable'").get())db.exec('ALTER TABLE open_keys ADD COLUMN removable INTEGER NOT NULL DEFAULT 0')
   const now=()=>new Date().toISOString(),audit=(action,kind,id,actor)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),actor)
   const rows=sheet=>list('landRows').filter(r=>r.sheet===sheet).map(r=>({id:r.id,...r.cells}))
   const ctx=()=>context(list('landRows'),now().slice(0,10))
@@ -275,7 +277,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     check(db.prepare('SELECT count(*) AS n FROM open_keys').get().n<30,'Limite de 30 clés atteinte.',409)
     const secret='lpa_'+agencyId+'_'+randomBytes(24).toString('hex')
     return tx(()=>{
-      const id=Number(db.prepare('INSERT INTO open_keys(label,digest,tail,scope,writable,expires,created,author) VALUES(?,?,?,?,?,?,?,?)').run(label,sha(secret),secret.slice(-4),JSON.stringify(scope),data.writable===true?1:0,Date.now()+data.days*86400000,now(),user.name).lastInsertRowid)
+      const id=Number(db.prepare('INSERT INTO open_keys(label,digest,tail,scope,writable,removable,expires,created,author) VALUES(?,?,?,?,?,?,?,?,?)').run(label,sha(secret),secret.slice(-4),JSON.stringify(scope),data.writable===true?1:0,data.writable===true&&data.removable===true?1:0,Date.now()+data.days*86400000,now(),user.name).lastInsertRowid)
       audit('create','open_keys',id,user.login)
       return {id,secret}
     })
@@ -397,7 +399,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
       log:db.prepare('SELECT partner,at,action,detail FROM open_log ORDER BY seq DESC LIMIT 200').all(),
       files:db.prepare('SELECT id,partner,way,name,type,size,at FROM open_files ORDER BY id DESC').all(),
-      keys:db.prepare('SELECT id,label,tail,scope,writable,expires,created,used FROM open_keys ORDER BY id DESC').all().map(k=>({...k,scope:JSON.parse(k.scope)})),
+      keys:db.prepare('SELECT id,label,tail,scope,writable,removable,expires,created,used FROM open_keys ORDER BY id DESC').all().map(k=>({...k,scope:JSON.parse(k.scope)})),
       hooks:db.prepare('SELECT h.id,h.url,h.scope,h.active,h.last,h.status,(SELECT count(*) FROM open_queue q WHERE q.hook=h.id) AS waiting FROM open_hooks h ORDER BY h.id DESC').all().map(h=>({...h,scope:JSON.parse(h.scope)}))}
   }
   function manage(data,user){

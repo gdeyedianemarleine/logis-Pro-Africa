@@ -117,6 +117,8 @@ export function landOgc(db,{list,batch,robot}){
   const version=r=>sha(JSON.stringify([r.id,r.updatedAt,r.cells])).slice(0,16)
   const allowed=k=>Object.keys(COLLECTIONS).filter(id=>k.scope.includes(COLLECTIONS[id].sheet))
   const writable=(k,def)=>!!k.writable&&right(def.sheet,{role:'foncier'},'write')
+  // Droit distinct, jamais accordé par défaut : la suppression est définitive.
+  const removable=(k,def)=>!!k.removable&&writable(k,def)&&right(def.sheet,{role:'foncier'},'del')
   const fields=def=>sheets[def.sheet].columns.filter(c=>!def.hide.includes(c.key))
   const type=c=>['num','money','coord'].includes(c.type)?'number':c.type==='ref'?'integer':c.type==='bool'?'boolean':'string'
   function schema(def,id,base){
@@ -157,7 +159,7 @@ export function landOgc(db,{list,batch,robot}){
       const def=COLLECTIONS[id],body={required:true,content:{'application/geo+json':{schema:{type:'object'}}}},p='/collections/'+id
       paths[p]={get:{operationId:id+'.describe',responses:ok(def.title)}}
       paths[p+'/items']={get:{operationId:id+'.items',description:def.text,parameters:['limit','bbox','datetime','crs','bbox-crs','after'].map(ref),responses:ok(def.title,'application/geo+json')},...(writable(k,def)?{post:{operationId:id+'.create',requestBody:body,responses:{201:{description:'Créé'}}}}:{})}
-      paths[p+'/items/{featureId}']={parameters:[ref('featureId')],get:{operationId:id+'.item',parameters:[ref('crs')],responses:ok(def.title,'application/geo+json')},...(writable(k,def)?{put:{operationId:id+'.replace',description:'Exige If-Match ou la propriété « version » lue. Une propriété absente est conservée.',requestBody:body,responses:{200:{description:'Modifié'},409:{description:'Modifié entre-temps'},412:{description:'Version dépassée'}}}}:{})}
+      paths[p+'/items/{featureId}']={parameters:[ref('featureId')],get:{operationId:id+'.item',parameters:[ref('crs')],responses:ok(def.title,'application/geo+json')},...(writable(k,def)?{put:{operationId:id+'.replace',description:'Exige If-Match ou la propriété « version » lue. Une propriété absente est conservée.',requestBody:body,responses:{200:{description:'Modifié'},409:{description:'Modifié entre-temps'},412:{description:'Version dépassée'}}}}:{}),...(removable(k,def)?{delete:{operationId:id+'.delete',description:'Suppression définitive. If-Match est contrôlé s’il est envoyé.',responses:{204:{description:'Supprimé'},409:{description:'Objet lié ou verrouillé'},412:{description:'Version dépassée'}}}}:{})}
     }
     return {openapi:'3.0.3',info:{title:'LOGIS PRO AFRICA · couches foncières',version:'1.0.0'},servers:[{url:base}],security:[{cle:[]},{identifiant:[]}],paths,components:{parameters,securitySchemes:{cle:{type:'http',scheme:'bearer'},identifiant:{type:'http',scheme:'basic',description:'Nom libre, clé en mot de passe.'}}}}
   }
@@ -240,6 +242,13 @@ export function landOgc(db,{list,batch,robot}){
     db.exec('DELETE FROM ogc_writes WHERE rowid NOT IN (SELECT rowid FROM ogc_writes ORDER BY rowid DESC LIMIT 20000)')
     return {row,changed:true}
   }
+  // QGIS n’envoie pas de version avec une suppression. Un logiciel qui en connaît une est contrôlé.
+  function remove(k,def,fid,headers){
+    const {hit:{record}}=find(def,fid),tag=headers['if-match']
+    if(tag!==undefined)check(String(tag).split(',').some(t=>t.trim()==='"'+version(record)+'"'),'Cet objet a été modifié par '+record.editor+'. Rechargez la couche avant de recommencer.',412)
+    push(k,{op:'del',id:record.id},headers['idempotency-key'])
+    db.prepare('DELETE FROM ogc_writes WHERE row=?').run(record.id)
+  }
   // Réponse prête à écrire : {status,headers,data,changed}. Les erreurs portent un statut HTTP.
   function handle({key:k,method,path,query,headers={},data,base}){
     const [root,id,leaf,fid,...more]=path,json=(data,extra={})=>({status:200,headers:{'Content-Type':'application/json; charset=utf-8',...extra},data})
@@ -247,10 +256,10 @@ export function landOgc(db,{list,batch,robot}){
     check(!more.length,'Ressource introuvable.',404)
     const def=root==='collections'&&id&&Object.hasOwn(COLLECTIONS,id)?COLLECTIONS[id]:null
     if(root==='collections'&&id)check(def&&k.scope.includes(def.sheet),'Couche introuvable ou non autorisée pour cette clé.',404)
-    const verbs=leaf==='items'&&writable(k,def||{})?fid?['GET','PUT']:['GET','POST']:['GET']
+    const verbs=leaf==='items'&&writable(k,def||{})?fid?['GET','PUT',...(removable(k,def)?['DELETE']:[])]:['GET','POST']:['GET']
     const allow={Allow:[...verbs,'OPTIONS'].join(', ')}
     if(method==='OPTIONS')return {status:204,headers:allow}
-    if(!verbs.includes(method))throw Object.assign(Error(leaf==='items'&&['POST','PUT','PATCH'].includes(method)&&!k.writable?'Clé en lecture seule.':'Méthode non autorisée.'),{status:leaf==='items'&&!k.writable&&['POST','PUT','PATCH'].includes(method)?403:405,headers:allow})
+    if(!verbs.includes(method))throw Object.assign(Error(leaf==='items'&&fid&&method==='DELETE'&&!k.removable?'Suppression non autorisée pour cette clé.':leaf==='items'&&['POST','PUT','PATCH'].includes(method)&&!k.writable?'Clé en lecture seule.':'Méthode non autorisée.'),{status:leaf==='items'&&!k.writable&&['POST','PUT','PATCH'].includes(method)?403:405,headers:allow})
     if(!root){
       params(query,[])
       return json({title:'LOGIS PRO AFRICA · couches foncières',description:'Parcelles, zones et bornes du cabinet. Registre interne : aucun tracé ne vaut bornage officiel.',links:[['','self','application/json','Accueil'],['/api','service-desc','application/vnd.oai.openapi+json;version=3.0','Description'],['/conformance','conformance','application/json','Conformité'],['/collections','data','application/json','Couches']].map(([p,rel,type,title])=>({href:base+p,rel,type,title}))})
@@ -268,6 +277,7 @@ export function landOgc(db,{list,batch,robot}){
       params(query,['crs']);const crs=crsOf(query.get('crs'),'crs'),{c,hit}=find(def,fid)
       return geojson({...feature(def,c,hit,crs),links:[{href:url+'/'+fid,rel:'self',type:'application/geo+json'},{href:base+'/collections/'+id,rel:'collection',type:'application/json'}]},crs,{ETag:'"'+version(hit.record)+'"'})
     }
+    if(method==='DELETE'){params(query,[]);remove(k,def,fid,headers);return {status:204,headers:{},changed:true}}
     const {row,changed}=method==='POST'?create(k,def,data,headers):replace(k,def,fid,data,headers),tag={ETag:'"'+version(row)+'"'}
     const {c,items:all}=rows(def),hit=all.find(i=>i.record.id===row.id)
     return {...geojson(hit?feature(def,c,hit,CRS84):null,CRS84,{...tag,...(method==='POST'?{Location:url+'/'+row.id}:{})}),status:method==='POST'?201:200,changed}
