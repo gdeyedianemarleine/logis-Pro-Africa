@@ -19,7 +19,7 @@
     // Rien de l’écran d’un autre compte ne reste en mémoire.
     if(owner!==sessionUser){owner=sessionUser;data=null}
     if(!lead()&&sessionUser.role!=='foncier')return mount(none('Accès réservé à la direction et au service foncier.'))
-    if(!lead())tab='documents'
+    if(!lead()&&!['documents','dates','fichiers'].includes(tab))tab='documents'
     data?draw():mount('<p class="ls-none" role="status">Chargement…</p>');load()
   }
   // Une action à la fois ; l’écran est relu après chaque réponse du serveur.
@@ -117,10 +117,11 @@
     return `${warn()}<div class="lpi-bar">${write()?`<button type="button" class="btn primary" data-seal>${icon('plus',16)} Créer un QR</button>`:''}</div>${data.seals.length?`<section class="ls-panel">${data.seals.map(s=>`<div class="ld-row"><button type="button" class="ph-link" data-show="${s.id}">${esc(s.face.reference)}</button><small>${esc(s.face.document)} · ${when(s.created)} · ${esc(s.author)}${s.file?' · fichier comparable':''}${s.revoked?'<br>Motif : '+esc(s.reason):''}</small><span>${s.revoked?tag('danger','Révoqué'):tag('ok','Vérifiable')}${!s.revoked&&write()&&data.full?`<button type="button" class="btn" data-unseal="${s.id}">Révoquer</button>`:''}</span></div>`).join('')}</section>`:none('Aucun document vérifiable. Le QR permet à un notaire ou à un acheteur de confirmer que le document vient du cabinet.')}<p class="ls-note">Un QR prouve l’émission par votre cabinet. Il ne remplace pas une signature électronique qualifiée.</p>`
   }
   // --- Logiciels tiers -------------------------------------------------------------------------------
-  function key(){
-    const form=ask('Nouvelle clé',`<label>Logiciel<input name="label" required maxlength="80" placeholder="Power BI, ERP…"></label>${days}<label class="wide lx-check"><input type="checkbox" name="writable"> Autoriser l’ajout et la modification de lignes, hors finances</label>${picks('scope','Registres accessibles',opens())}`,'Créer la clé',async()=>{
-      const f=form.elements,r=await act({action:'key',label:f.label.value,days:+f.days.value,writable:f.writable.checked,scope:checked(form,'scope')});once('Clé créée',r.secret,'Collez cette clé dans le logiciel concerné. Elle ne sera plus affichée.')
+  function key(preset){
+    const form=ask(preset?'Clé pour QGIS':'Nouvelle clé',`<label>Logiciel<input name="label" required maxlength="80" placeholder="Power BI, ERP…" value="${preset?'QGIS':''}"></label>${days}<label class="wide lx-check"><input type="checkbox" name="writable"> Autoriser l’ajout et la modification de lignes, hors finances</label>${picks('scope','Registres accessibles',opens())}`,'Créer la clé',async()=>{
+      const f=form.elements,r=await act({action:'key',label:f.label.value,days:+f.days.value,writable:f.writable.checked,scope:checked(form,'scope')});once('Clé créée',r.secret,preset?'QGIS demande un nom et un mot de passe : saisissez « qgis » puis collez cette clé. Elle ne sera plus affichée. Faites une clé par personne.':'Collez cette clé dans le logiciel concerné. Elle ne sera plus affichée.')
     })
+    if(preset)for(const k of ['parcelles','zones','points','leves'])form.querySelector(`[name=scope][value=${k}]`).checked=true
   }
   function once(title,secret,text){const root=modal(title,`<div class="stack"><p>${text}</p><label>Valeur secrète<textarea data-secret readonly rows="2">${esc(secret)}</textarea></label><button type="button" class="btn primary">Copier</button></div>`);root.querySelector('.stack .btn').onclick=e=>copy(secret,e.target)}
   function hook(){
@@ -131,8 +132,9 @@
   function software(){
     const names=s=>s.length>3?accord(s.length,'registre(s)'):s.map(k=>esc(sheets[k].title)).join(', ')
     return `<section class="ls-panel"><header><h2>Clés d’accès</h2><small>${data.keys.length}</small></header>${data.keys.map(k=>`<div class="ld-row"><span>${esc(k.label)}</span><small>…${esc(k.tail)} · ${names(k.scope)} · ${k.writable?'lecture et écriture':'lecture seule'} · ${k.expires<Date.now()?'expirée':'jusqu’au '+ago(k.expires)} · utilisée : ${when(k.used)}</small>${write()?`<button type="button" class="btn" data-unkey="${k.id}">Révoquer</button>`:''}</div>`).join('')||none('Aucune clé.')}${write()?'<div class="ls-exports"><button type="button" class="btn primary" data-key>Créer une clé</button></div>':''}</section>
+      ${landTech.qgis(kit)}
       <section class="ls-panel"><header><h2>Notifications sortantes</h2><small>${data.hooks.length}</small></header>${data.hooks.map(h=>`<div class="ld-row"><span>${esc(h.url)}</span><small>${names(h.scope)} · ${h.status?esc(h.status)+' · '+when(h.last):'aucun envoi'}${h.waiting?' · '+accord(h.waiting,'avis en attente'):''}</small>${write()?`<button type="button" class="btn" data-unhook="${h.id}">Retirer</button>`:''}</div>`).join('')||none('Aucune notification.')}${write()?'<div class="ls-exports"><button type="button" class="btn" data-hook>Ajouter une notification</button></div>':''}</section>
-      <section class="ls-panel"><header><h2>Pour l’informaticien</h2></header><p>Adresse : <code>${esc(base())}/api/v1/parcelles</code></p><p>En-tête : <code>Authorization: Bearer lpa_…</code></p><p>Description complète au format OpenAPI : <code>/api/v1/openapi.json</code>. Ajoutez <code>?format=csv</code> pour un tableur ou un outil d’analyse. 120 appels par minute et par clé.</p></section>`
+      <section class="ls-panel"><header><h2>Pour l’informaticien</h2></header><p>Adresse : <code>${esc(base())}/api/v1/parcelles</code></p><p>En-tête : <code>Authorization: Bearer lpa_…</code></p><p>Description complète au format OpenAPI : <code>/api/v1/openapi.json</code>. Ajoutez <code>?format=csv</code> pour un tableur ou un outil d’analyse. 120 appels par minute et par clé.</p></section>${landTech.jobs(kit)}`
   }
   // --- Appareils ---------------------------------------------------------------------------------------
   function machines(){
@@ -142,22 +144,24 @@
       <section class="ls-panel"><header><h2>Appareils connus</h2><small>${data.devices.length}</small></header>${data.devices.map(d=>`<div class="ld-row"><span>${esc(d.label)}${d.here?' · cet appareil':''}</span><small>${esc(d.name)} · dernière connexion ${when(d.last)}</small><span>${tag(...names[d.state])}${write()&&!d.here?`${d.state!=='ok'?`<button type="button" class="btn" data-allow="${d.id}">Autoriser</button>`:''}${['ok','wait'].includes(d.state)?`<button type="button" class="btn" data-wipe="${d.id}">Effacer à distance</button>`:''}${d.state==='wiped'?`<button type="button" class="btn" data-forget="${d.id}">Retirer</button>`:''}`:''}</span></div>`).join('')||none('Les appareils apparaissent à leur prochaine connexion.')}</section>
       <p class="ls-note">L’effacement ferme les sessions tout de suite. Les copies locales sont retirées dès que l’appareil ouvre l’application avec Internet. Un appareil jamais reconnecté garde ses copies : changez aussi le mot de passe de la personne et signalez le vol.</p>`
   }
+  const kit={post,act,quiet,ask,confirm_,copy,write,lead,when,warn,base,once,draw:()=>draw(),data:()=>data}
   function draw(){
     if(document.querySelector('dialog[open]')&&!busy)return
-    const tabs=lead()?[['portails','Portails'],['rendezvous','Rendez-vous et page publique'],['documents','Documents vérifiables'],['logiciels','Logiciels'],['appareils','Appareils']]:[['documents','Documents vérifiables']]
-    const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Accès externes">${tabs.map(([k,n])=>`<button type="button" role="tab" data-share="${k}" aria-selected="${k===tab}">${n}</button>`).join('')}</div>${{portails:portals,rendezvous:meetings,documents,logiciels:software,appareils:machines}[tab]()}`,{
-      share:k=>{tab=k;draw()},invite,slots,publish:()=>quiet({action:'publish'},'Page publiée'),copypage:(_,b)=>copy(base()+'/demarches.html#'+data.page.token,b),unpublish:()=>confirm_('Retirer la page publique ?','Son lien cesse de fonctionner. Une nouvelle publication donnera un autre lien.','Retirer',()=>act({action:'unpublish',id:1},'Page retirée')),seal,key,hook,show:id=>show(+id),save:id=>save(+id),reply:id=>{const p=data.partners.find(x=>x.id===+id);create('echanges',{objet:'Message · '+p.name,partenaire:p.name,profil:p.profile,acces:p.id,type:'Message du cabinet',date:today(),etat:'Traité'})},
+    const tabs=lead()?[['portails','Portails'],['rendezvous','Rendez-vous et page publique'],['documents','Documents vérifiables'],['dates','Preuves de date'],['fichiers','Fichiers volumineux'],['logiciels','Logiciels'],['appareils','Appareils']]:[['documents','Documents vérifiables'],['dates','Preuves de date'],['fichiers','Fichiers volumineux']]
+    const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Accès externes">${tabs.map(([k,n])=>`<button type="button" role="tab" data-share="${k}" aria-selected="${k===tab}">${n}</button>`).join('')}</div>${{portails:portals,rendezvous:meetings,documents,dates:()=>landTech.dates(kit),fichiers:()=>landTech.files(kit),logiciels:software,appareils:machines}[tab]()}`,{
+      share:k=>{tab=k;draw()},invite,slots,publish:()=>quiet({action:'publish'},'Page publiée'),copypage:(_,b)=>copy(base()+'/demarches.html#'+data.page.token,b),unpublish:()=>confirm_('Retirer la page publique ?','Son lien cesse de fonctionner. Une nouvelle publication donnera un autre lien.','Retirer',()=>act({action:'unpublish',id:1},'Page retirée')),seal,key:()=>key(),hook,qgiskey:()=>key(true),...landTech.actions(kit),show:id=>show(+id),save:id=>save(+id),reply:id=>{const p=data.partners.find(x=>x.id===+id);create('echanges',{objet:'Message · '+p.name,partenaire:p.name,profil:p.profile,acces:p.id,type:'Message du cabinet',date:today(),etat:'Traité'})},
       unfile:id=>confirm_('Supprimer ce fichier ?','Il ne sera plus disponible sur le portail.','Supprimer',()=>act({action:'unfile',id:+id},'Fichier supprimé')),
       uninvite:id=>confirm_('Révoquer cet accès ?','Le lien cesse de fonctionner. Les fichiers échangés et le journal des visites sont supprimés ; les demandes restent dans le registre.','Révoquer',()=>act({action:'uninvite',id:+id},'Accès révoqué')),
       unseal:id=>confirm_('Révoquer ce document ?','<label>Motif affiché sur la page publique<input name="reason" required maxlength="200"></label>','Révoquer',f=>act({action:'unseal',id:+id,reason:f.elements.reason.value},'Document révoqué')),
       unkey:id=>confirm_('Révoquer cette clé ?','Le logiciel perd immédiatement l’accès.','Révoquer',()=>act({action:'unkey',id:+id},'Clé révoquée')),unhook:id=>confirm_('Retirer cette notification ?','Les avis en attente sont supprimés.','Retirer',()=>act({action:'unhook',id:+id},'Notification retirée')),
       allow:id=>quiet({action:'device-allow',id},'Appareil autorisé'),forget:id=>confirm_('Retirer cet appareil ?','Il pourra se reconnecter comme un nouvel appareil.','Retirer',()=>act({action:'device-forget',id},'Appareil retiré')),
       wipe:id=>confirm_('Effacer cet appareil ?','Ses sessions sont fermées maintenant. Les saisies hors ligne non envoyées seront perdues.','Effacer à distance',()=>act({action:'device-wipe',id},'Effacement demandé'))})
+    landTech.ready(root,kit)
     root.querySelectorAll('[data-send]').forEach(i=>i.onchange=()=>send(+i.dataset.send,i))
     const net=root.querySelector('[data-network]')
     if(net)net.onsubmit=async e=>{e.preventDefault();const b=net.querySelector('button');b.disabled=true;net.querySelector('.g-error').textContent='';try{await act({action:'device-network',ranges:net.elements.ranges.value.split(/[\n,;]+/).map(t=>t.trim()).filter(Boolean),field:net.elements.field.checked},'Adresses enregistrées')}catch(err){net.querySelector('.g-error').textContent=err.message;b.disabled=false}}
     const s=root.querySelector('[data-strict]');if(s)s.onchange=()=>act({action:'device-strict',value:s.checked},s.checked?'Appareils autorisés seulement':'Tous les appareils sont acceptés').catch(()=>{s.checked=!s.checked})
   }
   landPilot.add({'foncier-acces':render})
-  globalThis.landShare={tab(k){tab=k;go('foncier-acces')},reset(){tab='portails';data=null;busy=false}}
+  globalThis.landShare={tab(k){tab=k;go('foncier-acces')},reset(){tab='portails';data=null;busy=false;landTech.reset()}}
 })()

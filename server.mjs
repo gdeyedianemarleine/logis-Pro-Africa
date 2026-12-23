@@ -9,6 +9,11 @@ import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
 import {landEarth} from './land-earth.mjs'
+import {landOgc} from './land-ogc.mjs'
+import {landFiles} from './land-files.mjs'
+import {landAnchors} from './land-anchors.mjs'
+import {createJobs} from './jobs.mjs'
+import {record,render,watchLoop} from './metrics.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -67,7 +72,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = ['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -1432,6 +1437,11 @@ function validateWorkflow(kind,r,old,data) {
   }
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
+  store.jobs = createJobs(db)
+  store.anchors = landAnchors(db,{jobs:store.jobs})
+  store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,...(store.files.ready?{objet:store.files.erase}:{})})
   return store
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
@@ -1504,7 +1514,7 @@ const rentTimer=!cloud&&setInterval(()=>{
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
 const settle=async store=>{const sent=store.open.flush().catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
-const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values())settle(store)},60000).unref()
+const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){settle(store);try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}}},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
   const store=storeFor({agencyId})
@@ -1548,7 +1558,9 @@ async function respond(req,res,localTerminal=false){
   }
   const url=new URL(req.url,'http://localhost')
   const pathname=url.pathname.length>5?url.pathname.replace(/\/+$/,''):url.pathname, method=req.method
-  if(method==='OPTIONS'){
+  // QGIS demande les droits d’une couche par OPTIONS, sans origine de navigateur.
+  const layers=/^\/api\/v1\/ogc(\/|$)/.test(pathname)
+  if(method==='OPTIONS'&&!(layers&&!origin)){
     check(!origin || isAllowedOrigin(origin, req), 'Origine non autorisée.', 403)
     res.statusCode=204
     return res.end()
@@ -1556,7 +1568,12 @@ async function respond(req,res,localTerminal=false){
   if(!pathname.startsWith('/api/'))return serveFile(req,res,pathname)
   res.setHeader('Content-Type','application/json; charset=utf-8')
   let redactImages
-  const json=data=>res.end(JSON.stringify(data,redactImages))
+  // Serveur permanent : les longues lectures partent compressées. En ligne, l’hébergeur s’en charge déjà.
+  const json=data=>{
+    const text=JSON.stringify(data,redactImages)
+    if(cloud||method!=='GET'||text.length<8192||!/(?:^|,)\s*gzip\s*(?:,|;|$)/i.test(req.headers['accept-encoding']||''))return res.end(text)
+    return compressStatic(text).then(z=>{res.setHeader('Content-Encoding','gzip');res.setHeader('Vary',[res.getHeader('Vary'),'Accept-Encoding'].filter(Boolean).join(', '));res.end(z)})
+  }
   const [, ,kind,id,...rest]=pathname.split('/')
   function tokenStore(token){
     if(typeof token!=='string'||!/^\d{1,15}\.[a-f0-9]{64}$/.test(token))return
@@ -1624,6 +1641,30 @@ async function respond(req,res,localTerminal=false){
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
     return json(outside(Number(id.split('.')[0])).open.verify(id))
   }
+  if(kind==='v1'&&layers){
+    hitLimit(req,'ogc',600)
+    try{
+      // QGIS et GDAL envoient la clé en mot de passe, les autres logiciels en jeton.
+      const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
+      const secret=/^lpa_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
+      check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401)
+      const agencyId=Number(secret[1]),store=outside(agencyId),key=store.open.access(secret[0])
+      const data=['POST','PUT'].includes(method)?(check(/^application\/(geo\+)?json(?:;|$)/i.test(req.headers['content-type']||''),'Format GeoJSON requis.',415),await body(req,kind)):undefined
+      const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
+      const out=store.ogc.handle({key,method,path:pathname.split('/').slice(4).map(decodeURIComponent),query:url.searchParams,headers:req.headers,data,base:(secure?'https://':'http://')+req.headers.host+'/api/v1/ogc'})
+      if(out.changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
+      for(const [k,v] of Object.entries(out.headers))res.setHeader(k,v)
+      res.statusCode=out.status
+      return out.data===undefined?res.end():json(out.data)
+    }catch(e){
+      const status=e instanceof URIError?400:e.status
+      if(!status)throw e
+      if(status===401)res.setHeader('WWW-Authenticate','Basic realm="LOGIS PRO AFRICA", charset="UTF-8"')
+      for(const [k,v] of Object.entries(e.headers||{}))res.setHeader(k,v)
+      res.statusCode=status
+      return json({code:String(status),description:e.message,error:e.message})
+    }
+  }
   if(kind==='v1'){
     hitLimit(req,'api',240)
     const secret=/^Bearer (lpa_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
@@ -1653,6 +1694,25 @@ async function respond(req,res,localTerminal=false){
   }
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
+  }
+  // Mesures techniques pour Prometheus, protégées par un jeton propre. Aucune donnée d’agence.
+  if(pathname==='/api/metrics'){
+    check(method==='GET','Méthode non autorisée.',405)
+    const token=process.env.METRICS_TOKEN||''
+    check(token.length>=32,'Mesures non configurées : renseignez METRICS_TOKEN (32 caractères au moins).',503)
+    const a=createHash('sha256').update('Bearer '+token).digest(),b=createHash('sha256').update(String(req.headers.authorization||'')).digest()
+    check(timingSafeEqual(a,b),'Accès refusé.',401)
+    if(!cloud)watchLoop()
+    const sum=fn=>[...agencies.values()].reduce((n,s)=>n+fn(s),0),count=(s,sql)=>s.db.prepare(sql).get().n
+    const size=s=>s.db.prepare('PRAGMA page_count').get().page_count*s.db.prepare('PRAGMA page_size').get().page_size,jobs=state=>sum(s=>s.jobs.counts()[state]||0)
+    res.setHeader('Content-Type','text/plain; version=0.0.4; charset=utf-8')
+    return res.end(render([
+      ['logis_instance_info','Type d’hébergement de cette instance.',[[{hebergement:cloud?'sans_serveur':'permanent'},1]]],
+      ['logis_base_octets','Taille des bases SQLite ouvertes, hors comptes.',[[{},sum(size)]]],
+      ['logis_agences_ouvertes','Bases d’agence ouvertes par cette instance.',[[{},agencies.size]]],
+      ['logis_file_attente','Travaux en attente ou abandonnés.',[[{file:'notifications',etat:'attente'},sum(s=>count(s,'SELECT count(*) AS n FROM open_queue'))],[{file:'travaux',etat:'attente'},jobs('attente')],[{file:'travaux',etat:'abandon'},jobs('abandon')]]],
+      ['logis_connexions_directes','Écrans reliés en direct.',[[{},peers.size]]]
+    ]))
   }
   if(pathname==='/api/cron/backup'){
     check(method==='GET','Méthode non autorisée.',405)
@@ -1704,7 +1764,7 @@ async function respond(req,res,localTerminal=false){
     check(!origin || (origin!=='null' && (req.headers['sec-fetch-site']==='same-origin' || isAllowedOrigin(origin, req))), 'Origine non autorisée.',403)
     check(!['cross-site','same-site'].includes(req.headers['sec-fetch-site']),'Origine non autorisée.',403)
     if(['POST','PUT','PATCH'].includes(method)){
-      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||pathname==='/api/land-files'&&req.headers['content-type']==='application/octet-stream','Format JSON requis.',415)
     }
   }
   if(kind==='admin'&&req.headers['x-user-id'])check(String(auth.session(req)?.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
@@ -2496,10 +2556,36 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
-    if(!data)return json({...store.open.overview(lead),...(lead?auth.devices.list(current,req):{})})
-    check(!limits.includes('readOnly')&&(lead||data.action==='seal'),'Action réservée à la direction habilitée.',403)
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
+    if(['anchor-file','anchor-inspect'].includes(data.action)){
+      if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
+      return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
+    }
+    check(!limits.includes('readOnly')&&(lead||['seal','anchor','anchor-refresh'].includes(data.action)),'Action réservée à la direction habilitée.',403)
     if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
+    if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
+    if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
+    if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
     return json(store.open.manage(data,current))
+  }
+  // Pièces volumineuses dans un stockage compatible S3. Le contenu est chiffré ici avant l’envoi. Voir land-files.mjs.
+  if(kind==='land-files'){
+    check(!rest.length&&['GET','POST','DELETE'].includes(method),'Méthode non autorisée.',405)
+    const raw=method==='POST'&&!id?await rawBody(req,kind):null
+    const current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(method==='GET'){check(!id,'Méthode non autorisée.',405);return json(store.files.overview(current))}
+    if(raw){
+      check(req.headers['content-type']==='application/octet-stream','Contenu du fichier requis.',415)
+      const q=url.searchParams;return json(await store.files.save({name:q.get('name'),sheet:q.get('sheet')||undefined,ref:q.get('ref')||undefined},raw,current))
+    }
+    if(id==='test'&&method==='POST')return json(await store.files.probe(current))
+    if(method==='DELETE'){const out=store.files.remove(Number(id),current);await store.work();return json(out)}
+    const f=await store.files.read(Number(id),current)
+    res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
+    return res.end(f.bytes)
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
   if(pathname==='/api/land-exports'){
@@ -2622,7 +2708,14 @@ async function respond(req,res,localTerminal=false){
   }
   json(result.row)
 }
-return {respond,close(){
+// Chaque réponse est comptée une fois, y compris une erreur traitée par l’appelant.
+async function measured(req,res){
+  const began=performance.now();let status
+  try{await respond(req,res);status=res.statusCode}
+  catch(e){status=e.status||(e.code==='ENOENT'?404:500);throw e}
+  finally{try{record({method:req.method,pathname:new URL(req.url,'http://localhost').pathname,status,seconds:(performance.now()-began)/1000})}catch{}}
+}
+return {respond:measured,close(){
   closed=true
   terminal?.close()
   clearInterval(scanTimer)

@@ -1,0 +1,39 @@
+# Règles d’alerte Prometheus. Les seuils sont des points de départ à adapter à votre machine.
+groups:
+  - name: logis-pro
+    rules:
+      - alert: ServeurInjoignable
+        expr: up{job="logis-pro"} == 0
+        for: 2m
+        labels: {gravite: critique}
+        annotations: {summary: "Le serveur LOGIS PRO ne répond plus aux mesures depuis deux minutes."}
+      - alert: ErreursServeur
+        expr: sum(increase(logis_http_requetes_total{statut="5xx"}[10m])) > 5
+        for: 1m
+        labels: {gravite: critique}
+        annotations: {summary: "Plus de cinq erreurs internes en dix minutes."}
+      - alert: ReponsesLentes
+        expr: histogram_quantile(0.95, sum by (le) (rate(logis_http_duree_secondes_bucket[10m]))) > 1
+        for: 10m
+        labels: {gravite: attention}
+        annotations: {summary: "Une demande sur vingt dépasse une seconde."}
+      - alert: ServeurSature
+        expr: logis_boucle_retard_secondes{rang="0.99"} > 0.5
+        for: 5m
+        labels: {gravite: attention}
+        annotations: {summary: "Le serveur est bloqué plus d’une demi-seconde par moments."}
+      - alert: MemoireElevee
+        expr: logis_memoire_octets{type="residente"} > 450e6
+        for: 10m
+        labels: {gravite: attention}
+        annotations: {summary: "Mémoire proche de la limite de 512 Mo du conteneur fourni."}
+      - alert: FileBloquee
+        expr: logis_file_attente{etat="attente"} > 100
+        for: 30m
+        labels: {gravite: attention}
+        annotations: {summary: "Plus de cent travaux attendent dans la file {{ $labels.file }}."}
+      - alert: TravailAbandonne
+        expr: logis_file_attente{etat="abandon"} > 0
+        for: 5m
+        labels: {gravite: attention}
+        annotations: {summary: "Un travail a échoué huit fois. Relancez-le dans Accès externes, onglet Logiciels."}
