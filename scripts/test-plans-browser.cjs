@@ -95,7 +95,19 @@ async function run(width){
     const pack=await printed();for(const t of [/Dossier technique/,/Mémoire technique/,/Tableau des coordonnées/,/EXTRAIT TOPOGRAPHIQUE/,/Plan de situation/,/Procès-verbal de bornage/,/registre des preuves n° \d+/,/CAB-\d{4}-ABJ-00001-V1/,/class="stamp">NON SOLDÉ/,/&lt;b>|&lt;b&gt;/])assert.match(pack,t)
     const book=await browser.newPage();await book.setContent('<!DOCTYPE html>'+pack);const all=await book.pdf({preferCSSPageSize:true,printBackground:true});assert.equal(all.toString('latin1').match(/\/Type\s*\/Page\b/g).length,7);if(process.env.SHOTS)writeFileSync(process.env.SHOTS+'/dossier'+width+'.pdf',all);await book.close()
     await page.selectOption('[name=kind]','fiche');await out.getByText('Fiche d’identification').first().waitFor();const card=await printed();assert.match(card,/class="lead"><img/);assert.match(card,/Rue des Manguiers/)
-//SUITE
+    // --- Prix des lots par règles, campagne contrôlée, puis filtre de façade sur la carte ---
+    const program=await page.evaluate(()=>state.lots.find(l=>l.status==='Disponible'&&l.area>0).developmentId),corner=await page.evaluate(d=>{const l=state.lots.find(l=>l.status==='Disponible'&&l.area>0&&l.developmentId===d);return {id:l.id,key:(l.blockCode||'')+' / '+l.number,area:l.area}},program)
+    const day=new Date().toISOString().slice(0,10)
+    await add('grilles',[{nom:'Prix standard',lotissement:program,base:20000,angle:15,arrondi:1000,actif:true}]);const [promo]=await add('campagnes',[{nom:'Paiement comptant',lotissement:program,debut:'2026-01-01',fin:'2099-12-31',remise:10,condition:'Paiement comptant'}])
+    await page.evaluate(()=>landDesk.tool('lots'));await page.selectOption('[name=programme]',String(program));await page.selectOption('[name=campagne]',String(promo));await page.fill('[name=angle]',corner.key);await out.getByText('Angle',{exact:true}).waitFor();await shot('prix')
+    await page.click('[data-act="0"]');await page.click('[data-yes]');await page.getByText(/prix sur \d+ enregistrés/).waitFor()
+    const priced=await page.evaluate(id=>state.lots.find(l=>l.id===id).price,corner.id);assert.equal(priced,Math.round(corner.area*20000*1.15/1000)*1000)
+    const sale=cells=>page.evaluate(async([c,k])=>{const r=await fetch('/api/land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':k},body:JSON.stringify({ops:[{op:'add',sheet:'ventes',cells:c}]})});return [r.status,(await r.json()).error||'']},[cells,'essai-vente-'+cells.prix])
+    const deal={reference:'V-PROMO',client,lot:corner.id,date:day,public:priced,campagne:promo};const bad=await sale({...deal,prix:Math.round(priced*.8)});assert.equal(bad[0],422);assert.match(bad[1],/inférieur à la remise/);errors.length=0
+    assert.equal((await sale({...deal,prix:Math.ceil(priced*.9)}))[0],200)
+    await page.evaluate(()=>go('foncier-carte'));await page.waitForSelector('.lma-filters');await page.click('.lma-filters summary');await page.selectOption('[data-f=side]','Sud')
+    await page.locator('[data-results]').getByText('Parcelle essai plan').waitFor();await shot('facade-carte');await page.selectOption('[data-f=side]','Nord');await page.waitForFunction(()=>!document.querySelector('[data-results]').textContent.includes('Parcelle essai plan'))
+
     assert.deepEqual(errors,[])
     console.log('Plans et lotissement · '+width+' px · parcours vérifié')
   }finally{await browser?.close();http.closeAllConnections?.();http.close();app.close?.()}

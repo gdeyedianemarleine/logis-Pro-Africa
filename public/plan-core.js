@@ -28,9 +28,9 @@
     return {length,share:length/l,d:best}
   }
   // roads · voies ouvertes facultatives {nom,nature,pts} en UTM 30.
-  function neighbours(ctx,row,roads=[]){
+  function neighbours(ctx,row,roads=[],only=false){
     const s=landGeo.shape(row);if(!s?.closed)fail('Cette parcelle n’a pas de contour.')
-    const people=new Map((ctx.contacts||[]).map(c=>[c.id,c.name])),others=ctx.rows('parcelles').filter(r=>r.id!==row.id).map(r=>({r,s:landGeo.shape(r)})).filter(x=>x.s?.closed&&landGeo.near(s.box,x.s.box,2))
+    const people=new Map((ctx.contacts||[]).map(c=>[c.id,c.name])),others=only?[]:ctx.rows('parcelles').filter(r=>r.id!==row.id).map(r=>({r,s:landGeo.shape(r)})).filter(x=>x.s?.closed&&landGeo.near(s.box,x.s.box,2))
     const lines=[...ctx.rows('zones').filter(z=>EDGES.includes(z.nature)).map(z=>({nom:z.nom,nature:z.nature,s:landGeo.shape(z)})).filter(x=>x.s&&landGeo.near(s.box,x.s.box,30)).map(x=>({...x,pts:x.s.pts,closed:x.s.closed})),...roads.map(r=>({...r,open:true}))]
     return core.pairs(s.pts).map((side,i)=>{
       const near=others.map(o=>({o,...cover(side,o.s.pts,true,1,8)})).filter(c=>c.length>1&&c.share>.1).sort((a,b)=>b.length-a.length)
@@ -40,8 +40,8 @@
     })
   }
   // Façade · choix saisi, sinon côté qui longe une voie enregistrée. Un angle réunit deux voies non parallèles.
-  function facade(ctx,row,roads){
-    const sides=landGeo.shape(row)?.closed?neighbours(ctx,row,roads).map(s=>({...s,road:s.list.find(x=>x.kind==='voie')})).filter(s=>s.road):[],main=[...sides].sort((a,b)=>b.length-a.length)[0]
+  function facade(ctx,row,roads,only){
+    const sides=landGeo.shape(row)?.closed?neighbours(ctx,row,roads,only).map(s=>({...s,road:s.list.find(x=>x.kind==='voie')})).filter(s=>s.road):[],main=[...sides].sort((a,b)=>b.length-a.length)[0]
     return {side:row.facade||main?.side||'',typed:!!row.facade,corner:sides.some((a,i)=>sides.slice(i+1).some(b=>skew(a.bearing,b.bearing)>30)),major:sides.some(s=>s.road.nature==='Emprise de voie'),roads:sides.map(s=>s.side+' · '+s.road.name)}
   }
 

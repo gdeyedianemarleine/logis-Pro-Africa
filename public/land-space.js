@@ -204,7 +204,7 @@
     el('content').innerHTML=`<section class="ls ls-topo" aria-label="Atelier topographique">
       <div class="ls-family" role="group" aria-label="Familles d’outils">${Object.entries(families).filter(([,f])=>f[2].length).map(([k,[name,symbol,list]])=>`<button type="button" data-family="${k}" aria-pressed="${k===family}">${icon(symbol,17)}<span>${name}</span><b>${list.length}</b></button>`).join('')}</div>
       <div class="tb-groups" role="tablist" aria-label="Outils">${families[family][2].map(k=>[k,tabs[k]]).map(([k,[name,symbol]])=>`<button type="button" role="tab" aria-selected="${k===key}" data-tab="${k}">${icon(symbol,16)}<span>${name}</span></button>`).join('')}</div>
-      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot"><button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier</button>${tool.points&&landSheets.right('points',sessionUser)?'<button type="button" class="ls-link" data-survey>Reprendre un levé</button>':''}</div></form>
+      <div class="ls-work"><form class="ls-panel"><div class="ls-fields">${tool.form(v)}</div><div class="ls-form-foot">${tool.plain?'':'<button type="button" class="ls-link" data-reset>Remettre l’exemple</button><button type="button" class="ls-link" data-file>Charger un fichier</button>'}${tool.points&&landSheets.right('points',sessionUser)?'<button type="button" class="ls-link" data-survey>Reprendre un levé</button>':''}</div></form>
       <section class="ls-panel" aria-live="polite" data-out></section></div></section>`
     const host=el('content').firstElementChild,form=host.querySelector('form'),out=host.querySelector('[data-out]')
     let result
