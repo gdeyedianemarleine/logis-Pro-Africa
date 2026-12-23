@@ -220,8 +220,9 @@
     const box=root.querySelector('[data-panel]'),facts=list=>`<dl class="ls-facts">${list.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`
     if(m.mode==='mesure'){
       const x=measure()
-      box.innerHTML=`<header><h2>Mesure</h2><small>${accord(m.pts.length,'point(s)')}</small></header>${x?facts([['Dernier côté',far(x.last)],['Gisement',nf(x.bearing,1)+' gr'],['Longueur',far(x.open)],...(x.area?[['Périmètre',far(x.closed)],['Surface',nf(x.area,1)+' m²'],['Contenance',landCore.contenance(x.area)]]:[])]):'<p class="ls-none">Touchez la carte pour poser des points. Ils s’accrochent aux sommets proches.</p>'}${x?.bad.length?`<p class="ls-warn">${icon('alert',16)} Le tracé se coupe ou se répète.</p>`:''}
-        <div class="lma-acts"><button type="button" class="btn" data-undo ${m.pts.length?'':'disabled'}>Retirer le dernier</button><button type="button" class="btn" data-clear ${m.pts.length?'':'disabled'}>Effacer</button>${x?.area&&can('parcelles','write')?'<button type="button" class="btn primary" data-save="parcelles">Créer une parcelle</button>':''}${x&&!x.bad.length&&can('zones','write')?'<button type="button" class="btn" data-save="zones">Créer une zone</button>':''}</div><p class="ls-note">Mesure indicative sur la carte. Elle ne remplace pas un levé.</p>`
+      const w=m.walk,g=w&&landGis.walked(w.track)
+      box.innerHTML=`<header><h2>${w?'Marche GPS':'Mesure'}</h2><small>${accord(m.pts.length,'point(s)')}</small></header>${w?`<p role="status" class="lma-walk">${esc(w.on?w.say:'Marche arrêtée.')}</p>${facts([['Points retenus',w.track.length],...(w.track.length?[['Précision moyenne','± '+nf(w.track.reduce((n,p)=>n+p.accuracy,0)/w.track.length)+' m']]:[]),...(g.area?[['Erreur probable','± '+nf(g.error)+' m²'],['Écart départ-arrivée',far(g.gap)]]:[])])}${g.area&&g.error>g.area*.2?`<p class="ls-warn">${icon('alert',16)} Terrain trop petit pour cette précision. L’estimation peut être fausse de plus de 20 %.</p>`:''}`:''}${x?facts([['Dernier côté',far(x.last)],['Gisement',nf(x.bearing,1)+' gr'],['Longueur',far(x.open)],...(x.area?[['Périmètre',far(x.closed)],['Surface',nf(x.area,1)+' m²'],['Contenance',landCore.contenance(x.area)]]:[])]):'<p class="ls-none">Touchez la carte pour poser des points, ou faites le tour du terrain à pied.</p>'}${x?.bad.length?`<p class="ls-warn">${icon('alert',16)} Le tracé se coupe ou se répète.</p>`:''}
+        <div class="lma-acts"><button type="button" class="btn ${w?.on?'':'primary'}" data-walk>${w?.on?'Arrêter la marche':w?'Reprendre la marche':'Mesurer en marchant'}</button><button type="button" class="btn" data-undo ${m.pts.length?'':'disabled'}>Retirer le dernier</button><button type="button" class="btn" data-clear ${m.pts.length?'':'disabled'}>Effacer</button>${x?.area&&can('parcelles','write')?'<button type="button" class="btn primary" data-save="parcelles">Créer une parcelle</button>':''}${x&&!x.bad.length&&can('zones','write')?'<button type="button" class="btn" data-save="zones">Créer une zone</button>':''}</div><p class="ls-note">${w?'Gardez l’écran allumé et le téléphone dégagé. Les points à plus de 25 m d’erreur sont écartés. ':''}Mesure indicative. Elle ne remplace pas un levé.</p>`
       return
     }
     const row=m.sel&&ctx.rows('parcelles').find(r=>r.id===m.sel),s=row&&geo.shape(row)
@@ -280,7 +281,7 @@
       const b=e.target.closest('button');if(!b)return
       const d=b.dataset
       if(d.zoom)return zoom(+d.zoom)
-      if(d.mode!==undefined){m.mode=m.mode==='mesure'?'voir':'mesure';m.pts=[];return render()}
+      if(d.mode!==undefined){m.mode=m.mode==='mesure'?'voir':'mesure';m.pts=[];halt();m.walk=null;return render()}
       if(d.fit!==undefined){all();return draw()}
       if(d.me!==undefined)return locate()
       if(d.import!==undefined)return landCadastre.import()
@@ -298,8 +299,9 @@
       if(d.forget){const x=landOverlay.list.find(i=>i.id===d.forget);modal('Supprimer ce fond',`<p>« ${esc(x.name)} » sera effacé de cet appareil. Vos registres ne changent pas.</p><div class="ls-actions"><button type="button" class="btn primary" data-yes>Supprimer le fond</button></div>`).querySelector('[data-yes]').onclick=()=>{closeModal();landOverlay.remove(x.id).then(()=>svg?.isConnected&&render())};return}
       if(d.fiche!==undefined){const row=landGrid.ctx().rows('parcelles').find(r=>r.id===m.sel);return row&&landOverlay.sheet(row)}
       if(d.pick){m.sel=+d.pick;m.goal=0;const s=geo.shape(landGrid.ctx().rows('parcelles').find(r=>r.id===m.sel));m.mode='voir';fit(ring(s));render();return svg.scrollIntoView({block:'center'})}
-      if(d.undo!==undefined){m.pts.pop();return draw()}
-      if(d.clear!==undefined){m.pts=[];return draw()}
+      if(d.walk!==undefined)return m.walk?.on?(halt(),draw()):walk()
+      if(d.undo!==undefined){m.pts.pop();m.walk?.track.pop();return draw()}
+      if(d.clear!==undefined){m.pts=[];if(m.walk)m.walk.track=[];return draw()}
       if(d.tour!==undefined){const ctx=landGrid.ctx(),row=ctx.rows('parcelles').find(r=>r.id===m.sel),v=row&&tour(ctx,row);return v&&landPano.show(v.parcelle?'parcelle:'+v.parcelle:'lot:'+v.lot)}
       if(d.check!==undefined)return landCadastre.show('parcelles',m.sel)
       if(d.around!==undefined)return landAround.show(m.sel)
@@ -371,6 +373,8 @@
   }
   function tap(p,node){
     if(m.mode==='mesure'){
+      if(m.walk?.on)return toast('Arrêtez la marche avant de poser un point à la main.')
+      if(m.walk){m.walk=null;m.pts=[]}
       if(m.pts.length>=200)return toast('200 points au maximum.','error')
       // Accrochage au sommet le plus proche, à 14 pixels.
       let best=14,hit=world(p)
@@ -384,9 +388,37 @@
   }
   function save(sheet){
     const p=m.pts.map(utm),x=measure()
-    if(sheet==='zones')return landPilot.create('zones',{forme:p.length>2&&x.area?'Surface':'Ligne',contour:geo.contour(m.pts),source:'Tracé sur la carte',date:today()})
+    if(sheet==='zones')return landPilot.create('zones',{forme:p.length>2&&x.area?'Surface':'Ligne',contour:geo.contour(m.pts),source:m.walk?'Marche GPS au téléphone, précision moyenne ± '+Math.round(m.walk.track.reduce((n,p)=>n+p.accuracy,0)/m.walk.track.length)+' m':'Tracé sur la carte',date:today()})
     const c=geo.lonlat(landCore.centroid(p)).map(n=>Math.round(n*1e7)/1e7)
-    landPilot.create('parcelles',{contour:geo.contour(m.pts,landCore.zoneOf(c[0])),lon:c[0],lat:c[1],surface:Math.round(x.area*100)/100})
+    landPilot.create('parcelles',{contour:geo.contour(m.pts,landCore.zoneOf(c[0])),lon:c[0],lat:c[1],surface:Math.round(x.area*(m.walk?1:100))/(m.walk?1:100),...(m.walk?{note:'Estimation par marche GPS au téléphone le '+fmtDate(today())+' · '+nf(x.area)+' m² ± '+nf(landGis.walked(m.walk.track).error)+' m². À remplacer par un levé.'}:{})})
+  }
+  // --- Marche GPS · les points imprécis, immobiles ou aberrants sont écartés ---
+  let pace=null,lamp=null
+  function halt(){if(pace!==null)navigator.geolocation.clearWatch(pace);pace=null;lamp?.release().catch(()=>{});lamp=null;if(m.walk)m.walk.on=false}
+  function walk(){
+    if(!navigator.geolocation)return toast('Géolocalisation indisponible sur cet appareil.','error')
+    if(!m.walk&&m.pts.length)m.pts=[]
+    const w=m.walk??={track:[]};w.on=true;w.say='Recherche de la position…'
+    navigator.wakeLock?.request('screen').then(l=>{if(m.walk===w&&w.on)lamp=l;else l.release()},()=>{})
+    pace=navigator.geolocation.watchPosition(pos=>{
+      if(!svg?.isConnected||m.walk!==w)return halt()
+      const c=pos.coords,at=[c.longitude,c.latitude],[x,y]=utm(at),first=!w.track.length
+      m.me={at,accuracy:c.accuracy}
+      const seen=landGis.step(w.track,{x,y,accuracy:c.accuracy,time:pos.timestamp},{least:w.least||2})
+      if(seen==='ajoute')m.pts.push(at)
+      // Longue marche : un point sur deux suffit, et le contour reste enregistrable.
+      if(w.track.length>=300){const half=(_,i)=>!(i%2);w.track=w.track.filter(half);m.pts=m.pts.filter(half);w.least=(w.least||2)*2}
+      w.say={ajoute:'Position suivie à ± '+nf(c.accuracy)+' m. Continuez le tour.',immobile:'À l’arrêt. Marchez le long de la limite.',imprecis:'Position à ± '+nf(c.accuracy)+' m, trop imprécise. Allez à ciel ouvert.',saut:'Saut de position écarté.'}[seen]
+      if(first&&seen==='ajoute')m.view={at,z:Math.max(m.view.z,18)}
+      else{const [px,py]=screen(at),[W,H]=size();if(px<30||py<30||px>W-30||py>H-30)m.view={...m.view,at}}
+      draw()
+    },err=>{
+      if(m.walk!==w)return halt()
+      // Un signal perdu un moment n’arrête pas la marche.
+      if(err.code===1){halt();toast('Position refusée. Autorisez-la dans les réglages du navigateur.','error')}else w.say='Signal perdu. Les points reprendront à ciel ouvert.'
+      if(svg?.isConnected)draw()
+    },{enableHighAccuracy:true,maximumAge:0,timeout:30000})
+    draw()
   }
   function stop(){if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;m.me=null}
   function locate(){
@@ -424,7 +456,7 @@
     landGrid.download('terrains-'+today()+'.'+type,type==='kml'?landCore.kml(list):landCore.geojson(list),type==='kml'?'application/vnd.google-earth.kml+xml':'application/geo+json')
     toast(accord(list.length,'terrain(s) exporté(s)'))
   }
-  addEventListener('hashchange',()=>{if(page!=='foncier-carte'&&watch!==null)stop()})
+  addEventListener('hashchange',()=>{if(page!=='foncier-carte'){if(watch!==null)stop();halt()}})
   landPilot.add({'foncier-carte':render})
   globalThis.landMap={kml(){const list=listed();if(!list.length)throw Error('Aucun terrain à exporter.');return landCore.kml(list)},focus(id){m.jump=id;m.mode='voir';m.filter=first().filter;go('foncier-carte')},reset(){stop();m=first()}}
 })()
