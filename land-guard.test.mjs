@@ -97,3 +97,15 @@ test('double visa : un accord ne modifie pas une résolution soumise au vote, ni
   assert.ok((await boss('state')).data.landRows.some(r=>r.id===point))
   assert.equal((await visa(boss,{action:'ask',reason:'Essai de mode',ops:[{op:'del',id:co},{op:'add',sheet:'reglements',cells:{reference:'R',date:'2026-01-02',montant:5,mode:'Paiement en ligne (Paystack)'}}]})).status,422)
 })
+
+test('double visa : une suppression depuis QGIS attend aussi l’accord d’un second responsable',async t=>{
+  const {boss,staff,add}=await open(t)
+  const id=await add(boss,'parcelles',{designation:'Terrain QGIS',contour:'395820 593656\n395845 593656\n395845 593676\n395820 593676'})
+  const make=async more=>(await boss('open',{action:'key',label:'QGIS',scope:['parcelles'],days:7,writable:true,...more})).data.secret
+  const drop=secret=>staff('v1/ogc/collections/parcelles/items/'+id,undefined,'DELETE',{Authorization:'Bearer '+secret})
+  assert.equal((await drop(await make({}))).status,405,'droit distinct requis')
+  const key=await make({removable:true})
+  assert.equal((await visa(boss,{action:'rule',rule:'delete',active:true})).status,200)
+  assert.equal((await drop(key)).status,428)
+  assert.ok((await boss('state')).data.landRows.some(r=>r.id===id))
+})

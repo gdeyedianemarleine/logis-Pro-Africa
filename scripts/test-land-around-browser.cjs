@@ -62,7 +62,7 @@ async function run(width){
 
     // 5 · Carte : limites et villages à la demande, avec attribution.
     await page.click('[data-map]');await page.waitForSelector('svg[data-map]');assert.equal(await page.locator('.ref path').count(),await page.evaluate(()=>landRef.data?3:0))
-    await page.click('.lma-filters summary');await page.check('[data-layer=limites]');await page.check('[data-layer=lieux]')
+    await page.click('.lma-stack summary');await page.check('[data-layer=limites]');await page.check('[data-layer=lieux]')
     for(let i=0;i<6;i++)await page.click('[data-zoom="-1"]')
     await page.locator('.lma-src').waitFor();assert.match(await page.locator('.lma-src').innerText(),/CNTIG.*Sans valeur officielle/s);assert.ok((await page.locator('.ref path').first().getAttribute('d')).length>200);await look('carte')
     await page.locator('[data-around]').click();await page.waitForSelector('[data-search]')

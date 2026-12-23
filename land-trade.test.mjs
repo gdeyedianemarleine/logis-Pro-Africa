@@ -69,7 +69,7 @@ const book=()=>{
 }
 test('Alerte : un avis au franchissement, puis un autre après le retour dans la limite',()=>{
   const {db,rec,list}=book(),mails=[],notes=[];let now=Date.parse('2026-06-10T09:00:00Z');const t=landTrade(db,{list,batch(){},uses:()=>[],clock:()=>now,courier:()=>({siteUrl:()=>'',alert:(...a)=>mails.push(a),allowed:()=>false}),push:()=>({notice:(...a)=>notes.push(a)})})
-  rec.landRows.push({id:1,sheet:'comptes',cells:{nom:'Banque',type:'Banque',depuis:'2026-01-01',initial:500000,actif:true}},{id:2,sheet:'surveillances',cells:{nom:'Trésorerie basse',mesure:'tresorerie',sens:'En dessous de',limite:1000000,canal:'Notification et courriel',courriel:'chef@exemple.ci',actif:true}})
+  rec.landRows.push({id:1,sheet:'comptes',cells:{nom:'Banque',type:'Banque',depuis:'2026-01-01',initial:500000,actif:true}},{id:2,sheet:'veilles',cells:{nom:'Trésorerie basse',mesure:'tresorerie',sens:'En dessous de',limite:1000000,canal:'Notification et courriel',courriel:'chef@exemple.ci',actif:true}})
   t.tick();t.tick();assert.equal(mails.length,1);assert.equal(notes.length,1);assert.equal(mails[0][1].valeur,500000)
   rec.landRows[0].cells.initial=2e6;t.tick();now+=60000;rec.landRows[0].cells.initial=100;t.tick();assert.equal(mails.length,2)
   // Sauvegarde, restauration et anciennes sauvegardes.

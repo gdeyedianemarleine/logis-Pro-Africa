@@ -128,14 +128,14 @@ export function landTrade(db,{list,batch,uses,agencyId=1,courier,push,drop=()=>{
     // Un avis par contrat et par échéance, quand la période de décision commence.
     const due=c.rows('contrats').filter(x=>c.get('contrats','suivi',x)==='À renouveler').map(x=>x.id+'|'+x.fin),told=s.contracts||[];if(due.some(k=>!told.includes(k))){push().notice(['Contrat à renouveler','#foncier-relation'],'contrats');n++}
     if(due.join()!==told.join())store({...settings(),contracts:due})
-    const rules=c.rows('surveillances').filter(r=>r.actif);if(!rules.length)return n
+    const rules=c.rows('veilles').filter(r=>r.actif);if(!rules.length)return n
     const data={ctx:c,lots:list('lots'),developments:list('developments'),contacts:list('contacts'),rental:(list('payments')||[]).map(p=>({date:p.date,montant:Math.round((p.amount||0)*(p.snapshot?.mandate?.commission||0)/100)})).filter(p=>p.montant)},memory={}
     let changed=false
     for(const r of rules){
       const w=F.watch(data,r),hit=F.crossed(r,w.value),old=s.memory[r.id];memory[r.id]={hit,at:old?.hit===hit?old.at:iso(),limit:r.sens+r.limite+r.mesure}
       if(old?.hit!==hit||old?.limit!==memory[r.id].limit)changed=true
       if(!hit||old?.hit&&old.limit===memory[r.id].limit)continue
-      if(/otification/.test(r.canal||''))push().notice(['Alerte de gestion','#foncier-rapports'],'surveillances')
+      if(/otification/.test(r.canal||''))push().notice(['Alerte de gestion','#foncier-rapports'],'veilles')
       if(/ourriel/.test(r.canal||'')&&r.courriel)courier().alert(r.courriel,{nom:r.nom,mesure:w.nom,valeur:Math.round(w.value*10)/10,unite:w.unite,sens:r.sens,limite:r.limite},'alerte-'+r.id+'-'+iso())
       n++
     }

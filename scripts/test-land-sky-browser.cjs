@@ -34,7 +34,14 @@ async function run(width){
     await page.fill('[name=runoff]','0,6');await press('[data-relief] .btn');await page.waitForSelector('[data-layer]');assert.match(await page.locator('.ls-facts').innerText(),/73,2/);await look('altitudes')
     for(const k of ['eaux','pentes']){await page.click(`[data-layer=${k}]`);await look(k)}
     assert.match((await file('[data-dxf]')).toString(),/COURBES/);assert.match((await file('[data-points]')).toString(),/Longitude/);assert.match((await file('[data-curves]')).toString(),/Altitude/)
-    broken=true;await page.selectOption('[name=size]','4000');await press('[data-relief] .btn');await page.getByText('ne répond pas').waitFor();assert.equal(await page.locator('.ls-facts').count(),0)
+    // Surveillance : réglage, vérification demandée sur deux vraies images, constat au registre.
+    await page.clock.setFixedTime(new Date('2026-01-30T10:00:00Z'));await page.route('**/api/land-earth?*',route=>{const q=new URL(route.request().url()).searchParams,key=q.get('what')==='clear'?Object.keys(real).find(k=>k.startsWith('what=clear')&&k.includes('year='+q.get('year')+'&')):route.request().url().split('?')[1];return route.fulfill({json:real[key]||{scene:null}})})
+    await page.click('[data-sky=veille]');await page.locator('[data-watch] [name=seuil]').fill('50');await page.click('[data-watch-save]');await page.getByText('Seuil de 100 m² au moins').waitFor()
+    await page.locator('[data-watch] [name=seuil]').fill('100');await page.selectOption('[data-watch] [name=depuis]','2017');await page.click('[data-watch-save]');await page.waitForFunction(()=>!landGrid.pending()&&landGrid.ctx().rows('surveillances').some(w=>w.id>0))
+    await page.click('[data-watch-now]');await page.waitForFunction(()=>landGrid.ctx().rows('surveillances')[0]?.passage==='2026-01-30'&&!landGrid.pending());await page.locator('.ls-facts',{hasText:'30'}).waitFor();await look('surveillance')
+    const seen=await page.evaluate(()=>({w:landGrid.ctx().rows('surveillances')[0],c:landGrid.ctx().rows('constats')}));assert.match(seen.w.image,/20260128/);assert.equal(seen.c.length,1);assert.match(seen.c[0].images,/20171201.*20260128/)
+    console.log('Surveillance · '+seen.w.bilan);await page.click('[data-watch-stop]');await page.waitForFunction(()=>!landGrid.pending()&&!landGrid.ctx().rows('surveillances')[0].active);await page.click('[data-sky=relief]')
+    await page.unroute('**/api/land-earth?*');await page.route('**/api/land-earth?*',r=>r.fulfill({status:502,json:{error:'La source d’images ne répond pas. Réessayez plus tard.'}}));broken=true;await page.selectOption('[name=size]','4000');await press('[data-relief] .btn');await page.getByText('ne répond pas').waitFor();assert.equal(await page.locator('.ls-facts').count(),0)
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }

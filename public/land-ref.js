@@ -49,7 +49,13 @@
     search=null
     return data
   }
-  const json=async path=>{const r=await fetch(path);if(!r.ok)throw Error('Référentiel géographique indisponible ('+r.status+').');return r.json()}
+  // Sans réseau, une zone préparée par l’utilisateur fournit le même fichier.
+  const json=async path=>{
+    let r=null;try{r=await fetch(path)}catch{}
+    if(!r?.ok)r=await globalThis.caches?.match(path,{cacheName:'logis-foncier-zones-v1'}).catch(()=>null)||r
+    if(!r?.ok)throw Error(r&&r.status!==503?'Référentiel géographique indisponible ('+r.status+').':'Référentiel géographique absent de cet appareil. Préparez la zone en ligne.')
+    return r.json()
+  }
   function load(){
     if(data)return Promise.resolve(data)
     return pending??=Promise.all([json('/ref-ci/limites.json'),json('/ref-ci/lieux.json')]).then(x=>adopt(...x)).catch(e=>{pending=null;throw e})
@@ -126,6 +132,22 @@
     const lists=await Promise.all(names.map(async n=>{if(!cells.has(n))cells.set(n,await json('/ref-ci/milieu/'+n+'.json'));return cells.get(n)}))
     return near(index,lists.flat(),lon,lat,radius)
   }
+  // Lecture immédiate, une fois les cases voisines chargées par prepare(). Sans elles : null, jamais « rien trouvé ».
+  const ready=new Map()
+  function names(lon,lat,radius){const dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600,out=[];for(let x=Math.floor(lon-dx);x<=Math.floor(lon+dx);x++)for(let y=Math.floor(lat-dy);y<=Math.floor(lat+dy);y++)if(index.cases.includes(x+'_'+y))out.push(x+'_'+y);return out}
+  async function prepare(spots,radius=4000){
+    await about();const need=new Set(spots.flatMap(([lon,lat])=>names(lon,lat,radius)))
+    // Une case absente de l’appareil n’empêche pas de lire les autres.
+    await Promise.allSettled([...need].map(async n=>{if(!cells.has(n))cells.set(n,await json('/ref-ci/milieu/'+n+'.json'));if(!ready.has(n))ready.set(n,cells.get(n).filter(x=>['eau','sensible'].includes(index.natures[x[0]].groupe)).map(([k,nom,form,text,source])=>{const parts=text.split(' ').map(x=>decode(x,index.echelle));return {...index.natures[k],nom,forme:['Point','Ligne','Surface'][form],pts:parts[0],trous:parts.slice(1),source,box:box(parts[0])}}))}))
+    return need.size
+  }
+  const files=async(lon,lat,radius)=>{await about();return names(lon,lat,radius).map(n=>'/ref-ci/milieu/'+n+'.json')}
+  function sense(lon,lat,radius){
+    if(!index)return null
+    const need=names(lon,lat,radius);if(need.some(n=>!ready.has(n)))return null
+    const dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600
+    return need.flatMap(n=>ready.get(n).filter(x=>x.box[0]<=lon+dx&&x.box[2]>=lon-dx&&x.box[1]<=lat+dy&&x.box[3]>=lat-dy))
+  }
   const about=async()=>index??=await json('/ref-ci/milieu.json')
   function near(meta,list,lon,lat,radius){
     const p=[lon,lat],dx=radius/(111320*Math.cos(lat*Math.PI/180)),dy=radius/110600,out=[]
@@ -138,5 +160,5 @@
     return out.sort((a,b)=>a.d-b.d)
   }
 
-  globalThis.landRef=Object.freeze({encode,decode,box,within,inPoly,toLine,adopt,load,locate,check,village,around,suggest,field,milieu,about,near,alike,get data(){return data}})
+  globalThis.landRef=Object.freeze({encode,decode,box,within,inPoly,toLine,adopt,load,locate,check,village,around,suggest,field,milieu,prepare,files,sense,get release(){return index?.version||''},about,near,alike,get data(){return data}})
 })()

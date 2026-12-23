@@ -102,6 +102,10 @@ jobs:
           node scripts/test-land-learn-browser.cjs
           node scripts/test-land-safety-browser.cjs
           node scripts/test-plans-browser.cjs
+          node scripts/test-land-gis-browser.cjs
+          node scripts/test-land-files-browser.cjs
+          node scripts/test-land-offline-browser.cjs
+          node scripts/test-land-field-browser.cjs
           node scripts/test-land-suite-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs

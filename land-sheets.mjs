@@ -67,7 +67,7 @@ export function landSheets(db,list){
       for(const k of Object.keys(cells))if(cells[k]===null)delete cells[k]
       complete(op.sheet,cells)
       references(op.sheet,cells)
-      guard(op.sheet,cells);if(op.sheet==='ventes')promotion(cells)
+      if(op.sheet==='ventes')promotion(cells);guard(op.sheet,cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
       const record={id,sheet:op.sheet,cells:op.sheet==='plans'&&cells.etat==='Validé'?numbers.issue(id,cells,user,now):freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
       store.run(String(id),JSON.stringify(record))
@@ -97,7 +97,8 @@ export function landSheets(db,list){
     for(const k of Object.keys(next))if(next[k]===null)delete next[k]
     complete(old.sheet,next)
     references(old.sheet,cells)
-    guard(old.sheet,next,old.id,old.cells);if(old.sheet==='ventes')promotion({...next,id:old.id},old.cells)
+    if(old.sheet==='ventes')promotion({...next,id:old.id},old.cells)
+    guard(old.sheet,next,old.id,old.cells)
     if(old.sheet==='plans'&&next.etat==='Validé'&&old.cells.etat!=='Validé'&&!next.emission)Object.assign(next,numbers.issue(old.id,next,user,now))
     const record={...old,cells:freeze(old.sheet,next,old.id,old.cells,now),updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))

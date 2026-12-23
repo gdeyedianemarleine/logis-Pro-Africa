@@ -78,6 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lotissement : découpages avec voirie comparés, prix des lots par règles et campagnes de remise contrôlées par le serveur
 - Numéros de plan attribués par le serveur, chaînés et jamais réutilisés
 - Nuages LAZ et OBJ avec filtres, carnets Topcon GTS et Nikon RAW
+- Carte : calques ordonnés, image Sentinel-2 datée, plans scannés calés, carte de chaleur, export GeoTIFF et fiche GPS
+- Import GeoJSON, KML, KMZ, Shapefile et DXF avec projection, lecture d’un tableau de bornes photographié, paramètres Helmert
+- Contrôles d’eau, d’aires protégées, de reculs cités, d’îlot, de réserves et de parcelle mère
+- Tableur foncier et zone de carte utilisables sans réseau, marche GPS, limites sur la caméra et guidage par récepteur RTK
+- QGIS : suppression avec un droit distinct, soumise au double visa
+- Surveillance satellite d’une parcelle par indices, sans IA, automatique sur un serveur permanent
 
 ### Changed
 - Une agence n’a accès qu’à son domaine, locatif ou foncier, dans les menus comme sur le serveur. La formule mixte n’est plus proposée
