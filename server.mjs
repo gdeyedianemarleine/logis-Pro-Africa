@@ -16,6 +16,12 @@ import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
 import overtureIndex from './land-around-index.mjs'
+import {secretBox} from './outbound.mjs'
+import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
+import {createCourier} from './courier.mjs'
+import {createPush} from './push.mjs'
+import {createContactForm} from './contact-form.mjs'
+import {createAssistant} from './assistant.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
 import {applyLotDivision} from './lot-division.mjs'
@@ -74,7 +80,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:kind==='courier'?256:['geo560','geo-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -195,6 +201,7 @@ const schema = {
   ...logisSchema,
   ...prospectsSchema,
   ...workflow,
+  ...staySchema,
   // Lignes du tableur foncier · colonnes et contrôles dans public/land-schema.js
   landRows:'sheet cells'
 }
@@ -212,7 +219,7 @@ const rolePermissions = {
   agent: Object.assign(
     Object.fromEntries(adminKinds.map(k => [k, N])),
     Object.fromEntries(kinds.map(k => [k, W])),
-    { agency: R, reconciliations: N, payouts: N, cashboxes: R }
+    { agency: R, reconciliations: N, payouts: N, cashboxes: R, taxRules: R }
   ),
   viewer: Object.assign(
     Object.fromEntries(adminKinds.map(k => [k, N])),
@@ -224,8 +231,9 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['payments', 'reconciliations', 'payouts', 'cashboxes', 'recoveries']) base[k] = W
+    for (const k of ['payments', 'reconciliations', 'payouts', 'cashboxes', 'recoveries', 'stays']) base[k] = W
     base['expenses'] = F
+    base['taxRules'] = F
     base['agency'] = R
     base['mandates'] = R
     base['accounting'] = R
@@ -401,10 +409,11 @@ const choices = {
   'inspections.status':['Brouillon','Validé'],
   'quotes.status':['Brouillon','Validé'],
   ...logisChoices,
+  ...stayChoices,
   ...prospectChoices
 }
 const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
+const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   if(kind==='properties'){
     const prepared=globalThis.propertyLayout.prepare(source)
@@ -447,7 +456,7 @@ function fields(kind,id,source) {
         check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
       } else {
         check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-          (['area','commission','roadArea','facilityArea'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+          (['area','commission','roadArea','facilityArea',...stayDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
       }
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
@@ -459,7 +468,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields].includes(field)) {
+      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -553,6 +562,9 @@ function validate(kind,r,old,actor,role) {
     if (old) for (const p of list('payments')) if (p.leaseId === r.id)
       check(old.tenantId === r.tenantId && old.rent === r.rent && old.propertyId === r.propertyId && covers(r,p.month),
         'Modification incompatible avec les reçus déjà émis.')
+    const stay=list('stays').find(s=>s.propertyId===r.propertyId&&stayCore.live(s)&&s.arrival<=r.end&&s.departure>r.start)
+    if(!old||old.start!==r.start||old.end!==r.end||old.propertyId!==r.propertyId)
+      check(!stay,'Ce bien a une réservation meublée du '+stay?.arrival+' au '+stay?.departure+'. Annulez-la ou changez les dates du bail.',409)
     const other=globalThis.leaseOccupancy.conflict({leases:list('leases'),caseFiles:list('caseFiles')},r)
     check(!other,'Un seul bien par locataire à la fois. Un autre bail couvre cette période'+
       (other?' du '+other.start+' au '+other.end+' inclus.':'.'))
@@ -800,7 +812,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1024,6 +1036,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   }
   if(kind==='leases'&&old?.sourceDraftId)check(data,'Conservez le lien avec le dossier de candidature.',409)
   if (old && workflow[kind]) guardChange(kind,old,data)
+  if(old)guardStay(kind,old,data,check)
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
@@ -1042,7 +1055,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id))}
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1114,6 +1127,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(['payments','expenses','payouts'].includes(kind))assignCashDesk(row,old,{list,check,actor,userId})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
+    if(Object.hasOwn(staySchema,kind))validateStay(kind,row,old,{get,list,check,actor,today:today()})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     enforceActivities(kind,row,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
@@ -1425,8 +1439,9 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
+      const steps=store.courier.before(ops)
       const result=land.batch(ops,key,user)
-      if(!result.replay)store.open.notify(ops,result.rows)
+      if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
       return result
     }),
     landRows:land.visible,
@@ -1444,6 +1459,16 @@ function validateWorkflow(kind,r,old,data) {
   store.anchors = landAnchors(db,{jobs:store.jobs})
   store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
   store.work = () => store.jobs.run({preuve:store.anchors.follow,...(store.files.ready?{objet:store.files.erase}:{})})
+  store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
+  store.service = () => null
+  store.secrets = secretBox({path,cloud,agencyId})
+  store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
+  store.account = () => null
+  store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
+    contact:()=>{const mail=get('agency',1)?.email,site=store.courier.siteUrl();return mail?'mailto:'+mail:site.startsWith('https:')?site:null},
+    sheetVisible:(id,u)=>store.service()!=='rental'&&land.visible(u).some(r=>r.id===id),
+    kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
+  store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
   return store
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
@@ -1460,6 +1485,8 @@ function storeFor(user){
     const path=DB_PATH===':memory:'||id===1 ? DB_PATH : DB_PATH+'.agency-'+id+'.sqlite'
     const store=createStore(path,auth.agency(id).name,id===1&&!production,auth.key(id),cloud,id)
     auth.mark(id)
+    store.service=()=>auth.service(id)
+    store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
   }
   return agencies.get(id)
@@ -1515,8 +1542,12 @@ const rentTimer=!cloud&&setInterval(()=>{
 },60000).unref()
 let backupTimer, closed=false
 // Avis aux logiciels tiers. Sur un poste, l’envoi ne retarde pas l’écriture ; en ligne, il précède la réponse, trois secondes au plus.
-const settle=async store=>{const sent=store.open.flush().catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
-const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){settle(store);try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}}},60000).unref()
+const settle=async store=>{const sent=Promise.all([store.open.flush(),store.push.flush()]).catch(()=>console.warn('Notifications différées'));if(cloud)await sent}
+const hookTimer=!cloud&&setInterval(()=>{for(const store of agencies.values()){
+  settle(store)
+  try{store.anchors.sync();store.work().catch(()=>console.warn('Travaux différés'))}catch{console.warn('Travaux différés')}
+  store.courier.tick().catch(()=>console.warn('Messages différés'))
+}},60000).unref()
 function uploadBackup(agencyId){
   check(!closed,'Serveur arrêté.',503)
   const store=storeFor({agencyId})
@@ -1636,7 +1667,17 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'public-page',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    return json(outside(Number(data.token.split('.')[0])).open.publicPage(data))
+    const store=outside(Number(data.token.split('.')[0])),page=store.open.publicPage(data)
+    return json(data.tarif===undefined?{...page,formulaire:store.contact.active()}:page)
+  }
+  if(pathname==='/api/public-contact'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind)
+    hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),result=store.contact.receive(data)
+    if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
+    return json(result)
   }
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
@@ -1694,6 +1735,16 @@ async function respond(req,res,localTerminal=false){
     if(page.suivant)res.setHeader('X-Suivant',String(page.suivant))
     return res.end([cols.join(','),...page.donnees.map(r=>cols.map(c=>cell(r[c])).join(','))].join('\r\n'))
   }
+  // Désinscription · page publique, ou geste direct du logiciel de courriel (RFC 8058).
+  if(kind==='unsubscribe'){
+    check(method==='POST'&&!rest.length,'Méthode non autorisée.',405)
+    hitLimit(req,'unsubscribe',30)
+    const data=id?{token:id,confirm:true}:await body(req,kind)
+    check(/^\d{1,15}\./.test(String(data.token)),'Ce lien n’est plus valable. Contactez le cabinet.',404)
+    const agencyId=Number(String(data.token).split('.')[0])
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId),'Ce lien n’est plus valable. Contactez le cabinet.',404)
+    return json(storeFor({agencyId}).courier.unsubscribe(data.token,data.confirm===true))
+  }
   if(method==='GET'&&pathname==='/api/health'){
     return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
   }
@@ -1716,13 +1767,22 @@ async function respond(req,res,localTerminal=false){
       ['logis_connexions_directes','Écrans reliés en direct.',[[{},peers.size]]]
     ]))
   }
-  if(pathname==='/api/cron/backup'){
+  if(kind==='cron'&&['/api/cron/backup','/api/cron/messages','/api/cron/messages/envoi'].includes(pathname)){
     check(method==='GET','Méthode non autorisée.',405)
     const secret=process.env.CRON_SECRET||''
-    check(secret.length>=32,'Sauvegarde automatique non configurée.',503)
+    check(secret.length>=32,pathname==='/api/cron/backup'?'Sauvegarde automatique non configurée.':'Passage programmé non configuré.',503)
     const expected=Buffer.from('Bearer '+secret)
     const provided=Buffer.from(String(req.headers.authorization||''))
     check(provided.length===expected.length&&timingSafeEqual(provided,expected),'Accès refusé.',403)
+    // En ligne, un premier passage réserve les messages et le suivant les envoie : jamais de doublon après un conflit.
+    if(pathname!=='/api/cron/backup'){
+      let count=0
+      for(const {agencyId} of auth.initializedAgencies()){
+        const {courier}=storeFor({agencyId})
+        count+=pathname.endsWith('/envoi')?(await courier.dispatch()).sent:courier.prepare().count
+      }
+      return json({ok:true,count})
+    }
     check(process.env.VAULT_KEY&&/^[a-f0-9]{64}$/i.test(process.env.VAULT_KEY),'Clé de chiffrement des sauvegardes invalide.',503)
     check(process.env.BLOB_READ_WRITE_TOKEN,'Stockage cloud Vercel Blob non configuré.',503)
     const backups=[]
@@ -2558,7 +2618,7 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
@@ -2569,6 +2629,7 @@ async function respond(req,res,localTerminal=false){
     if(['anchor','anchor-refresh'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='anchor'?await store.anchors.add(data,current):await store.anchors.refresh(data.id))}
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
+    if(data.action==='form-set')return json(store.contact.manage(data,current))
     return json(store.open.manage(data,current))
   }
   // Pièces volumineuses dans un stockage compatible S3. Le contenu est chiffré ici avant l’envoi. Voir land-files.mjs.
@@ -2599,6 +2660,39 @@ async function respond(req,res,localTerminal=false){
     check(recent.length<12,'12 recherches par minute au maximum. Réessayez dans un instant.',429)
     publicHits.set(bucket,[...recent,Date.now()])
     return json(await surroundings({lon:number('lon'),lat:number('lat'),radius:number('radius')}))
+  }
+  // Messagerie · réservée à la direction, car elle écrit aux clients au nom de l’agence.
+  if(pathname==='/api/courier'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports'),'Messagerie réservée à la direction habilitée.',403)
+    if(!data)return json(store.courier.overview())
+    check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    if(['test','deliver'].includes(data.action))hitLimit(req,'courier',30)
+    return json(await store.courier.manage(data,current))
+  }
+  // Assistant · textes importés et modèle réglés par la direction ; chacun interroge selon ses droits.
+  if(pathname==='/api/assistant'||pathname==='/api/assistant-query'){
+    check(method==='POST'||method==='GET'&&kind==='assistant','Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    if(!data)return json(store.assistant.overview())
+    if(kind==='assistant-query'){
+      hitLimit(req,'assistant',['answer','draft'].includes(data.action)?20:120)
+      return json(await store.assistant.query(data,current))
+    }
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('readOnly'),'Action réservée à la direction.',403)
+    if(data.action==='test')hitLimit(req,'assistant',20)
+    return json(await store.assistant.manage(data,current))
+  }
+  // Notifications de l’appareil · chaque compte gère les siens.
+  if(pathname==='/api/push'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'push',60)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    return json(await store.push.manage(data,current))
   }
   // Trace des fichiers et impressions sortis du service foncier. Le contenu n’est pas transmis.
   if(pathname==='/api/land-exports'){
@@ -2717,7 +2811,7 @@ async function respond(req,res,localTerminal=false){
     store.write(kind,id,data,req.headers['idempotency-key'],user.login,false,user.role,user.id)
   if(!result.replay){
     broadcast(user.agencyId,{kind,id:result.row.id,method})
-    if(method==='POST')res.statusCode=201
+    if(method==='POST'){res.statusCode=201;if(['tickets','stays'].includes(kind)){store.push.record(kind,user.id);await settle(store)}}
   }
   json(result.row)
 }

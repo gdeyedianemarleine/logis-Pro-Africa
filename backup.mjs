@@ -1,3 +1,5 @@
+import {attachLaws,restoreLaws} from './assistant.mjs'
+import {attachCourier,restoreCourier} from './courier.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
@@ -99,7 +101,7 @@ export const DEFAULT_KINDS = [
   'developments', 'lots', 'payments', 'agency',
   'reconciliations', 'payouts', 'expenses', 'visits', 'inspections',
   'quotes', 'deposits', 'settlements', 'returns',
-  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows'
+  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules'
 ]
 
 const SCRYPT_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
@@ -673,6 +675,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachGeo(db,data)
     attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
+    attachCourier(db,data)
+    attachLaws(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
@@ -804,6 +808,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreSeals(db,envelope.data.openSeals)
       restoreAnchors(db,envelope.data.openAnchors)
       restoreFiles(db,envelope.data.landFiles,agencyId)
+      restoreCourier(db,envelope.data.courier)
+      restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
         const events=envelope.data.stockEvents

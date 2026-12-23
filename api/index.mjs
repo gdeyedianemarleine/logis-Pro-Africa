@@ -72,7 +72,7 @@ export async function dispatch(req,res,storage={get,put,head}){
  const pathname=url.pathname.replace(/\/+$/,'')
  const caseRequest=req.method==='POST'&&/^\/api\/case-applications\/[^/]+$/.test(pathname)
  const scanRead=req.method==='GET'&&/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)
- const persist=!['GET','HEAD','OPTIONS'].includes(req.method)||pathname==='/api/cron/backup'
+ const persist=!['GET','HEAD','OPTIONS'].includes(req.method)&&pathname!=='/api/assistant-query'||['/api/cron/backup','/api/cron/messages','/api/cron/messages/envoi'].includes(pathname)
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  // Seule la connexion peut être recalculée sur une archive plus récente.
  // Chaque tentative abandonne sa base temporaire et ses cookies avant la suivante.
