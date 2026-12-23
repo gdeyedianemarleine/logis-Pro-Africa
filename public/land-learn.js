@@ -28,7 +28,7 @@
       if(vals.some(v=>typeof v==='string')){const count=new Map();for(const v of vals)count.set(v,(count.get(v)||0)+1);for(const [v,k] of [...count].sort((a,b)=>b[1]-a[1]).slice(0,12))if(k>=3&&k<cases.length)cols.push({name:n,value:v,mean:k/cases.length,scale:1})}
       else if(vals.length>=cases.length/2){const m=sum(vals,Number)/vals.length,s=Math.sqrt(sum(vals,v=>(v-m)**2)/vals.length);if(s>1e-9)cols.push({name:n,mean:m,scale:s})}
     }
-    return {cols,row:x=>[1,...cols.map(c=>c.value!==undefined?(x[c.name]===c.value?1:0)-c.mean:has(x[c.name])?(x[c.name]-c.mean)/c.scale:0)]}
+    return {cols,row:x=>[1,...cols.map(c=>c.value!==undefined?has(x[c.name])?(x[c.name]===c.value?1:0)-c.mean:0:has(x[c.name])?(x[c.name]-c.mean)/c.scale:0)]}
   }
   function ridge(cases){
     const d=design(cases),X=cases.map(c=>d.row(c.x)),y=cases.map(c=>c.y),p=X[0].length;let best=null
@@ -49,7 +49,7 @@
     const base={count:list.length,need,error,simple}
     if(!(error<simple))return {ready:false,...base,why:'Le modèle ne fait pas mieux que la simple médiane : aucune prévision affichée.'}
     const g=m.predict(x),groups=new Map();for(const e of m.parts(x))groups.set(e.name,(groups.get(e.name)||0)+e.effect)
-    return {ready:true,...base,value:Math.exp(g),low:Math.exp(g+rank(m.left,.1)),high:Math.exp(g+rank(m.left,.9)),effects:[...groups].map(([name,e])=>({name,percent:(Math.exp(e)-1)*100})).filter(e=>Math.abs(e.percent)>=1).sort((a,b)=>Math.abs(b.percent)-Math.abs(a.percent)),unknown:Object.entries(x).filter(([n,v])=>typeof v==='string'&&!m.cols.some(c=>c.name===n&&c.value===v)&&m.cols.some(c=>c.name===n&&c.value!==undefined)).map(([,v])=>v)}
+    return {ready:true,...base,value:Math.exp(g),low:Math.exp(g+rank(m.left,.1)),high:Math.exp(g+rank(m.left,.9)),effects:[...groups].map(([name,e])=>({name,percent:(Math.exp(e)-1)*100})).filter(e=>Math.abs(e.percent)>=1).sort((a,b)=>Math.abs(b.percent)-Math.abs(a.percent)),missing:[...new Set(m.cols.filter(c=>!has(x[c.name])).map(c=>c.name))],unknown:Object.entries(x).filter(([n,v])=>typeof v==='string'&&!m.cols.some(c=>c.name===n&&c.value===v)&&m.cols.some(c=>c.name===n&&c.value!==undefined)).map(([,v])=>v)}
   }
 
   // --- 429 · Prix au m² ---------------------------------------------------------------------------------
@@ -128,7 +128,7 @@
   // --- 447 · Phrases sur tous les registres ---------------------------------------------------------------------
   const EMPTY=new Set('LE LA LES UN UNE DES DU DE D L A AU AUX ET OU EN DANS SUR POUR PAR AVEC SANS CE CES CETTE MOIS ANNEE SEMAINE QUI QUE QUEL QUELS QUELLE QUELLES SONT EST TOUS TOUTES TOUT TOUTE LISTE LISTER MONTRE MONTRER AFFICHE AFFICHER CHERCHE CHERCHER TROUVE TROUVER DONNE MOI MES NOS MON NOTRE JE VEUX VOIR FCFA XOF F M2 PLUS MOINS ENTRE DEPUIS AVANT APRES'.split(' '))
   const MONTHS=['JANVIER','FEVRIER','MARS','AVRIL','MAI','JUIN','JUILLET','AOUT','SEPTEMBRE','OCTOBRE','NOVEMBRE','DECEMBRE'],TIMES={MILLION:1e6,MILLIONS:1e6,MILLIARD:1e9,MILLIARDS:1e9,MILLE:1e3}
-  const flat=s=>' '+String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replaceAll('Œ','OE').replace(/M²/g,'M2').replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g,'$1').replace(/(\d),(\d)/g,'$1.$2').replace(/[^A-Z0-9./]+/g,' ').replace(/[./](?= )/g,'').trim()+' '
+  const flat=s=>' '+String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replaceAll('Œ','OE').replace(/M²/g,'M2').replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g,'$1').replace(/(\d),(\d)/g,'$1.$2').replace(/[^A-Z0-9./]+/g,' ').replace(/[./](?= |$)/g,'').trim()+' '
   const stem=w=>w.length>3?w.replace(/(S|X)$/,''):w
   function which(q,allowed){
     const words=new Set(q.trim().split(' ').map(stem));let best=null

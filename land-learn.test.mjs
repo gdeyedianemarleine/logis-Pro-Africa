@@ -15,6 +15,7 @@ test('prix : refus sous 20 ventes, effet de la commune retrouvé, bruit pur refu
   const few=learn.price(make(Array.from({length:19},(_,i)=>sale(i))),{commune:'Songon'});assert.equal(few.ready,false);assert.match(few.why,/20 cas.*19/);assert.equal(few.value,undefined)
   const c=make(Array.from({length:60},(_,i)=>sale(i))),a=learn.price(c,{commune:'Songon',type:'Terrain nu',surface:500}),b=learn.price(c,{commune:'Cocody',type:'Terrain nu',surface:500})
   assert.ok(a.ready&&a.value>15000&&a.value<27000,String(a.value));assert.ok(b.value>90000&&b.value<150000);assert.ok(a.error<.12&&a.simple>.5);assert.ok(a.low<a.value&&a.high>a.value);assert.equal(b.effects[0].name,'Commune')
+  const blank=learn.price(c,{type:'Terrain nu',surface:500});assert.ok(blank.missing.includes('Commune')&&!blank.effects.some(e=>e.name==='Commune'))
   assert.deepEqual(learn.price(c,{commune:'Bouaké',surface:500}).unknown,['BOUAKE'])
   const n=learn.price(make(Array.from({length:40},(_,i)=>sale(i,true))),{commune:'Songon',surface:500});if(!n.ready)assert.match(n.why,/médiane/);else assert.ok(n.error<n.simple)
   // Un prix demandé n’est jamais pris pour une vente.
@@ -50,7 +51,7 @@ test('contrat : écarts de surface, lot, commune et prix ; silence non pris pour
   const p={surface:500,lot:'12',ilot:'4',commune:'Songon',prix:10000000,numero:'01234'},check=t=>Object.fromEntries(learn.contract(t,p,{owner:'Kouassi Aya',place:['Songon','Cocody']}).map(r=>[r.what,r.ok]))
   assert.deepEqual(check('Lot n° 12, îlot 4, à Songon, d’une contenance de 5 a 00 ca soit 500 m², titre foncier n° 1234, prix 10 000 000 FCFA, Mme Aya KOUASSI'),{'Surface':true,'Lot':true,'Îlot':true,'N° du titre':true,'Commune':true,'Prix':true,'Propriétaire':true})
   const bad=check('Lot 21 à Cocody, 0 ha 6 a 00 ca, prix 9 000 000 FCFA');assert.deepEqual([bad.Surface,bad.Lot,bad.Commune,bad.Prix,bad['Îlot'],bad['Propriétaire']],[false,false,false,false,null,null])
-  assert.equal(check('Surface 500 m² puis 550 m²').Surface,false)
+  assert.equal(check('Contenance 500 m².').Surface,true);assert.equal(check('Surface 500 m² puis 550 m²').Surface,false)
 })
 test('champs proposés et fournisseur : cinq fiches et 70 % au moins',()=>{
   const rows=Array.from({length:6},(_,i)=>['dossiers',{objet:'D'+i,procedure:'ACD',service:i<5?'MCLU':'GUFH',objectif:90}]),s=learn.suggest(make(rows),'dossiers',{procedure:'ACD'});assert.deepEqual(s.map(x=>[x.key,x.value]),[['service','MCLU'],['objectif',90]])

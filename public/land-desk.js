@@ -130,7 +130,7 @@
   async function signals(top,switcher){
     const user=sessionUser,show=d=>{
       const what=s=>s.type==='Prix modifié'?`${esc(sheets[s.sheet]?.title||'Lots')} · ${esc(sheets[s.sheet]?.columns.find(c=>c.key===s.field)?.label||'Prix')} : ${nf(s.before,1)} → ${nf(s.after,1)}`:accord(s.gone,'suppression(s)')+' dans la journée, '+nf(s.usual,1)+' d’habitude'
-      const state=(n,x)=>`<div><dt>${n}</dt><dd>${x.ready?nf(x.count)+' exemples, '+accord(x.flagged,'signal(s)'):nf(x.count)+' exemples sur '+x.need+' requis'}</dd></div>`
+      const state=(n,x)=>`<div><dt>${n}</dt><dd>${x.ready?accord(x.count,'exemple(s)')+', '+accord(x.flagged,'signal(s)'):accord(x.count,'exemple(s)')+' sur '+x.need+' requis'}</dd></div>`
       mount(`${top}<section class="ls-panel"><header><h2>Écarts à examiner</h2><small>12 derniers mois</small></header><dl class="ls-facts">${d.prices.map(p=>state(p.name==='remise'?'Remises modifiées':'Montants modifiés',p)).join('')||'<div><dt>Montants modifiés</dt><dd>Aucun exemple</dd></div>'}${state('Journées d’activité',d.deletions)}<div><dt>Avis donnés</dt><dd>${d.judged?nf(d.right)+' fondés sur '+nf(d.judged):'Aucun'}</dd></div></dl>
         ${d.signals.map(s=>`<div class="ld-row"><b>${esc(s.type)}</b><small>${fmtDate(s.at.slice(0,10))} · ${esc(s.actor)} · ${what(s)}</small><span>${s.review?tag(s.review.verdict==='fonde'?'danger':'ok',s.review.verdict==='fonde'?'Jugé fondé':'Jugé normal'):`<button type="button" class="btn" data-judge="${esc(s.key)}|fonde">Juger fondé</button> <button type="button" class="btn" data-judge="${esc(s.key)}|normal">Juger normal</button>`}</span></div>`).join('')||none('Aucun écart inhabituel.')}
         <p class="ls-note">Un signal n’accuse personne. Le calcul compare chaque écart à vos habitudes. Vos avis mesurent sa fiabilité. Les prix sont suivis depuis la mise à jour de l’application.</p></section>`,{...switcher,judge:async k=>{const i=k.lastIndexOf('|');try{show(await officeKit.post('land-signals',{key:k.slice(0,i),verdict:k.slice(i+1)}))}catch(e){toast(e.message,'error')}}})}
@@ -227,7 +227,7 @@
         // Un autre registre est nommé : la recherche se fait chez lui, sinon parmi les terrains.
         if(wide&&!/\b(terrains?|parcelles?)\b/i.test(v.text)){const d=sheets[wide.sheet];return {html:`<p>${tag('info',d.title)} ${wide.read.map(x=>tag('info',x)).join(' ')}</p>${wide.left.length?`<p class="ls-warn">Mots non compris : ${esc(wide.left.join(', ').toLowerCase())}</p>`:''}<p><b>${accord(wide.rows.length,'ligne(s)')}</b></p>${wide.rows.slice(0,50).map(x=>`<div class="ld-row"><button type="button" class="ph-link" data-edit="${wide.sheet}:${x.id}">${esc(label(wide.sheet,x))}</button><small>${esc(d.columns.filter(c=>['date','money'].includes(c.type)||c.key===d.stage).map(c=>[c,landGrid.ctx().get(wide.sheet,c.key,x)]).filter(([,y])=>y).slice(0,3).map(([c,y])=>landGrid.text(c,y)).join(' · '))}</small></div>`).join('')}`,actions:[]}}
         const r=office.ask(landGrid.ctx(),v.text);return {html:r.read.length?`<p>Compris : ${r.read.map(x=>tag('info',x)).join(' ')}</p><p><b>${accord(r.rows.length,'terrain(s)')}</b></p>${r.rows.slice(0,50).map(x=>`<div class="ld-row"><button type="button" class="ph-link" data-edit="parcelles:${x.id}">${esc(x.designation)}</button><small>${esc([x.commune,x.levee||x.surface?nf(x.levee||x.surface)+' m²':'',x.prix?fcfa(x.prix):''].filter(Boolean).join(' · '))}</small></div>`).join('')}`:none('Aucun critère reconnu. Citez une commune, une surface, un prix, un titre, un lot ou un niveau de risque.')}}},
-    previsions:{name:'Prévisions',start:()=>({what:'prix',commune:'',type:'Terrain nu',titre:'',surface:'500',lat:'',lon:'',procedure:'ACD'}),
+    previsions:{name:'Prévisions',redraw:'what',start:()=>({what:'prix',commune:'',type:'Terrain nu',titre:'',surface:'500',lat:'',lon:'',procedure:'ACD'}),
       form(v){
         const c=landGrid.ctx(),towns=[['','À préciser'],...[...new Set([...c.rows('comparables'),...c.rows('dossiers'),...c.rows('parcelles')].map(r=>r.commune).filter(Boolean))].sort().map(x=>[x,x])],opts=(s,k)=>sheets[s].columns.find(x=>x.key===k).options.map(o=>[o,o])
         const list=[...(can('comparables')?[['prix','Prix au m²']]:[]),...(can('dossiers')?[['delai','Délai d’un dossier']]:[]),...(can('ventes')&&can('reglements')?[['impayes','Retards de paiement']]:[]),...(can('travaux')?[['derive','Budget et délais']]:[])];if(!list.some(x=>x[0]===v.what))v.what=list[0]?.[0]||''
@@ -235,9 +235,10 @@
       },
       run(v){
         const c=landGrid.ctx(),pc=x=>nf(x*100)+' %',no=r=>({html:none('Pas encore de prévision.')+`<p>${esc(r.why)}</p>`}),why='<p class="ls-note">Calcul fait sur cet appareil, avec les seules données de votre agence. Une prévision n’engage aucun service.</p>'
-        const effects=r=>r.effects.length?`<h3>Ce qui pèse dans le calcul</h3>${table(['Critère','Effet'],r.effects.map(e=>[esc(e.name),(e.percent>0?'+':'−')+nf(Math.abs(e.percent))+' %']))}`:'',unknown=r=>r.unknown.length?`<p class="ls-warn">Sans exemple suffisant dans vos données : ${esc(r.unknown.join(', '))}. Ce critère ne compte pas.</p>`:''
+        const effects=r=>r.effects.length?`<h3>Ce qui pèse dans le calcul</h3>${table(['Critère','Effet'],r.effects.map(e=>[esc(e.name),(e.percent>0?'+':'−')+nf(Math.abs(e.percent))+' %']))}`:'',unknown=r=>(r.unknown.length?`<p class="ls-warn">Sans exemple suffisant dans vos données : ${esc(r.unknown.join(', '))}. Ce critère ne compte pas.</p>`:'')+(r.missing.length?`<p class="ls-warn">Non précisé : ${esc(r.missing.join(', '))}. L’erreur réelle peut être plus grande.</p>`:'')
         const proof=r=>facts([['Exemples',nf(r.count)],['Erreur médiane mesurée',pc(r.error)],['Erreur de la simple médiane',pc(r.simple)]])
         if(!v.what)return {html:none('Aucune prévision ouverte à votre rôle.')}
+        if(['prix','delai'].includes(v.what)&&!v.commune)return {html:none('Choisissez la commune.')}
         if(v.what==='prix'){const m2=number(v.surface,'Surface'),r=landLearn.price(c,{commune:v.commune,type:v.type,titre:v.titre,surface:m2});if(!r.ready)return no(r)
           return {html:facts([['Prix prévu au m²',fcfa(Math.round(r.value/100)*100)],['8 cas sur 10 entre',nf(Math.round(r.low/100)*100)+' et '+fcfa(Math.round(r.high/100)*100)],...(m2?[['Pour '+nf(m2)+' m²',fcfa(Math.round(r.value*m2/1000)*1000)]]:[])])+proof(r)+unknown(r)+effects(r)+'<p class="ls-note">Appris sur vos transactions comparables. Ce n’est pas une expertise.</p>'+why}}
         if(v.what==='delai'){const r=landLearn.delay(c,{procedure:v.procedure,commune:v.commune});if(!r.ready)return no(r)
@@ -283,6 +284,8 @@
     const keep=()=>{for(const f of form.elements)if(f.name)v[f.name]=f.value}
     const run=()=>{keep();try{const r=tool.run(v);acts=r.actions||[];out.innerHTML=r.html+(acts.length?`<div class="ls-exports">${acts.map((a,i)=>`<button type="button" class="btn${i?'':' primary'}" data-act="${i}">${a[0]}</button>`).join('')}</div>`:'')}catch(e){acts=[];out.innerHTML=`<p class="ls-warn">${icon('alert',18)} ${esc(e.message)}</p>`}}
     form.oninput=()=>{keep();clearTimeout(wait);wait=setTimeout(()=>{if(form.isConnected)run()},180)}
+    // Un choix qui change les champs demandés redessine le formulaire, en gardant le focus.
+    form.onchange=e=>{if(tool.redraw&&e.target.name===tool.redraw){keep();clearTimeout(wait);aids();el('content').querySelector(`[name=${tool.redraw}]`)?.focus()}}
     form.onsubmit=e=>{e.preventDefault();run()}
     run()
     root.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest',inline:'center'})
