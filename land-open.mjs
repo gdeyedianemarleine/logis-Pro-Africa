@@ -59,7 +59,7 @@ async function deliver(url,body,headers){
   })
 }
 
-export function landOpen(db,{list,batch,agencyId,send=deliver}){
+export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS open_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,profile TEXT NOT NULL,name TEXT NOT NULL,contact INTEGER,digest TEXT UNIQUE NOT NULL,
       scope TEXT NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,seen TEXT);
@@ -140,7 +140,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       return {id:d.id,nom:d.name,ville:d.city,lots:own.length,etats:count,vendu:sales.reduce((n,v)=>n+(v.prix||0),0),encaisse:sales.reduce((n,v)=>n+(get('ventes','encaisse',v)||0),0)}
     })
     const agency=list('agency')[0]||{},today=now().slice(0,10)
-    return {profil:p.profile,nom:p.name,expire:p.expires,cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||''},etapes:STEPS,natures:PROFILES[p.profile],
+    return {profil:p.profile,nom:p.name,expire:p.expires,cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||''},etapes:STEPS,natures:PROFILES[p.profile],enLigne:['Client','Diaspora'].includes(p.profile)&&!!pay()?.payable(),
       parcelles,dossiers,ventes,lotissements,comptes:[...names.values()],factures:billsOf(p).map(f=>bill(c,f,compte(f.client))),
       creneaux:c.rows('creneaux').filter(s=>s.date>today&&(s.etat||'Libre')==='Libre').sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure)).slice(0,60).map(s=>({id:s.id,date:s.date,heure:s.heure,duree:s.duree||null,lieu:s.lieu||''})),
       rendezvous:c.rows('creneaux').filter(s=>s.date>=today&&s.etat==='Réservé'&&s.acces===p.id).map(s=>({id:s.id,date:s.date,heure:s.heure,lieu:s.lieu||'',motif:s.motif||'',annulable:s.date>today})),
@@ -205,6 +205,10 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
   function portal(data){
     const p=enter(data)
     if(data.action==='fichier'){const f=fileOf(data.id,p.id);note(p,'Téléchargement',f.name);return f}
+    if(data.action==='payer'){
+      const v=view(p),kind=data.type==='facture'?'factures':'ventes',row=v[kind].find(x=>x.id===data.id);check(row&&v.enLigne,'Paiement non disponible pour ce dossier.',403)
+      const out=pay().create({area:kind==='factures'?'facture':'vente',target:row.id,choice:kind==='ventes'&&data.choix?{type:data.choix}:undefined,days:1},writer(p));note(p,'Paiement préparé',out.libelle);return {lien:out.token}
+    }
     if(data.action==='deposer')return tx(()=>{const id=keepFile(p.id,'reçu',data.file);note(p,'Dépôt',data.file.name);return {id,...view(p)}})
     if(['demander','repondre','reserver'].includes(data.action)){
       const key='portail-'+p.id+'-'+String(data.key||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40)

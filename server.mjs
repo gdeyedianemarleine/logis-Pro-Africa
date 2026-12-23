@@ -1488,7 +1488,7 @@ function validateWorkflow(kind,r,old,data) {
     getUpdaterConfig, setUpdaterConfig
   }
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})

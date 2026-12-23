@@ -146,7 +146,7 @@ export function payOnline(db,{agencyId=1,secrets,transaction,quote,record,siteUr
       default:check(false,'Action inconnue.',404)
     }
   }
-  return {create,confirm,page,signed,overview,manage,ready,forget:id=>db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)}
+  return {create,confirm,page,signed,overview,manage,ready,payable:()=>ready()&&!!siteUrl(),forget:id=>db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)}
 }
 
 // Sauvegarde : liens et paiements, jamais la clé. Un paiement reçu après la sauvegarde reste visible, à traiter.

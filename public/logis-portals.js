@@ -602,8 +602,12 @@
         </div>
         <button class="btn" type="button" data-onclick="openManual('portals')">Manuel des portails</button>
       </div>
+      <div data-access></div>
       ${portalTab === 'owner' ? renderOwnerPortal() : renderTenantPortal()}
     `
+    // Accès réel de la personne affichée · voir pay-links.js.
+    const chosen = portalTab === 'owner' ? selectedOwnerId : selectedTenantId
+    if (chosen && window.rentalAccess) window.rentalAccess(root.querySelector('[data-access]'), chosen)
 
     root.querySelectorAll('[data-portal-tab]').forEach(btn => {
       btn.onclick = () => {

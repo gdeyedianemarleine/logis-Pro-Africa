@@ -37,11 +37,11 @@ export function pdf(title,blocks){
       lines.forEach((l,i)=>{y-=15;if(!i)put(k,L,10.5);put(l,R,10.5,true,true)});rule();y-=3
     }
     else if(b.table){
-      const {head,rows,widths}=b.table,total=widths.reduce((a,c)=>a+c,0),xs=[];let at=L;for(const w of widths){xs.push(at);at+=w/total*(R-L)}
+      const {head,rows,widths}=b.table,N=/^-?[\d\s\u00a0\u202f]+( FCFA)?$/,numeric=head.map((_,i)=>i>0&&rows.length>0&&rows.every(r=>N.test(r[i]))),total=widths.reduce((a,c)=>a+c,0),xs=[];let at=L;for(const w of widths){xs.push(at);at+=w/total*(R-L)}
       const row=(cells,bold)=>{
         const cols=cells.map((c,i)=>wrap(c,9,((widths[i]/total*(R-L))-8)/(bold?1.05:1))),h=Math.max(...cols.map(c=>c.length))*12+6
         if(y-h<50){page();if(!bold)row(head,true)}
-        const top=y;cols.forEach((lines,i)=>{y=top;for(const l of lines){y-=12;put(l,i&&/^-?[\d\s\u00a0\u202f]+( FCFA)?$/.test(cells[i])?(xs[i+1]??R)-8:xs[i],9,bold,i&&/^-?[\d\s\u00a0\u202f]+( FCFA)?$/.test(cells[i]))}});y=top-h+3;rule();y-=3
+        const top=y;cols.forEach((lines,i)=>{y=top;for(const l of lines){y-=12;put(l,numeric[i]?(xs[i+1]??R)-8:xs[i],9,bold,numeric[i])}});y=top-h+3;rule();y-=3
       }
       row(head,true);for(const r of rows)row(r)
     }

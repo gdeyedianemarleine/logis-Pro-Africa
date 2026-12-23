@@ -110,7 +110,7 @@ export function rentPortal(db,{list,agencyId=1,pay,siteUrl=()=>'',service=()=>nu
   // --- Locataire · ses seuls baux, ses mois et ses quittances.
   function tenant(a,person){
     const s=snapshot(),now=today(),bad=rejectedChecks(s.caseFiles),leases=s.leases.filter(l=>l.tenantId===person.id).sort((x,y)=>y.end.localeCompare(x.end))
-    return {...head(a,person,s),enLigne:!!pay?.ready()&&!!siteUrl(),baux:leases.map(l=>{
+    return {...head(a,person,s),enLigne:!!pay?.payable(),baux:leases.map(l=>{
       const p=s.properties.find(x=>x.id===l.propertyId),rows=ledger(s,l,{today:now,ahead:3})
       return {id:l.id,bien:p?.name||'Bien',adresse:[p?.address,p?.city].filter(Boolean).join(', '),debut:l.start,fin:l.end,loyer:l.rent,depot:l.deposit||0,jour:l.dueDay,actif:l.start<=now&&l.end>=now,
         du:rows.filter(m=>m.late).reduce((n,m)=>n+m.rest,0),mois:rows.slice(-60).reverse(),
