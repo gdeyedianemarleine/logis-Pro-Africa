@@ -4,9 +4,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 237 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 252 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 207 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 192 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 27 | Convention, matériel ou contrat à obtenir |
 | Non réalisé | 3 | Aucun développement livré |
 
@@ -104,16 +104,16 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
-| 76 | Import natif des carnets de terrain GPS/GNSS RTK (CSV, TXT, RINEX, RW5, JOB, DC). | Partiel | CSV, TXT, RW5 et JobXML. RINEX, JOB et DC absents. |
-| 77 | Import natif des levés de Stations Totales (Leica GSI, Trimble SDR, Topcon RAW, Sokkia). | Partiel | Leica GSI et Sokkia SDR, à valider avec vos fichiers réels. Topcon RAW absent. |
+| 76 | Import natif des carnets de terrain GPS/GNSS RTK (CSV, TXT, RINEX, RW5, JOB, DC). | Partiel | CSV, TXT, RW5, JobXML et Nikon RAW dans le carnet, RINEX dans Récepteur GNSS. JOB et DC non lus. |
+| 77 | Import natif des levés de Stations Totales (Leica GSI, Trimble SDR, Topcon RAW, Sokkia). | Partiel | Leica GSI, Sokkia SDR, Topcon GTS et Nikon RAW. Formats binaires et autres variantes Topcon absents. |
 | 78 | Connexion Bluetooth directe aux récepteurs GNSS/RTK pour enregistrer les points sans fichier intermédiaire. | Partiel | Récepteurs NMEA 0183 dans Chrome ou Edge, non essayé avec un matériel réel. Ni réglage ni NTRIP. |
 | 79 | Traitement des données Post-Processing (PPK) et correction différentielle (compatibilité stations permanentes). | Disponible | Fichiers RINEX 2 et 3 à fournir. Aucun téléchargement de stations. |
-| 80 | Import des relevés Photogrammétrie Drone (nuages de points LAS/LAZ, orthomosaïques, modèles 3D OBJ). | Partiel | Nuages LAS non compressés, réduits à 4 500 points. Orthomosaïques et OBJ absents. |
+| 80 | Import des relevés Photogrammétrie Drone (nuages de points LAS/LAZ, orthomosaïques, modèles 3D OBJ). | Partiel | LAS, LAZ et sommets OBJ lus. Orthomosaïques et faces OBJ non affichées. |
 | 81 | Gestion automatique des tolérances de précision (HRMS, VRMS, PDOP, statut Fix/Float) avec rejet des points imprécis. | Disponible |  |
 | 82 | Calcul automatique des cheminements polygonaux (fermés, encadrés, antenne) avec compensation par les moindres carrés. | Disponible |  |
 | 83 | Calcul des rayonnements, intersections, relèvements et rabattements. | Disponible |  |
 | 84 | Calcul des dénivelés et nivellement direct/indirect avec compensation des erreurs de fermeture. | Disponible |  |
-| 85 | Édition et filtrage des nuages de points (suppression automatique du bruit, végétation ou véhicules). | Partiel | Filtre des points bas par maille, sans classification avancée. |
+| 85 | Édition et filtrage des nuages de points (suppression automatique du bruit, végétation ou véhicules). | Partiel | Bruit, maille, classes, retours et hauteur. Pas de reconnaissance des véhicules. |
 | 86 | Création automatique de triangulation de Delaunay (TIN) et génération de courbes de niveau maîtresses et secondaires. | Disponible |  |
 | 87 | Calcul précis des cubatures (volumes de déblais et remblais) entre deux levés à des dates différentes. | Disponible |  |
 | 88 | Génération des profils en long et profils en travers pour les études de VRD (Voirie et Réseaux Divers). | Disponible |  |
@@ -122,8 +122,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 91 | Comparaison automatique entre les coordonnées théoriques (plan de projet) et coordonnées réelles (implantation). | Disponible |  |
 | 92 | Génération du carnet de levé normalisé et exportable en PDF/Excel pour vérification par les ingénieurs. | Disponible |  |
 | 93 | Historisation complète des campagnes de levé sur un même site (suivi de l'évolution d'un chantier). | Disponible |  |
-| 94 | Gestion des levés d'intérieur et de façades (plans de récolement, plans d'architecture existante). | Partiel | Référencement des plans, sans dessin d’intérieur. |
-| 95 | Import des données LiDAR (terrestre ou aéroporté) pour les grands domaines agricoles ou forestiers. | Partiel | Fichiers LAS non compressés, réduits à 4 500 points. |
+| 94 | Gestion des levés d'intérieur et de façades (plans de récolement, plans d'architecture existante). | Partiel | Plan d’intérieur et façade en rectangles, sans murs obliques ni courbes. |
+| 95 | Import des données LiDAR (terrestre ou aéroporté) pour les grands domaines agricoles ou forestiers. | Partiel | LAS jusqu’à 1 Go et LAZ jusqu’à 200 Mo, réduits à 4 500 points. Très gros fichier non essayé. |
 | 96 | Calcul de la superficie réelle en pente vs superficie projetée à l'horizontale. | Disponible |  |
 | 97 | Validation des levés par le Chef de Brigade avant envoi au service DAO. | Disponible |  |
 | 98 | Export direct des listes de coordonnées d'implantation vers le contrôleur terrain. | Disponible |  |
@@ -135,27 +135,27 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
 | 101 | Génération automatique en 1 clic des Extraits Topographiques conformes au modèle officiel du MCLU. | Partiel | Plan de projet imprimable. Modèle MCLU non fourni. |
-| 102 | Génération automatique des Plans de Situation et Plans de Localisation aux échelles normalisées (1/200, 1/500, 1/1000, 1/2000, 1/5000). | Partiel | Échelles normalisées. Plan de situation sans fond cartographique. |
+| 102 | Génération automatique des Plans de Situation et Plans de Localisation aux échelles normalisées (1/200, 1/500, 1/1000, 1/2000, 1/5000). | Disponible | Du 1/200 au 1/5000. |
 | 103 | Insertion automatique du tableau des coordonnées (X, Y, Z), des distances entre bornes et des gisements. | Disponible |  |
 | 104 | Calcul et affichage automatique de la contenance légale (ex: 05 a 00 ca / 500 m²). | Disponible |  |
-| 105 | Habillage cartographique automatique : rose des vents, nord magnétique/géographique, échelle graphique et numérique. | Partiel | Nord de la grille, convergence et échelles. Nord magnétique absent. |
-| 106 | Gestion des cartouches personnalisables aux couleurs du cabinet avec logo, agrément OGE-CI et signature. | Partiel | Cartouche et agrément, sans logo du cabinet. |
-| 107 | Génération automatique des Plans de Morcellement et Plans de Lotissement (numérotation séquentielle des lots et îlots). | Partiel | Plan de plusieurs lots avec affectation. Voirie à saisir. |
+| 105 | Habillage cartographique automatique : rose des vents, nord magnétique/géographique, échelle graphique et numérique. | Disponible | Modèle WMM2025 valable jusqu’au 31/12/2029, sans anomalies locales. |
+| 106 | Gestion des cartouches personnalisables aux couleurs du cabinet avec logo, agrément OGE-CI et signature. | Disponible | Signature à apposer par le géomètre. |
+| 107 | Génération automatique des Plans de Morcellement et Plans de Lotissement (numérotation séquentielle des lots et îlots). | Disponible | Projet à valider par un géomètre-expert et un urbaniste. |
 | 108 | Algorithme d'aide au découpage parcellaire (division d'un grand terrain en lots de surfaces égales avec voirie optimisée). | Disponible |  |
-| 109 | Génération des Plans de Bornage Contradictoire avec zone dédiée aux signatures des riverains. | Partiel | Zone de signatures, texte à faire valider. |
-| 110 | Production des Plans d'État des Lieux (bâti existant, clôtures, puits, plantations, cultures pérennes). | Partiel | Bâti, clôtures, puits et arbres par codes. Plantations à surface absentes. |
-| 111 | Export vectoriel natif AutoCAD (.DXF et .DWG) avec respect strict des calques (layers), couleurs et épaisseurs de trait. | Partiel | DXF avec calques. DWG absent. |
-| 112 | Import et édition légère de fichiers DXF/DWG directement dans le navigateur (sans licence AutoCAD obligatoire). | Partiel | Lecture du DXF, sans édition. |
-| 113 | Génération de Dossiers Techniques complets (Page de garde, mémoire technique, tableau des coordonnées, extrait topo, plan de situation, PV). | Partiel | Pièces référencées, sans assemblage automatique. |
-| 114 | Numérotation automatique et infalsifiable de chaque plan émis (ex: CAB-2026-ABJ-00452-V1). | Partiel | Numéro dérivé de la ligne. Contrôlé par les droits d’accès. |
+| 109 | Génération des Plans de Bornage Contradictoire avec zone dédiée aux signatures des riverains. | Disponible | Texte du procès-verbal à faire valider par le cabinet. |
+| 110 | Production des Plans d'État des Lieux (bâti existant, clôtures, puits, plantations, cultures pérennes). | Disponible | Repose sur les codes saisis sur le terrain. |
+| 111 | Export vectoriel natif AutoCAD (.DXF et .DWG) avec respect strict des calques (layers), couleurs et épaisseurs de trait. | Partiel | DXF 2000 avec calques, couleurs et épaisseurs. Pas de DWG. |
+| 112 | Import et édition légère de fichiers DXF/DWG directement dans le navigateur (sans licence AutoCAD obligatoire). | Partiel | DXF modifiable. Hachures, splines, cotes et blocs déformés signalés mais non repris. Pas de DWG. |
+| 113 | Génération de Dossiers Techniques complets (Page de garde, mémoire technique, tableau des coordonnées, extrait topo, plan de situation, PV). | Disponible | Mémoire rédigé par le géomètre. Photos à recharger à chaque session. |
+| 114 | Numérotation automatique et infalsifiable de chaque plan émis (ex: CAB-2026-ABJ-00452-V1). | Partiel | Numéro chaîné, attribué par le serveur et jamais réutilisé. Un accès direct à la base permettrait de refaire la chaîne. |
 | 115 | Gestion du versionnement des plans (V1, V2, V3) avec blocage de modification sur une version validée. | Disponible |  |
-| 116 | Filigrane automatique ("PROJET / NON VALABLE POUR VENTE") sur les brouillons et versions non soldées. | Partiel | Filigrane des projets, sans lien avec le solde client. |
-| 117 | Export PDF haute résolution (300/600 DPI) prêt pour traceur grand format (A0, A1, A2, A3, A4). | Partiel | Impression vectorielle du A4 au A0 par le navigateur. Traceur non piloté. |
-| 118 | Génération automatique des fiches d'identification de parcelles avec photos intégrées. | Partiel | Fiche imprimable sans photo. |
+| 116 | Filigrane automatique ("PROJET / NON VALABLE POUR VENTE") sur les brouillons et versions non soldées. | Disponible | Choisir une parcelle enregistrée pour relier le solde. |
+| 117 | Export PDF haute résolution (300/600 DPI) prêt pour traceur grand format (A0, A1, A2, A3, A4). | Disponible | PDF vectoriel du A4 au A0. Traceur non piloté. |
+| 118 | Génération automatique des fiches d'identification de parcelles avec photos intégrées. | Disponible | Photos ajoutées à la main, non conservées. |
 | 119 | Bibliothèque de symboles topographiques normalisés (bornes ciment, bornes fer, regards, pylônes, arbres, tombes). | Disponible |  |
-| 120 | Annotations automatiques des noms de riverains (Nord, Sud, Est, Ouest) et des voies adjacentes. | Partiel | Riverains et voies saisis par côté. |
+| 120 | Annotations automatiques des noms de riverains (Nord, Sud, Est, Ouest) et des voies adjacentes. | Disponible | Proposés d’après les parcelles et voies enregistrées, à contrôler. |
 | 121 | Génération des États Descriptifs de Division (EDD) pour la mise en copropriété d'immeubles. | Partiel | Projet à faire établir par un notaire. |
-| 122 | Mise en page automatique de Plans de Récolement (après travaux VRD ou construction). | Partiel | Plan par codes, sans nomenclature des réseaux. |
+| 122 | Mise en page automatique de Plans de Récolement (après travaux VRD ou construction). | Disponible | Nomenclature tirée des codes de réseaux levés. |
 | 123 | Conversion directe de PDF vectoriels en polylignes modifiables dans le module DAO. | Disponible |  |
 | 124 | Calcul et insertion automatique du bilan des surfaces sur les plans de lotissement (cessible, voirie, équipements, espaces verts). | Disponible |  |
 | 125 | Envoi direct des plans générés vers la file d'attente d'impression grand format (traceurs HP DesignJet, etc.). | Service externe requis | Traceur et pilote de l’agence requis. |
@@ -226,8 +226,8 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 176 | Gestion de A à Z d'une opération de lotissement (du terrain brut à la revente des lots individuels). | Disponible |  |
 | 177 | Plan de masse interactif du lotissement avec coloration dynamique par statut (Libre, Option, Réservé, Vendu, Payé, Litigieux, Équipement). | Déjà présent |  |
-| 178 | Filtrage instantané sur le plan de lotissement par tranche de prix, surface, orientation ou proximité d'une voie bitumée. | Partiel | Prix, surface et statut. Orientation absente. |
-| 179 | Gestion des grilles tarifaires par zone (ex. bordure de grande voie = prix premium, lot d'angle = +15%, intérieur = prix standard). | Partiel | Prix par lot, sans grille automatique. |
+| 178 | Filtrage instantané sur le plan de lotissement par tranche de prix, surface, orientation ou proximité d'une voie bitumée. | Disponible | Façade calculée si le contour et l’emprise de la voie existent. |
+| 179 | Gestion des grilles tarifaires par zone (ex. bordure de grande voie = prix premium, lot d'angle = +15%, intérieur = prix standard). | Disponible | Taux fixés par l’agence. |
 | 180 | Gestion des propriétaires terriens (villageois) : calcul automatique de la clé de répartition (ex: 60% village / 40% aménageur ou géomètre). | Disponible |  |
 | 181 | Suivi des quittances de cession villageoise et des attestations signées par le chef du village et le comité foncier. | Disponible | Pièces saisies à la main. |
 | 182 | Gestion des options de réservation temporaires (expiration automatique après X heures/jours si l'acompte n'est pas versé). | Partiel | Date d’option suivie. Expiration automatique dans les options de lots. |
@@ -241,7 +241,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 190 | Gestion de l'inventaire des bornes physiques posées vs bornes arrachées/à remplacer. | Disponible |  |
 | 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Partiel | Objectif annuel par lotissement, sans découpage par mois ni par vendeur. |
 | 192 | Microsite public / Catalogue en ligne généré automatiquement pour présenter les lots disponibles aux acheteurs (y compris la diaspora). | Partiel | Partage de sélections, sans site public complet. |
-| 193 | Gestion des campagnes de promotion et remises exceptionnelles (ex: paiement cash -10%). | Partiel | Remise à intégrer au prix. |
+| 193 | Gestion des campagnes de promotion et remises exceptionnelles (ex: paiement cash -10%). | Disponible | La campagne se rattache à la vente, le serveur en contrôle les conditions. |
 | 194 | Gestion des groupements / mutuelles d'acquisition de terrains (entreprises, coopératives). | Disponible |  |
 | 195 | Calcul automatique de la marge nette prévisionnelle vs réelle de l'opération de lotissement. | Partiel | Marge prévisionnelle, réalisé à rapprocher. |
 | 196 | Suivi des dossiers de viabilisation (plans d'exécution, attachements de travaux, décomptes entrepreneurs). | Partiel | Budget et avancement, sans décompte détaillé. |
@@ -536,7 +536,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 435 | Rédaction assistée par IA des mémoires techniques, courriers administratifs, rapports d'expertise et mises en demeure. | Partiel | Recherche dans vos textes importés. Réponse rédigée selon le modèle installé. |
 | 436 | Classification automatique et nommage intelligent de tout document uploadé (reconnaît si c'est une CNI, une LA, un ACD ou un reçu). | Partiel | Nature et nom proposés par règles, document par document. |
 | 437 | Extraction automatique des limites d'une parcelle à partir d'une orthophoto drone haute résolution. | Partiel | Limite par teinte homogène à partir d’un point touché, à confirmer au levé. |
-| 438 | Optimisation IA du découpage de lotissement (propose plusieurs plans de morcellement maximisant la surface cessible). | Partiel | Parts égales, sans optimisation. |
+| 438 | Optimisation IA du découpage de lotissement (propose plusieurs plans de morcellement maximisant la surface cessible). | Partiel | Variantes comparées sur trame, sans IA ni raccordement aux voies existantes. |
 | 439 | Scoring IA des risques d'impayés sur les ventes de lots échelonnées et les locataires. | Partiel | 60 échéances, 15 payeurs et 10 retards au moins. |
 | 440 | Détection automatique des incohérences entre le texte d'un contrat et les données techniques du dossier. | Partiel | Texte à coller. Ne juge pas la validité du contrat. |
 | 441 | Routage intelligent et optimisation de tournée pour les brigades terrain (ordre optimal des visites pour minimiser le carburant). | Partiel | Tournée par distance. |

@@ -68,6 +68,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Carte foncière : recherche, mesure avec accrochage, proximité, prix au m², guidage vers une borne, fond OpenStreetMap facultatif, export GeoJSON et KML
 - Six encarts sur l’accueil foncier et sept entrées dans les rubriques du menu
 - Saisie des dates en jour / mois / année, avec avance automatique, collage et calendrier
+- Portails du locataire et du propriétaire, paiement en ligne vérifié (clé Paystack requise), vie du bail, appels et reçus par courriel
+- Vote de copropriété pondéré, accord d’un partenaire sur un mandat, équipe complète par mission et mode plein soleil
+- Procès-verbaux guidés et signés à l’écran, photos dans les messages, suivi des procédures et rapports d’expertise aux valeurs figées
+- Double facteur par rôle, double visa, journal vérifiable, coffre chiffré, horodatage RFC 3161 et QR signés
+- Jetons OAuth 2.0, GraphQL en lecture, copie S3 distante et essai de restauration
+- Prévisions explicables, signaux internes, contrôle de contrat, compte rendu et traduction
+- Plans : nord magnétique, riverains proposés, réseaux, dossier technique, PDF vectoriel, DXF modifiable, intérieurs et façades
+- Lotissement : découpages avec voirie comparés, prix des lots par règles et campagnes de remise contrôlées par le serveur
+- Numéros de plan attribués par le serveur, chaînés et jamais réutilisés
+- Nuages LAZ et OBJ avec filtres, carnets Topcon GTS et Nikon RAW
 
 ### Changed
 - Une agence n’a accès qu’à son domaine, locatif ou foncier, dans les menus comme sur le serveur. La formule mixte n’est plus proposée
@@ -84,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Menu « L’essentiel » regroupant les tâches courantes de gestion locative
 
 ### Fixed
+- Paiement en ligne : le montant demandé tient compte des révisions de loyer
+- Notification Paystack : signature contrôlée en SHA-512, comme l’exige le prestataire
+- Une saisie commencée n’est plus effacée par l’actualisation d’un écran foncier
 - Registre cadastral : la saisie suivante n’est plus perdue juste après un enregistrement
 - Tableur foncier : une ligne ajoutée hors ligne reste affichée au retour du réseau
 - Image Docker : tous les modules du serveur sont copiés
