@@ -3,6 +3,7 @@
 import './public/land-core.js'
 import './public/land-schema.js'
 import './public/land-office.js'
+import {apiAccess} from './api-access.mjs'
 import {createHash,createHmac,randomBytes,randomInt} from 'node:crypto'
 import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
@@ -70,6 +71,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     CREATE TABLE IF NOT EXISTS open_keys(id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,tail TEXT NOT NULL,scope TEXT NOT NULL,writable INTEGER NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,used TEXT);
     CREATE TABLE IF NOT EXISTS open_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT,url TEXT NOT NULL,secret TEXT NOT NULL,scope TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created TEXT NOT NULL,last TEXT,status TEXT);
     CREATE TABLE IF NOT EXISTS open_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,hook INTEGER NOT NULL,event TEXT NOT NULL,tries INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL);`)
+  const api=apiAccess(db,{agencyId})
   const now=()=>new Date().toISOString(),audit=(action,kind,id,actor)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),actor)
   const rows=sheet=>list('landRows').filter(r=>r.sheet===sheet).map(r=>({id:r.id,...r.cells}))
   const ctx=()=>context(list('landRows'),now().slice(0,10))
@@ -275,16 +277,15 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     check(db.prepare('SELECT count(*) AS n FROM open_keys').get().n<30,'Limite de 30 clés atteinte.',409)
     const secret='lpa_'+agencyId+'_'+randomBytes(24).toString('hex')
     return tx(()=>{
-      const id=Number(db.prepare('INSERT INTO open_keys(label,digest,tail,scope,writable,expires,created,author) VALUES(?,?,?,?,?,?,?,?)').run(label,sha(secret),secret.slice(-4),JSON.stringify(scope),data.writable===true?1:0,Date.now()+data.days*86400000,now(),user.name).lastInsertRowid)
+      const id=Number(db.prepare('INSERT INTO open_keys(label,digest,tail,scope,writable,expires,created,author,short) VALUES(?,?,?,?,?,?,?,?,?)').run(label,sha(secret),secret.slice(-4),JSON.stringify(scope),data.writable===true?1:0,Date.now()+data.days*86400000,now(),user.name,data.short===true?1:0).lastInsertRowid)
       audit('create','open_keys',id,user.login)
-      return {id,secret}
+      return {id,secret,client:api.clientId(id)}
     })
   }
   function access(secret){
-    const k=db.prepare('SELECT * FROM open_keys WHERE digest=? AND expires>?').get(sha(String(secret)),Date.now())
-    check(k,'Clé inconnue, expirée ou révoquée.',401)
+    const k=api.access(secret)
     if(!k.used||Date.now()-Date.parse(k.used)>60000)db.prepare('UPDATE open_keys SET used=? WHERE id=?').run(now(),k.id)
-    return {...k,scope:JSON.parse(k.scope)}
+    return k
   }
   const robot=k=>({id:'api:'+k.id,login:'API · '+k.label,name:'API · '+k.label,role:'foncier'})
   function read(k,sheet,query){
@@ -322,7 +323,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       const list={summary:sheets[k].title+' · lire',parameters:[{name:'limit',in:'query',schema:{type:'integer',default:100,maximum:1000}},{name:'after',in:'query',schema:{type:'integer'}},{name:'since',in:'query',schema:{type:'string',format:'date-time'}},{name:'format',in:'query',schema:{type:'string',enum:['json','csv']}}],responses:{200:{description:'Lignes du registre',content:{'application/json':{schema:{type:'object',properties:{registre:{type:'string'},donnees:{type:'array',items:{$ref:'#/components/schemas/'+k}},suivant:{type:['integer','null']}}}}}}}}
       paths['/'+k]={get:list,...(writable?{post:{summary:sheets[k].title+' · ajouter ou modifier',parameters:[{name:'Idempotency-Key',in:'header',required:true,schema:{type:'string'}}],requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['lignes'],properties:{lignes:{type:'array',maxItems:200,items:{$ref:'#/components/schemas/'+k}}}}}}},responses:{200:{description:'Identifiants enregistrés'}}}}:{})}
     }
-    return {openapi:'3.1.0',info:{title:'LOGIS PRO AFRICA · service foncier',version:'1',description:'Clé remise par la direction du cabinet. 120 appels par minute.'},servers:[{url:base+'/api/v1'}],security:[{cle:[]}],paths,components:{securitySchemes:{cle:{type:'http',scheme:'bearer'}},schemas}}
+    return {openapi:'3.1.0',info:{title:'LOGIS PRO AFRICA · service foncier',version:'1',description:'Clé remise par la direction du cabinet. 120 appels par minute.'},servers:[{url:base+'/api/v1'}],security:[{cle:[]},{jeton:[]}],paths,components:{securitySchemes:{cle:{type:'http',scheme:'bearer',description:'Clé lpa_… remise par la direction.'},jeton:{type:'oauth2',description:'Jeton de 15 minutes. client_id affiché à côté de la clé, client_secret = la clé.',flows:{clientCredentials:{tokenUrl:base+'/api/v1/oauth/token',scopes:{...Object.fromEntries(OPEN.map(k=>[k,'Lire · '+sheets[k].title])),write:'Écrire dans les registres demandés'}}}}},schemas}}
   }
 
   // --- Notifications sortantes ---------------------------------------------------------------------
@@ -398,7 +399,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
       log:db.prepare('SELECT partner,at,action,detail FROM open_log ORDER BY seq DESC LIMIT 200').all(),
       files:db.prepare('SELECT id,partner,way,name,type,size,at FROM open_files ORDER BY id DESC').all(),
-      keys:db.prepare('SELECT id,label,tail,scope,writable,expires,created,used FROM open_keys ORDER BY id DESC').all().map(k=>({...k,scope:JSON.parse(k.scope)})),
+      keys:db.prepare('SELECT id,label,tail,scope,writable,expires,created,used,short FROM open_keys ORDER BY id DESC').all().map(k=>({...k,client:api.clientId(k.id),scope:JSON.parse(k.scope)})),
       hooks:db.prepare('SELECT h.id,h.url,h.scope,h.active,h.last,h.status,(SELECT count(*) FROM open_queue q WHERE q.hook=h.id) AS waiting FROM open_hooks h ORDER BY h.id DESC').all().map(h=>({...h,scope:JSON.parse(h.scope)}))}
   }
   function manage(data,user){
@@ -414,7 +415,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       case 'publish':return tx(()=>{const token=agencyId+'.'+randomBytes(12).toString('hex');db.prepare('INSERT INTO open_page VALUES(1,?,?,?) ON CONFLICT(id) DO NOTHING').run(token,now(),user.name);audit('create','open_page',1,user.login);return db.prepare('SELECT token FROM open_page').get()})
       case 'unpublish':return remove('open_page')
       case 'key':return key(data,user)
-      case 'unkey':return remove('open_keys')
+      case 'unkey':return remove('open_keys',()=>api.drop(data.id))
+      case 'key-log':check(db.prepare('SELECT 1 FROM open_keys WHERE id=?').get(data.id),'Clé introuvable.',404);return api.history(data.id)
       case 'hook':return hook(data,user)
       case 'unhook':return remove('open_hooks',()=>db.prepare('DELETE FROM open_queue WHERE hook=?').run(data.id))
       default:check(false,'Action inconnue.',404)
@@ -430,5 +432,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

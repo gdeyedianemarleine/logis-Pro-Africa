@@ -13,6 +13,7 @@ import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
+import {readClient,QUOTA} from './api-access.mjs'
 import {landGuard} from './land-guard.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
@@ -1700,12 +1701,13 @@ async function respond(req,res,localTerminal=false){
     try{
       // QGIS et GDAL envoient la clé en mot de passe, les autres logiciels en jeton.
       const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
-      const secret=/^lpa_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
+      const secret=/^lp[at]_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
       check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401)
       const agencyId=Number(secret[1]),store=outside(agencyId),key=store.open.access(secret[0])
       const data=['POST','PUT'].includes(method)?(check(/^application\/(geo\+)?json(?:;|$)/i.test(req.headers['content-type']||''),'Format GeoJSON requis.',415),await body(req,kind)):undefined
       const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
       const out=store.ogc.handle({key,method,path:pathname.split('/').slice(4).map(decodeURIComponent),query:url.searchParams,headers:req.headers,data,base:(secure?'https://':'http://')+req.headers.host+'/api/v1/ogc'})
+      store.open.api.note(key,{route:'cartographie '+method,sheet:pathname.split('/')[5]?decodeURIComponent(pathname.split('/')[5]):'',lines:out.data?.features?.length??(out.data?.type==='Feature'?1:0),ip:clientIp(req)})
       if(out.changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
       for(const [k,v] of Object.entries(out.headers))res.setHeader(k,v)
       res.statusCode=out.status
@@ -1721,24 +1723,40 @@ async function respond(req,res,localTerminal=false){
   }
   if(kind==='v1'){
     hitLimit(req,'api',240)
-    const secret=/^Bearer (lpa_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
+    // Jetons courts OAuth 2.0. Les erreurs suivent la RFC 6749.
+    if(id==='oauth'){
+      check(method==='POST'&&rest.length===1&&['token','revoke'].includes(rest[0]),'Ressource introuvable.',404)
+      hitLimit(req,'oauth',30)
+      res.setHeader('Pragma','no-cache')
+      try{
+        const ask=readClient(req.headers,(await rawBody(req,'oauth')).toString()),store=outside(ask.agencyId)
+        return json(rest[0]==='token'?store.open.api.issue(ask):store.open.api.revoke(ask))
+      }catch(e){
+        if(!e.status)throw e
+        res.statusCode=e.oauth?e.status:401
+        if(res.statusCode===401)res.setHeader('WWW-Authenticate','Basic realm="LOGIS PRO AFRICA", charset="UTF-8"')
+        return json({error:e.oauth||'invalid_client',error_description:e.oauth?e.message:'Identifiant ou secret incorrect, expiré ou révoqué.'})
+      }
+    }
+    const secret=/^Bearer (lp[at]_(\d{1,15})_[a-f0-9]{48})$/.exec(String(req.headers.authorization||''))
     check(secret,'Clé requise : Authorization: Bearer lpa_…',401)
     const agencyId=Number(secret[2]),store=outside(agencyId),key=store.open.access(secret[1])
-    const now=Date.now(),bucket='key:'+agencyId+':'+key.id,recent=(publicHits.get(bucket)||[]).filter(t=>t>now-60000)
-    res.setHeader('X-RateLimit-Limit','120');res.setHeader('X-RateLimit-Remaining',String(Math.max(0,119-recent.length)))
-    if(recent.length>=120)res.setHeader('Retry-After','60')
-    check(recent.length<120,'Quota de 120 appels par minute atteint.',429)
-    publicHits.set(bucket,[...recent,now])
-    if(id==='openapi.json'&&method==='GET')return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))
+    const used=store.open.api.used(key),note=(route,sheet,lines)=>store.open.api.note(key,{route,sheet,lines,ip:clientIp(req)})
+    res.setHeader('X-RateLimit-Limit',String(QUOTA));res.setHeader('X-RateLimit-Remaining',String(Math.max(0,QUOTA-1-used)))
+    if(used>=QUOTA)res.setHeader('Retry-After','60')
+    check(used<QUOTA,'Quota de '+QUOTA+' appels par minute atteint.',429)
+    if(id==='openapi.json'&&method==='GET'){note('description','',0);return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))}
     check(id&&!rest.length&&['GET','POST'].includes(method),'Ressource introuvable.',404)
     if(method==='POST'){
       check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
       const saved=store.open.push(key,id,await body(req,kind),req.headers['idempotency-key'])
+      note('écriture',id,saved.lignes.length)
       if(!saved.rejoue)broadcast(agencyId,{kind:'landRows',method})
       await settle(store)
       return json(saved)
     }
     const q=url.searchParams,page=store.open.read(key,id,{limit:q.get('limit'),after:q.get('after'),since:q.get('since')})
+    note('lecture',id,page.donnees.length)
     if(q.get('format')!=='csv')return json(page)
     const cols=['id','modifie',...globalThis.landSheets.sheets[id].columns.map(c=>c.key)]
     const cell=v=>{const s=v===null||v===undefined?'':String(v);return '"'+(typeof v==='string'&&/^[=+\-@\t\r]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'}
