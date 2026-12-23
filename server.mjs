@@ -11,6 +11,7 @@ import {landOpen} from './land-open.mjs'
 import {secretBox} from './outbound.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
+import {createContactForm} from './contact-form.mjs'
 import {createAssistant} from './assistant.mjs'
 import {versionedWorker} from './shell-version.mjs'
 import {createRentCalls} from './rent-calls.mjs'
@@ -1436,6 +1437,7 @@ function validateWorkflow(kind,r,old,data) {
   }
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
   store.assistant = createAssistant(db,{list,secrets:store.secrets,can,cloud,service:()=>store.service(),rows:u=>land.visible(u)})
@@ -1635,7 +1637,17 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'public-page',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    return json(outside(Number(data.token.split('.')[0])).open.publicPage(data))
+    const store=outside(Number(data.token.split('.')[0])),page=store.open.publicPage(data)
+    return json(data.tarif===undefined?{...page,formulaire:store.contact.active()}:page)
+  }
+  if(pathname==='/api/public-contact'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind)
+    hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),result=store.contact.receive(data)
+    if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
+    return json(result)
   }
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
@@ -2533,9 +2545,10 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
-    if(!data)return json({...store.open.overview(lead),...(lead?auth.devices.list(current,req):{})})
+    if(!data)return json({...store.open.overview(lead),form:store.contact.state(),...(lead?auth.devices.list(current,req):{})})
     check(!limits.includes('readOnly')&&(lead||data.action==='seal'),'Action réservée à la direction habilitée.',403)
     if(String(data.action).startsWith('device-'))return json(auth.devices.act(current,data,req))
+    if(data.action==='form-set')return json(store.contact.manage(data,current))
     return json(store.open.manage(data,current))
   }
   // Messagerie · réservée à la direction, car elle écrit aux clients au nom de l’agence.

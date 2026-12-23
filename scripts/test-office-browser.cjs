@@ -71,6 +71,12 @@ async function run(width){
     await tab(page,'textes');await page.click('button[value=answer]');await page.getByText('Réponse à vérifier').waitFor();await page.click('[data-see="1"]');await look(page,'assistant-reponse')
     await tab(page,'brouillon');await page.fill('[name=q]','Awa Essai');await page.click('form[data-keep=find] button');await page.click(`[data-pick="contacts:${person}"]`);await page.fill('[name=wish]','Remercier le client');said='Bonjour Awa Essai, merci. Total 999 000 FCFA.'
     await page.click('form[data-keep=draft] .primary');await page.getByText('Données transmises à').waitFor();assert.ok(!(await page.textContent('#content')).includes('0700000099'));await look(page,'assistant-donnees');await page.click('[data-write]');await page.getByText('999000').waitFor();await look(page,'assistant-brouillon')
+
+    // 4 · Formulaire public : ouvert par la direction, rempli par un visiteur, reçu dans le registre.
+    await page.evaluate(()=>landShare.tab('rendezvous'));await page.click('[data-publish]');await page.click('[data-formset]');await page.click(box+'.primary');await page.click('[data-formlink]');await page.locator(box+'textarea').waitFor();const code=await page.inputValue(box+'textarea');assert.match(code,/origine=site/);await page.evaluate(()=>closeModal());await look(page,'formulaire-reglage')
+    const guest=await open();await guest.goto(/href="([^"]+)/.exec(code)[1].replace('origine=site','origine=whatsapp'));await guest.fill('#ask [name=nom]','Visiteur Essai');await guest.fill('#ask [name=commune]','Cocody');await guest.fill('#ask [name=surface]','500');await guest.locator('#ask [name=accord]').check()
+    await guest.click('#ask button');await guest.getByText('Indiquez un téléphone').waitFor();await look(guest,'formulaire');await guest.fill('#ask [name=telephone]','07 01 02 03 04');await guest.waitForTimeout(3100);await guest.click('#ask button');await guest.getByText('Demande reçue').waitFor();await look(guest,'formulaire-recu')
+    await page.evaluate(()=>go('foncier-demandes'));await page.getByText('Visiteur Essai').first().waitFor();await look(page,'formulaire-registre')
     //SUITE
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
