@@ -4,9 +4,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 265 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 295 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 178 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 148 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 28 | Convention, matériel ou contrat à obtenir |
 | Non réalisé | 3 | Aucun développement livré |
 
@@ -230,24 +230,24 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 179 | Gestion des grilles tarifaires par zone (ex. bordure de grande voie = prix premium, lot d'angle = +15%, intérieur = prix standard). | Disponible | Taux fixés par l’agence. |
 | 180 | Gestion des propriétaires terriens (villageois) : calcul automatique de la clé de répartition (ex: 60% village / 40% aménageur ou géomètre). | Disponible |  |
 | 181 | Suivi des quittances de cession villageoise et des attestations signées par le chef du village et le comité foncier. | Disponible | Pièces saisies à la main. |
-| 182 | Gestion des options de réservation temporaires (expiration automatique après X heures/jours si l'acompte n'est pas versé). | Partiel | Date d’option suivie. Expiration automatique dans les options de lots. |
+| 182 | Gestion des options de réservation temporaires (expiration automatique après X heures/jours si l'acompte n'est pas versé). | Disponible | À activer par la direction. Contrôle quotidien en ligne. |
 | 183 | Suivi des ventes échelonnées (apport initial + mensualités sur 12, 24, 36 ou 60 mois). | Disponible |  |
-| 184 | Génération automatique des contrats de réservation, promesses de vente et attestations de vente définitive. | Partiel | Projets de documents, sans validation notariale. |
+| 184 | Génération automatique des contrats de réservation, promesses de vente et attestations de vente définitive. | Partiel | Trames factuelles. Clauses à fournir par un juriste. |
 | 185 | Suivi des travaux d'aménagement (VRD) : décapage, ouverture de voies, reprofilage, électrification, adduction d'eau. | Disponible |  |
 | 186 | Calcul du coût de revient au m² aménagé (acquisition + topographie + taxes + travaux VRD + frais commerciaux). | Disponible |  |
-| 187 | Suivi des commissions des apporteurs d'affaires et agents commerciaux sur chaque lot vendu. | Partiel | Commission calculée par vente. |
-| 188 | Gestion des désistements, annulations et transferts/cessions de lots entre clients. | Partiel | Désistement suivi. Transfert dans Contrôles métier. |
+| 187 | Suivi des commissions des apporteurs d'affaires et agents commerciaux sur chaque lot vendu. | Disponible | Un versement ne dépasse jamais la commission due. |
+| 188 | Gestion des désistements, annulations et transferts/cessions de lots entre clients. | Partiel | Le transfert change l’acquéreur de la vente, pas celui de la fiche du lot. |
 | 189 | Suivi de la remise physique des clés / présentation officielle du lot sur le terrain avec PV signé. | Disponible | PV de remise signé, sans suivi séparé des clés. |
 | 190 | Gestion de l'inventaire des bornes physiques posées vs bornes arrachées/à remplacer. | Disponible |  |
-| 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Partiel | Objectif annuel par lotissement, sans découpage par mois ni par vendeur. |
-| 192 | Microsite public / Catalogue en ligne généré automatiquement pour présenter les lots disponibles aux acheteurs (y compris la diaspora). | Partiel | Partage de sélections, sans site public complet. |
+| 191 | Tableau de bord commercial de la force de vente (objectif vs réalisé par lotissement et par mois). | Disponible |  |
+| 192 | Microsite public / Catalogue en ligne généré automatiquement pour présenter les lots disponibles aux acheteurs (y compris la diaspora). | Partiel | Catalogue public dans la page du cabinet, sans adresse propre. |
 | 193 | Gestion des campagnes de promotion et remises exceptionnelles (ex: paiement cash -10%). | Disponible | La campagne se rattache à la vente, le serveur en contrôle les conditions. |
 | 194 | Gestion des groupements / mutuelles d'acquisition de terrains (entreprises, coopératives). | Disponible |  |
-| 195 | Calcul automatique de la marge nette prévisionnelle vs réelle de l'opération de lotissement. | Partiel | Marge prévisionnelle, réalisé à rapprocher. |
-| 196 | Suivi des dossiers de viabilisation (plans d'exécution, attachements de travaux, décomptes entrepreneurs). | Partiel | Budget et avancement, sans décompte détaillé. |
-| 197 | Gestion des réserves foncières stratégiques conservées par le promoteur. | Partiel | Affectation Hors marché. |
+| 195 | Calcul automatique de la marge nette prévisionnelle vs réelle de l'opération de lotissement. | Disponible | Dépend des dépenses rattachées. |
+| 196 | Suivi des dossiers de viabilisation (plans d'exécution, attachements de travaux, décomptes entrepreneurs). | Disponible | Quantités saisies. |
+| 197 | Gestion des réserves foncières stratégiques conservées par le promoteur. | Disponible | Un lot en réserve ne peut pas être vendu. |
 | 198 | Alerte de retard de paiement d'échéance avec procédure de mise en demeure graduée. | Disponible |  |
-| 199 | Export des listes de bénéficiaires conformes aux formats exigés par le Ministère pour l'approbation finale. | Partiel | Export CSV, format du ministère à fournir. |
+| 199 | Export des listes de bénéficiaires conformes aux formats exigés par le Ministère pour l'approbation finale. | Partiel | Format du Ministère non fourni. |
 | 200 | Intégration de visites virtuelles 3D / Drone 360° directement rattachées aux lots sur le plan interactif. | Partiel | Photo 360° avec points d’intérêt. Elle reste sur l’appareil et n’apparaît pas au portail. |
 
 ## 9. Gestion locative
@@ -346,29 +346,29 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 276 | Devis intelligents avec grilles tarifaires paramétrables (bornage, morcellement, ACD, levé de masse, expertise, VRD). | Disponible |  |
 | 277 | Calcul automatique des honoraires selon le barème OGE-CI ou au prorata de la superficie / valeur vénale. | Service externe requis | Barème OGE-CI non fourni. |
-| 278 | Facturation conforme aux exigences de la DGI (Direction Générale des Impôts) de Côte d'Ivoire (NCC, Régime d'imposition, TVA 18%, Retenues AIRSI). | Partiel | TVA calculée, mentions fiscales à contrôler. |
+| 278 | Facturation conforme aux exigences de la DGI (Direction Générale des Impôts) de Côte d'Ivoire (NCC, Régime d'imposition, TVA 18%, Retenues AIRSI). | Partiel | Mentions saisies par l’agence. Pas de facture normalisée électronique. |
 | 279 | Intégration native de la Facture Normalisée Électronique (FNE) de la DGI. | Service externe requis | Agrément et accès FNE de la DGI requis. |
 | 280 | Paiements Mobiles locaux intégrés : Wave CI, Orange Money, MTN MoMo, Moov Money via agrégateurs ou API directes. | Service externe requis | Contrat avec un agrégateur requis. Paiement constaté à la main. |
 | 281 | Paiement par carte bancaire (Visa / Mastercard), idéal pour les clients de la diaspora à l'étranger. | Service externe requis | Code prêt. Contrat et clé Paystack requis, aucun paiement réel essayé. |
 | 282 | Génération de liens de paiement sécurisés envoyés directement par WhatsApp ou SMS au client. | Service externe requis | Code prêt. Contrat et clé Paystack requis, aucun paiement réel essayé. |
-| 283 | Réconciliation bancaire et Mobile Money automatique (mise à jour instantanée du solde client après paiement). | Partiel | Rapprochement manuel. |
+| 283 | Réconciliation bancaire et Mobile Money automatique (mise à jour instantanée du solde client après paiement). | Partiel | CSV, Excel, OFX et MT940. À essayer avec un vrai relevé. |
 | 284 | Gestion des paiements par tranches / échéanciers (ex: 40% commande, 30% levé terrain, 30% livraison du plan). | Disponible |  |
 | 285 | Gestion des débours (avances de frais administratifs payées pour le compte du client : timbres, droits de bornage, GUF). | Disponible |  |
 | 286 | Séparation comptable stricte entre honoraires du cabinet et fonds débours / taxes étatiques. | Disponible |  |
-| 287 | Gestion des avoirs, remises commerciales et pénalités de retard. | Partiel | Avoirs et remises. Pénalités à saisir. |
+| 287 | Gestion des avoirs, remises commerciales et pénalités de retard. | Disponible | La clause de pénalité vient de l’agence. |
 | 288 | Suivi automatique des créances clients (balance âgée : 30, 60, 90+ jours) avec relances automatisées. | Disponible |  |
 | 289 | Gestion des budgets de mission terrain (carburant, péages, hébergement, per diem, main-d'œuvre temporaire, location 4x4). | Disponible |  |
-| 290 | Validation des notes de frais des chefs de brigade avec scan photo des reçus sur mobile. | Partiel | Validation suivie, photo du reçu dans Scanner. |
+| 290 | Validation des notes de frais des chefs de brigade avec scan photo des reçus sur mobile. | Disponible | Photo jointe à la dépense. À essayer avec votre téléphone. |
 | 291 | Suivi de la petite caisse (espèces) du cabinet avec journal quotidien des entrées/sorties et justificatifs. | Déjà présent |  |
-| 292 | Multi-devises (gestion native en FCFA / XOF, avec conversion indicative en EUR / USD pour la diaspora et les bailleurs). | Partiel | Euro à parité fixe, dollar au cours saisi. |
+| 292 | Multi-devises (gestion native en FCFA / XOF, avec conversion indicative en EUR / USD pour la diaspora et les bailleurs). | Partiel | Pièces en FCFA avec contre-valeur. Cours saisis, euro à parité fixe. |
 | 293 | Gestion des commandes fournisseurs et sous-traitants (bureau d'études, dessinateurs externes, huissiers). | Disponible |  |
-| 294 | Calcul automatique de la rentabilité par dossier (chiffre d'affaires - temps passé - frais de mission - sous-traitance). | Partiel | Temps et frais par dossier, marge à rapprocher. |
+| 294 | Calcul automatique de la rentabilité par dossier (chiffre d'affaires - temps passé - frais de mission - sous-traitance). | Disponible | Coûts horaires à saisir. |
 | 295 | Tableau de bord financier en temps réel : CA encaissé, CA facturé, charges, trésorerie disponible, prévisions à 90 jours. | Disponible |  |
-| 296 | Export comptable direct compatible SYSCOHADA (Sage Saari, Odoo, Excel). | Partiel | Journal SYSCOHADA, format Sage non certifié. |
-| 297 | Génération de reçus de paiement numérotés avec QR Code infalsifiable. | Partiel | Reçus locatifs avec QR. |
+| 296 | Export comptable direct compatible SYSCOHADA (Sage Saari, Odoo, Excel). | Partiel | Import non essayé dans Sage ou Odoo. Journal recalculé, non figé. |
+| 297 | Génération de reçus de paiement numérotés avec QR Code infalsifiable. | Disponible | Numéros jamais réutilisés, vérifiables par QR. |
 | 298 | Gestion des retenues de garantie sur les gros marchés publics ou BTP. | Disponible |  |
 | 299 | Alertes automatiques de seuils de dépenses (ex: dépassement du budget carburant sur un dossier). | Disponible |  |
-| 300 | Reporting fiscal périodique (TVA collectée/déductible, AIRSI, synthèses mensuelles pour l'expert-comptable). | Partiel | TVA et synthèse, AIRSI absent. |
+| 300 | Reporting fiscal périodique (TVA collectée/déductible, AIRSI, synthèses mensuelles pour l'expert-comptable). | Partiel | TVA et AIRSI d’après vos taux. Ni formulaire DGI ni télédéclaration. |
 
 ## 13. Mobilité terrain
 
@@ -425,7 +425,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 344 | Espace marque blanche (White-Label) : personnalisation du portail aux logo, couleurs et nom de domaine du cabinet. | Partiel | Identité de l’entreprise, sans domaine par portail. |
 | 345 | Signature électronique à distance des devis et mandats directement sur le portail. | Partiel | Accord daté sur PDF, sans signature qualifiée. |
 | 346 | Gestion des multi-comptes clients (ex: un directeur financier d'entreprise gérant les terrains de plusieurs filiales). | Disponible |  |
-| 347 | Historique complet de tous les échanges et notifications envoyées au client. | Partiel | Échanges saisis à la main. |
+| 347 | Historique complet de tous les échanges et notifications envoyées au client. | Partiel | Courriels suivis. SMS et WhatsApp non automatiques. |
 | 348 | Mode d'accessibilité simplifié pour les utilisateurs peu familiarisés avec l'informatique. | Partiel | Texte agrandi et page unique sur le portail. |
 | 349 | Support de la langue Française (et Anglaise en option pour les investisseurs internationaux). | Partiel | Portail en français et anglais, application en français. |
 | 350 | Journal des connexions et téléchargements effectués par chaque client ou partenaire. | Disponible |  |
@@ -495,29 +495,29 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | N° | Exigence | État | Limite |
 | ---: | --- | --- | --- |
 | 401 | Base de données unifiée de tous les contacts : particuliers, entreprises, promoteurs, notaires, banques, collectivités, chefferies villageoises. | Déjà présent |  |
-| 402 | Historique 360° sur la fiche client : tous ses terrains, ses dossiers, ses devis, ses factures, ses appels et ses messages. | Partiel | Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM. |
+| 402 | Historique 360° sur la fiche client : tous ses terrains, ses dossiers, ses devis, ses factures, ses appels et ses messages. | Disponible | Messages visibles selon les droits. |
 | 403 | Pipeline commercial (CRM) pour suivre les prospects : Nouveau lead → Qualification → Visite terrain → Devis envoyé → Négociation → Gagné / Perdu. | Déjà présent |  |
-| 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Partiel | Répartition calculée, validée par un responsable. |
-| 405 | Gestion des relances programmées (tâches automatiques de rappel de devis non signés). | Partiel | Relances suivies par l’équipe. |
-| 406 | Segmentation avancée des clients (ex: VIP, Diaspora, Promoteurs, Clients inactifs depuis 1 an, Propriétaires terriens). | Partiel | Étapes et filtres, sans segments enregistrés. |
+| 404 | Attribution automatique des nouveaux leads aux commerciaux ou chargés d'affaires. | Disponible | Règles par commune, à activer par la direction. |
+| 405 | Gestion des relances programmées (tâches automatiques de rappel de devis non signés). | Partiel | Accord du client requis. À essayer avec votre serveur d’envoi. |
+| 406 | Segmentation avancée des clients (ex: VIP, Diaspora, Promoteurs, Clients inactifs depuis 1 an, Propriétaires terriens). | Disponible |  |
 | 407 | Campagnes SMS / WhatsApp / Email groupées pour annoncer de nouveaux lotissements ou des rappels d'échéances. | Partiel | Campagnes par courriel seulement, avec accord et désinscription. |
-| 408 | Gestion des apporteurs d'affaires et démarcheurs avec suivi des prospects apportés et des commissions dues. | Partiel | Apporteur et commission par vente. |
+| 408 | Gestion des apporteurs d'affaires et démarcheurs avec suivi des prospects apportés et des commissions dues. | Disponible |  |
 | 409 | Capture automatique des leads depuis le site web du cabinet, Facebook Ads, Instagram ou WhatsApp Business. | Partiel | Formulaire du site. Réseaux sociaux par lien, sans import des publicités. |
 | 410 | Suivi des motifs de perte de devis (prix, délai, concurrent, financement) pour ajuster la stratégie. | Disponible |  |
 | 411 | Gestion des litiges clients / réclamations avec système de tickets et suivi des délais de résolution. | Disponible |  |
-| 412 | Notation et suivi du NPS (Net Promoter Score) après chaque livraison de dossier. | Partiel | Note moyenne dans Synthèse, sans enquête envoyée. |
+| 412 | Notation et suivi du NPS (Net Promoter Score) après chaque livraison de dossier. | Partiel | Lien personnel à usage unique. Envoi à essayer avec votre serveur. |
 | 413 | Envoi automatique de messages de fidélisation (vœux de fin d'année, anniversaire, alertes sur les nouvelles lois foncières). | Disponible | Au client ayant donné son accord. En ligne, envoi manuel ou une fois par jour. |
-| 414 | Détection automatique des doublons de contacts et fusion assistée. | Partiel | Comparaison assistée des clients. |
-| 415 | Gestion des comptes familiaux et indivisions (relier plusieurs membres d'une même famille à un patrimoine commun). | Partiel | Indivision suivie dans les dossiers. |
-| 416 | Cartographie des clients et prospects sur la carte pour organiser les tournées commerciales. | Partiel | Clients localisés par leur terrain, sans les prospects. |
-| 417 | Gestion des appels entrants/sortants (journaux d'appels et notes de compte rendu). | Partiel | Compte rendu saisi à la main. |
+| 414 | Détection automatique des doublons de contacts et fusion assistée. | Disponible | Réservé à la direction, bloqué si le double visa protège les suppressions. |
+| 415 | Gestion des comptes familiaux et indivisions (relier plusieurs membres d'une même famille à un patrimoine commun). | Disponible | Quotes-parts saisies, sans valeur juridique. |
+| 416 | Cartographie des clients et prospects sur la carte pour organiser les tournées commerciales. | Disponible | Prospects dont les coordonnées sont saisies. |
+| 417 | Gestion des appels entrants/sortants (journaux d'appels et notes de compte rendu). | Partiel | Saisie manuelle. Aucune téléphonie raccordée. |
 | 418 | Suivi des appels d'offres publics et privés (dates de clôture, pièces administratives requises, caution de soumission). | Disponible |  |
 | 419 | Génération automatique des propositions techniques et financières pour les marchés publics (AFOR, ministères, mairies). | Disponible |  |
-| 420 | Analyse des canaux d'acquisition les plus rentables (bouche-à-oreille, notaires, réseaux sociaux, site web). | Partiel | Origine du prospect. |
-| 421 | Rappel automatique des échéances de renouvellement des contrats de gestion locative ou d'entretien. | Partiel | Échéances visibles. |
+| 420 | Analyse des canaux d'acquisition les plus rentables (bouche-à-oreille, notaires, réseaux sociaux, site web). | Disponible | Dépend du canal et des dépenses saisis. |
+| 421 | Rappel automatique des échéances de renouvellement des contrats de gestion locative ou d'entretien. | Disponible | Un avis par échéance, contrôle quotidien en ligne. |
 | 422 | Gestion des listes d'attente pour des zones très demandées (ex: alerte dès qu'un lot se libère à Cocody ou Bingerville). | Disponible |  |
 | 423 | Export sécurisé des contacts (restreint par rôle pour éviter le vol de fichier client). | Déjà présent |  |
-| 424 | Tableau de bord des ventes : taux de transformation devis → commande, panier moyen, chiffre d'affaires par commercial. | Partiel | Étapes suivies, sans panier moyen. |
+| 424 | Tableau de bord des ventes : taux de transformation devis → commande, panier moyen, chiffre d'affaires par commercial. | Disponible |  |
 | 425 | Intégration native avec WhatsApp Business pour transformer une conversation client en ticket/dossier en un clic. | Service externe requis | WhatsApp Business API requis. |
 
 ## 18. Intelligence artificielle
@@ -540,7 +540,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 439 | Scoring IA des risques d'impayés sur les ventes de lots échelonnées et les locataires. | Partiel | 60 échéances, 15 payeurs et 10 retards au moins. |
 | 440 | Détection automatique des incohérences entre le texte d'un contrat et les données techniques du dossier. | Partiel | Texte à coller. Ne juge pas la validité du contrat. |
 | 441 | Routage intelligent et optimisation de tournée pour les brigades terrain (ordre optimal des visites pour minimiser le carburant). | Partiel | Tournée par distance. |
-| 442 | Recommandation automatique de prix pour la grille tarifaire d'un nouveau lotissement selon les ventes environnantes. | Partiel | Médiane au m² par commune. |
+| 442 | Recommandation automatique de prix pour la grille tarifaire d'un nouveau lotissement selon les ventes environnantes. | Disponible | Médiane d’au moins trois ventes, sinon aucun prix. |
 | 443 | Résumé automatique des litiges et historiques longs sur une fiche dossier. | Disponible |  |
 | 444 | Traduction automatique des rapports d'expertise et dossiers techniques (Français ↔ Anglais). | Partiel | 12 000 caractères et relecture exigée. Un modèle doit être installé. |
 | 445 | Alerte IA de dérive budgétaire ou de retard anormal sur un chantier VRD ou dossier administratif. | Partiel | Budget des travaux et délai des dossiers. Retard des travaux non prévu. |
@@ -556,29 +556,29 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 451 | Tableau de bord exécutif DG / Associés en temps réel (chiffre d'affaires, trésorerie, dossiers actifs, alertes critiques). | Disponible |  |
 | 452 | Suivi des KPIs métiers clés : nombre de bornages, nombre d'ACD déposés/obtenus, hectares levés, lots vendus. | Disponible |  |
-| 453 | Analyse de la rentabilité par type de prestation (Urbain vs Rural vs VRD vs Gestion Locative vs Expertise). | Partiel | Synthèse par prestation, chiffre d’affaires seulement. |
-| 454 | Analyse de la rentabilité par commune / zone géographique. | Partiel | Synthèse par commune, frais et durées. |
-| 455 | Suivi de la performance des brigades terrain et des dessinateurs DAO (temps moyen par dossier). | Partiel | Heures moyennes par personne. |
-| 456 | Analyse du taux de conversion commercial et du coût d'acquisition client. | Partiel | Conversion suivie, coût absent. |
-| 457 | Reporting financier consolidé (Compte de résultat simplifié, marge brute, cash-flow, créances clients, dettes fournisseurs). | Partiel | Résultat et balance de l’agence. |
+| 453 | Analyse de la rentabilité par type de prestation (Urbain vs Rural vs VRD vs Gestion Locative vs Expertise). | Disponible | Marge fiable si les temps, coûts horaires et dépenses sont saisis. |
+| 454 | Analyse de la rentabilité par commune / zone géographique. | Disponible | Même condition, par commune. |
+| 455 | Suivi de la performance des brigades terrain et des dessinateurs DAO (temps moyen par dossier). | Disponible | Dépend des temps et missions saisis. |
+| 456 | Analyse du taux de conversion commercial et du coût d'acquisition client. | Disponible | D’après les dépenses commerciales saisies. |
+| 457 | Reporting financier consolidé (Compte de résultat simplifié, marge brute, cash-flow, créances clients, dettes fournisseurs). | Disponible | Données de l’application seulement. |
 | 458 | Suivi des délais moyens administratifs par bureau (GUF, Cadastre, Conservation Foncière, Mairie). | Disponible | Dépend de la saisie des passages. |
 | 459 | Cartographie stratégique des parts de marché et zones de croissance du cabinet. | Partiel | Activité du cabinet par commune, sans données des confrères. |
-| 460 | Constructeur de rapports personnalisés (glisser-déposer des métriques et filtres). | Partiel | Regroupement et mesure au choix. |
-| 461 | Exportation automatique des rapports en PDF, Excel, CSV, PowerPoint. | Partiel | CSV et PDF, sans PowerPoint. |
+| 460 | Constructeur de rapports personnalisés (glisser-déposer des métriques et filtres). | Disponible | Modèles enregistrés, au doigt ou au clavier. |
+| 461 | Exportation automatique des rapports en PDF, Excel, CSV, PowerPoint. | Disponible | Le PDF passe par l’impression du navigateur. |
 | 462 | Envoi programmé de rapports par email (ex: synthèse hebdomadaire chaque lundi à 8h00 aux associés). | Disponible | Heure exacte sur serveur permanent seulement. |
 | 463 | Graphiques comparatifs Année N vs Année N-1 (saisonnalité des commandes). | Disponible |  |
 | 464 | Suivi des objectifs annuels et prévisions de chiffre d'affaires (Forecast). | Disponible |  |
-| 465 | Tableau de bord dédié au taux de satisfaction client et motifs de réclamations. | Partiel | Synthèse par état et note. |
+| 465 | Tableau de bord dédié au taux de satisfaction client et motifs de réclamations. | Disponible | Dépend des motifs saisis. |
 | 466 | Suivi des indicateurs RSE / Impact (nombre de femmes sécurisées en foncier rural, hectares de forêts préservés). | Disponible |  |
 | 467 | Suivi des risques et contentieux en cours (exposition financière potentielle des dossiers litigieux). | Disponible |  |
 | 468 | Analyse du temps passé non facturable (retouches, réunions internes, déplacements annulés). | Disponible |  |
 | 469 | Visualisation consolidée de la valeur totale du portefeuille foncier et immobilier géré par le cabinet. | Disponible |  |
-| 470 | Reporting spécifique pour les bailleurs de fonds et partenaires institutionnels (format standardisé). | Partiel | Synthèse et export CSV. |
-| 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Synthèse par agence sur certains registres. |
-| 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Partiel | Sept seuils réglables. |
+| 470 | Reporting spécifique pour les bailleurs de fonds et partenaires institutionnels (format standardisé). | Partiel | Cadre départ, cible et réalisé. Aucun modèle propre à un bailleur. |
+| 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Agences d’une même base, d’après la colonne Agence. |
+| 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Disponible | Contrôle quotidien en ligne, continu sur un serveur permanent. |
 | 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
 | 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Disponible |  |
-| 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Partiel | Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs. |
+| 475 | Accès à une API BI pour connecter directement des outils externes (Power BI, Looker Studio, Metabase). | Partiel | Données en JSON, CSV et GraphQL avec une clé. Non essayé dans Power BI, Looker ou Metabase. |
 
 ## 20. Architecture technique
 

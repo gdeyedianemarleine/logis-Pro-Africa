@@ -121,7 +121,7 @@
       root=>root.querySelectorAll('[data-doc]').forEach(i=>i.onchange=()=>readFile(i.files[0]))]
     },
     exports(ctx){
-      const list=ctx.rows('formats')
+      const list=ctx.rows('formats').filter(f=>f.registre!=='beneficiaires')
       return [`<div class="lpi-bar">${can('formats','write')?plus('new','Ajouter un format',true):''}${register('formats','Registre')}</div>${list.length?`<div class="lpi-list">${list.map(f=>{let n='',bad='';try{const r=acts.exportRows(ctx,f);n=accord(r.length-1,'ligne(s)')+', '+accord(r[0].length,'colonne(s)')}catch(e){bad=e.message}return `<article class="ls-panel"><div><h2>${esc(f.nom)}</h2><p>${esc(landSheets.sheets[f.registre]?.title||f.registre)}</p><small>${esc(bad||n)}</small></div>${tag(bad?'danger':'ok',bad?'À corriger':'Prêt')}<div class="lpi-act"><button type="button" class="btn" data-edit="formats:${f.id}">Modifier</button>${bad||!canExport()?'':`<button type="button" class="btn primary" data-csv="${f.id}">Télécharger le CSV</button>`}</div></article>`}).join('')}</div>`:none('Aucun format. Recopiez les colonnes demandées par le cahier des charges du programme.')}
         <p class="ls-note">Aucun format de bailleur n’est fourni : chaque programme publie le sien. Écrivez une colonne par ligne, par exemple « demandeur ; Applicant ».</p>`,
       {new:()=>create('formats',{registre:'ruraux',colonnes:'reference ; Référence\nvillage ; Village\ndemandeur ; Demandeur\nsurface ; Surface (ha)\netape ; Étape',separateur:'Point-virgule',dates:'JJ/MM/AAAA'}),

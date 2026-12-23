@@ -19,16 +19,18 @@ export const TEMPLATES={
   anniversaire:{title:'Anniversaire d’un client',vars:['nom','cabinet','telephone'],subject:'Joyeux anniversaire',body:'Bonjour {nom},\n\nToute l’équipe vous souhaite un joyeux anniversaire.\n\n{cabinet}'},
   appel:{title:'Appel de loyer',vars:['nom','bien','mois','montant','echeance','cabinet','telephone'],subject:'Loyer de {mois} · {bien}',body:'Bonjour {nom},\n\nLe loyer de {mois} pour « {bien} » est à régler avant le {echeance}.\nMontant : {montant}.\n\nSi vous avez déjà payé, ne tenez pas compte de ce message.\nPour toute question, appelez-nous au {telephone}.\n\n{cabinet}'},
   quittance:{title:'Quittance de loyer',vars:['nom','bien','mois','montant','numero','cabinet','telephone'],subject:'Votre reçu {numero} · {mois}',body:'Bonjour {nom},\n\nNous avons reçu {montant} pour le loyer de {mois}, « {bien} ».\nVotre reçu {numero} est joint à ce message.\n\n{cabinet}\n{telephone}'},
+  devis:{title:'Relance d’un devis',vars:['nom','devis','montant','date','cabinet','telephone'],subject:'Votre devis {devis}',body:'Bonjour {nom},\n\nNous vous avons envoyé le devis {devis} le {date}, pour un montant de {montant}.\nAvez-vous des questions ? Nous pouvons l’adapter à votre projet.\n\nAppelez-nous au {telephone}.\n\n{cabinet}'},
+  enquete:{title:'Avis après livraison',vars:['nom','dossier','lien','cabinet','telephone'],subject:'Votre avis sur notre travail',body:'Bonjour {nom},\n\nVotre dossier « {dossier} » est terminé. Deux questions suffisent pour nous aider à progresser :\n{lien}\n\nMerci,\n{cabinet}'},
   campagne:{title:'Campagne',vars:['nom','cabinet','telephone'],subject:'Des nouvelles de {cabinet}',body:'Bonjour {nom},\n\n\n\n{cabinet}\n{telephone}'}
 }
 export const AUDIENCES={tous:'Tous les contacts d’accord',locataires:'Locataires',proprietaires:'Propriétaires',prospects:'Prospects',retard:'Acquéreurs avec une échéance en retard'}
 const ROLES={locataires:'Locataire',proprietaires:'Propriétaire',prospects:'Prospect'}
-const PURPOSES=['dossier','annonces','loyer'],KINDS={etape:'dossier',vente:'dossier',appel:'loyer',quittance:'loyer',campagne:'annonces',anniversaire:'annonces'},RULES=['etape','vente','anniversaire','appel','quittance'],STAGES={dossiers:'etape',ventes:'etat'},CLOSED=['Obtenu','Remis','Abandonné']
+const PURPOSES=['dossier','annonces','loyer'],KINDS={etape:'dossier',vente:'dossier',appel:'loyer',quittance:'loyer',devis:'dossier',enquete:'dossier',campagne:'annonces',anniversaire:'annonces'},RULES=['etape','vente','anniversaire','appel','quittance','devis'],STAGES={dossiers:'etape',ventes:'etat'},CLOSED=['Obtenu','Remis','Abandonné']
 export const variables=body=>[...String(body).matchAll(/\{([^{}\n]{1,30})\}/g)].map(m=>m[1])
 const fill=(body,values)=>String(body).replace(/\{([^{}\n]{1,30})\}/g,(all,k)=>values[k]??all)
 const DAY=86400000
 
-export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()=>null,transport=smtp,clock=Date.now}){
+export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()=>null,transport=smtp,clock=Date.now,before:prior=()=>{}}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS courier_settings(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS courier_templates(key TEXT PRIMARY KEY,subject TEXT NOT NULL,body TEXT NOT NULL,updated TEXT NOT NULL,author TEXT NOT NULL);
@@ -84,6 +86,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       if(data.rules.quittance&&!s.rules.quittance)s.last={...s.last,receipt:Math.max(0,...list('payments').map(p=>p.id))}
       s.rules={...s.rules,...data.rules}
     }
+    if(data.chase!==undefined){check(Array.isArray(data.chase)&&data.chase.length>=1&&data.chase.length<=4&&data.chase.every((d,i,a)=>Number.isInteger(d)&&d>=1&&d<=90&&(!i||d>a[i-1])),'De 1 à 4 délais croissants, entre 1 et 90 jours.');s.chase=data.chase}
     if(data.ahead!==undefined){check(Number.isInteger(data.ahead)&&data.ahead>=0&&data.ahead<=20,'Délai de 0 à 20 jours.');s.ahead=data.ahead}
     if(data.digest!==undefined){
       const d=data.digest,to=[...new Set((Array.isArray(d?.to)?d.to:[]).map(x=>String(x).trim()).filter(Boolean))]
@@ -234,6 +237,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
             file={name:'recu-'+p.receipt+'.pdf',data:receiptPdf(p,{site:siteUrl()})}
           }
           if(r.kind==='appel'&&!rentOpen(r.ref)){mark(r,'annulé','Loyer déjà réglé');continue}
+          if(r.kind==='devis'&&!quoteOpen(r.ref)){mark(r,'annulé','Devis accepté, refusé ou modifié');continue}
           const ok=await line.send({...(file?{file}:{}),to:r.email,subject:r.subject,text:r.body+(a?footer(a):''),automatic:r.kind!=='essai',unsubscribe:a&&siteUrl()?siteUrl()+'/api/unsubscribe/'+a.token:null})
           db.prepare("UPDATE courier_outbox SET state='envoyé',sent=?,reply=?,body='' WHERE id=?").run(iso(),ok.reply,r.id);result.sent++
         }catch(e){
@@ -299,14 +303,32 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
     }
     return n
   }
+  // Devis envoyés sans réponse · un message par délai, jamais pour un délai dépassé depuis plus d’une semaine.
+  const quoteOpen=ref=>list('landRows').some(r=>r.sheet==='factures'&&r.id===+String(ref).split('-')[1]&&r.cells.type==='Devis'&&r.cells.etat==='Envoyé')
+  function chase(s){
+    if(service()==='rental'||!s.rules.devis)return 0
+    const known=contacts(),seen=db.prepare('SELECT 1 FROM courier_outbox WHERE ref=?'),day=Date.parse(today()),t=template('devis');let n=0
+    for(const {id,sheet,cells:f} of list('landRows')){
+      if(sheet!=='factures'||f.type!=='Devis'||f.etat!=='Envoyé'||!f.date||!granted(known.get(f.client),'dossier'))continue
+      const age=(day-Date.parse(f.date))/DAY,step=(s.chase||[7,15]).filter(d=>age>=d&&age<=d+7).at(-1),ref='devis-'+id+'-'+f.date+'-'+step;if(!step||seen.get(ref))continue
+      const c=known.get(f.client),v={...people(c),devis:f.reference,date:date(f.date),montant:nf(globalThis.landSheets.amounts(f).total)+' FCFA'};enqueue({kind:'devis',contact:c,ref,subject:fill(t.subject,v),body:fill(t.body,v)});n++
+    }
+    return n
+  }
+  // Messages demandés par un autre module, avec le même accord et le même journal.
+  const allowed=(id,purpose)=>!!granted(contacts().get(id),purpose)&&!!server()
+  function send(kind,id,values,ref){const c=contacts().get(id);check(server(),'Réglez d’abord le serveur de courriel.',409);check(granted(c,KINDS[kind]),'Ce client n’a pas donné son accord.',409);const t=template(kind),v={...people(c),...values};return enqueue({kind,contact:c,ref,subject:fill(t.subject,v),body:fill(t.body,v)})}
+  // Alerte à l’équipe : un nom de mesure et un chiffre, aucun nom de client.
+  function alert(to,a,ref){if(!server()||!address(to))return null;const v=n=>nf(n)+(a.unite?' '+a.unite:'');return enqueue({kind:'alerte',email:to,ref,subject:'Alerte · '+a.nom,body:a.mesure+' : '+v(a.valeur)+'.\nLimite réglée : '+a.sens.toLowerCase()+' '+v(a.limite)+'.\n\nOuvrez Rapports et résultats pour voir le détail.\n\n'+(agency().name||'')})}
   // Heure d’Abidjan, identique au temps universel. Un passage manqué est rattrapé le jour même.
   function schedule(){
+    prior()
     const s=settings(),now=new Date(clock()),day=today()
     if(!server())return 0
     let n=0
     tx(()=>{
       const d=s.digest
-      n+=rents(s)
+      n+=rents(s)+chase(s)
       if(d.active&&d.to.length&&(d.day===7||now.getUTCDay()===d.day)&&now.getUTCHours()>=d.hour&&s.last.digest!==day){
         const m=digest();for(const to of d.to){enqueue({kind:'synthese',email:to,...m});n++}
         s.last={...s.last,digest:day};store(s)
@@ -339,7 +361,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
   // --- Vue et actions de la direction -----------------------------------------------------------------
   function overview(){
     const s=settings(),srv=server(),known=contacts(),count=Object.fromEntries(db.prepare('SELECT state,count(*) AS n FROM courier_outbox GROUP BY state').all().map(r=>[r.state,r.n]))
-    return {server:srv&&{source:srv.source,host:srv.host,port:srv.port,user:srv.user,from:srv.from,fromName:srv.fromName,replyTo:srv.replyTo},tested:s.tested||null,cloud,cap:s.cap,used:used(),site:siteUrl(),siteFixed:!!process.env.PUBLIC_URL&&agencyId===1,rules:s.rules,ahead:s.ahead??5,digest:s.digest,
+    return {server:srv&&{source:srv.source,host:srv.host,port:srv.port,user:srv.user,from:srv.from,fromName:srv.fromName,replyTo:srv.replyTo},tested:s.tested||null,cloud,cap:s.cap,used:used(),site:siteUrl(),siteFixed:!!process.env.PUBLIC_URL&&agencyId===1,rules:s.rules,ahead:s.ahead??5,chase:s.chase||[7,15],digest:s.digest,
       templates:Object.keys(TEMPLATES).map(key=>({key,...template(key)})),audiences:Object.entries(AUDIENCES).filter(([k])=>!(k==='retard'&&service()==='rental'||k==='locataires'&&service()==='land')).map(([key,title])=>({key,title,count:audienceOf(key).length})),
       accords:db.prepare('SELECT contact,purpose,email,given,source,actor,revoked,via FROM courier_accords ORDER BY given DESC LIMIT 1000').all().map(a=>({...a,name:known.get(a.contact)?.name||'Contact supprimé',stale:!a.revoked&&known.get(a.contact)?.email!==a.email})),
       campaigns:db.prepare('SELECT * FROM courier_campaigns ORDER BY id DESC LIMIT 100').all().map(c=>({...c,counts:Object.fromEntries(db.prepare('SELECT state,count(*) AS n FROM courier_outbox WHERE campaign=? GROUP BY state').all(c.id).map(r=>[r.state,r.n]))})),
@@ -370,7 +392,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
     db.prepare("DELETE FROM courier_outbox WHERE contact=? AND state IN ('attente','échec','incertain')").run(contact)
     db.prepare("UPDATE courier_outbox SET email='',subject='',body='' WHERE contact=?").run(contact)
   }
-  return {overview,manage,before,after,claim,deliver,schedule,digest,tick,prepare,dispatch,unsubscribe,forget,siteUrl,server}
+  return {overview,manage,before,after,claim,deliver,schedule,digest,tick,prepare,dispatch,unsubscribe,forget,siteUrl,server,allowed,send,alert}
 }
 
 // Accords et modèles suivent les sauvegardes. Un retrait déjà enregistré n’est jamais annulé par une restauration.

@@ -9,6 +9,7 @@ import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
 import {landVote} from './land-vote.mjs'
+import {landTrade} from './land-trade.mjs'
 import {landEarth} from './land-earth.mjs'
 import {landWatches} from './land-watch.mjs'
 import {landOgc} from './land-ogc.mjs'
@@ -1113,7 +1114,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id));store.portal.forget(Number(id));store.vote.forget(Number(id));store.pay.forget(Number(id))}
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id));store.portal.forget(Number(id));store.vote.forget(Number(id));store.pay.forget(Number(id));store.trade.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1490,7 +1491,7 @@ function validateWorkflow(kind,r,old,data) {
     landProtect(ops)
     const steps=store.courier.before(ops)
     const result=land.batch(ops,key,user)
-    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
+    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
     return result
   }
   const store = {db, chain, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
@@ -1560,7 +1561,9 @@ function validateWorkflow(kind,r,old,data) {
     sheetVisible:(id,u)=>store.service()!=='rental'&&land.visible(u).some(r=>r.id===id),
     crew:ids=>list('landRows').filter(r=>r.sheet==='personnel'&&ids.includes(r.id)&&r.cells.actif&&r.cells.compte).map(r=>String(r.cells.compte).trim().toLowerCase()),
     kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
-  store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
+  store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service(),before:()=>{if(store.service()!=='rental')store.trade.tick()}})
+  store.trade = landTrade(db,{list,uses:land.uses,batch:(...args)=>db.isTransaction?landApply(...args):store.landBatch(...args),agencyId,courier:()=>store.courier,push:()=>store.push,
+    drop:id=>{db.prepare('DELETE FROM client_links WHERE contact=?').run(id);for(const part of [store.open,store.courier,store.portal,store.vote,store.pay])part.forget(id)}})
   store.pay = payOnline(db,{agencyId,secrets:store.secrets,transaction,quote:payable,record:recordOnline,cloud,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1),service:()=>store.service()})
   store.portal = rentPortal(db,{list,agencyId,pay:store.pay,siteUrl:()=>store.courier.siteUrl(),service:()=>store.service()})
   return store
@@ -1797,6 +1800,16 @@ async function respond(req,res,localTerminal=false){
     return json(store&&auth.service(Number(data.token.split('.')[0]))!=='rental'?store.vote.page(data):{refus:'Lien indisponible ou code incorrect.'})
   }
   // Page du payeur · le montant et l’état viennent du serveur. Voir pay-online.mjs.
+  // Avis d’un client après livraison · lien personnel, voir land-trade.mjs.
+  if(pathname==='/api/avis'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'avis',60)
+    const data=await body(req,kind)
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Ce lien n’est plus valable.',404)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),out=store.trade.page(data)
+    if(data.action)broadcast(agencyId,{kind:'landRows',method})
+    return json(out)
+  }
   if(pathname==='/api/pay-page'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'pay-page',30)
@@ -1813,7 +1826,7 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
     const store=outside(Number(data.token.split('.')[0]),'portails'),page=store.open.publicPage(data)
-    return json(data.tarif===undefined?{...page,formulaire:store.contact.active()}:page)
+    return json(data.tarif===undefined?{...page,formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
   }
   if(pathname==='/api/public-contact'){
     check(method==='POST','Méthode non autorisée.',405)
@@ -1951,6 +1964,7 @@ async function respond(req,res,localTerminal=false){
       for(const {agencyId} of auth.initializedAgencies()){
         const {courier,modulesOff}=storeFor({agencyId});if(modulesOff().includes('messagerie'))continue
         count+=pathname.endsWith('/envoi')?(await courier.dispatch()).sent:courier.prepare().count
+        await settle(storeFor({agencyId}))
       }
       return json({ok:true,count})
     }
@@ -2940,6 +2954,21 @@ async function respond(req,res,localTerminal=false){
     if(!data)return json(store.vote.overview())
     check(data.action==='prepare'||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     return json(store.vote.manage(data,current))
+  }
+  if(pathname==='/api/trade'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current);return json({...store.trade.overview(current),recus:sees?store.open.receipts():[]})}
+    if(data.action==='receipt')return json(store.open.receipt(data.id,current))
+    if(data.action==='receipt-revoke'){check(['manager','superadmin'].includes(current.role),'Annulation réservée à la direction.',403);check(store.open.receipts().some(r=>r.id===data.id&&!r.revoked),'Reçu introuvable ou déjà annulé.',404);return json(store.open.manage({action:'unseal',id:data.id,reason:data.reason},current))}
+    check(['compare','history'].includes(data.action)||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    // Une fusion retire une fiche : elle ne contourne pas le double visa sur les suppressions.
+    check(data.action!=='merge'||!store.guard.on('delete'),'Le double visa protège les suppressions : la fusion est bloquée tant que cette règle est active.',409)
+    const out=store.trade.manage(data,current)
+    if(!['compare','history'].includes(data.action))broadcast(user.agencyId,{kind:data.action==='merge'&&data.sheet==='contacts'?'contacts':'landRows',method});await settle(store)
+    return json(out)
   }
   if(pathname==='/api/rental-access'){
     check(['GET','POST'].includes(method),'Méthode non autorisée.',405)

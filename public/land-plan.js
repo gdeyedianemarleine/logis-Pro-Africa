@@ -86,7 +86,7 @@
   function goals(ctx,year,lots){
     const place=new Map(lots.map(l=>[l.id,l.developmentId])),sales=new Map(ctx.rows('ventes').map(s=>[s.id,s]))
     const inYear=d=>d?.slice(0,4)===String(year)
-    return ctx.rows('objectifs').filter(o=>o.annee===year).map(goal=>{
+    return ctx.rows('objectifs').filter(o=>o.annee===year&&!o.periode&&!o.vendeur).map(goal=>{
       const of=s=>!goal.lotissement||place.get(s?.lot)===goal.lotissement
       return {goal,
         cash:sum(ctx.rows('reglements').filter(r=>inYear(r.date)&&(!goal.lotissement||r.vente&&of(sales.get(r.vente)))),r=>num(r.montant)),

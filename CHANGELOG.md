@@ -84,6 +84,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tableur foncier et zone de carte utilisables sans réseau, marche GPS, limites sur la caméra et guidage par récepteur RTK
 - QGIS : suppression avec un droit distinct, soumise au double visa
 - Surveillance satellite d’une parcelle par indices, sans IA, automatique sur un serveur permanent
+- Rapports à construire, exportés en Excel, PowerPoint, CSV ou PDF, rentabilité et alertes de gestion
+- Trésorerie : relevés bancaires et Mobile Money rapprochés, avoirs, pénalités, journal comptable, reçus numérotés vérifiables par QR
+- Ventes : options à durée limitée, désistements, transferts, commissions, objectifs, décomptes et terrains publiés
+- Relation client : segments, doublons, appels, enquête après livraison et fil des échanges
+- Un lot ne peut plus porter deux ventes en cours
 
 ### Changed
 - Une agence n’a accès qu’à son domaine, locatif ou foncier, dans les menus comme sur le serveur. La formule mixte n’est plus proposée

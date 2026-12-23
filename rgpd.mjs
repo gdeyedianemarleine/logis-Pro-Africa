@@ -1,4 +1,5 @@
 // Gestion de la conformité ARTCI (Loi n° 2013-450) et RGPD par agence.
+import {forgetTrade} from './land-trade.mjs'
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 function defaultCheck(ok, message, status = 422) {
@@ -282,6 +283,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         db.prepare("DELETE FROM courier_outbox WHERE contact=? AND state IN ('attente','échec','incertain')").run(id)
         db.prepare("UPDATE courier_outbox SET email='',subject='',body='' WHERE contact=?").run(id)
       }
+      forgetTrade(db,id)
       logAudit('anonymize', 'contacts', String(id), actorName)
       return anonymized
     })

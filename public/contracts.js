@@ -43,6 +43,7 @@
     return (prefix + unit + plural + rest).trim()
   }
 
+  window.amountToWords = amountToWords
   function amountToWords(n) {
     const val = Math.round(Math.abs(Number(n) || 0))
     if (val === 0) return 'zéro franc CFA'

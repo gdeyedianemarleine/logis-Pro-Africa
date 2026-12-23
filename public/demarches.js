@@ -22,11 +22,25 @@
     const c=data.cabinet;$('title').textContent=c.nom||'Démarches foncières';document.title='Démarches foncières · '+(c.nom||'Logis Pro Africa');const m=$('main');m.className=''
     m.innerHTML=`<div><h1>Vos démarches foncières</h1><p class="soft">${esc([c.adresse,c.telephone,c.courriel].filter(Boolean).join(' · '))}</p></div>
     ${data.tarifs.length?`<section><h2>Estimer les honoraires</h2><form id="fee" style="display:grid;gap:14px"><label>Prestation<select id="tarif">${data.tarifs.map(t=>`<option value="${t.id}">${esc(t.nom)}${t.zone!=='Toutes'?' · '+esc(t.zone):''}</option>`).join('')}</select></label><div class="grid" id="fields"></div><div class="row"><button>Calculer</button></div><p class="error" role="alert"></p></form><div id="result" role="status"></div></section>`:''}
+    ${data.terrains?.length?`<section id="lands"><h2>Terrains disponibles</h2><label>Commune<select id="town"><option value="">Toutes</option>${[...new Set(data.terrains.map(t=>t.commune).filter(Boolean))].map(c=>`<option>${esc(c)}</option>`).join('')}</select></label><div id="plots"></div></section>`:''}
     ${data.delais.length?`<section><h2>Délais constatés par le cabinet</h2><dl>${data.delais.map(d=>`<dt>${esc(d.procedure)}<br><small>${nf(d.count)} dossiers aboutis</small></dt><dd>${nf(d.median)} jours en général<br><small>8 dossiers sur 10 en ${nf(d.safe)} jours au plus</small></dd>`).join('')}</dl><p class="soft">Du dépôt à l’obtention, sur les dossiers passés. Ce n’est pas un engagement.</p></section>`:''}
     <section><h2>Questions fréquentes</h2>${[...data.questions.map(x=>[x.q,x.r]),...BASE].map(ask).join('')}<p class="soft">Informations générales. Elles ne remplacent ni un conseil juridique, ni la réponse de l’administration.</p></section>`
     if(data.tarifs.length)inputs()
     if(data.formulaire)contact()
+    if(data.terrains?.length)plots()
   }
+  // Terrains publiés par le cabinet. Le choix préremplit la demande ; rien n’est réservé.
+  const place=t=>[t.ilot&&'Îlot '+t.ilot,'Lot '+t.lot].filter(Boolean).join(', ')
+  function plots(all){
+    const town=$('town').value,list=data.terrains.map((t,i)=>({...t,i})).filter(t=>!town||t.commune===town)
+    $('plots').innerHTML=`<dl>${list.slice(0,all?500:20).map(t=>`<dt>${esc(place(t))}<br><small>${esc([t.programme,t.commune,t.usage].filter(Boolean).join(' · '))}</small></dt><dd>${nf(t.surface)} m²${t.prix?'<br>'+money(t.prix):''}${data.formulaire?`<br><button type="button" class="ghost" data-plot="${t.i}" aria-label="Demander ${esc(place(t))}">Demander</button>`:''}</dd>`).join('')}</dl>${!all&&list.length>20?`<button type="button" class="ghost" data-every>Voir les ${nf(list.length)} terrains</button>`:''}<p class="soft">Liste du cabinet à ce jour. Une demande ne réserve pas le terrain.</p>`
+  }
+  document.addEventListener('click',e=>{
+    if(e.target.closest('[data-every]'))return plots(true)
+    const b=e.target.closest('[data-plot]'),f=$('ask');if(!b)return;if(!f){$('contact')?.scrollIntoView();return}
+    const t=data.terrains[+b.dataset.plot],line='Je souhaite le terrain : '+place(t)+', '+t.programme+'.',msg=f.elements.message;if(!f.elements.commune.value)f.elements.commune.value=t.commune
+    msg.value=[...msg.value.split('\n').filter(l=>l&&!l.startsWith('Je souhaite le terrain : ')),line].join('\n');f.elements.nom.focus()
+  })
   // Demande de rappel · la saisie reste à l’écran en cas d’échec ; le ticket limite les envois automatiques.
   let ticket
   async function send(body){
@@ -48,7 +62,7 @@
     try{await send({...body,ticket})}catch(e){if(e.status===409&&/trop longtemps/.test(e.message)){ticket=null;return submit(f)}throw e}
     $('contact').innerHTML='<h2 tabindex="-1">Demande reçue</h2><p role="status">Le cabinet a enregistré votre demande. Il pourra vous rappeler.</p>';$('contact').firstElementChild.focus()
   }
-  document.addEventListener('change',e=>{if(e.target.id==='tarif')inputs()})
+  document.addEventListener('change',e=>{if(e.target.id==='tarif')inputs();if(e.target.id==='town')plots()})
   document.addEventListener('submit',async e=>{
     e.preventDefault();const f=e.target,b=f.querySelector('button'),error=f.querySelector('.error'),q={}
     if(f.id==='ask'){error.textContent='';b.disabled=true;try{await submit(f)}catch(err){error.textContent=err.message}finally{b.disabled=false}return}

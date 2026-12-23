@@ -246,6 +246,10 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Extrait topographique** (Contrôle cadastral) : photographiez le tableau des bornes, relisez chaque coordonnée, puis placez le terrain.
 - **Surface en marchant** et **piquet** (Carte foncière) : l’écran affiche l’erreur probable. Seul un récepteur RTK permet une implantation précise.
 - **Surveiller une parcelle** (Imagerie et relief) : le signal compare deux images à 10 m. Il ne voit ni clôture ni petite maison. Allez vérifier sur place.
+- **Trésorerie, ventes et rapports : avant de commencer**, saisissez vos comptes avec leur solde relevé, vos coûts horaires, vos taux fiscaux avec leur référence et les mentions de vos factures. L’application ne propose ni taux ni clause.
+- **Relevé de banque ou Mobile Money** (Trésorerie) : importez le fichier, relisez les rapprochements proposés, puis validez.
+- **Automatismes** (Ventes et Relation client) : l’expiration des options, l’attribution des demandes et les relances de devis sont éteintes. Seule la direction les active.
+- **Fusion de deux clients** : comparez les fiches, indiquez la raison, puis confirmez. Elle est bloquée si le double visa protège les suppressions.
 - **Prix des lots** (Calculs et aides) : écrivez les règles, contrôlez chaque majoration, puis appliquez. Seuls les lots disponibles changent de prix.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 

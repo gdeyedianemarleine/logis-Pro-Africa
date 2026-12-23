@@ -25,9 +25,10 @@ export const PROFILES={
 const DAYS=[7,30,90,180,365],FILE=700*1024,FILES=12,TOTAL=8*1024*1024
 const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signature','Obtenu','Remis']
 // Registres jamais ouverts à l’extérieur : paie, évaluations, échanges internes, réglages et données d’autres tiers.
-const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses'])
+const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses','releves','rapprochements','comptes','rapports','veilles','familles','membres','segments','telephones'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
+const PAPER={...SEALABLE,reglements:'Reçu de règlement'}
 
 // Texte exact couvert par la signature d’un document.
 export const sealText=s=>JSON.stringify([s.token,s.created,s.face,s.file||'',s.sheet,s.ref])
@@ -82,7 +83,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   const now=()=>new Date().toISOString(),audit=(action,kind,id,actor)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),actor)
   const rows=sheet=>list('landRows').filter(r=>r.sheet===sheet).map(r=>({id:r.id,...r.cells}))
   const ctx=()=>context(list('landRows'),now().slice(0,10))
-  const tx=fn=>{db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
+  const tx=fn=>{if(db.isTransaction)return fn();db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
   const known=(sheet,id)=>{const r=list('landRows').find(x=>x.id===id&&x.sheet===sheet);check(r,'Fiche introuvable.',404);return r}
 
   // --- Portails partenaires --------------------------------------------------------------------
@@ -158,8 +159,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   }
   // Devis et factures : réservés aux clients désignés sur l’accès, jamais les brouillons.
   const billsOf=p=>{const ids=new Set([p.contact,...(p.scope.clients||[])].filter(Boolean));return ['Client','Diaspora','Promoteur'].includes(p.profile)?ctx().rows('factures').filter(f=>ids.has(f.client)&&!['Brouillon','Annulée'].includes(f.etat||'Brouillon')):[]}
-  const terms=f=>sha(JSON.stringify(['reference','type','prestation','client','dossier','date','echeance','ht','remise','tva','debours'].map(k=>f[k]??null)))
-  const bill=(c,f,compte)=>({id:f.id,compte,type:f.type||'Facture',reference:f.reference,prestation:f.prestation||'',date:f.date||null,echeance:f.echeance||null,ht:f.ht||0,remise:f.remise||0,tva:f.tva||0,debours:f.debours||0,total:c.get('factures','total',f)||0,reste:f.type==='Devis'?null:c.get('factures','reste',f)??null,etat:f.etat,empreinte:terms(f),
+  const terms=f=>sha(JSON.stringify(['reference','type','prestation','client','dossier','date','echeance','ht','remise','tva','debours',...(f.airsi?['airsi','airsibase']:[])].map(k=>f[k]??null)))
+  const bill=(c,f,compte)=>({id:f.id,compte,type:f.type||'Facture',reference:f.reference,prestation:f.prestation||'',date:f.date||null,echeance:f.echeance||null,ht:f.ht||0,remise:f.remise||0,tva:f.tva||0,...(f.airsi?{airsi:f.airsi,airsibase:f.airsibase}:{}),debours:f.debours||0,total:c.get('factures','total',f)||0,reste:f.type==='Devis'?null:c.get('factures','reste',f)??null,etat:f.etat,empreinte:terms(f),
     ouvert:f.type==='Devis'&&f.etat==='Envoyé'&&(!f.echeance||f.echeance>=now().slice(0,10))})
   const line=(p,type,more)=>({op:'add',sheet:'echanges',cells:{partenaire:p.name,profil:p.profile,acces:p.id,type,date:now().slice(0,10),etat:'Nouveau',...more}})
   // Le client accepte exactement ce qu’il a vu : une modification entre-temps annule l’accord.
@@ -267,6 +268,20 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
       return {id,token,sig,...shown}
     })
   }
+  // Reçu d’un règlement : un numéro qui se suit, jamais réutilisé, et les seules données déjà écrites sur le papier.
+  function receipt(ref,user){
+    check(globalThis.landSheets.right('reglements',user),'Accès non autorisé.',403)
+    const row=known('reglements',ref);check(row.cells.montant>0,'Une annulation ne donne pas de reçu.',409)
+    return tx(()=>{
+      const old=db.prepare("SELECT id,token,face,revoked FROM open_seals WHERE sheet='reglements' AND ref=? ORDER BY id DESC LIMIT 1").get(row.id)
+      if(old){check(!old.revoked,'Ce reçu est annulé.',409);return {id:old.id,token:old.token,numero:JSON.parse(old.face).reference}}
+      check(globalThis.landSheets.right('reglements',user,'write'),'Écriture non autorisée.',403)
+      const year=now().slice(0,4),last=db.prepare("SELECT max(CAST(substr(json_extract(face,'$.reference'),10) AS INTEGER)) AS n FROM open_seals WHERE sheet='reglements' AND json_extract(face,'$.reference') LIKE ?").get('REC-'+year+'-%').n||0
+      const shown={document:PAPER.reglements,reference:'REC-'+year+'-'+String(last+1).padStart(6,'0'),nature:'Référence '+row.cells.reference,date:row.cells.date,montant:row.cells.montant,mode:row.cells.mode},token=agencyId+'.'+randomBytes(16).toString('hex')
+      const {id}=keepSeal({token,sheet:'reglements',ref:row.id,face:shown,state:sha(JSON.stringify(row.cells)),file:null},user);return {id,token,numero:shown.reference}
+    })
+  }
+  const receipts=()=>db.prepare("SELECT id,ref,face,revoked,reason FROM open_seals WHERE sheet='reglements' ORDER BY id").all().map(s=>({id:s.id,ref:s.ref,numero:JSON.parse(s.face).reference,revoked:s.revoked,reason:s.reason}))
   // QR posé à l’impression. Un document de travail n’en reçoit pas ; la même version réimprimée garde le même code.
   const ISSUED={plans:['Validé'],expertises:['Validée'],factures:['Envoyé','Accepté','Émise','Payée','Partiellement payée','Refusé'],leves:['Validé','Au dessin','Livré']}
   const REPORTS=['Rapport','Offre','Procès-verbal','Rapport de contrôle cadastral','Rapport hebdomadaire','État de division','Plan coté','Dossier foncier']
@@ -469,7 +484,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
 
   // --- Vue et actions de la direction --------------------------------------------------------------
   function overview(full){
-    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason,sig,auto,preview IS NOT NULL AS preview FROM open_seals ORDER BY auto,id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
+    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason,sig,auto,preview IS NOT NULL AS preview FROM open_seals WHERE sheet<>\'reglements\' ORDER BY auto,id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
     if(!full)return {full,seals,sealable:SEALABLE}
     return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
@@ -509,5 +524,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {reader,printed,fileCheck,integrity,api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {reader,printed,fileCheck,integrity,api,portal,verify,receipt,receipts,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

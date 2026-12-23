@@ -109,3 +109,12 @@ test('double visa : une suppression depuis QGIS attend aussi l’accord d’un s
   assert.equal((await drop(key)).status,428)
   assert.ok((await boss('state')).data.landRows.some(r=>r.id===id))
 })
+
+test('double visa : la fusion de deux fiches ne contourne pas la règle sur les suppressions',async t=>{
+  const {boss,add}=await open(t)
+  const keep=await add(boss,'attentes',{demandeur:'Demandeur un'}),drop=await add(boss,'attentes',{demandeur:'Demandeur deux'})
+  const join=()=>boss('trade',{action:'merge',sheet:'attentes',keep,drop,confirm:true,reason:'Même personne, deux appels'})
+  assert.equal((await visa(boss,{action:'rule',rule:'delete',active:true})).status,200)
+  assert.equal((await join()).status,409)
+  const rows=(await boss('state')).data.landRows.map(r=>r.id);assert.ok(rows.includes(keep)&&rows.includes(drop))
+})

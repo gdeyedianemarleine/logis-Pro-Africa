@@ -71,7 +71,7 @@
     {titre:'Pièces manquantes',usage:'Demande de complément au client',objet:'Pièces à fournir · {dossier}',texte:'{client},\n\nPour poursuivre votre dossier « {dossier} » ({procedure}), il nous manque les pièces suivantes : {pieces}.\n\nMerci de nous les remettre dès que possible. Notre équipe reste à votre disposition au {telephone}.\n\nCordialement,'},
     {titre:'Convocation',usage:'Convocation',objet:'Convocation · {parcelle}',texte:'Madame, Monsieur,\n\nVous êtes invité(e) à participer à la réunion contradictoire concernant le terrain suivant : {parcelle}, commune de {commune}.\n\nDate, heure et lieu : \n\nMunissez-vous d’une pièce d’identité et des documents relatifs à vos droits. Vous pouvez vous faire représenter par une personne munie d’une procuration.\n\nVeuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées.'}
   ]
-  function letters(ctx){const own=ctx.rows('modeles').filter(m=>m.actif);return [...own.map(m=>({...m,propre:true})),...LETTERS.filter(l=>!own.some(m=>m.usage===l.usage))]}
+  function letters(ctx){const own=ctx.rows('modeles').filter(m=>m.actif&&!['Contrat de réservation','Promesse de vente','Attestation de vente'].includes(m.usage));return [...own.map(m=>({...m,propre:true})),...LETTERS.filter(l=>!own.some(m=>m.usage===l.usage))]}
   // Un mot sans donnée reste visible entre crochets : le courrier ne part pas avec un blanc caché.
   function merge(text,values){const left=new Set(),out=String(text||'').replace(/\{([a-z]+)\}/g,(all,k)=>{if(!Object.hasOwn(values,k))return all;if(has(values[k]))return String(values[k]);left.add(k);return '['+k+' à compléter]'});return {text:out,left:[...left]}}
 

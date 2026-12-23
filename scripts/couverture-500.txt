@@ -179,24 +179,24 @@
 179 L grilles Taux fixés par l’agence.
 180 L operations
 181 L pieces Pièces saisies à la main.
-182 P ventes Date d’option suivie. Expiration automatique dans les options de lots.
+182 L r:foncier-ventes À activer par la direction. Contrôle quotidien en ligne.
 183 L ventes
-184 P r:caseFiles Projets de documents, sans validation notariale.
+184 P r:foncier-ventes Trames factuelles. Clauses à fournir par un juriste.
 185 L travaux
 186 L operations
-187 P ventes Commission calculée par vente.
-188 P ventes Désistement suivi. Transfert dans Contrôles métier.
+187 L r:foncier-ventes Un versement ne dépasse jamais la commission due.
+188 P r:foncier-ventes Le transfert change l’acquéreur de la vente, pas celui de la fiche du lot.
 189 L r:foncier-pv PV de remise signé, sans suivi séparé des clés.
 190 L points
-191 P r:foncier-objectifs Objectif annuel par lotissement, sans découpage par mois ni par vendeur.
-192 P r:lots Partage de sélections, sans site public complet.
+191 L r:foncier-ventes
+192 P r:foncier-ventes Catalogue public dans la page du cabinet, sans adresse propre.
 193 L campagnes La campagne se rattache à la vente, le serveur en contrôle les conditions.
 194 L groupements
-195 P operations Marge prévisionnelle, réalisé à rapprocher.
-196 P travaux Budget et avancement, sans décompte détaillé.
-197 P lots Affectation Hors marché.
+195 L r:foncier-ventes Dépend des dépenses rattachées.
+196 L r:foncier-ventes Quantités saisies.
+197 L r:foncier-ventes Un lot en réserve ne peut pas être vendu.
 198 L r:foncier-relances
-199 P ventes Export CSV, format du ministère à fournir.
+199 P r:foncier-ventes Format du Ministère non fourni.
 200 P r:foncier-visites Photo 360° avec points d’intérêt. Elle reste sur l’appareil et n’apparaît pas au portail.
 201 E r:properties
 202 L r:vie-bail Immeuble, bâtiment, étage et porte saisis à la main.
@@ -275,29 +275,29 @@
 275 L r:foncier-acces 2,9 Mo par pièce. La clé VAULT_KEY est nécessaire pour restaurer.
 276 L tarifs
 277 X factures Barème OGE-CI non fourni.
-278 P factures TVA calculée, mentions fiscales à contrôler.
+278 P factures Mentions saisies par l’agence. Pas de facture normalisée électronique.
 279 X factures Agrément et accès FNE de la DGI requis.
 280 X reglements Contrat avec un agrégateur requis. Paiement constaté à la main.
 281 X r:payments Code prêt. Contrat et clé Paystack requis, aucun paiement réel essayé.
 282 X r:payments Code prêt. Contrat et clé Paystack requis, aucun paiement réel essayé.
-283 P r:finance Rapprochement manuel.
+283 P r:foncier-tresorerie CSV, Excel, OFX et MT940. À essayer avec un vrai relevé.
 284 L ventes
 285 L depenses
 286 L factures
-287 P factures Avoirs et remises. Pénalités à saisir.
+287 L r:foncier-tresorerie La clause de pénalité vient de l’agence.
 288 L factures
 289 L missions
-290 P depenses Validation suivie, photo du reçu dans Scanner.
+290 L depenses Photo jointe à la dépense. À essayer avec votre téléphone.
 291 E r:cashbox
-292 P r:foncier-calculs Euro à parité fixe, dollar au cours saisi.
+292 P r:foncier-tresorerie Pièces en FCFA avec contre-valeur. Cours saisis, euro à parité fixe.
 293 L commandes
-294 P temps Temps et frais par dossier, marge à rapprocher.
+294 L r:foncier-tresorerie Coûts horaires à saisir.
 295 L r:foncier
-296 P r:accounting Journal SYSCOHADA, format Sage non certifié.
-297 P r:payments Reçus locatifs avec QR.
+296 P r:foncier-tresorerie Import non essayé dans Sage ou Odoo. Journal recalculé, non figé.
+297 L r:foncier-tresorerie Numéros jamais réutilisés, vérifiables par QR.
 298 L garanties
 299 L missions
-300 P r:accounting TVA et synthèse, AIRSI absent.
+300 P r:foncier-tresorerie TVA et AIRSI d’après vos taux. Ni formulaire DGI ni télédéclaration.
 301 P r:tableur Tableur et carte préparée, après une première ouverture en ligne. Stockage local non chiffré.
 302 L r:tableur
 303 P r:foncier-carte 20 zones au plus, sans copie des tuiles OpenStreetMap.
@@ -344,7 +344,7 @@
 344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
 345 P r:foncier-acces Accord daté sur PDF, sans signature qualifiée.
 346 L r:foncier-acces
-347 P courriers Échanges saisis à la main.
+347 P r:foncier-relation Courriels suivis. SMS et WhatsApp non automatiques.
 348 P r:foncier-acces Texte agrandi et page unique sur le portail.
 349 P r:foncier-acces Portail en français et anglais, application en français.
 350 L r:foncier-acces
@@ -399,29 +399,29 @@
 399 L commandes
 400 P r:messagerie Totaux de l’équipe dans la synthèse par courriel. Envoi réel non essayé.
 401 E r:contacts
-402 P r:foncier-clients Terrains, dossiers, ventes et factures réunis. Appels et messages restent dans le CRM.
+402 L r:foncier-clients Messages visibles selon les droits.
 403 E r:crm
-404 P r:foncier-direction Répartition calculée, validée par un responsable.
-405 P r:crm Relances suivies par l’équipe.
-406 P r:crm Étapes et filtres, sans segments enregistrés.
+404 L r:foncier-relation Règles par commune, à activer par la direction.
+405 P r:foncier-relation Accord du client requis. À essayer avec votre serveur d’envoi.
+406 L r:foncier-relation
 407 P r:messagerie Campagnes par courriel seulement, avec accord et désinscription.
-408 P ventes Apporteur et commission par vente.
+408 L r:foncier-relation
 409 P r:foncier-acces Formulaire du site. Réseaux sociaux par lien, sans import des publicités.
 410 L marches
 411 L reclamations
-412 P reclamations Note moyenne dans Synthèse, sans enquête envoyée.
+412 P r:foncier-relation Lien personnel à usage unique. Envoi à essayer avec votre serveur.
 413 L r:messagerie Au client ayant donné son accord. En ligne, envoi manuel ou une fois par jour.
-414 P r:crm Comparaison assistée des clients.
-415 P r:properties Indivision suivie dans les dossiers.
-416 P r:foncier-direction Clients localisés par leur terrain, sans les prospects.
-417 P courriers Compte rendu saisi à la main.
+414 L r:foncier-relation Réservé à la direction, bloqué si le double visa protège les suppressions.
+415 L r:foncier-relation Quotes-parts saisies, sans valeur juridique.
+416 L r:foncier-relation Prospects dont les coordonnées sont saisies.
+417 P r:foncier-relation Saisie manuelle. Aucune téléphonie raccordée.
 418 L marches
 419 L r:foncier-direction
-420 P r:crm Origine du prospect.
-421 P r:mandates Échéances visibles.
+420 L r:foncier-relation Dépend du canal et des dépenses saisis.
+421 L r:foncier-relation Un avis par échéance, contrôle quotidien en ligne.
 422 L r:foncier-demandes
 423 E r:contacts
-424 P r:crm Étapes suivies, sans panier moyen.
+424 L r:foncier-relation
 425 X - WhatsApp Business API requis.
 426 P r:scanner Lecture de texte locale, contrôle humain nécessaire.
 427 P r:foncier-images Zones recopiées, compression inégale et logiciel de retouche. Polices non comparées.
@@ -439,7 +439,7 @@
 439 P r:foncier-calculs 60 échéances, 15 payeurs et 10 retards au moins.
 440 P r:foncier-calculs Texte à coller. Ne juge pas la validité du contrat.
 441 P g:map Tournée par distance.
-442 P comparables Médiane au m² par commune.
+442 L r:foncier-ventes Médiane d’au moins trois ventes, sinon aucun prix.
 443 L r:foncier-calculs
 444 P r:assistant-ia 12 000 caractères et relecture exigée. Un modèle doit être installé.
 445 P r:foncier-calculs Budget des travaux et délai des dossiers. Retard des travaux non prévu.
@@ -450,29 +450,29 @@
 450 L r:foncier-calculs
 451 L r:foncier
 452 L r:foncier
-453 P factures Synthèse par prestation, chiffre d’affaires seulement.
-454 P dossiers Synthèse par commune, frais et durées.
-455 P temps Heures moyennes par personne.
-456 P r:crm Conversion suivie, coût absent.
-457 P r:accounting Résultat et balance de l’agence.
+453 L r:foncier-rapports Marge fiable si les temps, coûts horaires et dépenses sont saisis.
+454 L r:foncier-rapports Même condition, par commune.
+455 L r:foncier-rapports Dépend des temps et missions saisis.
+456 L r:foncier-rapports D’après les dépenses commerciales saisies.
+457 L r:foncier-rapports Données de l’application seulement.
 458 L passages Dépend de la saisie des passages.
 459 P r:foncier-direction Activité du cabinet par commune, sans données des confrères.
-460 P tableur Regroupement et mesure au choix.
-461 P tableur CSV et PDF, sans PowerPoint.
+460 L r:foncier-rapports Modèles enregistrés, au doigt ou au clavier.
+461 L r:foncier-rapports Le PDF passe par l’impression du navigateur.
 462 L r:messagerie Heure exacte sur serveur permanent seulement.
 463 L r:foncier-objectifs
 464 L r:foncier-objectifs
-465 P reclamations Synthèse par état et note.
+465 L r:foncier-rapports Dépend des motifs saisis.
 466 L ruraux
 467 L oppositions
 468 L temps
 469 L parcelles
-470 P ruraux Synthèse et export CSV.
-471 P materiel Synthèse par agence sur certains registres.
-472 P seuils Sept seuils réglables.
+470 P r:foncier-rapports Cadre départ, cible et réalisé. Aucun modèle propre à un bailleur.
+471 P r:foncier-rapports Agences d’une même base, d’après la colonne Agence.
+472 L r:foncier-rapports Contrôle quotidien en ligne, continu sur un serveur permanent.
 473 L r:foncier-calendrier
 474 L r:foncier-direction
-475 P r:foncier-acces Lecture JSON ou CSV avec clé. Aucun connecteur certifié par ces éditeurs.
+475 P r:foncier-acces Données en JSON, CSV et GraphQL avec une clé. Non essayé dans Power BI, Looker ou Metabase.
 476 E r:agencies
 477 N - SQLite est conservé. Aucune migration vers PostGIS.
 478 L r:foncier-acces GraphQL en lecture seule : 4 niveaux et 20 000 valeurs au plus.

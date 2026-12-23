@@ -83,6 +83,8 @@ export function createPush(db,{secrets,sheetVisible,kindVisible,crew=()=>null,ac
     // Une mission créée, déplacée ou annulée prévient les seuls comptes des personnes affectées.
     if(r.sheet==='missions'){if(ops[i]?.op==='add'||ops[i]?.op==='set'&&Object.keys(ops[i].cells||{}).some(k=>PLAN.includes(k))){const who=crew(CREW.map(k=>r.cells?.[k]).filter(Boolean));if(who?.length)add(SHEETS.missions,u=>who.includes(String(u.login||'').toLowerCase())&&sheetVisible(r.id,u),author)}return}
     if(ops[i]?.op==='add')add(SHEETS[r.sheet||ops[i].sheet],u=>sheetVisible(r.id,u),author)})
+  // Avis d’un automatisme aux comptes qui lisent ce registre.
+  const notice=(text,sheet)=>add(text,u=>globalThis.landSheets.right(sheet,u),null)
   const record=(kind,author)=>add(KINDS[kind],u=>kindVisible(kind,u),author)
   async function flush(){
     if(!queue.length)return 0
@@ -97,5 +99,5 @@ export function createPush(db,{secrets,sheetVisible,kindVisible,crew=()=>null,ac
     for(let i=0;i<all.length;i+=20)await Promise.all(all.slice(i,i+20).map(([s,m])=>one(s,m)))
     return all.length
   }
-  return {manage,rows,record,flush}
+  return {manage,rows,record,notice,flush}
 }

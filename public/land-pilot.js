@@ -195,11 +195,13 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
     mount(`<div class="lpi-bar"><button type="button" class="btn" data-back>${icon('right',16)} Tous les clients</button><button type="button" class="btn" data-card>${icon('users',16)} Fiche client</button>${canExport()?`<button type="button" class="btn" data-print>${icon('print',16)} Imprimer le dossier</button>`:''}</div>
       <section class="ls-panel lpi-who"><h2>${esc(who.name)}</h2><p>${esc([who.role,who.phone,who.email].filter(Boolean).join(' · '))}</p></section>
       <div class="ls-kpis">${kpi('Parcelles et lots',of('parcelles').length+lots.length,accord(lots.length,'lot(s) attribué(s)'))}${kpi('Dossiers en cours',of('dossiers').filter(d=>!['Obtenu','Remis','Abandonné'].includes(d.etape)).length,'Sur '+accord(of('dossiers').length,'dossier(s)'))}${money?kpi('Reste à payer',short(due)+' <em>FCFA</em>','Ventes et factures',due?'bad':''):''}${kpi('Litiges ouverts',of('oppositions').filter(o=>o.etat!=='Levée').length,'Sur ses parcelles et dossiers')}</div>
+      ${globalThis.landCrm?.panel(who.id)||''}
       <div class="lpi-dossier">${[...(lots.length?[['Lots',lots.map(l=>`<li><button type="button" data-lot="${l.id}"><b>Lot ${esc([l.blockCode,l.number].filter(Boolean).join(' · '))}</b><small>${esc(state.developments.find(d=>d.id===l.developmentId)?.name||'')} · ${nf(l.area)} m²</small>${tag('mute',l.status)}</button></li>`)]]:[]),...(projects.length?[['Lotissements',projects.map(d=>`<li><button type="button" data-project="${d.id}"><b>${esc(d.name)}</b><small>${esc(d.city||'')}</small></button></li>`)]]:[]),
         ...groups.map(([k,rows])=>[sheets[k].title,rows.map(r=>`<li><button type="button" data-edit="${k}:${r.id}"><b>${esc(label(k,r))}</b><small>${esc(detail(k,r))}</small>${state_(k,r)?tag('mute',state_(k,r)):''}</button></li>`)])]
         .map(([name,items])=>`<details class="ls-panel" open><summary>${esc(name)} <small>${items.length}</small></summary><ul>${items.slice(0,50).join('')}</ul>${items.length>50?none('Les 50 plus récents sont affichés.'):''}</details>`).join('')||none('Aucun élément foncier pour ce client.')}</div>`,
-      {back:()=>{memory.client=null;clients()},card:()=>showRecord('contacts',who.id),lot:id=>showRecord('lots',+id),project:id=>showRecord('developments',+id),print:()=>printSheet('Dossier foncier · '+who.name,`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Dossier foncier</h1><h2>${esc(who.name)}</h2><p>${esc([who.phone,who.email].filter(Boolean).join(' · '))}</p>${money?'<p>Reste à payer · '+fcfa(due)+'</p>':''}
+      {phone:id=>landCrm.call(id+'::'),see:v=>edit(v.split(':')[0],+v.split(':')[1]),back:()=>{memory.client=null;clients()},card:()=>showRecord('contacts',who.id),lot:id=>showRecord('lots',+id),project:id=>showRecord('developments',+id),print:()=>printSheet('Dossier foncier · '+who.name,`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Dossier foncier</h1><h2>${esc(who.name)}</h2><p>${esc([who.phone,who.email].filter(Boolean).join(' · '))}</p>${money?'<p>Reste à payer · '+fcfa(due)+'</p>':''}
         ${lots.length?'<h2>Lots</h2><ul>'+lots.map(l=>'<li>Lot '+esc([l.blockCode,l.number].filter(Boolean).join(' · '))+' · '+esc(state.developments.find(d=>d.id===l.developmentId)?.name||'')+' · '+esc(l.status)+'</li>').join('')+'</ul>':''}${groups.map(([k,rows])=>'<h2>'+esc(sheets[k].title)+'</h2><ul>'+rows.map(r=>'<li>'+esc([label(k,r),detail(k,r),state_(k,r)].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>').join('')}<p>Établi le ${fmtDate(today())} par ${esc(sessionUser.name)}</p>`,{kind:'Dossier foncier'})})
+    globalThis.landCrm?.history(who.id,groups)
   }
 
   // --- Tableau de bord ---------------------------------------------------------------------
@@ -219,6 +221,8 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
       const y=+now.slice(0,4),list=plan.goals(ctx,y,state.lots).filter(g=>g.goal.encaissement)
       card('foncier-objectifs','Objectifs '+y,'Encaissements',list.length?rows(list.map(g=>[g.goal.nom,short(g.cash)+' sur '+short(g.goal.encaissement)+' FCFA',tag('info',Math.round(g.cash/g.goal.encaissement*100)+' %')])):none('Aucun objectif chiffré pour cette année.'))
     }
+    const hot=globalThis.landReports?.crossed()||[]
+    if(hot.length)card('foncier-rapports','Alertes de gestion',accord(hot.length,'limite(s) franchie(s)'),rows(hot.map(([a,b])=>[a,b,tag('danger','À traiter')])))
     landCadastre.cards({ctx,card,rows,tag,none})
     return `<div class="lpi-dash">${cards.join('')}</div>`
   }
