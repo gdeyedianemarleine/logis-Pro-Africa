@@ -43,6 +43,9 @@ test('tableau des bornes · formats courants, inversion, doutes et surface',()=>
   assert.equal(b.rows.length,4);assert.ok(b.rows[3].doubt.includes('Coordonnée hors du pays'));assert.equal(b.rows[0].y,1093210.12);assert.equal(b.rows[0].name,'1');assert.equal(b.area,400)
   const c=G.table('Point Nord Est\nA1 593671,40 395844,12');assert.deepEqual([c.rows[0].x,c.rows[0].y],[395844.12,593671.4])
   assert.deepEqual(G.table('385 123,45 593 210,12').rows.map(r=>[r.x,r.y]),[[385123.45,593210.12]]);assert.equal(G.table('Tél. 07 08 09 10 11\n12/05/2026').rows.length,0)
+  // Vraie sortie du lecteur local : virgule avalée et barre parasite.
+  const o=G.table('Bornes X(m) Y (m)\nB1 39590012 593771,40\nB2  395925,12  593771,40\nB3  395925,12  593751,40\nB4  395900,12 593/751,40');assert.deepEqual(o.rows.map(r=>[r.x,r.y]),[[395900.12,593771.4],[395925.12,593771.4],[395925.12,593751.4],[395900.12,593751.4]]);assert.deepEqual([o.rows[0].doubt,o.rows[3].doubt],[['Virgule rétablie'],['Caractère corrigé']])
+  assert.deepEqual(G.table('B1 395844,12 59367~1#40').rows[0].doubt,['Ligne à ressaisir'])
   assert.ok(G.table('B1 395844,12 593671,40\nB2 395869,12 593671,40\nB3 395869,12 543651,40\nB4 395844,12 593651,40').rows[2].doubt.includes('Très éloigné des autres'))
 })
 test('caméra · nord au centre, est à droite, sol en bas, dos ignoré et paysage',()=>{

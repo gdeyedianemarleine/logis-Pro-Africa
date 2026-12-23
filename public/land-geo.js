@@ -270,7 +270,7 @@
   const level=list=>list.some(x=>x.tone==='danger')?'danger':list.some(x=>x.tone==='warn')?'warn':'ok'
 
   // --- Lecture de fichiers géographiques ----------------------------------------------
-  function geojson(text){
+  function geojson(text,convert){
     let json;try{json=JSON.parse(text)}catch{fail('Fichier GeoJSON illisible.')}
     const items=[];let holes=0
     const put=(g,name,p,part='')=>{
@@ -285,7 +285,7 @@
     }
     const list=json?.type==='FeatureCollection'&&Array.isArray(json.features)?json.features:json?.type==='Feature'?[json]:[{geometry:json,properties:{}}]
     list.forEach((f,i)=>{const p=f?.properties||{};put(f?.geometry,String(p.nom||p.name||p.NOM||p.NAME||p.designation||p.libelle||'Élément '+(i+1)).slice(0,200),p)})
-    return finish(items,holes)
+    return finish(items,holes,convert)
   }
   // Lecture par motifs : le XML n’est jamais monté dans la page.
   function kml(text){
@@ -305,19 +305,20 @@
     }
     return finish(items,holes)
   }
-  function finish(items,holes){
+  // convert : passage de la projection du fichier vers la longitude et la latitude WGS 84.
+  function finish(items,holes,convert=p=>p){
     if(!items.length)fail('Aucun élément géographique dans ce fichier.')
-    if(items.length>1000)fail('1 000 éléments au maximum par fichier.')
+    if(items.length>5000)fail('5 000 éléments au maximum par fichier.')
     let reduced=0
     const rows=items.map(x=>{
       if(!Array.isArray(x.pts)||!x.pts.length||x.pts.length>200000)fail(x.name+' · tracé vide ou trop long.')
       let pts=x.pts.map(c=>{
-        const [lon,lat]=Array.isArray(c)?c:[]
+        const [lon,lat]=Array.isArray(c)?convert(c):[]
         if(!Number.isFinite(lon)||!Number.isFinite(lat)||Math.abs(lon)>180||Math.abs(lat)>90)fail(x.name+' · longitude et latitude WGS 84 attendues, en degrés.')
         if(!country(lon,lat))fail(x.name+' · en dehors de la Côte d’Ivoire. Vérifiez l’ordre longitude, latitude.')
         return landCore.toUtm(lon,lat,30)
       })
-      if(x.form==='Point')return {...x,at:x.pts[0],contour:''}
+      if(x.form==='Point')return {...x,at:convert(x.pts[0]),contour:''}
       if(pts.length>1&&Math.hypot(pts[0][0]-pts.at(-1)[0],pts[0][1]-pts.at(-1)[1])<.01&&x.form==='Surface')pts.pop()
       if(pts.length<(x.form==='Surface'?3:2))fail(x.name+' · pas assez de sommets.')
       const text=()=>pts.map(p=>p[0].toFixed(2)+' '+p[1].toFixed(2)).join('\n'),before=pts.length,all=pts
@@ -330,5 +331,5 @@
     })
     return {rows,holes,reduced}
   }
-  globalThis.landGeo=Object.freeze({overlap,gap,inside,simplify,shape,contour,lonlat,spatial,nearby,services,match,check,level,geojson,kml,country,bbox,near,area:r=>Math.abs(signed(r)),platforms,HOLDS,right,days,addMonths})
+  globalThis.landGeo=Object.freeze({overlap,gap,inside,simplify,shape,contour,lonlat,spatial,nearby,services,match,check,level,geojson,kml,collect:finish,country,bbox,near,area:r=>Math.abs(signed(r)),platforms,HOLDS,right,days,addMonths})
 })()

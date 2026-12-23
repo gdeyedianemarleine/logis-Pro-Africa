@@ -78,18 +78,26 @@
   function table(text){
     const rows=[],fix=s=>s.replace(/[OoQ]/g,'0').replace(/[lI|]/g,'1').replace(/S/g,'5').replace(/B/g,'8')
     // Corrige les seules confusions placées au milieu de chiffres, et le signale.
-    const clean=line=>line.replace(/(?<=\d[.,\s]?)[OoQlI|SB](?=[.,]?\d)|(?<=\d[.,]?\d*)[OoQ](?=\s|$)/g,c=>fix(c))
+    const clean=line=>line.replace(/(?<=\d)[\/'’`´*](?=\d)/g,'').replace(/(?<=\d[.,\s]?)[OoQlI|SB](?=[.,]?\d)|(?<=\d[.,]?\d*)[OoQ](?=\s|$)/g,c=>fix(c))
     const numbers=s=>[...s.matchAll(/(?<![\d.,])(1[ .\u00a0\u202f]?[01]\d{2}|\d{3})[ .\u00a0\u202f]?(\d{3})(?:[.,](\d{1,4}))?(?!\d)/g)].map(m=>({v:Number((m[1]+m[2]).replace(/\D/g,'')+'.'+(m[3]||'0')),i:m.index,cents:m[3]?.length||0,end:m.index+m[0].length})).filter(n=>inX(n.v)||inY(n.v))
+    // Virgule avalée par la lecture : 39590012 devient 395900,12, à confirmer.
+    const comma=s=>s.replace(/(?<![\d.,])\d{8,9}(?![\d.,])/g,t=>{const v=+t/100;return inX(v)||inY(v)?v.toFixed(2):t})
     let turned=null
     for(const source of String(text).split(/\r?\n/)){
       const line=source.trim();if(!line)continue
       const head=/\b(X|EST|ABSCISSE\w*)\b.*\b(Y|NORD|ORDONN\w*)\b/i.exec(line)?false:/\b(Y|NORD|ORDONN\w*)\b.*\b(X|EST|ABSCISSE\w*)\b/i.exec(line)?true:null
-      const fixed=clean(line),label=/^\s*([A-Za-z]{1,4}[\s.°-]{0,2}\d{1,4}[A-Za-z]?|\d{1,3}|[A-Z])[\s|:;.)\]]+(?=\d)/.exec(fixed)
+      const repaired=clean(line),fixed=comma(repaired),label=/^\s*([A-Za-z]{1,4}[\s.°-]{0,2}\d{1,4}[A-Za-z]?|\d{1,3}|[A-Z])[\s|:;.)\]]+(?=\d)/.exec(fixed)
       let found=label?numbers(fixed.slice(label[0].length)):[],name=label?.[1]
       if(found.length<2){found=numbers(fixed);name=label&&/[A-Za-z]/.test(label[1])?label[1]:''}
-      if(found.length<2){if(head!==null)turned=head;continue}
+      if(found.length<2){
+        if(head!==null)turned=head
+        // Une ligne de borne illisible n’est jamais passée sous silence.
+        else if(label&&(fixed.slice(label[0].length).match(/\d/g)||[]).length>=10){const n=found[0];rows.push({name:label[1].replace(/\s+/g,''),x:n&&inX(n.v)&&!inY(n.v)?n.v:null,y:n&&inY(n.v)&&!inX(n.v)?n.v:null,doubt:['Ligne à ressaisir'],line})}
+        continue
+      }
       let [a,b]=found;const doubt=[]
-      if(fixed!==line)doubt.push('Caractère corrigé')
+      if(repaired!==line)doubt.push('Caractère corrigé')
+      if(fixed!==repaired)doubt.push('Virgule rétablie')
       if(turned===true)[a,b]=[b,a]
       else if(turned===null&&!(inX(a.v)&&inY(b.v))&&inX(b.v)&&inY(a.v)){[a,b]=[b,a];doubt.push('X et Y inversés')}
       if(!inX(a.v)||!inY(b.v)){doubt.push('Coordonnée hors du pays')}
@@ -98,7 +106,8 @@
     }
     const names=new Set();for(const r of rows){if(names.has(r.name))r.doubt.push('Nom en double');names.add(r.name)}
     // Un point très éloigné des autres trahit un chiffre mal lu.
-    if(rows.length>2){const mid=k=>rows.map(r=>r[k]).sort((a,b)=>a-b)[rows.length>>1],mx=mid('x'),my=mid('y'),far=rows.map(r=>Math.hypot(r.x-mx,r.y-my)),usual=[...far].sort((a,b)=>a-b)[rows.length>>1];rows.forEach((r,i)=>{if(far[i]>Math.max(200,usual*8))r.doubt.push('Très éloigné des autres')})}
+    const full=rows.filter(r=>r.x!==null&&r.y!==null)
+    if(full.length>2){const rows=full,mid=k=>rows.map(r=>r[k]).sort((a,b)=>a-b)[rows.length>>1],mx=mid('x'),my=mid('y'),far=rows.map(r=>Math.hypot(r.x-mx,r.y-my)),usual=[...far].sort((a,b)=>a-b)[rows.length>>1];rows.forEach((r,i)=>{if(far[i]>Math.max(200,usual*8))r.doubt.push('Très éloigné des autres')})}
     const m=/(?:superficie|surface|contenance)[^\d\n]{0,30}(\d[\d\s\u00a0\u202f.,]*)\s*m/i.exec(text),c=/(?:superficie|surface|contenance)[^\d\n]{0,30}(?:(\d+)\s*ha)?\s*(\d{1,2})\s*a\s*(\d{1,2})\s*ca/i.exec(text)
     const area=c?(+c[1]||0)*1e4+ +c[2]*100+ +c[3]:m?Number(m[1].trim().replace(/[\s\u00a0\u202f]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.')):null
     return {rows,area:Number.isFinite(area)&&area>0?area:null}
