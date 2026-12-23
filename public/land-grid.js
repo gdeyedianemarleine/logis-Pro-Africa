@@ -252,7 +252,8 @@
       if(op.op==='add'){ids.set(op.id,row.id);if(row.deleted){state.landRows=state.landRows.filter(r=>r.id!==op.id);return}}
       if(row.deleted)return
       const r=local(op.id)
-      if(!r)return
+      // Au retour du réseau, l’état peut avoir été relu pendant l’envoi : la ligne confirmée revient à l’écran.
+      if(!r){if(op.op==='add'&&!local(row.id))state.landRows.push(row);return}
       // Les cellules retouchées depuis l’envoi restent prioritaires à l’écran.
       const later=Object.assign({},...queue.filter(o=>o.op==='set'&&o.id===op.id).map(o=>o.cells))
       Object.assign(r,row)

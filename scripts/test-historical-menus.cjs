@@ -4,7 +4,7 @@ const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
 const platform='platform agencies admin subscriptions saas-plans posts security'.split(' ')
-const agency=('dashboard foncier tableur atelier-topo foncier-cadastre foncier-carte foncier-imagerie foncier-environnement foncier-calendrier foncier-relances foncier-demandes foncier-objectifs foncier-clients foncier-coproprietes foncier-terrain foncier-equipe foncier-calculs foncier-acces foncier-images foncier-preuves foncier-direction foncier-suivi logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
+const agency=('dashboard foncier tableur atelier-topo foncier-cadastre foncier-carte foncier-imagerie foncier-environnement foncier-calendrier foncier-relances foncier-demandes foncier-objectifs foncier-clients foncier-coproprietes foncier-terrain foncier-equipe foncier-calculs foncier-acces foncier-images foncier-preuves foncier-gnss foncier-visites foncier-direction foncier-suivi logis-ai patrimoine-pro properties contacts crm leases mandates proprietaires portals maintenance recovery visits inspections quotes deposits payments dues cashbox bilans statements reports finance accounting caseFiles developments lots scanner enterprise-setup updates sync-cloud audit conformite backup settings').split(' ')
 
 async function main(){
   const server=spawn(process.execPath,['server.mjs'],{

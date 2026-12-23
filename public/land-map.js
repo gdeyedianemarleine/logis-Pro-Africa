@@ -34,6 +34,8 @@
       (!min||(r.levee||r.surface||0)>=min)&&(!max||r.prix&&r.prix<=max)&&(!near||near.some(t=>geo.gap(s,t)<=radius)))
   }
   const tone=(ctx,r)=>{const n=ctx.risk(r).score;return n>=50||geo.spatial(ctx).get(r.id)?.some(x=>x.tone==='danger')?'danger':n>=20?'warn':'ok'}
+  // Vue 360° de la parcelle ou du lot du stock qui lui correspond.
+  const tour=(ctx,row)=>window.landPano?.has(ctx,row.id,geo.match({ctx,lots:state.lots,developments:state.developments},'parcelles',row)?.id)
   const unit=r=>r.prix&&(r.levee||r.surface)?Math.round(r.prix/(r.levee||r.surface)):null
   function classes(list){
     const v=list.map(x=>unit(x.r)).filter(Boolean).sort((a,b)=>a-b)
@@ -126,7 +128,7 @@
     const me=m.me&&utm(m.me.at),b=me&&landCore.bearing(me,goal[1]),d=me&&landCore.distance(me,goal[1])
     box.innerHTML=`<header><h2>${esc(row.designation)}</h2></header>${facts([['Position',at[1].toFixed(6)+', '+at[0].toFixed(6)],['Surface',row.levee||row.surface?nf(row.levee||row.surface,1)+' m²':'—'],...(unit(row)?[['Prix au m²',nf(unit(row))+' FCFA']]:[])])}
       ${issues.map(x=>`<p class="ls-warn">${icon('alert',16)} ${esc(x.title+' · '+x.detail)}</p>`).join('')}
-      <div class="lma-acts"><button type="button" class="btn primary" data-check>Contrôle cadastral</button><button type="button" class="btn" data-around>Environnement</button><button type="button" class="btn" data-edit>Modifier</button><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${at[1].toFixed(6)},${at[0].toFixed(6)}">Itinéraire</a><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at[1].toFixed(6)},${at[0].toFixed(6)}&zoom=18&basemap=satellite">Vue satellite</a></div>
+      <div class="lma-acts"><button type="button" class="btn primary" data-check>Contrôle cadastral</button><button type="button" class="btn" data-around>Environnement</button><button type="button" class="btn" data-edit>Modifier</button>${tour(ctx,row)?'<button type="button" class="btn" data-tour>Visite 360°</button>':''}<a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${at[1].toFixed(6)},${at[0].toFixed(6)}">Itinéraire</a><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/@?api=1&map_action=map&center=${at[1].toFixed(6)},${at[0].toFixed(6)}&zoom=18&basemap=satellite">Vue satellite</a></div>
       <h3>Guidage</h3><div class="lma-guide"><label>Aller vers<select data-goal>${goals.map(([n],i)=>`<option value="${i}" ${i===(m.goal||0)?'selected':''}>${n}</option>`).join('')}</select></label>${me?`<div class="lma-arrow"><svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true"><path d="M20 4 30 34 20 28 10 34Z" transform="rotate(${(b*.9).toFixed(0)} 20 20)"/></svg><p role="status"><strong>${far(d)}</strong> vers le ${compass(b)}<small>Position à ± ${nf(m.me.accuracy)} m${m.me.accuracy>d?' · vous êtes dans la marge du GPS':''}</small></p></div>`:'<p class="ls-none">Activez « Ma position » pour connaître la distance et la direction.</p>'}</div>
       <h3>À proximité</h3>${around.length?`<ul class="lpi-mini">${around.map(x=>`<li><span><b>${esc(x.row.nature)}</b><small>${esc(x.row.nom)}</small></span><strong>${x.d?far(x.d):'Sur place'}</strong></li>`).join('')}</ul><p class="ls-note">Distances à vol d’oiseau, d’après vos repères et zones.</p>`:'<p class="ls-none">Aucun repère enregistré à moins de 20 km.</p>'}`
   }
@@ -164,6 +166,7 @@
       if(d.pick){m.sel=+d.pick;m.goal=0;const s=geo.shape(landGrid.ctx().rows('parcelles').find(r=>r.id===m.sel));m.mode='voir';fit(ring(s));render();return svg.scrollIntoView({block:'center'})}
       if(d.undo!==undefined){m.pts.pop();return draw()}
       if(d.clear!==undefined){m.pts=[];return draw()}
+      if(d.tour!==undefined){const ctx=landGrid.ctx(),row=ctx.rows('parcelles').find(r=>r.id===m.sel),v=row&&tour(ctx,row);return v&&landPano.show(v.parcelle?'parcelle:'+v.parcelle:'lot:'+v.lot)}
       if(d.check!==undefined)return landCadastre.show('parcelles',m.sel)
       if(d.around!==undefined)return landAround.show(m.sel)
       if(d.edit!==undefined)return landPilot.edit('parcelles',m.sel)
