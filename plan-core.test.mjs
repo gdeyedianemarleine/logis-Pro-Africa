@@ -60,8 +60,9 @@ test('prix d’un lot · règle de l’îlot avant celle du lotissement, détail
 
 test('solde · factures du dossier, facture sans dossier du propriétaire et vente du lot',()=>{
   const c=ctx([{id:1,sheet:'parcelles',cells:{designation:'P',proprietaire:7}},{id:2,sheet:'dossiers',cells:{objet:'D',parcelle:1}},
-    {id:3,sheet:'factures',cells:{reference:'F1',client:7,dossier:2,type:'Facture',ht:100000,tva:0,etat:'Envoyée'}},{id:4,sheet:'factures',cells:{reference:'F2',client:7,type:'Facture',ht:50000,tva:0,etat:'Brouillon'}}])
+    {id:3,sheet:'factures',cells:{reference:'F1',client:7,dossier:2,type:'Facture',ht:100000,tva:0,etat:'Émise'}},{id:4,sheet:'factures',cells:{reference:'F2',client:7,type:'Facture',ht:50000,tva:0,etat:'Brouillon'}}])
   const d=plan.due(c,c.rows('parcelles')[0]);assert.equal(d.total,100000);assert.deepEqual(d.list.map(x=>x.name),['F1'])
+  const paid=ctx([{id:1,sheet:'parcelles',cells:{designation:'P',proprietaire:7}},{id:3,sheet:'factures',cells:{reference:'F1',client:7,type:'Facture',ht:100000,tva:0,etat:'Émise'}},{id:4,sheet:'factures',cells:{reference:'A1',client:7,type:'Avoir',ht:40000,tva:0,etat:'Émise'}},{id:5,sheet:'reglements',cells:{reference:'R',facture:3,montant:60000}}]);assert.equal(plan.due(paid,paid.rows('parcelles')[0]).total,0)
 })
 
 test('campagne de remise · contrôle sur le serveur : dates, comptant, plafond et prix',()=>{

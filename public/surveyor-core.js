@@ -559,21 +559,36 @@
 
   // --- Dessin codé ---------------------------------------------------------------------------------
   const codes={BD:['Borne ciment','borne'],BF:['Borne fer','fer'],AR:['Arbre','arbre'],PV:['Poteau','poteau'],PY:['Pylône','pylone'],RG:['Regard','regard'],PU:['Puits','puits'],TB:['Tombe','tombe'],PT:['Point','point'],
-    CL:['Clôture',null,'CLOTURE'],MR:['Mur',null,'MUR'],BT:['Bâtiment',null,'BATI',true],RT:['Bord de route',null,'VOIRIE'],CN:['Caniveau',null,'CANIVEAU'],EL:['Ligne électrique',null,'RESEAU'],HY:['Cours d’eau',null,'HYDRO'],TL:['Talus',null,'TALUS']}
+    CL:['Clôture',null,'CLOTURE'],MR:['Mur',null,'MUR'],BT:['Bâtiment',null,'BATI',true],RT:['Bord de route',null,'VOIRIE'],CN:['Caniveau',null,'CANIVEAU'],EL:['Ligne électrique',null,'RESEAU'],HY:['Cours d’eau',null,'HYDRO'],TL:['Talus',null,'TALUS'],
+    PL:['Plantation ou culture',null,'PLANTATIONS',true],AP:['Eau potable',null,'EAU_POTABLE'],EU:['Eaux usées',null,'EAUX_USEES'],EP:['Eaux pluviales',null,'EAUX_PLUVIALES'],GZ:['Gaz',null,'GAZ'],TC:['Télécommunications',null,'TELECOM'],EC:['Éclairage public',null,'ECLAIRAGE']}
   // CL1 relie les points codés CL1 dans l’ordre · un F final arrête la ligne, un C final la ferme.
   function draw(points){
     const spots=[],lines=[],live=new Map(),unknown=new Set()
     for(const p of points){
-      const m=/^([A-Z]{2})(\d*)\s*([FC]?)$/.exec(up(p.code||'PT'))
+      const [code,...rest]=String(p.code||'PT').split(':'),label=rest.join(':').trim(),m=/^([A-Z]{2})(\d*)\s*([FC]?)$/.exec(up(code))
       if(!m||!codes[m[1]]){unknown.add(p.code);spots.push({...p,symbol:'point'});continue}
       const [title,symbol,layer,loop]=codes[m[1]]
-      if(symbol){spots.push({...p,symbol});continue}
+      if(symbol){spots.push({...p,symbol,label});continue}
       const id=m[1]+m[2];let line=live.get(id)
-      if(!line){line={kind:m[1],title,layer,points:[],closed:!!loop};live.set(id,line);lines.push(line)}
-      line.points.push(p)
+      if(!line){line={kind:m[1],id,title,layer,label:'',points:[],closed:!!loop};live.set(id,line);lines.push(line)}
+      line.points.push(p);line.label||=label
       if(m[3]){if(m[3]==='C')line.closed=true;live.delete(id)}
     }
     return {spots:spots.concat(lines.filter(l=>l.points.length<2).flatMap(l=>l.points.map(p=>({...p,symbol:'point'})))),lines:lines.filter(l=>l.points.length>1).map(l=>({...l,closed:l.closed&&l.points.length>2})),unknown:[...unknown]}
+  }
+
+  // Nomenclature · réseaux (longueur, regards, pente des écoulements) et cultures (surface).
+  const NETWORKS=['AP','EU','EP','GZ','TC','EC','EL'],FLOW=['EU','EP']
+  function inventory(d){
+    const nets=d.lines.filter(l=>NETWORKS.includes(l.kind)).map(l=>{
+      const p=l.closed?[...l.points,l.points[0]]:l.points,length=p.slice(1).reduce((n,q,i)=>n+Math.hypot(q.x-p[i].x,q.y-p[i].y),0),a=p[0],b=p.at(-1),known=a.z!=null&&b.z!=null&&!l.closed&&length>0
+      const holes=d.spots.filter(s=>s.symbol==='regard'&&p.slice(1).some((q,i)=>{const u=[q.x-p[i].x,q.y-p[i].y],m=u[0]**2+u[1]**2,t=m?Math.max(0,Math.min(1,((s.x-p[i].x)*u[0]+(s.y-p[i].y)*u[1])/m)):0;return Math.hypot(p[i].x+t*u[0]-s.x,p[i].y+t*u[1]-s.y)<=.5}))
+      // Un écoulement qui remonte entre deux points est signalé.
+      const zs=l.points.filter(q=>q.z!=null).map(q=>q.z),sense=known?Math.sign(b.z-a.z):0,rise=FLOW.includes(l.kind)&&sense!==0&&zs.slice(1).some((z,i)=>(z-zs[i])*sense<-.005)
+      return {kind:l.kind,id:l.id,title:l.title,label:l.label,length,holes:holes.length,from:a.z,to:b.z,slope:known?Math.abs(b.z-a.z)/length*100:null,rise}
+    })
+    const crops=d.lines.filter(l=>l.kind==='PL'&&l.closed).map(l=>({id:l.id,label:l.label||'Culture non précisée',area:landCore.area(l.points.map(p=>[p.x,p.y]))}))
+    return {nets,crops}
   }
 
   // --- Échanges -------------------------------------------------------------------------------------
@@ -597,5 +612,5 @@
       '<CgPoints>'+points.map(p=>'<CgPoint name="'+xml(p.name)+'"'+(p.code?' code="'+xml(p.code)+'"':'')+'>'+n(p.y)+' '+n(p.x)+(Number.isFinite(p.z)?' '+n(p.z):'')+'</CgPoint>').join('')+'</CgPoints>'+
       (m?'<Surfaces><Surface name="Terrain"><Definition surfType="TIN"><Pnts>'+m.pts.map((p,i)=>'<P id="'+(i+1)+'">'+n(p.y)+' '+n(p.x)+' '+n(p.z)+'</P>').join('')+'</Pnts><Faces>'+m.tri.map(t=>'<F>'+t.map(i=>i+1).join(' ')+'</F>').join('')+'</Faces></Definition></Surface></Surfaces>':'')+'</LandXML>'
   }
-  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,slopes,drain,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,dxf,exportXml,wrap,small,inRing})
+  globalThis.surveyCore=Object.freeze({scale,reduce,orient,radiate,polar,stakeout,lines,byBearings,byDistances,project,resect,helmert,network,levelling,curve,triangulate,surface,heightAt,slopes,drain,contours,toPlane,balance,between,section,typical,road,ground,las,parse,codes,draw,inventory,NETWORKS,dxf,exportXml,wrap,small,inRing})
 })()

@@ -49,9 +49,13 @@
   // Sommes encore dues pour la parcelle : factures émises de ses dossiers et ventes du lot correspondant.
   function due(ctx,row,lot){
     const files=new Set(ctx.rows('dossiers').filter(d=>d.parcelle===row.id).map(d=>d.id)),list=[]
-    for(const f of ctx.rows('factures'))if((f.type||'Facture')==='Facture'&&!['Brouillon','Annulée'].includes(f.etat||'Brouillon')&&(files.has(f.dossier)||!f.dossier&&row.proprietaire&&f.client===row.proprietaire)){const n=num(ctx.get('factures','reste',f));if(n>0)list.push({name:f.reference,amount:n})}
+    for(const f of ctx.rows('factures')){
+      if(['Brouillon','Annulée','Refusé'].includes(f.etat)||!(files.has(f.dossier)||!f.dossier&&row.proprietaire&&f.client===row.proprietaire))continue
+      // Un avoir émis vient en déduction.
+      const n=f.type==='Avoir'?num(ctx.get('factures','total',f)):num(ctx.get('factures','reste',f));if(n)list.push({name:f.reference,amount:n})
+    }
     if(lot)for(const v of ctx.rows('ventes'))if(v.lot===lot.id&&v.etat!=='Désistement'){const n=num(ctx.get('ventes','solde',v));if(n>0)list.push({name:v.reference,amount:n})}
-    return {total:sum(list,x=>x.amount),list}
+    return {total:Math.max(0,sum(list,x=>x.amount)),list}
   }
 
   // --- Découpages avec voirie --------------------------------------------------------------------
