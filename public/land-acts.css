@@ -38,3 +38,4 @@
 .xp-dot{color:var(--tb-danger)}.lpi-list .xp-bad{color:var(--tb-danger)}
 .xp-chart{width:100%;height:auto;max-width:900px}.xp-chart line{stroke:var(--tb-line)}.xp-chart text{fill:var(--logis-muted);font-size:12px}.xp-chart polyline{fill:none;stroke:#0f9f7f;stroke-width:3}.xp-chart circle{fill:#0f9f7f}
 @media(max-width:620px){.xp-chart text{font-size:19px}}
+.lpr-answers button svg{flex:none}.lpr-answers button{display:flex;align-items:center;gap:14px;text-align:left;padding:10px 14px}
