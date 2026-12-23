@@ -108,3 +108,35 @@ test('lecture d’un QR · contenu décrit sans conclure',()=>{
   const q=A.describe('https://exemple.gouv.ci.piege.test/v?ref=12');assert.equal(q.hote,'exemple.gouv.ci.piege.test');assert.equal(q.official,false);assert.deepEqual(q.champs.at(-1),['ref','12'])
   assert.deepEqual(A.describe('N° : 45\nLot : 3').champs,[['N°','45'],['Lot','3']]);assert.deepEqual(A.spot('TITRE FONCIER N° 12345 Îlot 12 Lot 7 Superficie : 600 m²').map(x=>x[1]),['12345','12','7','600 m²'])
 })
+
+test('expertise validée · valeurs figées par le serveur, sources modifiées signalées, sauvegarde et restauration',async t=>{
+  const {url,cookie,send}=await agency(t),add=(sheet,cells)=>send({op:'add',sheet,cells}),set=(id,cells,status)=>send({op:'set',id,cells},status)
+  const call=async(path,body)=>{const r=await fetch(url+path,{method:body?'POST':'GET',headers:{cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),v=await r.json();assert.equal(r.status,200,JSON.stringify(v).slice(0,300));return v}
+  const rows=()=>call('land-rows'),open=async()=>{const c=L.context(await rows(),'2026-06-15');return {c,find:id=>c.rows('expertises').find(e=>e.id===id)}}
+  const base={commune:'Essaiville',type:'Villa',surface:100},one=await add('comparables',{...base,reference:'A',prix:9e6,date:'2025-01-01'});await add('comparables',{...base,reference:'B',prix:12e6,date:'2025-02-01'})
+  const grid=await add('decotes',{titre:'ACD',decote:10,justification:'Essai'}),pack=await add('portefeuilles',{nom:'Banque essai'})
+  const e=await add('expertises',{...base,objet:'Rapport figé',titre:'ACD',cvue:10,decote:30,etat:'Brouillon'}),gear=await add('amenagements',{designation:'Forage',expertise:e.id,quantite:1,unitaire:500000})
+  const calc=(o,id)=>Object.fromEntries(['references','median','effet','coefficient','comparaison','equipements','marche','assurable','liquidation'].map(k=>[k,o.c.get('expertises',k,o.find(id))]))
+  const draft=calc(await open(),e.id);assert.ok(draft.marche>0);assert.equal(draft.references,2)
+  assert.match(await set(e.id,{instantane:'faux'},422),/inconnue/)
+  const done=await set(e.id,{etat:'Validée'}),snap=done.cells.instantane
+  assert.ok(snap,'le serveur enregistre un instantané');assert.deepEqual(snap.comparables.map(x=>x.reference),['A','B']);assert.equal(snap.decotes[0].decote,10);assert.equal(snap.coefficients.cvue,10);assert.equal(snap.date,done.updatedAt)
+  assert.equal(snap.empreinte,sha(L.snapshotText(snap)));assert.equal((await open()).c.get('expertises','gel',{...done.cells,id:e.id}),'Figées')
+  // Les sources changent : le rapport, la comparaison et le portefeuille gardent leurs valeurs.
+  await set(e.id,{portefeuille:pack.id});await set(one.id,{prix:30e6});await set(grid.id,{decote:50});await set(gear.id,{unitaire:9e6});await add('comparables',{...base,reference:'C',prix:80e6})
+  const twin=await add('expertises',{...base,objet:'Contre-rapport',titre:'ACD',cvue:10,decote:30,conteste:e.id,etat:'Brouillon'})
+  const check=async()=>{
+    const o=await open(),row=o.find(e.id);assert.deepEqual(calc(o,e.id),draft);assert.equal(o.c.get('portefeuilles','marche',o.c.rows('portefeuilles')[0]),draft.marche);assert.equal(o.c.get('portefeuilles','forcee',o.c.rows('portefeuilles')[0]),draft.liquidation)
+    const side=A.sideBySide(o.c,[e.id,twin.id]).rows.find(r=>r.key==='marche');assert.equal(side.cells[0],draft.marche);assert.notEqual(side.cells[1],draft.marche)
+    assert.deepEqual(L.valuationDrift(row,o.c),['comparables','grille des décotes','aménagements']);assert.equal(o.c.get('expertises','gel',row),'Figées, sources modifiées');assert.equal(row.instantane.empreinte,sha(L.snapshotText(row.instantane)))
+  }
+  await check()
+  for(const cells of [{surface:200},{etat:'En relecture'},{retenue:1}])assert.match(await set(e.id,cells,409),/nouvelle version/)
+  await send({op:'del',id:e.id},409)
+  // Sauvegarde, restauration, puis ancienne sauvegarde sans instantané.
+  const copy=await call('backup/export');await add('comparables',{...base,reference:'D',prix:1e6})
+  await call('backup/restore',{snapshot:copy,mode:'replace'});await check()
+  const old=JSON.parse(JSON.stringify(copy));delete old.data.records.landRows.find(r=>r.id===e.id).cells.instantane;old.checksum=sha(JSON.stringify(old.data))
+  await call('backup/restore',{snapshot:old,mode:'replace'})
+  const past=await open(),row=past.find(e.id);assert.equal(past.c.get('expertises','gel',row),'Non figées');assert.ok(past.c.get('expertises','marche',row)>0);assert.deepEqual(L.valuationDrift(row,past.c),[])
+})

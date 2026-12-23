@@ -145,8 +145,8 @@
     const known=list.filter(x=>x.prix),a=known[0],b=known.at(-1);return {list,count:rows.length,reliable:known.length>1&&known.every(x=>x.nombre>=3),growth:known.length>1?((b.prix/a.prix)**(1/(b.annee-a.annee))-1)*100:null}
   }
   function reserves(ctx,e){
-    const out=[],plot=ctx.rows('parcelles').find(p=>p.id===e.parcelle),get=k=>ctx.get('expertises',k,e)
-    if(!plot)out.push('Aucune parcelle rattachée : titre, contour et risques non vérifiés.');else{const r=ctx.risk(plot);if(riskLabel(r)!=='Sécurisé')out.push('Niveau « '+riskLabel(r)+' » : '+r.flags.slice(0,4).join(' ; ')+'.')}
+    const s=e.instantane,out=[],plot=s?s.parcelle:ctx.rows('parcelles').find(p=>p.id===e.parcelle),get=k=>ctx.get('expertises',k,e)
+    if(!plot)out.push('Aucune parcelle rattachée : titre, contour et risques non vérifiés.');else{const r=s?null:ctx.risk(plot),level=s?s.controle?.niveau:riskLabel(r);if(level!=='Sécurisé')out.push('Niveau « '+level+' » : '+(s?s.controle?.points||[]:r.flags).slice(0,4).join(' ; ')+'.')}
     if(get('references')<3)out.push(get('references')?'Seulement '+get('references')+' transaction(s) comparable(s).':'Aucune transaction comparable.')
     if(!has(e.decote))out.push('Décote de vente forcée non saisie.')
     if(!e.relecteur||!e.relule)out.push('Relecture par un expert agréé non consignée.')

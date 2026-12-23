@@ -3,7 +3,7 @@ import './public/land-core.js'
 import './public/land-schema.js'
 import {createHash} from 'node:crypto'
 
-const {sheets,clean,complete,right}=globalThis.landSheets
+const {sheets,clean,complete,right,context,valuationSnapshot,snapshotText}=globalThis.landSheets
 const native=['contacts','lots','developments']
 function check(ok,message,status=422){
   if(!ok)throw Object.assign(Error(message),{status})
@@ -40,7 +40,13 @@ export function landSheets(db,list){
   const sha=text=>createHash('sha256').update(text,'utf8').digest('hex')
   const rows=sheet=>db.prepare("SELECT data FROM records WHERE kind='landRows' AND json_extract(data,'$.sheet')=?").all(sheet).map(r=>JSON.parse(r.data)).map(r=>({...r.cells,id:r.id}))
   const guard=(sheet,cells,id,old)=>sheets[sheet].guard?.({...cells,id},{old,rows,sha})
-  const step=(def,old,cells)=>def.steps&&cells.etat&&Object.entries(cells).every(([k,v])=>def.steps[k]===true||def.steps[k]?.[old[k]]?.includes(v))
+  // Valider une évaluation enregistre ses valeurs et leurs sources avec une empreinte. Voir land-schema.js.
+  function freeze(sheet,cells,id,old,now){
+    if(sheet!=='expertises'||cells.etat!=='Validée'||old?.etat==='Validée')return cells
+    const snap=valuationSnapshot({...cells,id},context(list(kind).filter(r=>r.id!==id).concat({id,sheet,cells}),now.slice(0,10)),now)
+    return {...cells,instantane:{...snap,empreinte:sha(snapshotText(snap))}}
+  }
+  const step=(def,old,cells)=>Object.keys(cells).length>0&&Object.keys(cells).every(k=>def.free?.includes(k))||def.steps&&cells.etat&&Object.entries(cells).every(([k,v])=>def.steps[k]===true||def.steps[k]?.[old[k]]?.includes(v))
   function apply(op,user,now){
     check(op&&typeof op==='object'&&['add','set','del'].includes(op.op),'Opération inconnue.')
     const audit=(action,id)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),user.login)
@@ -52,7 +58,7 @@ export function landSheets(db,list){
       references(op.sheet,cells)
       guard(op.sheet,cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
-      const record={id,sheet:op.sheet,cells,createdAt:now,author:user.name,updatedAt:now,editor:user.name}
+      const record={id,sheet:op.sheet,cells:freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
       store.run(String(id),JSON.stringify(record))
       audit('create',id)
       return record
@@ -71,7 +77,7 @@ export function landSheets(db,list){
     check(right(old.sheet,user,'write'),'Écriture non autorisée dans ce registre.',403)
     check(!def.final,'Écriture définitive. Saisissez une annulation motivée.',409)
     const cells=clean(old.sheet,op.cells)
-    if(def.locked?.(old.cells)&&!step(def,old.cells,cells))check(['manager','superadmin'].includes(user.role)&&Object.entries(cells).every(([k,v])=>def.unlock?.[k]?.includes(v)),
+    if(def.locked?.(old.cells)&&!step(def,old.cells,cells))check(!def.sealed?.(old.cells)&&['manager','superadmin'].includes(user.role)&&Object.entries(cells).every(([k,v])=>def.unlock?.[k]?.includes(v)),
       'Ligne validée et verrouillée. Créez une nouvelle version.',409)
     // Deux personnes peuvent modifier des cellules différentes d’une même ligne.
     if(op.was)for(const key of Object.keys(cells))if(Object.hasOwn(op.was,key)&&!same(op.was[key],old.cells[key])&&!same(cells[key],old.cells[key]))
@@ -81,7 +87,7 @@ export function landSheets(db,list){
     complete(old.sheet,next)
     references(old.sheet,cells)
     guard(old.sheet,next,old.id,old.cells)
-    const record={...old,cells:next,updatedAt:now,editor:user.name}
+    const record={...old,cells:freeze(old.sheet,next,old.id,old.cells,now),updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
     return record

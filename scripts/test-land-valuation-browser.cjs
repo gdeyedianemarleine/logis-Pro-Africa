@@ -36,6 +36,15 @@ async function run(width){
     await value('partage');await page.fill('[data-k=text]','A ; 1/2\nB ; 1/3');await page.getByText('Total 5/6, insuffisant').waitFor();await page.fill('[data-k=text]','A ; 1/2\nB ; 50 %');await page.fill('[data-k=total]','1000001');assert.equal(await page.locator('[data-print]').count(),0);await page.fill('[data-k=law]','Jugement essai');await page.waitForSelector('[data-print]');await look('exp-partage')
     await value('honoraires');await page.fill('[data-k=value]','30000000');await page.getByText(/400.000 FCFA/).first().waitFor();await look('exp-honoraires')
     await value('portefeuilles');await page.selectOption('[data-free]',{label:'Rapport essai'});await page.click('[data-add] button');await saved();await page.waitForSelector('[data-edit^=expertises]');await look('exp-portefeuilles')
+
+    // Validation : valeurs figées, sources modifiées signalées, nouvelle version, ancien rapport non figé.
+    const id=(await rows('expertises')).find(e=>e.objet==='Rapport essai').id,seal=()=>page.locator('[data-seal]').innerText()
+    await page.evaluate(i=>landGrid.set('expertises',i,{etat:'Validée'}),id);await saved();await value('rapport');await page.selectOption('[data-pick]',{label:'Rapport essai'});await page.waitForFunction(()=>document.querySelector('[data-seal]')?.innerText==='Valeurs figées')
+    await page.evaluate(()=>landGrid.set('comparables',landGrid.ctx().rows('comparables').find(c=>c.commune==='Anyama').id,{prix:40e6}));await saved();await value('rapport');assert.equal(await seal(),'Sources modifiées');await page.getByText('Modifié depuis : comparables').waitFor();await look('exp-fige')
+    const kept=await printed(async()=>{await page.click('.ls-exports [data-print]');await page.waitForSelector('iframe.printFrame',{state:'attached'})});assert.match(kept,/11[\s\u202f\u00a0]?550[\s\u202f\u00a0]?000 FCFA/);assert.match(kept,/Empreinte SHA-256 : [0-9a-f]{64}/);assert.doesNotMatch(kept,/ALTÉRÉES|40[\s\u202f\u00a0]000[\s\u202f\u00a0]000/)
+    await value('comparer','fige-comparer');await value('portefeuilles','fige-portefeuilles');await value('rapport')
+    await page.click('[data-renew]');await saved();await page.waitForFunction(()=>!document.querySelector('[data-seal]'));const next=(await rows('expertises')).at(-1);assert.equal(next.etat,'Brouillon');assert.equal(next.remplace,id);assert.ok(!next.instantane);assert.match(await page.locator('[data-pick] option:checked').innerText(),/^Rapport essai · version du /)
+    await page.evaluate(i=>{delete state.landRows.find(r=>r.id===i).cells.instantane;landGrid.set('comparables',landGrid.ctx().rows('comparables').at(-1).id,{quartier:'Essai'})},id);await saved();await value('rapport');await page.selectOption('[data-pick]',{label:'Rapport essai'});await page.waitForFunction(()=>document.querySelector('[data-seal]')?.innerText==='Valeurs non figées');await look('exp-non-fige')
     assert.deepEqual(errors,[])
   }finally{await browser?.close();await new Promise(r=>http.close(r));app.close()}
 }
