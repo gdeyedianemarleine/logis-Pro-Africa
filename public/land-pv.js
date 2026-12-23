@@ -18,6 +18,7 @@
     if(m.edit)return editor()
     const ctx=landGrid.ctx()
     if(m.open!==null){
+      m.open=landGrid.resolve(m.open)
       let pv=ctx.rows('proces').find(p=>p.id===m.open)
       // Le numéro provisoire a été remplacé par celui du serveur.
       if(!pv&&m.open<0)pv=ctx.rows('proces').filter(p=>p.titre===m.hint?.titre&&p.date===m.hint?.date).at(-1)
@@ -163,7 +164,7 @@
       if(busy)return;busy=true;error.textContent=''
       try{
         if(!form.querySelector('[data-read]').checked)throw Error('Confirmez que le texte a été lu ou expliqué.')
-        const row=landGrid.ctx().rows('proces').find(q=>q.id===m.open)
+        const row=landGrid.ctx().rows('proces').find(q=>q.id===landGrid.resolve(pv.id))
         if(!row||row.etat!=='À signer'||await sha(pvText(row))!==row.empreinte)throw Error('Ce procès-verbal n’est plus ouvert à la signature.')
         const cells={proces:row.id,nom:p.nom,qualite:p.qualite,date:today(),heure:clock(),empreinte:row.empreinte,...more};cells.sceau=await sha(signText(cells))
         landGrid.add('signatures',[clean('signatures',cells)]);closeModal();toast(more.trace?'Signature recueillie':'Refus noté');follow()

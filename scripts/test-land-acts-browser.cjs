@@ -54,6 +54,18 @@ async function run(width){
     // Nouvelle version liée à la première, puis abandon.
     await page.click('[data-again]');assert.equal(await page.inputValue('[data-f=titre]'),'Bornage essai');await page.click('[data-keep]');await saved();assert.equal((await rows('proces')).at(-1).remplace,pv.id)
     await page.locator('[data-view]').first().click();await page.click('[data-remove]');await page.click(box+'[data-yes]');await saved();await page.waitForFunction(()=>landGrid.ctx().rows('proces').length===1)
+    // Signature ouverte pendant que le serveur donne au procès-verbal son numéro définitif : elle doit aboutir.
+    {
+      let free;const held=new Promise(r=>{free=r});await page.route('**/api/land-rows',async r=>{await held;await r.continue()})
+      await page.click('[data-start="Bornage contradictoire"]');await page.fill('[data-f=titre]','Bornage immédiat');await page.fill('[data-f=lieu]','Sur place')
+      await page.fill('[data-p="0.nom"]','Signataire Rapide');await page.selectOption('[data-p="0.presence"]','Présent')
+      for(const l of await page.locator('[data-v]').all()){if(await l.evaluate(n=>n.tagName==='SELECT'))await l.selectOption({index:1});else if(!await l.inputValue())await l.fill(await l.evaluate(n=>n.type==='date')?'2026-01-10':'Valeur')}
+      await page.click('[data-seal]');await page.waitForSelector('[data-sign="0"]');await page.click('[data-sign="0"]');assert.ok((await rows('proces')).at(-1).id<0)
+      free();await saved();await page.unroute('**/api/land-rows');assert.ok((await rows('proces')).at(-1).id>0)
+      await page.locator(box+'[data-read]').check();await page.click(box+'[data-no] summary');await page.fill(box+'[data-why]','Refus immédiat');await page.click(box+'[data-refuse]');await page.waitForFunction(()=>!document.querySelector('dialog[open]')||document.querySelector('dialog .g-error').textContent)
+      assert.equal(await page.locator('dialog[open]').count(),0,'La signature ouverte trop tôt est refusée');await saved();assert.equal((await rows('signatures')).at(-1).motif,'Refus immédiat')
+      await page.evaluate(()=>{landPv.reset();go('foncier-pv')});await page.waitForSelector('[data-start]')
+    }
     // Tous les modèles s’ouvrent.
     for(const k of await page.locator('[data-start]').evaluateAll(l=>l.map(b=>b.dataset.start))){await page.click(`[data-start="${k}"]`);await page.waitForSelector('[data-seal]');await page.click('[data-back]')}
 
@@ -67,7 +79,10 @@ async function run(width){
     const tab=async(k,name)=>{await page.evaluate(x=>landProcedures.tab(x),k);await page.waitForSelector('[data-tab]');if(name)await look('proc-'+name)}
     await page.evaluate(()=>{const files=landGrid.ctx().rows('dossiers'),put=(s,c)=>landGrid.add(s,[landSheets.clean(s,c)]);window.pair=files.slice(0,2).map(f=>f.id);put('passages',{bureau:'Mairie',dossier:files[0].id,entree:'2026-01-05',sortie:'2026-01-20'});put('fraisdossier',{objet:'Bornage',dossier:files[0].id,nature:'Frais de bornage',montant:150000,paye:'2026-02-01',quittance:'Q1'});put('fraisdossier',{objet:'Cession',dossier:files[0].id,nature:'Prix de cession du terrain',montant:900000});put('actes',{reference:'Arrêté essai',date:'2026-02-01'});put('obligations',{objet:'Clôturer',echeance:'2026-03-01',avancement:40});put('enquetes',{objet:'Enquête essai',decision:'Décision essai 1',ouverture:'2026-01-05',cloture:'2026-02-05',lieu:'Mairie'});put('archives',{piece:'ACD original',debut:'2026-01-01',annees:10});put('formats',{nom:'Programme essai',registre:'ruraux',colonnes:'reference ; Code\nsurface ; Area'})});await saved()
     await tab('delais','delais');assert.match(await page.locator('.lpi').innerText(),/Mairie[\s\S]*15 j/)
-    await tab('lies');const ids=await page.evaluate(()=>pair);await page.selectOption('[data-from]',String(ids[0]));await page.selectOption('[data-to]',String(ids[1]));await page.click('[data-link] button');await saved();await page.waitForSelector('.pc-tree li:nth-child(2)');await look('proc-lies')
+    await tab('lies')
+    // Une liste déjà choisie survit à l’actualisation de l’écran, même quand l’utilisateur a quitté le champ.
+    {const first=await page.locator('[data-from] option').nth(1).getAttribute('value');await page.evaluate(()=>landPilot.kit.follow());await page.selectOption('[data-from]',first);await page.evaluate(()=>document.activeElement.blur());await page.waitForTimeout(900);await page.evaluate(()=>refreshView());assert.equal(await page.inputValue('[data-from]'),first,'Le choix en cours est effacé par l’actualisation')}
+    const ids=await page.evaluate(()=>pair);await page.selectOption('[data-from]',String(ids[0]));await page.selectOption('[data-to]',String(ids[1]));await page.click('[data-link] button');await saved();await page.waitForSelector('.pc-tree li:nth-child(2)');await look('proc-lies')
     await tab('enquetes');await page.click('[data-note]');await page.waitForSelector(box);assert.equal(await page.inputValue(box+'[name=mode]'),'Registre');await page.fill(box+'[name=objet]','Accès au champ');await page.click(box+'.g-actions button.primary');await saved();await page.waitForSelector('[data-edit^=observations]');await look('proc-enquetes')
     await page.click('[data-write="Clôture d’enquête"]');await page.waitForSelector('[data-seal]');assert.equal(await page.inputValue('[data-v="Nombre d’observations reçues"]'),'1');await page.click('[data-back]')
     await tab('actes','actes');assert.match(await page.locator('.lpi').innerText(),/En retard/);await page.setInputFiles('[data-scan]',{name:'scan.png',mimeType:'image/png',buffer:png});await page.waitForSelector('.pv-photo img');await saved()

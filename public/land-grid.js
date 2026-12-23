@@ -274,7 +274,10 @@
     if(root?.isConnected)draw()
     if(queue.length)flush()
   }
+  // Un écran ouvert avant la réponse du serveur retrouve sa fiche par son ancien numéro.
+  const moved=new Map(),resolve=id=>moved.get(id)??id
   function remap(ids){
+    for(const [a,b] of ids)moved.set(a,b)
     const fix=(sheet,cells)=>{for(const c of all[sheet]?.columns||[])if(c.type==='ref'&&cells&&ids.has(cells[c.key]))cells[c.key]=ids.get(cells[c.key])}
     for(const r of state.landRows)fix(r.sheet,r.cells)
     for(const o of queue){fix(o.sheet||local(o.id)?.sheet,o.cells);if(ids.has(o.id))o.id=ids.get(o.id)}
@@ -1293,10 +1296,11 @@
   globalThis.landGrid={trace,open:openSheet,
     // Saisie depuis un autre écran, sans le quitter.
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
-    edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
-    set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
-    remove(key,id){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
+    edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(resolve(id))},
+    resolve,
+    set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
+    remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
     current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
-    reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
+    reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}
 })()

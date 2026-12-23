@@ -474,7 +474,7 @@ function refreshView(){
  // Une saisie, une caméra ou un enregistrement en cours n’est jamais interrompu par la modification d’un collègue.
  if(page==='settings'||onPlatform()||!state)return
  clearTimeout(refreshView.later)
- if(window.landProof?.busy()||window.landPano?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea,select)')){refreshView.later=setTimeout(refreshView,3000);return}
+ if(window.landProof?.busy()||window.landPano?.busy()||window.landPilot?.typing()){refreshView.later=setTimeout(refreshView,3000);return}
  if(el('dialog').open)el('dialog').addEventListener('close',render,{once:true})
  else render()
 }

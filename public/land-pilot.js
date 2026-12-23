@@ -12,13 +12,20 @@
   const pages={'foncier-calendrier':calendar,'foncier-relances':reminders,'foncier-demandes':requests,'foncier-objectifs':goals,'foncier-clients':clients}
   // L’écran suit la saisie, puis le numéro définitif donné par le serveur.
   let watching=null
+  // Un formulaire commencé n’est jamais redessiné par une actualisation : son contenu serait perdu.
+  // Le message de mission garde lui-même son brouillon.
+  function typing(){
+    if(document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea,select)'))return true
+    return [...document.querySelectorAll('.lpi form:not([data-say]) :is(input,textarea,select)')].some(f=>f.type==='checkbox'||f.type==='radio'?f.checked!==f.defaultChecked
+      :f.tagName==='SELECT'?f.selectedIndex!==Math.max(0,[...f.options].findLastIndex(o=>o.defaultSelected)):f.value!==f.defaultValue)
+  }
   function follow(){
     const here=page
     clearInterval(watching)
     const again=()=>{if(page===here&&pages[here]&&!document.querySelector('dialog[open]'))pages[here]()}
     again()
     let n=0
-    watching=setInterval(()=>{if(++n<=60&&(landGrid.pending()||window.landProof?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea)')))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
+    watching=setInterval(()=>{if(typing()||++n<=60&&(landGrid.pending()||window.landProof?.busy()))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
   }
   function entry(fn){fn();const box=el('dialog');if(box.open)box.addEventListener('close',()=>setTimeout(follow),{once:true});else follow()}
   const create=(sheet,preset)=>entry(()=>landGrid.create(sheet,preset))
@@ -215,5 +222,5 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
     landCadastre.cards({ctx,card,rows,tag,none})
     return `<div class="lpi-dash">${cards.join('')}</div>`
   }
-  globalThis.landPilot={kit:{mount,kpi,none,register,tag,can,person,label,edit,create,follow},create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
+  globalThis.landPilot={typing,kit:{mount,kpi,none,register,tag,can,person,label,edit,create,follow},create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
 })()
