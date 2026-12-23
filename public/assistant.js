@@ -50,8 +50,7 @@
   async function readPdf(file){
     const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
     const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,maxImageSize:16000000}),out=[]
-    try{const doc=await task.promise;if(doc.numPages>400)throw Error('Ce PDF dépasse 400 pages. Importez-le en plusieurs parties, sans OCR.')
-   
+    try{const doc=await task.promise;if(doc.numPages>400)throw Error('Ce PDF dépasse 400 pages. Importez-le en plusieurs parties.')
     for(let n=1;n<=doc.numPages;n++){const c=await (await doc.getPage(n)).getTextContent();out.push(c.items.map(i=>i.str+(i.hasEOL?'\n':'')).join(''))}
     return out.join('\n')}finally{await task.destroy()}
   }
@@ -80,7 +79,7 @@
       const f=file.files[0],box=memory.import||={};if(!f)return
       const alert=root.querySelector('form[data-keep=import] [role=alert]');alert.textContent='Lecture du fichier…'
       try{const body=(/\.pdf$/i.test(f.name)?await readPdf(f):await f.text()).trim();if(body.length<40)throw Error('Aucun texte lisible. Un PDF scanné doit d’abord être lu par OCR.');box.body=body;box.title||=f.name.replace(/\.[^.]+$/,'').slice(0,200);if(tab==='bibliotheque')draw()}
-      catch(e){alert.textContent=/OCR/.test(e.message)?e.message:'Ce fichier ne peut pas être lu.'}
+      catch(e){alert.textContent=/OCR|400 pages/.test(e.message)?e.message:'Ce fichier ne peut pas être lu.'}
     }
   }
   landPilot.add({'assistant-ia':render})
