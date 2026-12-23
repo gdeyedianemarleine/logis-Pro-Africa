@@ -1,8 +1,12 @@
+import {attachLaws,restoreLaws} from './assistant.mjs'
+import {attachCourier,restoreCourier} from './courier.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
 import { attachGeoVault, hasGeoVault, planGeoVaultRestore, verifyGeoVault } from './geo-vault.mjs'
 import { createRentCalls } from './rent-calls.mjs'
+import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
+import { attachFiles, restoreFiles } from './land-files.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
@@ -51,6 +55,8 @@ function restoreSeals(db,rows){
 }
 function attachGeo(db,data){
   attachSeals(db,data)
+  attachAnchors(db,data)
+  attachFiles(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
   const events=geoRows(db)
   if(events.length)data.geo560={events,control:witnessGeo(events,data.records.lots||[])}
@@ -95,7 +101,7 @@ export const DEFAULT_KINDS = [
   'developments', 'lots', 'payments', 'agency',
   'reconciliations', 'payouts', 'expenses', 'visits', 'inspections',
   'quotes', 'deposits', 'settlements', 'returns',
-  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows'
+  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules'
 ]
 
 const SCRYPT_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
@@ -669,6 +675,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachGeo(db,data)
     attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
+    attachCourier(db,data)
+    attachLaws(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
@@ -796,8 +804,12 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
-      for(const t of ['open_partners','open_log','open_files','open_queue'])if(hasTable(t))db.exec('DELETE FROM '+t)
+      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
+      restoreAnchors(db,envelope.data.openAnchors)
+      restoreFiles(db,envelope.data.landFiles,agencyId)
+      restoreCourier(db,envelope.data.courier)
+      restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')
         const events=envelope.data.stockEvents

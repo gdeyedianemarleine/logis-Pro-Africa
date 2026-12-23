@@ -1,0 +1,15 @@
+# Prometheus · exemple de collecte pour un serveur permanent LOGIS PRO AFRICA.
+# Placez la valeur de METRICS_TOKEN, seule, dans le fichier jeton-mesures. Ne l’écrivez pas ici.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+rule_files:
+  - alertes.yml
+scrape_configs:
+  - job_name: logis-pro
+    metrics_path: /api/metrics
+    scheme: http # https si l’adresse passe par Internet
+    authorization:
+      credentials_file: jeton-mesures
+    static_configs:
+      - targets: ['127.0.0.1:5173']

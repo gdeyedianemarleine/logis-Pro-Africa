@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {createServer} from 'node:http'
+import {once} from 'node:events'
+import {application} from './server.mjs'
+import './public/land-qgis.js'
+
+const DEVICE='a1'.repeat(16),UTM='http://www.opengis.net/def/crs/EPSG/0/32630'
+async function open(t){
+  const app=await application(':memory:'),http=createServer((q,r)=>app.respond(q,r).catch(e=>r.writeHead(e.status||500,{'Content-Type':'application/json'}).end(JSON.stringify({error:e.message}))))
+  http.listen(0,'127.0.0.1');await once(http,'listening');t.after(()=>{http.closeAllConnections();http.close();app.close()})
+  const base='http://127.0.0.1:'+http.address().port;let cookie=''
+  const lead=async(path,data,headers={})=>{const r=await fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{cookie,'X-Logis-Device':DEVICE,...(data?{'Content-Type':'application/json'}:{}),...headers},body:data&&JSON.stringify(data)});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const out=await r.json();assert.equal(r.status,200,path+' '+out.error);return out}
+  await lead('auth/login',{space:'land',login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'})
+  const key=async(scope,writable)=>(await lead('open',{action:'key',label:'QGIS '+(writable?'dessin':'lecture'),scope,writable,days:30})).secret
+  const ogc=secret=>async(path,{method='GET',data,headers={},status=200}={})=>{
+    const r=await fetch(base+'/api/v1/ogc'+path,{method,headers:{Authorization:'Basic '+Buffer.from('qgis:'+secret).toString('base64'),...(data?{'Content-Type':'application/geo+json'}:{}),...headers},body:data&&JSON.stringify(data)}),raw=await r.text(),out=raw?JSON.parse(raw):null
+    assert.equal(r.status,status,method+' '+path+' → '+raw.slice(0,300));return {data:out,headers:r.headers}
+  }
+  const edit=(id,cells)=>lead('land-rows',{ops:[{op:'set',id,cells}]},{'Idempotency-Key':'bureau-'+Math.random().toString(36).slice(2,12)})
+  return {base,lead,key,ogc,edit,rows:async s=>(await lead('land-rows')).filter(r=>r.sheet===s)}
+}
+const ring=(x,y,w,h)=>({type:'Polygon',coordinates:[[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]]]}),inUtm={'Content-Crs':'<'+UTM+'>'}
+
+test('lecture · accueil, droits de la clé, emprise, système, pages et paramètres refusés',async t=>{
+  const {base,key,ogc,rows}=await open(t),q=ogc(await key(['parcelles','zones','points','leves'],false)),part=ogc(await key(['zones'],false))
+  const refused=await fetch(base+'/api/v1/ogc');assert.equal(refused.status,401);assert.match(refused.headers.get('www-authenticate'),/^Basic /)
+  const home=(await q('')).data;for(const rel of ['service-desc','conformance','data'])assert.ok(home.links.some(l=>l.rel===rel))
+  assert.ok((await q('/conformance')).data.conformsTo.some(c=>c.endsWith('/conf/geojson')));assert.equal((await q('/api')).data.openapi,'3.0.3')
+  assert.deepEqual((await q('/collections')).data.collections.map(c=>c.id),['parcelles','parcelles-points','zones','zones-lignes','bornes']);assert.deepEqual((await part('/collections')).data.collections.map(c=>c.id),['zones','zones-lignes']);await part('/collections/parcelles/items',{status:404})
+  const all=(await q('/collections/parcelles/items')).data;assert.equal(all.numberMatched,(await rows('parcelles')).length)
+  // Suivre « next » donne chaque objet une fois, ceux sans tracé en dernier.
+  const seen=[];for(let url='/collections/parcelles/items?limit=2';url;){const {data}=await q(url);seen.push(...data.features);const next=data.links.find(l=>l.rel==='next');url=next?.href.slice((base+'/api/v1/ogc').length)}
+  assert.equal(new Set(seen.map(f=>f.id)).size,all.numberMatched);assert.equal(seen.length,all.numberMatched);assert.ok(seen.findIndex(f=>!f.geometry)>=seen.filter(f=>f.geometry).length)
+  const f=all.features.find(x=>x.geometry),p=f.geometry.coordinates[0];assert.deepEqual(p[0],p.at(-1));assert.ok(!('contour' in f.properties)&&f.properties.version)
+  const [x,y]=p[0],near=await q(`/collections/parcelles/items?bbox=${x-1e-5},${y-1e-5},${x+1e-5},${y+1e-5}`);assert.ok(near.data.features.some(v=>v.id===f.id)&&near.data.numberMatched<all.numberMatched)
+  const metric=await q('/collections/parcelles/items/'+f.id+'?crs='+UTM),[e,n]=metric.data.geometry.coordinates[0][0];assert.equal(metric.headers.get('content-crs'),'<'+UTM+'>');assert.ok(e>3e5&&n>5e5)
+  assert.ok((await q(`/collections/parcelles/items?bbox=${e-1},${n-1},${e+1},${n+1}&bbox-crs=${UTM}`)).data.features.some(v=>v.id===f.id))
+  assert.equal((await q('/collections/zones/items?datetime=2999-01-01T00:00:00Z/..')).data.numberMatched,0);assert.ok((await q('/collections/zones/items?datetime=../2999-01-01T00:00:00Z')).data.numberMatched>0)
+  for(const bad of ['limit=0','limit=x','bbox=1,2,3','bbox=1,9,2,3','crs=EPSG:4326','datetime=hier','datetime=../..','after=z','inconnu=1','f=html'])await q('/collections/zones/items?'+bad,{status:400})
+  assert.equal((await q('/collections/zones/items?limit=99999')).data.numberReturned,2);await q('/collections/zones/items/999999',{status:404});await q('/collections/toString/items',{status:404})
+  assert.equal((await q('/collections/zones/items',{method:'OPTIONS',status:204})).headers.get('allow'),'GET, OPTIONS');await q('/collections/zones/items',{method:'POST',data:{type:'Feature',properties:{}},status:403});await q('/collections/zones/items/1',{method:'DELETE',status:405})
+})
+test('écriture · création, version, conflit, contrôle du tracé et décimales conservées',async t=>{
+  const {lead,key,ogc,edit,rows}=await open(t),q=ogc(await key(['parcelles','zones','points'],true)),items='/collections/parcelles/items'
+  assert.equal((await q(items+'/1',{method:'OPTIONS',status:204})).headers.get('allow'),'GET, PUT, OPTIONS');await q(items+'/1',{method:'DELETE',status:405})
+  const made=await q(items,{method:'POST',data:{type:'Feature',properties:{designation:'Dessinée',surface:600},geometry:ring(396000,593600,30,20)},headers:inUtm,status:201}),id=made.data.id
+  assert.match(made.headers.get('location'),new RegExp('/items/'+id+'$'));const cells=async()=>(await rows('parcelles')).find(r=>r.id===id).cells;let c=await cells()
+  assert.equal(c.levee,600);assert.equal(c.contour.split('\n')[0],'396000.00 593600.00');assert.ok(c.lat&&c.lon)
+  // Même copie locale, comme QGIS : une première modification n’empêche pas la suivante.
+  const first=made.data.properties.version,put=(properties,more={})=>q(items+'/'+id,{method:'PUT',data:{type:'Feature',properties,...more.body},headers:{...inUtm,...more.headers},status:more.status||200})
+  const same={geometry:ring(396000.004,593600.003,30,20)};await put({version:first,quartier:'A'},{body:same});await put({version:first,quartier:'B'},{body:same});c=await cells();assert.deepEqual([c.quartier,c.contour.split('\n')[0],c.surface],['B','396000.00 593600.00',600])
+  await put({quartier:'C',version:'0000000000000000'},{body:same,status:409})
+  // Le cabinet modifie la fiche : la copie de QGIS est dépassée et rien n’est écrasé.
+  await edit(id,{note:'Vu au bureau'});const refused=await put({version:first,quartier:'Écrasé',note:null},{body:same,status:409});assert.match(refused.data.description,/modifié par .*Rechargez/);c=await cells();assert.deepEqual([c.quartier,c.note],['B','Vu au bureau'])
+  const now=await q(items+'/'+id),tag=now.headers.get('etag');await put({quartier:'D'},{body:same,headers:{'If-Match':'"autre"'},status:412});await put({quartier:'D'},{body:{geometry:ring(396000,593600,40,20)},headers:{'If-Match':tag}});c=await cells();assert.deepEqual([c.quartier,c.levee,c.note],['D',800,'Vu au bureau'])
+  // Refus identiques à ceux du tableur, sans rien enregistrer.
+  const count=(await rows('parcelles')).length,add=(properties,geometry,status=422,headers=inUtm)=>q(items,{method:'POST',data:{type:'Feature',properties,geometry},headers,status})
+  await add({designation:'X'},{type:'Polygon',coordinates:[[[396000,593600],[396030,593620],[396030,593600],[396000,593620],[396000,593600]]]});await add({designation:'X'},{type:'Polygon',coordinates:[ring(396000,593600,30,20).coordinates[0],ring(396005,593605,3,3).coordinates[0]]});await add({designation:'X'},{type:'MultiPolygon',coordinates:[ring(396000,593600,3,3).coordinates,ring(396100,593600,3,3).coordinates]})
+  await add({designation:'X'},ring(2,48,.001,.001),422,{});await add({commune:'Cocody'},ring(396000,593600,3,3));await add({designation:'X',titre:'Inventé'},ring(396000,593600,3,3));await add({designation:'X',colonne:1},ring(396000,593600,3,3));await add({designation:'X'},{type:'Point',coordinates:[396000,593600]});await add({designation:'X'},ring(396000,593600,3,3),400,{'Content-Crs':'<http://www.opengis.net/def/crs/EPSG/0/4326>'})
+  assert.equal((await rows('parcelles')).length,count);await put({version:(await q(items+'/'+id)).data.properties.version},{body:{geometry:null},status:422})
+  const audit=(await lead('land-rows')).find(r=>r.id===id);assert.match(audit.editor,/^API · QGIS/)
+})
+test('bornes et lignes · système du levé, déplacement et refus hors WGS 84',async t=>{
+  const {lead,key,ogc,rows}=await open(t),q=ogc(await key(['zones','points','leves'],true)),leve=(await lead('land-rows',{ops:[{op:'add',sheet:'leves',cells:{chantier:'Ancien',systeme:'Abidjan 1987 / UTM 30N'}}]},{'Idempotency-Key':'leve-0001'})).rows[0].id
+  const old=(await lead('land-rows',{ops:[{op:'add',sheet:'points',cells:{nom:'A1',code:'BD',leve,x:395844,y:593671}}]},{'Idempotency-Key':'point-0001'})).rows[0].id,items='/collections/bornes/items/'
+  const a=(await q(items+old+'?crs='+UTM)).data;assert.equal(a.properties.systeme,'Abidjan 1987 / UTM 30N');const gap=Math.hypot(a.geometry.coordinates[0]-395844,a.geometry.coordinates[1]-593671);assert.ok(gap>50&&gap<1000,'écart de datum '+gap)
+  await q(items+old,{method:'PUT',data:{type:'Feature',properties:{version:a.properties.version},geometry:{type:'Point',coordinates:[395000,593000]}},headers:inUtm,status:409})
+  const b=(await q('/collections/bornes/items')).data.features.find(f=>f.properties.nom==='B1');await q(items+b.id,{method:'PUT',data:{type:'Feature',properties:{...b.properties,borne:'Détruite'},geometry:{type:'Point',coordinates:[395850.1234,593670.5]}},headers:inUtm})
+  const kept=(await rows('points')).find(r=>r.id===b.id).cells;assert.deepEqual([kept.x,kept.y,kept.borne],[395850.123,593670.5,'Détruite'])
+  const line=await q('/collections/zones-lignes/items',{method:'POST',data:{type:'Feature',properties:{nom:'Piste',nature:'Piste rurale'},geometry:{type:'LineString',coordinates:[[395700,593640],[395800,593700]]}},headers:inUtm,status:201});assert.equal((await rows('zones')).find(r=>r.id===line.data.id).cells.forme,'Ligne')
+})
+test('projet QGIS · couches autorisées, titre protégé, aucune clé',()=>{
+  const text=landQgis.project('https://exemple.ci/api/v1/ogc','Cabinet <A> & "B"',['zones']);assert.match(text,/typename=&#39;zones&#39;/);assert.ok(!text.includes('typename=&#39;parcelles&#39;')&&!text.includes('<A>')&&!/lpa_|password/.test(text))
+})

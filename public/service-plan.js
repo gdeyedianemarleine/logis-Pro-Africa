@@ -11,7 +11,7 @@
   const open=key=>typeof key==='string'&&Object.hasOwn(plans,key)
   // Données et routes propres à un seul domaine. Clients, biens, mandats, visites, prospects et dépenses restent communs.
   const only={
-    rental:['leases','payments','inspections','quotes','deposits','settlements','returns','reconciliations','payouts','tickets','cashboxes','recoveries','rentals'],
+    rental:['leases','payments','inspections','quotes','deposits','settlements','returns','reconciliations','payouts','tickets','cashboxes','recoveries','rentals','stays','stayRates','taxRules'],
     land:['lots','developments','landRows','land-rows','land-drafts','geo560','geo-vault','stock-at']
   }
   const foreign=(service,kind)=>service==='rental'?only.land.includes(kind):service==='land'&&only.rental.includes(kind)

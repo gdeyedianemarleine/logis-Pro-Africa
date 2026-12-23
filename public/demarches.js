@@ -25,10 +25,34 @@
     ${data.delais.length?`<section><h2>Délais constatés par le cabinet</h2><dl>${data.delais.map(d=>`<dt>${esc(d.procedure)}<br><small>${nf(d.count)} dossiers aboutis</small></dt><dd>${nf(d.median)} jours en général<br><small>8 dossiers sur 10 en ${nf(d.safe)} jours au plus</small></dd>`).join('')}</dl><p class="soft">Du dépôt à l’obtention, sur les dossiers passés. Ce n’est pas un engagement.</p></section>`:''}
     <section><h2>Questions fréquentes</h2>${[...data.questions.map(x=>[x.q,x.r]),...BASE].map(ask).join('')}<p class="soft">Informations générales. Elles ne remplacent ni un conseil juridique, ni la réponse de l’administration.</p></section>`
     if(data.tarifs.length)inputs()
+    if(data.formulaire)contact()
+  }
+  // Demande de rappel · la saisie reste à l’écran en cas d’échec ; le ticket limite les envois automatiques.
+  let ticket
+  async function send(body){
+    let r;try{r=await fetch('/api/public-contact',{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...body})})}catch{throw Error('Connexion interrompue. Votre saisie est conservée, réessayez.')}
+    const out=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(out.error||'Erreur '+r.status),{status:r.status});return out
+  }
+  function contact(){
+    const nom=esc(data.cabinet.nom||'le cabinet')
+    $('main').firstElementChild.insertAdjacentHTML('afterend',`<section id="contact"><h2>Demander un terrain</h2><form id="ask" style="display:grid;gap:14px"><div class="grid"><label>Votre nom<input name="nom" required maxlength="120" autocomplete="name"></label><label>Téléphone<input name="telephone" type="tel" maxlength="30" autocomplete="tel"></label><label>Courriel<input name="courriel" type="email" maxlength="254" autocomplete="email"></label><label>Commune souhaitée<input name="commune" maxlength="80"></label><label>Surface minimale (m²)<input name="surface" inputmode="decimal"></label><label>Budget maximal (FCFA)<input name="budget" inputmode="numeric"></label></div><label>Votre demande<textarea name="message" maxlength="1500"></textarea></label>
+      <label class="trap" aria-hidden="true">Ne pas remplir<input name="site" tabindex="-1" autocomplete="off"></label>
+      <label class="consent"><input type="checkbox" name="accord" required><span>J’accepte que ${nom} enregistre ces informations pour répondre à ma demande. Je peux demander leur suppression au cabinet.</span></label><p class="soft">Un téléphone ou un courriel suffit. N’envoyez aucune pièce d’identité ici.</p><div class="row"><button>Envoyer ma demande</button></div><p class="error" role="alert"></p></form></section>`)
+    send({action:'ticket'}).then(r=>ticket=r.ticket).catch(()=>{})
+  }
+  async function submit(f){
+    const v=k=>f.elements[k].value.trim(),n=(k,name)=>{const s=v(k).replace(/[\s\u00a0\u202f]/g,'').replace(',','.');if(!s)return undefined;if(!Number.isFinite(+s)||+s<0){f.elements[k].focus();throw Error('Indiquez un nombre pour : '+name+'.')}return +s}
+    if(!v('telephone')&&!v('courriel')){f.elements.telephone.focus();throw Error('Indiquez un téléphone ou un courriel.')}
+    const body={nom:v('nom'),telephone:v('telephone'),courriel:v('courriel'),commune:v('commune'),surface:n('surface','surface'),budget:n('budget','budget'),message:v('message'),site:v('site'),accord:f.elements.accord.checked,origine:new URLSearchParams(location.search).get('origine')||'site'}
+    if(!ticket){ticket=(await send({action:'ticket'})).ticket;await new Promise(r=>setTimeout(r,3200))}
+    try{await send({...body,ticket})}catch(e){if(e.status===409&&/trop longtemps/.test(e.message)){ticket=null;return submit(f)}throw e}
+    $('contact').innerHTML='<h2 tabindex="-1">Demande reçue</h2><p role="status">Le cabinet a enregistré votre demande. Il pourra vous rappeler.</p>';$('contact').firstElementChild.focus()
   }
   document.addEventListener('change',e=>{if(e.target.id==='tarif')inputs()})
   document.addEventListener('submit',async e=>{
-    e.preventDefault();const f=e.target,b=f.querySelector('button'),error=f.querySelector('.error'),q={};error.textContent='';$('result').innerHTML='';b.disabled=true
+    e.preventDefault();const f=e.target,b=f.querySelector('button'),error=f.querySelector('.error'),q={}
+    if(f.id==='ask'){error.textContent='';b.disabled=true;try{await submit(f)}catch(err){error.textContent=err.message}finally{b.disabled=false}return}
+    error.textContent='';$('result').innerHTML='';b.disabled=true
     try{
       for(const i of f.querySelectorAll('input')){const v=Number(i.value.replace(/[\s\u00a0\u202f]/g,'').replace(',','.'));if(!i.value.trim()||!Number.isFinite(v)||v<0){i.focus();throw Error('Indiquez un nombre pour : '+i.closest('label').textContent.trim()+'.')}q[i.name]=v}
       const r=await call({tarif:+$('tarif').value,...q})

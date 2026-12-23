@@ -161,6 +161,11 @@ Pour créer uniquement un bail :
    - **Bail à usage d’habitation** : cliquez sur **Document** pour ouvrir le projet de bail personnalisable (champs éditables surlignés avant impression/PDF).
    - **Bail à usage professionnel (OHADA) :** Si le bien est de type **`Commerce`**, le plafond des 2 mois de dépôt/avance est levé à la saisie du bail, **mais aucun modèle imprimable de bail professionnel OHADA n’est intégré dans la version `0.5.0`**. Lors du clic sur *Document*, ImmoVia affiche un avertissement invitant à faire rédiger un bail professionnel conforme au droit OHADA (AUDCG) par un conseil juridique.
 
+#### Séjours meublés et revenus des propriétaires
+
+- **Locations meublées** : enregistrez le tarif de base du bien puis ses saisons, et choisissez une date libre. L’application refuse deux séjours aux mêmes dates et un séjour pendant un bail. Les paiements des séjours ne rejoignent pas la caisse ni la comptabilité.
+- **Revenus des propriétaires** : choisissez la personne et l’année, puis saisissez les règles confirmées par votre fiscaliste. L’application ne fournit aucun taux et ne dépose aucune déclaration.
+
 ### 3.5 Lotissements & Lots de terrain (`Foncier`)
 
 1. **Lotissements :** Créez une opération foncière dans **Foncier → Lotissements → Nouveau lotissement** (Nom, Commune ou ville, Surface totale en m², Propriétaire, Référence foncière facultative).
@@ -179,7 +184,7 @@ Une agence travaille dans un seul domaine, locatif ou foncier. Les menus, les do
 Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier** en haut du menu. Chaque espace a son accueil et ses rubriques.
 
 - **Menu** : une rubrique par métier (parcellaire, topographie, dossiers, foncier rural, aménagement et ventes, facturation, expertise, équipes, relation). Chaque rubrique déplie ses registres, repris en onglets au-dessus de la grille. L’accueil a quatre onglets : vue d’ensemble, à traiter, commercialisation, activités.
-- **Tableur foncier** : 63 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX. Pendant une coupure, les modifications restent sur l’appareil et repartent à la prochaine ouverture en ligne, sans doublon.
+- **Tableur foncier** : 64 registres (parcelles, dossiers ACD et titres, oppositions, foncier rural, ventes échelonnées, factures, missions, matériel…). Saisissez dans les cellules, collez depuis Excel ou importez un fichier CSV/XLSX. Pendant une coupure, les modifications restent sur l’appareil et repartent à la prochaine ouverture en ligne, sans doublon.
 - **Contrôle cadastral** (Parcellaire) : pour chaque terrain, lot ou lotissement, l’application compare vos registres : doublons, chevauchements, zones, surfaces, titre et litiges. Elle indique le service à consulter et la référence à rechercher. Ouvrez le portail ou allez au guichet, puis choisissez **Consigner**. Aucun service officiel n’est interrogé automatiquement.
 - **Importer une couche** (Contrôle cadastral) : ajoutez des zones, repères ou parcelles depuis un fichier GeoJSON ou KML. Vérifiez la source du fichier : les alertes n’ont que sa précision.
 - **Carte foncière** (Parcellaire) : cherchez un lot, mesurez en touchant la carte, filtrez par surface, prix ou proximité, et suivez la flèche vers une borne avec **Ma position**. Le fond OpenStreetMap se charge seulement si vous le cochez. La précision du guidage est celle du GPS de l’appareil.
@@ -210,6 +215,17 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Adresses IP du cabinet** (Accès externes, Appareils) : le personnel se connecte seulement depuis les adresses choisies ; la direction garde l’accès
 - **Pentes et eaux de pluie** (Atelier topographique) et **PDF vers DAO** (Analyse d’images) : écoulement estimé du terrain levé ; lignes d’un plan PDF converties en DXF
 - **Analyse d’images** (Expertise) : reconnaître un document, lire une facture, chercher un tampon recopié, tracer un plan papier en DXF, délimiter une parcelle sur une orthophoto. Le calcul se fait sur l’appareil, sans service d’IA externe. Relisez toujours le résultat ; aucun contrôle ne prouve qu’un titre est authentique.
+- **Imagerie et relief** (Parcellaire) : cherchez une image claire par année, puis comparez deux dates. Un changement affiché est un indice : faites-le vérifier sur le terrain. L’onglet *Relief et eaux* montre les altitudes, les pentes et les terrains dont l’eau rejoint la parcelle. Il ne remplace pas un levé.
+- **Environnement du terrain** (Parcellaire) : choisissez un terrain et un rayon pour voir les voies, l’eau, les réseaux, les bâtiments et les équipements proches. **Enregistrer** ajoute un élément à vos zones ou repères. Les données ouvertes sont incomplètes et sans valeur officielle : une absence ne prouve rien.
+- **Récepteur GNSS** (Topographie) : activez GGA, GST, RMC et GSA sur le récepteur. Ouvrez l’écran dans Chrome ou Edge, connectez-le, saisissez la hauteur d’antenne, puis mesurez. Contrôlez d’abord un repère connu : aucun matériel réel n’a encore été essayé.
+  - *Post-traitement* : ajoutez les fichiers RINEX du mobile, de la base et de navigation, puis les coordonnées connues de la base. Un résultat flottant ne convient pas à une borne, et une solution fixe peut être fausse.
+- **Visites 360°** (Aménagement & ventes) : choisissez la parcelle ou le lot et ajoutez la photo 360° complète. Conservez l’original : l’image reste sur cet appareil.
+- **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression se fait dans l’application.
+- **Preuves de date** (Accès externes) : l’application envoie une empreinte brouillée, jamais le document. La preuve est complète quand l’écran affiche *Ancré*, après plusieurs heures.
+- **Fichiers volumineux** (Accès externes) : disponibles si votre hébergeur a configuré un stockage. Ils ne figurent pas dans la sauvegarde, qui n’en garde que la liste.
+- **Messagerie** : réglez le serveur de courriel de l’agence et envoyez un essai. Enregistrez l’accord de chaque client avant de lui écrire. Chaque campagne contient un lien de désinscription. Rien ne part par défaut.
+- **Assistant et textes** : importez un texte avec sa source, puis posez une question. L’application affiche le passage exact. Un modèle libre installé par l’agence peut rédiger une réponse citée ou un brouillon à relire.
+- **Formulaire public** (Accès externes) : fermé par défaut. Ouvert, il ajoute les demandes de terrain au registre, avec l’accord de la personne.
 - **Seuils d’alerte** et **Documents signalés** : fixez vos propres seuils et tenez la liste interne des numéros douteux. Une parcelle qui porte un numéro signalé voit son risque relevé.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 

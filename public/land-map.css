@@ -41,3 +41,23 @@
 .lma-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:8px}.lma-results button{display:grid;justify-items:start;gap:3px;text-align:left;border:1px solid var(--tb-line);border-radius:10px;background:none;color:inherit;font:inherit;font-size:14px;padding:10px 12px}.lma-results small{color:var(--logis-muted);font-size:12.5px}
 @media(max-width:1080px){.lma-main{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.lma-map{height:56vh;min-height:320px}.lca-checks li{grid-template-columns:28px minmax(0,1fr) auto}.lca-word{display:none}.lma .lpi-bar>.tb-search{flex-basis:100%}}
+/* Limites ouvertes et environnement du terrain. */
+.lma-map .ref{pointer-events:none}.lma-map .ref path{fill:none;stroke:#64748b;stroke-width:1}.lma-map .ref path.major{stroke:#334155;stroke-width:2.2}.lma-map .ref path.town{stroke:#7c3aed;stroke-width:1.6;stroke-dasharray:7 4}
+.lma-map .ref circle{fill:#334155;stroke:#fff;stroke-width:1}.lma-map .ref text{fill:#334155;font-weight:500}
+.lma-legend .major,.lma-legend .minor,.lma-legend .town{height:0;border-radius:0;width:18px;border-top:3px solid #64748b}.lma-legend .minor{border-top:1px solid #94a3b8}.lma-legend .town{border-top:2px dashed #8b5cf6}.lma-legend .lma-src{flex-basis:100%;display:block;line-height:1.5}
+.lar-pick{flex:1 1 240px;min-width:0!important}.lar-pick select{width:100%}
+.lpi-bar .lar-pick select{min-height:44px}
+.lar-check{font-size:14px;line-height:1.6;margin:12px 0}.lar-check .lp-tone{margin-right:6px}
+.lar-grid{columns:2 430px;column-gap:14px}.lar-grid>.ls-panel{break-inside:avoid;margin-bottom:14px}
+.lar-end{display:flex;align-items:center;gap:10px;flex:none}.lar-end strong{white-space:nowrap}.lar-end .btn{min-height:44px}
+[data-group] .ls-link{min-height:44px}[data-group] h3{font-size:14px;margin:14px 0 4px}
+.lar-plan{display:block;width:100%;height:auto;border:1px solid var(--tb-line);border-radius:12px;background:#f4f6f3}
+.lar-plan path{fill:none}.lar-plan .bat{fill:#a8a29e;stroke:#57534e;stroke-width:.6}.lar-plan .voie{stroke:#64748b;stroke-width:2.2}.lar-plan .main{stroke:#c2410c;stroke-width:4}.lar-plan .piste{stroke:#92400e;stroke-width:1.8;stroke-dasharray:7 4}
+.lar-plan .eau{fill:#93c5fd;fill-rule:evenodd}.lar-plan .eauL{stroke:#2563eb;stroke-width:2.6}.lar-plan .res{stroke:#7c3aed;stroke-width:1.8;stroke-dasharray:2 4}.lar-plan .sen{fill:#bbf7d0;fill-rule:evenodd;stroke:#15803d;stroke-width:1}
+.lar-plan .lot{fill:#f43f5e40;stroke:#be123c;stroke-width:3}.lar-plan .lotP{fill:#be123c;stroke:#fff;stroke-width:3}.lar-plan .eq{fill:#0f766e;stroke:#fff;stroke-width:1.5}
+.lar-plan .ech path{stroke:#0f172a;stroke-width:2.5}.lar-plan .ech text{font-size:14px;font-weight:700;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:4px}
+.lar-tools{display:flex;gap:8px;margin-top:10px}.lar-tools .btn{min-height:44px}
+.lma-legend .lar-lot{background:#f43f5e40;border:2px solid #be123c}.lma-legend .lar-bat{background:#a8a29e}.lma-legend .lar-voie{height:4px;background:#64748b}.lma-legend .lar-piste{height:0;border-top:2px dashed #b45309;border-radius:0}.lma-legend .lar-eau{background:#60a5fa}.lma-legend .lar-res{height:0;border-top:2px dotted #8b5cf6;border-radius:0}.lma-legend .lar-sen{background:#bbf7d0;border:1px solid #15803d}.lma-legend .lar-eq{background:#0f766e;border-radius:50%}
+.lar-source p{font-size:13.5px;line-height:1.6;margin:8px 0 0;max-width:95ch;color:var(--logis-muted)}
+.lpi:has([data-group=admin]) :is(.btn,select){min-height:44px}
+.lpi-mini li>.btn{flex:none}

@@ -64,3 +64,4 @@
 .lb-map path{fill:none;stroke:#0f9f7f;stroke-width:2.5}.lb-map circle{fill:#0b6b4f}.lb-map circle.off{fill:#7d958d}.lb-map text{fill:#fff!important;font-weight:700;font-size:12px;text-anchor:middle;stroke:none}
 .lb-tour{display:grid;gap:8px;padding-left:24px;margin:0}.lb-tour small{display:block;color:var(--logis-muted)}
 .lb-line{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(4,minmax(70px,1fr)) auto;gap:10px;align-items:end;padding:8px 0;border-bottom:1px solid var(--tb-line)}.lb-line label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}.lb-line input,.lb-line select{width:100%;min-width:0}@media(max-width:860px){.lb-line{grid-template-columns:1fr 1fr}.lb-line label:first-child,.lb-line .btn{grid-column:1/-1}}
+.lt-help summary{line-height:44px;font-weight:600;cursor:pointer}.lt-help ol{padding-left:20px;display:grid;gap:6px}

@@ -17,7 +17,7 @@ async function installShell(){
   const index=await resource('/index.html')
   const html=await index.clone().text()
   // Tous les scripts, y compris les modules de plans et services ajoutés dans index.html.
-  const paths=new Set(['/geo-pdf/pdf.min.mjs','/geo-pdf/pdf.worker.min.mjs','/scanner.html','/scanner-terminal.js','/saas-branding.json','/saas-logo.png','/Regular.woff','/Semibold.woff','/Bold.woff',
+  const paths=new Set(['/geo-pdf/pdf.min.mjs','/geo-pdf/pdf.worker.min.mjs','/gnss-worker.js','/rtklib/rtklib.js','/scanner.html','/scanner-terminal.js','/saas-branding.json','/saas-logo.png','/Regular.woff','/Semibold.woff','/Bold.woff',
     '/logo.png','/icon192.png','/icon512.png','/maskable.svg','/abidjan.webp','/tower.svg',
     '/ocr/tesseract.min.js','/ocr/worker.min.js','/ocr/fra.traineddata','/ocr/tesseract-core-lstm.wasm.js','/ocr/tesseract-core-simd-lstm.wasm.js'])
   for(const [,path] of html.matchAll(/(?:src|href)=["'](\/[\w./-]+)["']/g)){
@@ -49,6 +49,19 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
   await self.clients.claim()
   for(const k of await caches.keys())if(k.startsWith(prefix)&&k!==cacheName)await caches.delete(k)
 })()))
+// Avis reçus même application fermée. Le lien reste dans l’application.
+self.addEventListener('push',event=>{
+  let m={};try{m=event.data.json()}catch{}
+  event.waitUntil(self.registration.showNotification(String(m.title||'Logis Pro'),{body:String(m.body||''),icon:'/icon192.png',badge:'/icon192.png',lang:'fr',tag:String(m.title||'avis'),data:{url:/^\/#[a-z-]+$/.test(m.url)?m.url:'/'}}))
+})
+self.addEventListener('notificationclick',event=>{
+  event.notification.close()
+  event.waitUntil((async()=>{
+    const url=event.notification.data?.url||'/',open=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).find(c=>['/','/index.html'].includes(new URL(c.url).pathname))
+    if(!open)return self.clients.openWindow(url)
+    await open.focus();open.postMessage({open:url.slice(2)})
+  })())
+})
 self.addEventListener('fetch',event=>{
   const request=event.request
   if(request.method!=='GET'||request.headers.has('range'))return

@@ -8,6 +8,7 @@ nul
 
 # Test databases
 *.sqlite
+*.sqlite.cle
 *.sqlite-shm
 *.sqlite-wal
 !agency.sqlite

@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Modifier, supprimer et louer depuis les listes, avec explication des suppressions impossibles
 
 - Espace foncier séparé de l’espace locatif, avec son accueil, son menu et ses alertes
-- Tableur foncier : 63 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
+- Tableur foncier : 64 registres reliés, collage Excel, import CSV/XLSX, calculs, annulation, Kanban, fiches, carte et synthèse (`/api/land-rows`)
 - Atelier topographique : surfaces, conversion UTM/GPS, cheminement, partage, cubature, implantation, exports DXF, KML et CSV
 - État de couverture des 500 exigences foncières (`docs/couverture-foncier-500.md`)
 - Tableur foncier : les modifications en attente sont conservées sur l’appareil et reprises sans doublon après une fermeture
@@ -32,6 +32,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Portail : devis acceptés ou refusés, rendez-vous par créneau et comptes regroupés ; page publique avec estimation des honoraires (`POST /api/public-page`)
 - Accès limité aux adresses IP du cabinet, auteur inscrit dans les exports et alerte de téléchargement massif (`POST /api/land-exports`)
 - Pentes et écoulement des eaux dans l’atelier topographique, PDF vectoriel converti en DXF
+- Imagerie et relief : images Sentinel-2 datées depuis 2017, comparaison avant et après, altitudes, pentes et bassin versant autour d’une parcelle, avec exports
+- Environnement du terrain : commune et sous-préfecture d’après la position, voies, eau, réseaux, bâtiments et équipements proches, avec distances et sources
+- Limites administratives, villes et villages sur la carte foncière et en suggestion dans les registres, d’après des données ouvertes sans valeur officielle
+- QGIS : ouvrir, ajouter et modifier parcelles, zones et bornes par la norme OGC API Features (`/api/v1/ogc`)
+- Preuves de date OpenTimestamps pour un document, avec contrôle du bloc Bitcoin
+- Fichiers jusqu’à 40 Mo, chiffrés, dans un stockage compatible S3 (4 Mo sur l’hébergement en ligne)
+- Mesures Prometheus (`/api/metrics`), alertes, tableau Grafana et essai de charge (`scripts/charge.mjs`)
+- Récepteur GNSS : lecture directe NMEA 0183, seuils de refus et enregistrement au carnet
+- Post-traitement RINEX 2 et 3 sur l’appareil avec RTKLIB
+- Visites 360° des parcelles et des lots, avec points d’intérêt
+- Messagerie par le serveur de courriel de l’agence : accords, modèles, campagnes, messages d’étape, synthèse et désinscription
+- Notifications Web Push par appareil, sans donnée personnelle
+- Assistant et textes : recherche avec le passage exact, brouillons par un modèle libre installé par l’agence
+- Formulaire public de demande de terrain, relié au registre des demandes
+- Espace locatif : séjours meublés par saison et état préparatoire des revenus des propriétaires
 - Dossier foncier d’un client : parcelles, lots, dossiers, ventes, factures et litiges réunis et imprimables
 - Copropriétés : état de division, tantièmes, appels de fonds, assemblées, votes, assurances et contrats
 - Journée terrain : pointage, contrôles avant départ, messages et alerte au cabinet
@@ -67,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Choisir Locatif ou Foncier ouvre l’accueil de l’espace, retrouvé à la connexion suivante
 - L’avance du bail est présentée partout comme les loyers des premiers mois
 - Menu « L’essentiel » regroupant les tâches courantes de gestion locative
+
+### Fixed
+- Registre cadastral : la saisie suivante n’est plus perdue juste après un enregistrement
+- Tableur foncier : une ligne ajoutée hors ligne reste affichée au retour du réseau
+- Image Docker : tous les modules du serveur sont copiés
 
 ## [3.0.0] - 2026-12-18
 

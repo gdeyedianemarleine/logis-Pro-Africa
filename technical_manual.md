@@ -186,7 +186,28 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 ### 4.5 Accès externes du service foncier (`land-open.mjs`)
 
 | Route | Accès | Rôle |
+| :### 4.6 Sources ouvertes et protocoles
+
+| Route | Module | Rôle |
 | :--- | :--- | :--- |
+| `GET /api/land-earth` | `land-earth.mjs` | Images Sentinel-2 et relief Copernicus, lus par plages HTTP |
+| `GET /api/land-around` | `land-around.mjs` | Bâtiments et voies d’Overture Maps autour d’un point |
+| `/api/v1/ogc` | `land-ogc.mjs` | OGC API Features pour QGIS et GDAL (`GET`, `POST`, `PUT`) |
+| `/api/land-files` | `land-files.mjs`, `object-store.mjs` | Fichiers chiffrés AES-256-GCM dans un stockage S3 |
+| `GET /api/metrics` | `metrics.mjs` | Mesures Prometheus, protégées par `METRICS_TOKEN` |
+
+- Hôtes à joindre depuis le serveur : `sentinel-cogs.s3.us-west-2.amazonaws.com`, `copernicus-dem-30m.s3.amazonaws.com`, `overturemaps-us-west-2.s3.amazonaws.com`. Aucune adresse libre n’est acceptée et les redirections sont refusées.
+- Overture Maps retire ses anciennes versions. Relancez alors `node scripts/referentiels-ci.mjs --only=index`, sinon les bâtiments et les voies ne répondent plus. Les autres données sont dans `public/ref-ci/`.
+- Preuves de date : `land-ots.mjs` et `land-anchors.mjs` écrivent le format `.ots`. L’état « Ancré » exige un en-tête de bloc vérifié.
+- `jobs.mjs` : file de travaux avec bail de 2 minutes et 8 essais. Sur Vercel, elle avance seulement pendant une requête d’écriture.
+- Post-traitement : RTKLIB 2.4.3 b34 en WebAssembly (`public/rtklib/`), reconstruit par `scripts/build-rtklib.sh`.
+- Messagerie : `courier.mjs` et `smtp.mjs`, TLS vérifié obligatoire. Sur Vercel, `/api/cron/messages` prépare vers 8 h et `/api/cron/messages/envoi` envoie vers 10 h UTC, avec `CRON_SECRET`.
+- Notifications : `push.mjs` (RFC 8291 et VAPID). Assistant : `assistant.mjs`, vers un serveur compatible Ollama choisi par la direction.
+- Sorties réseau : `outbound.mjs` refuse les adresses privées absentes de `LOGIS_PRIVATE_HOSTS` et ne suit aucune redirection.
+- Sur un poste sans `VAULT_KEY`, la clé des secrets est dans `<base>.cle`. Sauvegardez-la à part.
+- Supervision : exemples dans `supervision/`. Essai de charge : `node scripts/charge.mjs 8 8 2000`, jamais sur la production.
+
+--- | :--- | :--- |
 | `POST /api/portal` | jeton du lien + code à 8 chiffres | `action` : `voir`, `demander`, `deposer`, `fichier` |
 | `GET /api/verify-document/<code>` | public | État d’un document vérifiable, sans client ni montant |
 | `GET, POST /api/v1/<registre>` | `Authorization: Bearer lpa_…` | Lecture (`limit`, `after`, `since`, `format=csv`) et écriture avec `Idempotency-Key` |
@@ -245,6 +266,11 @@ Toutes les routes préfixées par `/api/` retournent `application/json; charset=
 | `BLOB_READ_WRITE_TOKEN` | Oui (Vercel) | Token Vercel Blob privé | Accès lecture/écriture au store Blob |
 | `PAYSTACK_SECRET_KEY` | Optionnel | `sk_live_...` (prod) / `sk_test_...` (dev) | Clé Paystack par défaut (agence 1) |
 | `PAYSTACK_SECRET_KEY_{id}` | Optionnel | `sk_live_...` / `sk_test_...` | Clé Paystack spécifique à l’agence `{id}` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME`, `SMTP_REPLY_TO`, `SMTP_CA_FILE` | Optionnel | Port 465, 587, 2525 ou 25 | Serveur de courriel, sinon réglé à l’écran |
+| `PUBLIC_URL` | Optionnel | Adresse HTTPS du site | Liens de désinscription |
+| `LOGIS_PRIVATE_HOSTS` | Optionnel | Ex. `localhost:11434` | Adresses privées autorisées pour le modèle ou le courriel |
+| `METRICS_TOKEN` | Optionnel | 32 caractères au moins | Ouvre `/api/metrics` à Prometheus |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Optionnel | Avec `VAULT_KEY` | Fichiers volumineux. Sans `VAULT_KEY`, les fichiers déjà déposés sont illisibles |
 | `DB_PATH`, `HOST`, `PORT` | Local uniquement | Défauts : `agency.sqlite` / `data.sqlite`, `127.0.0.1`, `5173` | Configuration du serveur Node autonome |
 
 ### 6.2 Configuration `vercel.json`
