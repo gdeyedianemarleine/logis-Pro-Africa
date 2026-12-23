@@ -13,6 +13,7 @@
     each('parcelles',r=>{const x=ctx.risk(r);if(x.score>=50)add(2,'parcelles',r,x.flags[0])})
     const geo=landGeo.spatial(ctx)
     each('parcelles',r=>{const x=geo.get(r.id)?.find(f=>f.tone==='danger');if(x)add(2,'parcelles',r,x.title+' · '+x.detail)})
+    each('constats',r=>{if((r.etat||'À vérifier')==='À vérifier')add(1,'constats',r,'Signal satellite à vérifier sur place · '+nf(r.surface||0,0)+' m²')})
     each('verifications',(r,g)=>{const s=g('suivi');if(['Discordance','Introuvable'].includes(s))add(2,'verifications',r,r.plateforme+' · '+s.toLowerCase())})
     each('dossiers',(r,g)=>{const a=g('alerte');if(a==='En retard')add(2,'dossiers',r,'Délai dépassé depuis le '+landGrid.text({type:'date'},g('echeance')));else if(a==='Proche')add(1,'dossiers',r,'Échéance le '+landGrid.text({type:'date'},g('echeance')))})
     each('ruraux',(r,g)=>{const n=g('reste');if(r.etape==='Publicité'&&n!==null&&n<=15)add(1,'ruraux',r,n?'Publicité terminée dans '+n+' j':'Publicité terminée, validation à préparer')})

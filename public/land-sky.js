@@ -4,7 +4,7 @@
   const E=landEarth,KEY='foncier-imagerie',{mount,none,register,can,create}=landPilot.kit
   const nf=(v,d=0)=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:d&&Math.abs(v)<10?d:0})
   const pct=v=>v===null||v===undefined?'inconnue':nf(v*100)+'\u00a0%'
-  const TABS=[['images','Images datées'],['compare','Avant et après'],['relief','Relief et eaux']],MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']
+  const TABS=[['images','Images datées'],['compare','Avant et après'],['relief','Relief et eaux'],['veille','Surveillance']],MONTHS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']
   const EXTENTS=[640,1280,2560,5120],SIDE=960,FIRST=2017
   const first=()=>({tab:'images',plot:'',size:0,year:new Date().getFullYear(),month:0,clearOnly:true,limit:'0.2',view:'map',split:50,relief:{size:2000,rain:'',runoff:'',step:'',layer:'altitude'},scenes:new Map(),years:new Map(),annual:[],one:null,before:'',after:'',ground:null,task:'',note:'',error:''})
   let m=first(),owner=null,ticket=0
@@ -197,6 +197,32 @@
       <p class="ls-note">${LIMIT} Le calcul compare la végétation (NDVI) et les surfaces minérales (NDBI). Il ne distingue pas un chantier, un brûlis, un labour ou un toit.${r.inner.area<900?' Cette parcelle couvre moins de 9 pixels : la surface estimée est très incertaine.':''}</p></div></div>
       <div class="ls-exports">${can('verifications','write')?'<button type="button" class="btn primary" data-record>Consigner et demander un contrôle terrain</button>':''}${canExport()?'<button type="button" class="btn" data-export-pair>Télécharger la comparaison</button>':''}${register('verifications','Ouvrir les vérifications')}</div>${source('sky')}</section>`}`:''}`
   }
+  // --- Surveillance · réglage, dernier passage et constats de la parcelle ---
+  const watchOf=t=>landGrid.ctx().rows('surveillances').find(w=>w.parcelle===t.row.id)
+  function veilleTab(t){
+    const w=watchOf(t),write=can('surveillances','write'),found=landGrid.ctx().rows('constats').filter(c=>c.parcelle===t.row.id).sort((a,b)=>String(b.date).localeCompare(String(a.date))),now=new Date().getFullYear()
+    return `<section class="ls-panel"><header><h2>Surveiller cette parcelle</h2><small>${w?w.active?'Active':'Arrêtée':'Non surveillée'}</small></header>
+      <p>La dernière image dégagée est comparée à celle de la même saison d’une année passée. Un constat est créé si la surface changée atteint votre seuil.</p>
+      ${write?`<form data-watch class="ls-fields"><label>Fréquence<select name="frequence">${options(Object.keys(landWatch.DAYS).map(k=>[k,k]),w?.frequence||'Chaque mois')}</select></label><label>Alerter à partir de (m²)<input name="seuil" inputmode="numeric" required value="${esc(w?.seuil??'')}"></label><label>Comparer à l’année<select name="depuis">${options([['','Année précédente'],...Array.from({length:now-FIRST},(_,i)=>[now-1-i,now-1-i])],w?.depuis??'')}</select></label><div class="ls-exports wide"><button type="button" class="btn primary" data-watch-save>${w?.active?'Enregistrer le réglage':'Surveiller cette parcelle'}</button>${w?.active?'<button type="button" class="btn" data-watch-stop>Arrêter la surveillance</button>':''}</div></form>`:''}
+      ${w?`<dl class="ls-facts"><div><dt>Dernier passage</dt><dd>${w.passage?longDate(w.passage):'Aucun'}</dd></div></dl>${w.bilan?`<p><b>Résultat</b> · ${esc(w.bilan)}</p>`:''}${w.active&&write?`<div class="ls-exports"><button type="button" class="btn" data-watch-now ${wait()}>Vérifier maintenant</button></div>`:''}`:''}
+      <p class="ls-note">En activant la surveillance, vous autorisez le serveur à lire ces images sans autre clic. Le passage automatique demande un serveur allumé en permanence, relié à Internet. Avec un hébergement à la demande, comme Vercel, utilisez « Vérifier maintenant ».</p>
+      <p class="ls-note">${LIMIT} Le signal vient de deux indices, végétation et surfaces minérales, sans intelligence artificielle. Il ne reconnaît ni une construction, ni une clôture, ni un défrichement : il indique où regarder.</p></section>
+      <section class="ls-panel"><header><h2>Changements repérés</h2><small>${found.length}</small></header>${found.length?`<ul class="lpi-mini">${found.slice(0,50).map(c=>`<li><span><b>${c.avant?longDate(c.avant):'—'} et ${c.apres?longDate(c.apres):'—'}</b><small>${nf(c.surface||0)} m² · ${esc(c.nature||'')}</small></span><span class="lp-tone ${c.etat==='Confirmé sur place'?'danger':c.etat==='Sans suite'?'ok':'warn'}">${esc(c.etat||'À vérifier')}</span></li>`).join('')}</ul><div class="lpi-bar">${register('constats','Ouvrir les constats')}</div>`:none('Aucun changement au-dessus du seuil.')}${source('sky')}</section>`
+  }
+  function watchSave(){
+    const t=target(),f=document.querySelector('[data-watch]').elements,seuil=number(f.seuil.value),depuis=f.depuis.value?+f.depuis.value:null,w=watchOf(t)
+    if(!(seuil>=100))return toast('Seuil de 100 m² au moins : un pixel couvre 100 m².','error')
+    if(!t.near)return toast('Parcelle trop étendue : 1 200 m de côté au maximum.','error')
+    const cells={frequence:f.frequence.value,seuil,depuis,active:true}
+    if(w)landGrid.set('surveillances',w.id,cells);else landGrid.add('surveillances',[{parcelle:t.row.id,...Object.fromEntries(Object.entries(cells).filter(([,v])=>v!==null))}])
+    toast('Surveillance enregistrée');render()
+  }
+  const watchNow=()=>task('Recherche de deux images dégagées de la même saison…',async live=>{
+    const t=target(),w=watchOf(t);if(!w||w.id<0)throw Error('Attendez l’enregistrement de la surveillance.')
+    const r=await landWatch.check(ask,t.row,{today:today(),since:w.depuis,last:w.image});if(!live())return
+    for(const o of landWatch.ops(w,r,today()))if(o.op==='set')landGrid.set('surveillances',w.id,o.cells);else landGrid.add('constats',[o.cells])
+    toast(r.wait||(r.changed>=w.seuil?'Changement repéré, à vérifier sur place.':'Pas de changement au-dessus de votre seuil.'))
+  })
   function reliefTab(t){
     const f=m.relief,g=m.ground?.key===t.key+'|'+f.size?m.ground:null,a=g?.a,area=v=>v>=1e4?nf(v/1e4,1)+' ha':nf(v)+' m²',land=a?.parts.reduce((n,v)=>n+v,0)
     return `<section class="ls-panel"><form data-relief><div class="ls-fields"><label>Zone étudiée<select name="size">${options([[2000,'2 km de côté'],[4000,'4 km de côté'],[5800,'5,8 km de côté']],f.size)}</select></label><label>Courbes de niveau<select name="step">${options([['','Automatique'],[2,'Tous les 2 m'],[5,'Tous les 5 m'],[10,'Tous les 10 m'],[20,'Tous les 20 m']],f.step)}</select></label><label>Pluie de l’épisode (mm), facultatif<input name="rain" inputmode="decimal" autocomplete="off" value="${esc(f.rain)}"></label><label>Part qui ruisselle (0 à 1)<input name="runoff" inputmode="decimal" autocomplete="off" value="${esc(f.runoff)}"></label></div><div class="ls-exports"><button class="btn primary" ${wait()}>Étudier le relief</button></div></form><p class="ls-note">La pluie et le ruissellement sont vos hypothèses. Sans eux, l’écran trace seulement le chemin de l’eau et le bassin versant.</p></section>
@@ -215,8 +241,8 @@
     const tabs=`<div class="ls-tabs" role="tablist" aria-label="Imagerie et relief">${TABS.map(([k,n])=>`<button type="button" role="tab" data-sky="${k}" aria-selected="${k===m.tab}">${n}</button>`).join('')}</div>`
     const root=mount(!t?`<div class="le">${none('Aucun terrain localisé. Ajoutez un contour ou une position à une parcelle.')}<div class="lpi-bar">${register('parcelles','Ouvrir les parcelles')}</div></div>`:`${tabs}<div class="le"><section class="ls-panel"><div class="ls-fields"><label class="wide">Parcelle<select name="plot">${options(plots().slice(0,2000).map(p=>[p.row.id,[p.row.designation,p.row.commune].filter(Boolean).join(' · ')]),t.row.id)}</select></label>${m.tab==='relief'?'':`<label>Étendue de l’image<select name="extent">${options(EXTENTS.filter(s=>s>=t.fit).map(s=>[s,s<1000?s+' m de côté':nf(s/1000,2)+' km de côté']),t.size)}</select></label>`}</div>
       ${t.real?'':'<p class="ls-note">Cette parcelle n’a pas de contour : le calcul porte sur un rayon de 50 m autour de son point, tracé en pointillé.</p>'}<p class="ls-note">Rien n’est demandé à l’extérieur avant votre clic. Le serveur lit alors des carreaux publics de 10 km ou plus. Ni le nom, ni le contour de la parcelle ne sont transmis à la source.</p>
-      <p role="status" data-status class="le-status">${esc(m.task)}</p>${m.error?`<p class="ls-warn" role="alert">${esc(m.error)}</p>`:''}</section>${{images:imagesTab,compare:compareTab,relief:reliefTab}[m.tab](t)}</div>`,{
-      sky:k=>{m.tab=k;m.error='';render()},list,annual,see:show,compare,record,exportOne,exportPair,recordOne,exportRelief,layer:k=>{m.relief.layer=k;render()},
+      <p role="status" data-status class="le-status">${esc(m.task)}</p>${m.error?`<p class="ls-warn" role="alert">${esc(m.error)}</p>`:''}</section>${{images:imagesTab,compare:compareTab,relief:reliefTab,veille:veilleTab}[m.tab](t)}</div>`,{
+      sky:k=>{m.tab=k;m.error='';render()},list,annual,watchSave,watchStop:()=>{landGrid.set('surveillances',watchOf(target()).id,{active:false});render()},watchNow,see:show,compare,record,exportOne,exportPair,recordOne,exportRelief,layer:k=>{m.relief.layer=k;render()},
       before:id=>{m.before=id;toast('Image avant : '+longDate(m.scenes.get(id).date));if(m.after){m.tab='compare';render()}},after:id=>{m.after=id;toast('Image après : '+longDate(m.scenes.get(id).date));if(m.before){m.tab='compare';render()}},
       extremes:()=>{const l=m.annual.filter(x=>x.id&&quality(cached(target(),x.id)).state!=='veil');if(l.length<2)return toast('Moins de deux images nettes. Essayez un autre mois.','error');m.after=l[0].id;m.before=l.at(-1).id;m.tab='compare';compare()},
       points:guard(()=>landGrid.download(groundFile('-points.csv'),E.csv(m.ground.a))),curves:guard(()=>landGrid.download(groundFile('-courbes.csv'),E.linesCsv(m.ground.lines))),dxf:guard(()=>landGrid.download(groundFile('.dxf'),E.dxf(m.ground.a,m.ground.lines,target().ring),'application/dxf'))})
@@ -230,12 +256,13 @@
     root.oninput=e=>{
       const {name:n,value:v,type}=e.target
       if(n==='split'){m.split=+v;root.querySelector('.le-split').style.setProperty('--at',v+'%')}
+      else if(e.target.closest('[data-watch]'))return
       else if(e.target.closest('[data-relief]')){m.relief[n]=v;if(n==='size')render()}
       else if(n==='plot'){m.plot=+v;m.size=0;render()}
       else if(n==='extent'){m.size=+v;m.annual=[];render();const id=m.tab==='images'&&m.one;if(id)show(id);else if(m.tab==='compare'&&m.before&&m.after)compare()}
       else if(n){m[n]=type==='checkbox'?e.target.checked:v;if(n!=='month')render()}
     }
-    root.onsubmit=e=>{e.preventDefault();relief()}
+    root.onsubmit=e=>{e.preventDefault();e.target.closest('[data-watch]')?watchSave():relief()}
     if(keep){const [n,d]=keep,again=n?root.querySelector(`[name="${n}"]`):d&&[...root.querySelectorAll('button')].find(b=>b.dataset[d[0]]===d[1]);again?.focus({preventScroll:true})}
   }
   landPilot.add({[KEY]:render})
