@@ -198,6 +198,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       visits,
       inspections,
       quotes,
+      ...(safeList('stays').some(s => s.clientId === id) ? { stays: safeList('stays').filter(s => s.clientId === id) } : {}),
       deposits,
       settlements,
       returns,
@@ -260,6 +261,10 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_partners'").get()){
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
+      }
+      for(const s of safeList('stays'))if(s.clientId===id){
+        const {phone,email,notes,...kept}=s
+        db.prepare("UPDATE records SET data=? WHERE kind='stays' AND id=?").run(JSON.stringify({...kept,guest:'Voyageur anonymisé'}),String(s.id))
       }
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courier_accords'").get()){
         db.prepare('DELETE FROM courier_accords WHERE contact=?').run(id)

@@ -9,6 +9,7 @@ import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
 import {secretBox} from './outbound.mjs'
+import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
 import {createContactForm} from './contact-form.mjs'
@@ -192,6 +193,7 @@ const schema = {
   ...logisSchema,
   ...prospectsSchema,
   ...workflow,
+  ...staySchema,
   // Lignes du tableur foncier · colonnes et contrôles dans public/land-schema.js
   landRows:'sheet cells'
 }
@@ -209,7 +211,7 @@ const rolePermissions = {
   agent: Object.assign(
     Object.fromEntries(adminKinds.map(k => [k, N])),
     Object.fromEntries(kinds.map(k => [k, W])),
-    { agency: R, reconciliations: N, payouts: N, cashboxes: R }
+    { agency: R, reconciliations: N, payouts: N, cashboxes: R, taxRules: R }
   ),
   viewer: Object.assign(
     Object.fromEntries(adminKinds.map(k => [k, N])),
@@ -221,8 +223,9 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['payments', 'reconciliations', 'payouts', 'cashboxes', 'recoveries']) base[k] = W
+    for (const k of ['payments', 'reconciliations', 'payouts', 'cashboxes', 'recoveries', 'stays']) base[k] = W
     base['expenses'] = F
+    base['taxRules'] = F
     base['agency'] = R
     base['mandates'] = R
     base['accounting'] = R
@@ -398,10 +401,11 @@ const choices = {
   'inspections.status':['Brouillon','Validé'],
   'quotes.status':['Brouillon','Validé'],
   ...logisChoices,
+  ...stayChoices,
   ...prospectChoices
 }
 const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...prospectNumericFields,...Object.keys(refs)]
+const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   if(kind==='properties'){
     const prepared=globalThis.propertyLayout.prepare(source)
@@ -444,7 +448,7 @@ function fields(kind,id,source) {
         check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
       } else {
         check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-          (['area','commission','roadArea','facilityArea'].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+          (['area','commission','roadArea','facilityArea',...stayDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
       }
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
@@ -456,7 +460,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields].includes(field)) {
+      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -550,6 +554,9 @@ function validate(kind,r,old,actor,role) {
     if (old) for (const p of list('payments')) if (p.leaseId === r.id)
       check(old.tenantId === r.tenantId && old.rent === r.rent && old.propertyId === r.propertyId && covers(r,p.month),
         'Modification incompatible avec les reçus déjà émis.')
+    const stay=list('stays').find(s=>s.propertyId===r.propertyId&&stayCore.live(s)&&s.arrival<=r.end&&s.departure>r.start)
+    if(!old||old.start!==r.start||old.end!==r.end||old.propertyId!==r.propertyId)
+      check(!stay,'Ce bien a une réservation meublée du '+stay?.arrival+' au '+stay?.departure+'. Annulez-la ou changez les dates du bail.',409)
     const other=globalThis.leaseOccupancy.conflict({leases:list('leases'),caseFiles:list('caseFiles')},r)
     check(!other,'Un seul bien par locataire à la fois. Un autre bail couvre cette période'+
       (other?' du '+other.start+' au '+other.end+' inclus.':'.'))
@@ -797,7 +804,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1021,6 +1028,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   }
   if(kind==='leases'&&old?.sourceDraftId)check(data,'Conservez le lien avec le dossier de candidature.',409)
   if (old && workflow[kind]) guardChange(kind,old,data)
+  if(old)guardStay(kind,old,data,check)
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
@@ -1111,6 +1119,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(['payments','expenses','payouts'].includes(kind))assignCashDesk(row,old,{list,check,actor,userId})
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
+    if(Object.hasOwn(staySchema,kind))validateStay(kind,row,old,{get,list,check,actor,today:today()})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     enforceActivities(kind,row,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
