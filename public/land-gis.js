@@ -39,7 +39,7 @@
   const worldText=k=>[k[0],k[3],k[1],k[4],k[2]+k[0]/2+k[1]/2,k[5]+k[3]/2+k[4]/2].map(n=>n.toFixed(9)).join('\r\n')+'\r\n'
 
   // --- GeoTIFF · image RVBA huit bits, projection UTM WGS 84 -------------------------------------------------------
-  const ascii=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘]/g,"'").replace(/©/g,'(c)').replace(/[^\x20-\x7e]/g,'?')
+  const ascii=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘]/g,"'").replace(/©/g,'(c)').replace(/·/g,'-').replace(/[^\x20-\x7e]/g,'?')
   function geotiff({width:w,height:h,data,matrix:k,epsg,text='',date=''},deflate=null){
     if(!(w>0&&h>0)||data.length!==w*h*4)fail('Image attendue en RVBA.')
     if(!/^326(29|30)$/.test(String(epsg)))fail('Projection UTM 29 ou 30 Nord attendue.')

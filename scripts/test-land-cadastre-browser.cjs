@@ -96,7 +96,7 @@ async function run(width){
     await page.selectOption('[data-color]','prix');await page.locator('[data-legend]',{hasText:'Prix au m²'}).waitFor()
     await page.selectOption('[data-f=nature]','École')
     assert.ok(!(await page.locator('[data-results]').innerText()).includes('Songon'))
-    await page.check('[data-base]');await page.waitForFunction(()=>document.querySelectorAll('[data-tiles] img').length>1)
+    await page.click('.lma-stack summary');await page.check('[data-base]');await page.waitForFunction(()=>document.querySelectorAll('[data-tiles] img').length>1)
     await page.locator('.lma-credit').waitFor();assert.ok(asked.length>1);await wide('filtres');await shot('prix')
     const [file2]=await Promise.all([page.waitForEvent('download'),page.selectOption('[data-export]','geojson')])
     const out=JSON.parse(readFileSync(await file2.path(),'utf8'));assert.ok(out.features.length>=2&&out.features.every(f=>f.geometry.coordinates.flat(3).every(Number.isFinite)))
