@@ -54,3 +54,18 @@ exports.vote=async({base,open,look,box})=>{
   await page.click(box+'[data-back]');await page.click(box+'[data-close]');await page.getByText('Décompte recalculé et exact').waitFor();await look(page,'vote-suivi')
   const g=guests[0];await g.reload();await g.fill('[name=code]',codes[0]);await g.click('#enter button');await g.getByText('Décompte vérifié').waitFor();await look(g,'vote-resultat')
 }
+exports.foncier=async({base,open,look,box,bank})=>{
+  const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
+  const ready=await page.evaluate(async b=>{
+    await officeKit.post('courier',{action:'options',site:b});await officeKit.post('pay-links',{action:'key',secret:'sk_test_essaiessai'})
+    const add=async(sheet,cells)=>(await api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'add',sheet,cells}]})})).rows[0].id,client=state.contacts[0].id
+    const facture=await add('factures',{reference:'FAC-ESSAI',type:'Facture',prestation:'Levé',client,date:today(),ht:150000,etat:'Émise'})
+    return {client,facture}
+  },base)
+  const made=await page.evaluate(async c=>officeKit.post('open',{action:'invite',profile:'Client',name:'Client essai',contact:c,days:30,scope:{clients:[c],parcelles:[],dossiers:[],ventes:[],developments:[]}}),ready.client)
+  const guest=await open();await guest.goto(base+'/portail.html#'+made.token);await guest.fill('[name=code]',made.code);await guest.click('#open');await guest.waitForSelector('[data-payer]');await look(guest,'portail-foncier-payer')
+  await guest.locator(`[data-payer="facture:${ready.facture}"] button`).click();await guest.waitForSelector('[name=courriel]');assert.match((await guest.locator('.total').innerText()).replace(/\s/g,' '),/150 000 FCFA/)
+  await guest.route('https://checkout.paystack.com/**',r=>r.fulfill({contentType:'text/html',body:'<p>Page du prestataire</p>'}));await guest.fill('[name=courriel]','client@example.com');await guest.click('form button');await guest.getByText('Page du prestataire').waitFor()
+  const reference=[...bank.keys()].at(-1);bank.get(reference).done=true;await guest.goto(base+'/paiement.html?reference='+reference);await guest.getByText('Paiement reçu').first().waitFor()
+  await page.evaluate(()=>go('liens-paiement'));await page.reload();await page.getByText('Payé',{exact:true}).first().waitFor();await look(page,'liens-foncier')
+}
