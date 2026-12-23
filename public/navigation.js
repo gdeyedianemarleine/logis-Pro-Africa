@@ -113,6 +113,7 @@
     'foncier-rapports':'rapport personnalisé constructeur excel powerpoint pptx xlsx pdf résultat trésorerie rentabilité marge créances dettes agence bailleur indicateur alerte seuil nps satisfaction',
     'foncier-tresorerie':'rapprochement banque relevé ofx mt940 csv mobile money orange wave mtn avoir remise pénalité journal comptable syscohada sage odoo tva airsi reçu numéro qr devise euro note de frais ncc dgi',
     'foncier-ventes':'vente vendeur commercial panier moyen conversion devis canal option acompte désistement annulation transfert commission apporteur objectif lotissement marge décompte attachement réserve prix conseillé contrat réservation promesse attestation bénéficiaires ministère catalogue microsite',
+    'foncier-relation':'client segment segmentation doublon fusion devis relance enquête satisfaction nps appel téléphone lead attribution famille indivision contrat renouvellement historique échange',
     'vie-bail':'révision indice compteur cie sodeci gaz sinistre assurance expulsion procédure avocat huissier immeuble étage bâtiment',
     meubles:'meublé airbnb séjour nuit saison réservation acompte courte durée',
     'fiscal-bailleurs':'impôt fiscal foncier taxe revenus déclaration bailleur',

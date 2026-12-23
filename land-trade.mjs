@@ -125,6 +125,9 @@ export function landTrade(db,{list,batch,uses,agencyId=1,courier,push,drop=()=>{
       try{batch([{op:'set',id:v.id,was:{etat:'Option',expiration:v.expiration??null},cells:{etat:'Désistement',clos:today(),motif:'Option échue sans acompte'}}],'option-echue-'+v.id+'-'+String(v.expiration).replaceAll('-',''),ROBOT);n++}catch(e){if(!e.status)throw e}
     }
     if(n)push().notice(['Option échue, lot libéré','#foncier-ventes'],'ventes')
+    // Un avis par contrat et par échéance, quand la période de décision commence.
+    const due=c.rows('contrats').filter(x=>c.get('contrats','suivi',x)==='À renouveler').map(x=>x.id+'|'+x.fin),told=s.contracts||[];if(due.some(k=>!told.includes(k))){push().notice(['Contrat à renouveler','#foncier-relation'],'contrats');n++}
+    if(due.join()!==told.join())store({...settings(),contracts:due})
     const rules=c.rows('surveillances').filter(r=>r.actif);if(!rules.length)return n
     const data={ctx:c,lots:list('lots'),developments:list('developments'),contacts:list('contacts'),rental:(list('payments')||[]).map(p=>({date:p.date,montant:Math.round((p.amount||0)*(p.snapshot?.mandate?.commission||0)/100)})).filter(p=>p.montant)},memory={}
     let changed=false
@@ -159,6 +162,10 @@ export function landTrade(db,{list,batch,uses,agencyId=1,courier,push,drop=()=>{
       }
       case 'invite':write('reclamations');return invite(data,user)
       case 'publish':check(leader(user),'Publication réservée à la direction.',403);return publish(data,user)
+      case 'history':{
+        check(S.right('ventes',user),'Accès non autorisé.',403);check(Number.isInteger(data.contact)&&list('contacts').some(c=>c.id===data.contact),'Client introuvable.',404)
+        return {messages:db.prepare("SELECT 1 FROM sqlite_master WHERE name='courier_outbox'").get()?db.prepare("SELECT subject,state,coalesce(sent,created) AS at FROM courier_outbox WHERE contact=? AND kind<>'essai' ORDER BY id DESC LIMIT 300").all(data.contact):[]}
+      }
       case 'compare':{check(leader(user),'Fusion réservée à la direction.',403);const {fill,differ,links,blocks}=pair(data);return {fill,differ,links:links.length,blocks}}
       case 'merge':return merge(data,user)
       default:check(false,'Action inconnue.',404)

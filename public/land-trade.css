@@ -30,3 +30,8 @@
 .rp .dmy{min-height:44px}.rp .dmy input{min-height:0}
 .rp-table .ls-scroll{position:relative}
 .rp a.btn{min-height:44px;display:inline-flex;align-items:center}.rp-url{overflow-wrap:anywhere}#content .rp-find{display:grid;gap:4px;max-width:360px}
+.rp-twin{display:grid;grid-template-columns:1fr 1fr auto auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--tb-line)}.rp-twin b{overflow-wrap:anywhere}.rp-twin small{display:block;color:var(--logis-muted);font-size:13px;overflow-wrap:anywhere}.rp-diff td{background:var(--tb-soft);font-weight:600}
+.rp-agent{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:center;padding:8px 0;border-bottom:1px solid var(--tb-line)}.rp-agent>label:last-child{display:grid;gap:4px;font-size:13px}.rp-agent input:not([type=checkbox]){min-height:44px}
+.lb-map rect{fill:#4f7fe0;stroke:#fff;stroke-width:1.5}
+@media(max-width:640px){.rp-twin{grid-template-columns:1fr 1fr}.rp-twin .btn{grid-column:1/-1}.rp-agent{grid-template-columns:1fr}}
+.lx-picks input[type=radio]{width:20px;height:20px;min-height:0;flex:none;padding:0;margin:0}
