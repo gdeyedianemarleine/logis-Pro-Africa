@@ -23,3 +23,6 @@ label.tick{display:flex;gap:12px;align-items:flex-start;font-weight:400}label.ti
 @media print{.top button,form,.noprint{display:none!important}body{background:#fff}section{break-inside:avoid}}
 
 .trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}.consent{display:flex;gap:12px;align-items:flex-start;font-weight:400}.consent input{width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0}
+.scroll{overflow-x:auto;max-width:100%}.scroll table{width:100%;border-collapse:collapse;font-size:.92rem}.scroll th,.scroll td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.scroll .n{text-align:right;font-variant-numeric:tabular-nums}.scroll:focus-visible{outline:3px solid #d08a1c}
+a.link{color:var(--ok);min-height:44px;display:inline-flex;align-items:center;font-weight:600}section>form{display:grid;gap:12px}
+#ballot{display:grid;gap:16px}#ballot fieldset{margin:0;border:1px solid var(--line)}#ballot legend{padding:0 6px}.choices{display:flex;flex-wrap:wrap;gap:8px}.choices label,.sure{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 14px;border:1px solid var(--line);border-radius:10px;font-weight:600}.choices input,.sure input{width:20px;height:20px;min-height:0;margin:0;flex:none}

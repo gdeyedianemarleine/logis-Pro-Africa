@@ -61,3 +61,29 @@ export async function verifyPaystack({amount,reference},{
     throw failure(502,'Identifiant ou date de transaction Paystack invalide.')
   return {provider:'Paystack',reference,amount,currency:'XOF',status:'success',transactionId:tx.id,paidAt:new Date(paidAt).toISOString(),domain}
 }
+
+export const paystackMode=(production=process.env.NODE_ENV==='production')=>production?'live':'test'
+export const paystackKey=(secret,production)=>typeof secret==='string'&&/^sk_(test|live)_[a-zA-Z0-9_-]{8,200}$/.test(secret)&&secret.startsWith('sk_'+paystackMode(production)+'_')
+
+// Ouvre une page de paiement chez Paystack. Aucun débit ici : le client saisit ses moyens de paiement chez le prestataire.
+// Le montant vient du serveur. L’adresse renvoyée n’est suivie que si elle appartient à Paystack.
+export async function startPaystack({amount,email,reference,callback},{secret,production=process.env.NODE_ENV==='production',fetchImpl=globalThis.fetch}={}){
+  if(!paystackKey(secret,production))throw failure(503,'Paiement en ligne non configuré pour cette agence.')
+  if(!/^[a-zA-Z0-9.=-]{1,128}$/.test(String(reference)))throw failure(422,'Référence de transaction invalide.')
+  if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(amount*100))throw failure(422,'Montant invalide.')
+  if(typeof email!=='string'||email.length>254||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))throw failure(422,'Adresse de courriel invalide.')
+  const signal=AbortSignal.timeout(8000)
+  let response,result
+  try{
+    response=await fetchImpl('https://api.paystack.co/transaction/initialize',{method:'POST',redirect:'error',signal,
+      headers:{Authorization:'Bearer '+secret,Accept:'application/json','Content-Type':'application/json'},
+      body:JSON.stringify({email,amount:amount*100,currency:'XOF',reference,...(callback?{callback_url:callback}:{})})})
+    if(response.ok)result=await payload(response)
+    else await response.body?.cancel()
+  }catch{throw failure(502,'Le prestataire de paiement ne répond pas. Réessayez dans un instant.')}
+  if(!response.ok||result?.status!==true||result.data?.reference!==reference)throw failure(502,'Le prestataire a refusé l’ouverture du paiement. Prévenez l’agence.')
+  let url
+  try{url=new URL(result.data.authorization_url)}catch{}
+  if(!url||url.protocol!=='https:'||url.port||url.username||url.hostname!=='checkout.paystack.com')throw failure(502,'Adresse de paiement inattendue. Paiement interrompu.')
+  return {url:url.href}
+}

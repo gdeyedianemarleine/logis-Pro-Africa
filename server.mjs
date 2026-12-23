@@ -8,6 +8,7 @@ import './public/property-layout.js'
 import {register} from './geo-register.mjs'
 import {landSheets} from './land-sheets.mjs'
 import {landOpen} from './land-open.mjs'
+import {landVote} from './land-vote.mjs'
 import {landEarth} from './land-earth.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
@@ -17,9 +18,13 @@ import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
 import overtureIndex from './land-around-index.mjs'
 import {secretBox} from './outbound.mjs'
+import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife} from './lease-life.mjs'
 import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
+import {payOnline,agencyOf,MODE_ONLINE} from './pay-online.mjs'
+import {rentPortal,ledger} from './rent-portal.mjs'
+import {landPayable} from './land-pay.mjs'
 import {createContactForm} from './contact-form.mjs'
 import {createAssistant} from './assistant.mjs'
 import {versionedWorker} from './shell-version.mjs'
@@ -202,6 +207,7 @@ const schema = {
   ...prospectsSchema,
   ...workflow,
   ...staySchema,
+  ...lifeSchema,
   // Lignes du tableur foncier · colonnes et contrôles dans public/land-schema.js
   landRows:'sheet cells'
 }
@@ -259,7 +265,7 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries']) base[k] = W
+    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'insurances', 'claims']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -281,6 +287,7 @@ const rolePermissions = {
       Object.fromEntries(kinds.map(k => [k, R]))
     )
     for (const k of ['inspections', 'visits', 'tickets']) base[k] = F
+    for (const k of ['meters', 'meterReadings']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -410,10 +417,11 @@ const choices = {
   'quotes.status':['Brouillon','Validé'],
   ...logisChoices,
   ...stayChoices,
+  ...lifeChoices,
   ...prospectChoices
 }
-const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases'}
-const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...prospectNumericFields,...Object.keys(refs)]
+const refs = {ownerId:'contacts',tenantId:'contacts',clientId:'contacts',propertyId:'properties',developmentId:'developments',leaseId:'leases',...lifeRefs}
+const numeric = ['sourceDraftId','roadArea','facilityArea','paymentId','area','rooms','salons','bedrooms','kitchens','bathrooms','terraces','frontYards','backYards','garages','gardens','pools','toilets','unitCount','latitude','longitude','commission','rent','deposit','advance','dueDay','price','amount','keys','duration',...logisNumericFields,...stayNumbers,...lifeNumbers,...prospectNumericFields,...Object.keys(refs)]
 function fields(kind,id,source) {
   if(kind==='properties'){
     const prepared=globalThis.propertyLayout.prepare(source)
@@ -456,7 +464,7 @@ function fields(kind,id,source) {
         check(Number.isFinite(v) && v >= -180 && v <= 180, 'Longitude invalide (-180 à 180).')
       } else {
         check(Number.isFinite(v) && v <= Number.MAX_SAFE_INTEGER && v >= 0 &&
-          (['area','commission','roadArea','facilityArea',...stayDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
+          (['area','commission','roadArea','facilityArea',...stayDecimals,...lifeDecimals].includes(field) || Number.isSafeInteger(v)), 'Nombre invalide ou négatif.')
       }
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
@@ -468,7 +476,7 @@ function fields(kind,id,source) {
       }
       const options=choices[kind+'.'+field] ?? choices[field]
       if (options) check(options.includes(v), 'Option invalide.')
-      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates].includes(field)) {
+      if (['start','end','date','nextDate','birthDate','idExpiry',...logisDateFields,...stayDates,...lifeDates].includes(field)) {
         check(/^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) &&
           new Date(v).toISOString().slice(0,10) === v,'Date invalide.')
       }
@@ -694,7 +702,7 @@ function receive(r,token,payload,sameTransfer) {
       'Référence déjà enregistrée pour ce mode de paiement. Vérifiez le reçu existant.',409)
   }
   const paid=paidByMonth(r.leaseId,r.month).get(r.month)||0
-  const netRent=rentDue({caseFiles:list('caseFiles')},lease,r.month)
+  const netRent=rentDue({caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')},lease,r.month)
   const balance = netRent - paid - r.amount
   check(balance>=0,'Le montant dépasse le solde de ce mois.',409)
   const mandates = list('mandates').filter(m=>m.start<=r.date && m.end>=r.date)
@@ -724,7 +732,7 @@ function arrears(data,key,user) {
   const lease=get('leases',leaseId)
   const today=new Date().toISOString().slice(0,10)
   const paid=paidByMonth(lease.id)
-  const terms={caseFiles:list('caseFiles')}
+  const terms={caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')}
   const rows=[]
   let remaining=amount
   const cursor=new Date(lease.start.slice(0,7)+'-01T00:00:00Z')
@@ -766,7 +774,7 @@ function selectedMonths(data,key,user) {
   check(typeof method==='string' && PAYMENT_METHODS.includes(method.trim()),'Mode de paiement indisponible.')
   const lease=get('leases',leaseId)
   const paid=paidByMonth(lease.id)
-  const terms={caseFiles:list('caseFiles')}
+  const terms={caseFiles:list('caseFiles'),rentRevisions:list('rentRevisions')}
   const rows=allocations.map(({month,applied},i)=>{
     check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && covers(lease,month),'Mois hors de la période du bail.')
     const balance=rentDue(terms,lease,month)-(paid.get(month)||0)
@@ -812,7 +820,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],buildings:['immeuble','immeubles']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1002,6 +1010,37 @@ function writeMutation(kind,id,data,key,actor,sameTransfer,role,userId){
     .run(kind,key,payload,String(result.row.id))
   return result
 }
+// Vrai seulement pendant l’écriture d’un paiement en ligne confirmé par le prestataire. Aucune saisie ordinaire n’y accède.
+let onlineWrite=false
+function payable(area,target,choice){
+  if(area!=='loyer')return landPayable(landRowsAll(),area,target,choice,today())
+  const lease=get('leases',target),rows=ledger({payments:list('payments'),caseFiles:list('caseFiles')},lease,{today:today(),ahead:12}).filter(r=>r.rest>0)
+  check(rows.length,'Aucun loyer à régler pour ce bail.',409)
+  const late=rows.filter(r=>r.late).length,plan=[]
+  if(choice?.montant){
+    let left=choice.montant
+    for(const r of rows){if(!left)break;const applied=Math.min(left,r.rest);plan.push({month:r.month,applied});left-=applied}
+  }else{
+    const n=choice?.mois===undefined?Math.max(1,late):choice.mois
+    check(Number.isInteger(n)&&n>=1&&n<=Math.min(12,rows.length),'Nombre de mois invalide.')
+    for(const r of rows.slice(0,n))plan.push({month:r.month,applied:r.rest})
+  }
+  const names=plan.map(r=>r.month.split('-').reverse().join('/'))
+  return {amount:plan.reduce((n,r)=>n+r.applied,0),plan,contact:lease.tenantId,label:'Loyer '+(names.length>2?names[0]+' à '+names.at(-1):names.join(' et '))+' · '+get('properties',lease.propertyId).name,
+    choices:rows.slice(0,12).map((r,i)=>({mois:i+1,montant:rows.slice(0,i+1).reduce((n,x)=>n+x.rest,0),jusqua:r.month,exigible:i<late}))}
+}
+const landRowsAll=()=>list('landRows')
+// Écriture unique d’un paiement confirmé, dans la transaction ouverte par pay-online.mjs.
+function recordOnline(link,plan,{date,reference,amount}){
+  const actor='Paiement en ligne'
+  check(plan.reduce((n,x)=>n+x.applied,0)===amount,'Ventilation incohérente.',409)
+  onlineWrite=true
+  try{
+    if(link.area==='loyer')return plan.map((x,i)=>mutate('payments',null,{leaseId:link.target,month:x.month,date,method:'Paystack',reference,amount:x.applied,agent:actor},null,actor,i>0,'manager',null).row.id)
+    const now=landPayable(landRowsAll(),link.area,link.target,{montant:amount},today());check(now.amount===amount,'Le solde a changé depuis la création du lien.',409)
+    return land.batch([{op:'add',sheet:'reglements',cells:{reference,date,montant:amount,mode:MODE_ONLINE,[link.area]:link.target,...(link.contact?{client:link.contact}:{})}}],'paiement-'+reference,{id:'paiement',login:actor,name:actor,role:'manager'}).rows.map(r=>r.id)
+  }finally{onlineWrite=false}
+}
 function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   check(kind!=='landRows','Utilisez le tableur foncier.',405)
   const old = id ? get(kind,id) : null
@@ -1037,6 +1076,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
   if(kind==='leases'&&old?.sourceDraftId)check(data,'Conservez le lien avec le dossier de candidature.',409)
   if (old && workflow[kind]) guardChange(kind,old,data)
   if(old)guardStay(kind,old,data,check)
+  if(old&&Object.hasOwn(lifeSchema,kind))guardLife(kind,old,data,{get,check})
   if (kind==='cashboxes' && !data && old?.status==='Clôturée') check(false,'Une caisse clôturée ne peut pas être supprimée.',409)
   let row = old
   if (!data) {
@@ -1055,7 +1095,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     check(!uses.length,'Ce dossier est encore utilisé · '+uses.join(', ')+'.',409)
     if(kind==='expenses')assignCashDesk(null,old,{list,check,actor,userId})
     if(kind==='expenses'||kind==='deposits')enforceActivities(kind,null,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
-    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id))}
+    if(kind==='contacts'){db.prepare('DELETE FROM client_links WHERE contact=?').run(id);store.open.forget(Number(id));store.courier.forget(Number(id));store.portal.forget(Number(id));store.vote.forget(Number(id));store.pay.forget(Number(id))}
     db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind,id)
   } else {
     const token = key || null
@@ -1077,7 +1117,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     // Après recherche de la clé, afin de ne jamais facturer deux fois en cas de reprise.
     if (['payments','returns','deposits'].includes(kind)) {
       const zeroDeposit=kind==='deposits' && row.method==='Aucun versement' && row.amount===0
-      check(zeroDeposit || PAYMENT_METHODS.includes(row.method),'Choisissez espèces, virement ou chèque.')
+      check(zeroDeposit || PAYMENT_METHODS.includes(row.method) || onlineWrite&&kind==='payments'&&row.method==='Paystack','Choisissez espèces, virement ou chèque.')
     }
     if(kind==='caseFiles'){
       controlCase(row,old,data,actor,userId)
@@ -1128,6 +1168,7 @@ function mutate(kind,id,data,key,actor,sameTransfer=false,role,userId) {
     if(kind==='expenses')validateExpense(row,{get,list,check,actor,old})
     if(Object.hasOwn(logisSchema,kind))validateLogis(kind,row,old,{get,list,check,actor,userId})
     if(Object.hasOwn(staySchema,kind))validateStay(kind,row,old,{get,list,check,actor,today:today()})
+    if(Object.hasOwn(lifeSchema,kind))validateLife(kind,row,old,{get,list,check,actor,role,today:today()})
     if(kind==='prospects')validateProspect(row,old,{check,actor})
     if (workflow[kind]) validateWorkflow(kind,row,old,data)
     enforceActivities(kind,row,old,{get,list,check,actor,userId,role,agencyId,today:today(),snapshot:state})
@@ -1439,6 +1480,8 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>writeMutation(...args)),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
+      check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
+      store.vote.guard(ops)
       const steps=store.courier.before(ops)
       const result=land.batch(ops,key,user)
       if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id)}
@@ -1453,7 +1496,8 @@ function validateWorkflow(kind,r,old,data) {
     getUpdaterConfig, setUpdaterConfig
   }
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay})
+  store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
@@ -1467,8 +1511,11 @@ function validateWorkflow(kind,r,old,data) {
   store.push = createPush(db,{secrets:store.secrets,account:id=>store.account(id),
     contact:()=>{const mail=get('agency',1)?.email,site=store.courier.siteUrl();return mail?'mailto:'+mail:site.startsWith('https:')?site:null},
     sheetVisible:(id,u)=>store.service()!=='rental'&&land.visible(u).some(r=>r.id===id),
+    crew:ids=>list('landRows').filter(r=>r.sheet==='personnel'&&ids.includes(r.id)&&r.cells.actif&&r.cells.compte).map(r=>String(r.cells.compte).trim().toLowerCase()),
     kindVisible:(kind,u)=>store.service()!=='land'&&can(kind,'read',u)})
   store.courier = createCourier(db,{list,agencyId,cloud,secrets:store.secrets,service:()=>store.service()})
+  store.pay = payOnline(db,{agencyId,secrets:store.secrets,transaction,quote:payable,record:recordOnline,cloud,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1),service:()=>store.service()})
+  store.portal = rentPortal(db,{list,agencyId,pay:store.pay,siteUrl:()=>store.courier.siteUrl(),service:()=>store.service()})
   return store
 }
 export async function application(DB_PATH,cloud=false,desktopInstall=null,desktop=false){
@@ -1662,6 +1709,32 @@ async function respond(req,res,localTerminal=false){
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
+  // --- Portails du propriétaire et du locataire · voir rent-portal.mjs
+  if(pathname==='/api/rent-portal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'rent-portal',60)
+    const data=await body(req,kind),store=tokenStore(data.token)
+    // Un refus répond 200 : le nombre de codes faux est ainsi conservé, y compris en ligne.
+    return json(store&&auth.service(Number(data.token.split('.')[0]))!=='land'?store.portal.open(data):{refus:'Accès indisponible ou code incorrect.'})
+  }
+  // Vote d’un copropriétaire · lien personnel et code, voir land-vote.mjs.
+  if(pathname==='/api/vote'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'vote',60)
+    const data=await body(req,kind),store=tokenStore(data.token)
+    return json(store&&auth.service(Number(data.token.split('.')[0]))!=='rental'?store.vote.page(data):{refus:'Lien indisponible ou code incorrect.'})
+  }
+  // Page du payeur · le montant et l’état viennent du serveur. Voir pay-online.mjs.
+  if(pathname==='/api/pay-page'){
+    check(method==='POST','Méthode non autorisée.',405)
+    hitLimit(req,'pay-page',30)
+    const data=await body(req,kind),agencyId=data.action==='retour'?agencyOf(data.reference):null
+    const store=agencyId?auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&storeFor({agencyId}):tokenStore(data.token)
+    check(store,'Ce lien de paiement n’existe pas ou a été retiré.',404)
+    const {recorded,...out}=await store.pay.page(data)
+    if(recorded){broadcast(agencyId??Number(data.token.split('.')[0]),{kind:recorded==='loyer'?'payments':'landRows',method})}
+    return json(out)
+  }
   if(pathname==='/api/public-page'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'public-page',60)
@@ -1808,9 +1881,24 @@ async function respond(req,res,localTerminal=false){
     check(payload && typeof payload==='object' && !Array.isArray(payload),'Objet JSON requis.',400)
     const signature=req.headers['x-paystack-signature']
     if(!signature)throw Object.assign(Error('Signature manquante.'),{status:401})
+    // Référence d’un lien d’agence : sa propre clé contrôle la signature, puis le prestataire est interrogé avant toute écriture.
+    const payee=agencyOf(payload.data?.reference)
+    if(payee){
+      check(auth.initializedAgencies().some(a=>a.agencyId===payee),'Paiement inconnu.',404)
+      const store=storeFor({agencyId:payee})
+      store.pay.signed(raw,signature)
+      if(payload.event==='charge.success'){
+        try{
+          const paid=await store.pay.confirm(payload.data.reference)
+          if(paid.recorded)broadcast(payee,{kind:'payments',method})
+        }catch(e){if(e.status!==409)throw e}
+      }
+      return json({status:'success'})
+    }
     const secret=process.env.PAYSTACK_SECRET_KEY
     if(!secret||typeof secret!=='string')throw Object.assign(Error('Serveur non configuré pour les webhooks.'),{status:503})
-    const hmac=createHmac('sha256',secret)
+    // Paystack signe le corps brut en HMAC SHA-512.
+    const hmac=createHmac('sha512',secret)
     hmac.update(raw)
     const expected=hmac.digest('hex')
     const sigBuf=Buffer.from(String(signature))
@@ -2671,6 +2759,40 @@ async function respond(req,res,localTerminal=false){
     check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     if(['test','deliver'].includes(data.action))hitLimit(req,'courier',30)
     return json(await store.courier.manage(data,current))
+  }
+  // Portails locatifs · accès créés par la direction habilitée.
+  if(pathname==='/api/votes-en-ligne'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports'),'Vote en ligne réservé à la direction habilitée.',403)
+    if(!data)return json(store.vote.overview())
+    check(data.action==='prepare'||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    return json(store.vote.manage(data,current))
+  }
+  if(pathname==='/api/rental-access'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='land','La gestion locative n’est pas activée pour cette agence.',403)
+    check(['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports'),'Portails réservés à la direction habilitée.',403)
+    if(!data)return json(store.portal.overview())
+    check(data.action==='preview'||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
+    return json(store.portal.manage(data,current))
+  }
+  // Liens de paiement · clé réservée à la direction, liens ouverts à ceux qui encaissent.
+  if(pathname==='/api/pay-links'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    const lead=['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports')
+    check(can('payments','write',current)&&(lead||['comptable','caisse','agent'].includes(current.role)),'Encaissements non autorisés pour ce compte.',403)
+    if(!data)return json(store.pay.overview(lead))
+    hitLimit(req,'pay-links',60)
+    const {changed,...out}=await store.pay.manage(data,current,lead,serviceOf(user))
+    if(changed)broadcast(user.agencyId,{kind:serviceOf(user)==='land'?'landRows':'payments',method})
+    return json(out)
   }
   // Assistant · textes importés et modèle réglés par la direction ; chacun interroge selon ses droits.
   if(pathname==='/api/assistant'||pathname==='/api/assistant-query'){

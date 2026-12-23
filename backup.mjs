@@ -1,5 +1,7 @@
 import {attachLaws,restoreLaws} from './assistant.mjs'
 import {attachCourier,restoreCourier} from './courier.mjs'
+import {attachVote,restoreVote} from './land-vote.mjs'
+import {attachPay,restorePay} from './pay-online.mjs'
 import { createHash, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import './public/lease-occupancy.js'
@@ -101,7 +103,8 @@ export const DEFAULT_KINDS = [
   'developments', 'lots', 'payments', 'agency',
   'reconciliations', 'payouts', 'expenses', 'visits', 'inspections',
   'quotes', 'deposits', 'settlements', 'returns',
-  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules'
+  'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules',
+  'buildings', 'unitPlaces', 'rentRevisions', 'meters', 'meterReadings', 'insurances', 'claims', 'procedures', 'procedureSteps'
 ]
 
 const SCRYPT_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
@@ -676,6 +679,8 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachGeoVault(db,data,agencyId)
     attachRentCalls(db,data)
     attachCourier(db,data)
+    attachPay(db,data)
+    attachVote(db,data)
     attachLaws(db,data)
     attachFaces(db,data)
     const counts = computeDataCounts(data, allowedKinds)
@@ -804,11 +809,13 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
 
       // Les autorisations temporaires et les événements de l'ancien jeu sont caducs.
       if(hasTable('client_links')) db.exec('DELETE FROM client_links')
-      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes'])if(hasTable(t))db.exec('DELETE FROM '+t)
+      for(const t of ['open_partners','open_log','open_files','open_queue','ogc_writes','rental_access','rental_access_log'])if(hasTable(t))db.exec('DELETE FROM '+t)
       restoreSeals(db,envelope.data.openSeals)
       restoreAnchors(db,envelope.data.openAnchors)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restoreCourier(db,envelope.data.courier)
+      restorePay(db,envelope.data.pay)
+      restoreVote(db,envelope.data.votes)
       restoreLaws(db,envelope.data.lawTexts)
       if(hasTable('stock_events')){
         db.exec('DELETE FROM stock_events')

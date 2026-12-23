@@ -59,7 +59,7 @@ async function deliver(url,body,headers){
   })
 }
 
-export function landOpen(db,{list,batch,agencyId,send=deliver}){
+export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS open_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,profile TEXT NOT NULL,name TEXT NOT NULL,contact INTEGER,digest TEXT UNIQUE NOT NULL,
       scope TEXT NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,seen TEXT);
@@ -140,7 +140,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       return {id:d.id,nom:d.name,ville:d.city,lots:own.length,etats:count,vendu:sales.reduce((n,v)=>n+(v.prix||0),0),encaisse:sales.reduce((n,v)=>n+(get('ventes','encaisse',v)||0),0)}
     })
     const agency=list('agency')[0]||{},today=now().slice(0,10)
-    return {profil:p.profile,nom:p.name,expire:p.expires,cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||''},etapes:STEPS,natures:PROFILES[p.profile],
+    return {profil:p.profile,nom:p.name,expire:p.expires,cabinet:{nom:agency.name||'',telephone:agency.phone||'',courriel:agency.email||''},etapes:STEPS,natures:PROFILES[p.profile],enLigne:['Client','Diaspora'].includes(p.profile)&&!!pay()?.payable(),
       parcelles,dossiers,ventes,lotissements,comptes:[...names.values()],factures:billsOf(p).map(f=>bill(c,f,compte(f.client))),
       creneaux:c.rows('creneaux').filter(s=>s.date>today&&(s.etat||'Libre')==='Libre').sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure)).slice(0,60).map(s=>({id:s.id,date:s.date,heure:s.heure,duree:s.duree||null,lieu:s.lieu||''})),
       rendezvous:c.rows('creneaux').filter(s=>s.date>=today&&s.etat==='Réservé'&&s.acces===p.id).map(s=>({id:s.id,date:s.date,heure:s.heure,lieu:s.lieu||'',motif:s.motif||'',annulable:s.date>today})),
@@ -204,7 +204,19 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
   // Point d’entrée unique du portail. Chaque appel revérifie le lien, le code et l’échéance.
   function portal(data){
     const p=enter(data)
-    if(data.action==='fichier'){const f=fileOf(data.id,p.id);note(p,'Téléchargement',f.name);return f}
+    if(data.action==='fichier'){const f=fileOf(data.id,p.id);note(p,'Téléchargement','n° '+data.id+' · '+f.name);return f}
+    if(data.action==='payer'){
+      const v=view(p),kind=data.type==='facture'?'factures':'ventes',row=v[kind].find(x=>x.id===data.id);check(row&&v.enLigne,'Paiement non disponible pour ce dossier.',403)
+      const out=pay().create({area:kind==='factures'?'facture':'vente',target:row.id,choice:kind==='ventes'&&data.choix?{type:data.choix}:undefined,days:1},writer(p));note(p,'Paiement préparé',out.libelle);return {lien:out.token}
+    }
+    // Accord sur un document envoyé pour accord, un mandat par exemple : l’empreinte lie la réponse au fichier exact.
+    if(data.action==='accorder'){
+      const f=db.prepare("SELECT * FROM open_files WHERE id=? AND partner=? AND way='accord'").get(data.id??0,p.id);check(f,'Ce document n’attend plus de réponse.',409)
+      check(db.prepare("SELECT 1 FROM open_log WHERE partner=? AND action='Téléchargement' AND detail=?").get(p.id,'n° '+f.id+' · '+f.name),'Téléchargez et lisez le document avant de répondre.');check(data.sha===f.sha,'Le document a changé. Actualisez la page.',409)
+      const yes=data.accord===true,name=text(data.nom,120,'Nom du signataire'),reason=yes?'':text(data.motif,500,'Motif du refus');if(yes)check(data.lu===true,'Confirmez avoir lu le document.')
+      batch([line(p,'Accord',{objet:('Document '+(yes?'accepté':'refusé')+' · '+f.name).slice(0,200),nature:yes?'Document accepté':'Document refusé',texte:(yes?'Accepté':'Refusé')+' par '+name+' le '+now()+' (UTC), accès n° '+p.id+'. Fichier : '+f.name+', '+f.size+' octets. Empreinte SHA-256 : '+f.sha+'.'+(reason?' Motif : '+reason:'')})],'accord-'+p.id+'-'+f.id+'-'+f.sha.slice(0,20),writer(p))
+      db.prepare('UPDATE open_files SET way=? WHERE id=?').run(yes?'accepté':'refusé',f.id);note(p,'Accord',f.name);return {...view(p),changed:true}
+    }
     if(data.action==='deposer')return tx(()=>{const id=keepFile(p.id,'reçu',data.file);note(p,'Dépôt',data.file.name);return {id,...view(p)}})
     if(['demander','repondre','reserver'].includes(data.action)){
       const key='portail-'+p.id+'-'+String(data.key||'').replace(/[^a-zA-Z0-9-]/g,'').slice(0,40)
@@ -407,7 +419,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver}){
       case 'unseal':return tx(()=>{const reason=text(data.reason,200,'Motif');check(db.prepare('UPDATE open_seals SET revoked=?,reason=? WHERE id=? AND revoked IS NULL').run(now(),reason,data.id).changes===1,'Document introuvable ou déjà révoqué.',404);audit('update','open_seals',data.id,user.login);return {ok:true}})
       case 'invite':return invite(data,user)
       case 'uninvite':return remove('open_partners',()=>drop([data.id]))
-      case 'send':return tx(()=>{check(db.prepare('SELECT 1 FROM open_partners WHERE id=?').get(data.id),'Accès introuvable.',404);const id=keepFile(data.id,'envoyé',data.file);audit('create','open_files',id,user.login);return {id}})
+      case 'send':return tx(()=>{check(db.prepare('SELECT 1 FROM open_partners WHERE id=?').get(data.id),'Accès introuvable.',404);const id=keepFile(data.id,data.accord===true?'accord':'envoyé',data.file);audit('create','open_files',id,user.login);return {id}})
       case 'file':{const f=fileOf(data.id);audit('read','open_files',data.id,user.login);return f}
       case 'unfile':return remove('open_files')
       case 'publish':return tx(()=>{const token=agencyId+'.'+randomBytes(12).toString('hex');db.prepare('INSERT INTO open_page VALUES(1,?,?,?) ON CONFLICT(id) DO NOTHING').run(token,now(),user.name);audit('create','open_page',1,user.login);return db.prepare('SELECT token FROM open_page').get()})

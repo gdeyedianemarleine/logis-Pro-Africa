@@ -45,10 +45,10 @@
   function calendar(){
     const ctx=landGrid.ctx(),now=today(),ym=memory.month||now.slice(0,7),days=plan.month(ym),chiefs=ctx.rows('personnel')
     const names=new Map(chiefs.map(p=>[p.id,p.nom])),write=can('missions','write')
-    const list=plan.missions(ctx,days[0],days.at(-1)).filter(m=>!memory.chef||m.chef===+memory.chef)
+    const list=plan.missions(ctx,days[0],days.at(-1)).filter(m=>!memory.chef||landOffice.crewOf(m).includes(+memory.chef))
     const away=plan.absences(ctx,days[0],days.at(-1)).filter(a=>!memory.chef||a.personne===+memory.chef)
     const conflict=m=>ctx.get('missions','conflit',m)==='Conflit'
-    const chip=m=>`<button type="button" class="lpi-chip ${conflict(m)?'danger':m.etat==='Terminée'?'mute':m.etat==='En cours'?'ok':'info'}" data-edit="missions:${m.id}" title="${esc(label('missions',m)+(m.chef?' · '+(names.get(m.chef)||''):'')+(conflict(m)?' · planning en conflit':''))}">${conflict(m)?icon('alert',12):''}<span>${esc(label('missions',m))}</span></button>`
+    const chip=m=>`<button type="button" class="lpi-chip ${conflict(m)?'danger':m.etat==='Terminée'?'mute':m.etat==='En cours'?'ok':'info'}" data-edit="missions:${m.id}" title="${esc(label('missions',m)+(landOffice.crewOf(m).map(id=>' · '+(names.get(id)||'')).join(''))+(conflict(m)?' · planning en conflit':''))}">${conflict(m)?icon('alert',12):''}<span>${esc(label('missions',m))}</span></button>`
     const active=days.filter(d=>d.slice(0,7)===ym&&(list.some(m=>m.debut<=d&&plan.until(m)>=d)||away.some(a=>a.debut<=d&&plan.until(a)>=d)))
     const on=d=>[...list.filter(m=>m.debut<=d&&plan.until(m)>=d).map(chip),...away.filter(a=>a.debut<=d&&plan.until(a)>=d).map(a=>`<span class="lpi-away">Absence · ${esc(names.get(a.personne)||'équipe')}</span>`)]
     const tabs=`<div class="ls-tabs" role="tablist" aria-label="Calendrier terrain">${[['calendrier','Calendrier'],['usage','Utilisation du matériel']].map(([k,n])=>`<button type="button" role="tab" data-view="${k}" aria-selected="${k===memory.view}">${n}</button>`).join('')}</div>`
@@ -66,7 +66,7 @@
     }
     const root=mount(`${tabs}
       <div class="lpi-bar"><div class="lpi-nav"><button type="button" class="btn" data-move="-1" aria-label="Mois précédent">${icon('right',16)}</button><h2 aria-live="polite">${fmtMonth(ym)}</h2><button type="button" class="btn" data-move="1" aria-label="Mois suivant">${icon('right',16)}</button><button type="button" class="btn" data-move="0">Aujourd’hui</button></div>
-        <label>Chef de brigade<select data-chef><option value="">Toutes les équipes</option>${chiefs.map(p=>`<option value="${p.id}" ${p.id===+memory.chef?'selected':''}>${esc(p.nom)}</option>`).join('')}</select></label>
+        <label>Personne<select data-chef><option value="">Toute l’équipe</option>${chiefs.map(p=>`<option value="${p.id}" ${p.id===+memory.chef?'selected':''}>${esc(p.nom)}</option>`).join('')}</select></label>
         ${write?`<button type="button" class="btn primary" data-day="${now.slice(0,7)===ym?now:ym+'-01'}">${icon('plus',16)} Planifier une mission</button>`:''}${register('missions','Registre')}</div>
       <div class="lpi-cal" role="group" aria-label="${fmtMonth(ym)}">${['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(d=>`<b>${d}</b>`).join('')}${days.map(d=>{const items=on(d);return `<div class="${d.slice(0,7)!==ym?'out':''} ${d===now?'now':''}" data-date="${d}">${write?`<button type="button" class="lpi-day" data-day="${d}" aria-label="Planifier le ${fmtDate(d)}">${+d.slice(8)}</button>`:`<span class="lpi-day">${+d.slice(8)}</span>`}${items.slice(0,3).join('')}${items.length>3?`<small>+ ${items.length-3}</small>`:''}</div>`}).join('')}</div>
       <div class="lpi-agenda">${active.length?active.map(d=>`<section class="ls-panel"><h2>${fmtDate(d)}${d===now?' · aujourd’hui':''}</h2>${on(d).join('')}</section>`).join(''):none('Aucune mission ce mois-ci.')}</div>
