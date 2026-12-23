@@ -113,7 +113,7 @@ test('Parcours : rien par défaut, accord, étape, campagne, plafond et désinsc
   await act({action:'cancel',id:wait[0].id})
   // Passages programmés : jeton obligatoire, comme pour la sauvegarde.
   assert.equal((await fetch(base+'/api/cron/messages')).status,503);process.env.CRON_SECRET='x'.repeat(40)
-  for(const p of ['messages','messages/envoi']){assert.equal((await fetch(base+'/api/cron/'+p)).status,401);assert.deepEqual(await (await fetch(base+'/api/cron/'+p,{headers:{Authorization:'Bearer '+process.env.CRON_SECRET}})).json(),{ok:true,count:0})}
+  for(const p of ['messages','messages/envoi']){assert.equal((await fetch(base+'/api/cron/'+p)).status,403);assert.deepEqual(await (await fetch(base+'/api/cron/'+p,{headers:{Authorization:'Bearer '+process.env.CRON_SECRET}})).json(),{ok:true,count:0})}
   delete process.env.CRON_SECRET
   // Droits : un agent n’accède pas à la messagerie.
   assert.equal((await fetch(base+'/api/courier')).status,401)

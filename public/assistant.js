@@ -49,9 +49,11 @@
   }
   async function readPdf(file){
     const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
-    const doc=await pdf.getDocument({data:await file.arrayBuffer()}).promise,out=[]
-    for(let n=1;n<=Math.min(doc.numPages,400);n++){const c=await (await doc.getPage(n)).getTextContent();out.push(c.items.map(i=>i.str+(i.hasEOL?'\n':'')).join(''))}
-    await doc.destroy();return out.join('\n')
+    const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,maxImageSize:16000000}),out=[]
+    try{const doc=await task.promise;if(doc.numPages>400)throw Error('Ce PDF dépasse 400 pages. Importez-le en plusieurs parties, sans OCR.')
+   
+    for(let n=1;n<=doc.numPages;n++){const c=await (await doc.getPage(n)).getTextContent();out.push(c.items.map(i=>i.str+(i.hasEOL?'\n':'')).join(''))}
+    return out.join('\n')}finally{await task.destroy()}
   }
   const run=async(kind,go)=>{working=kind;draw();try{await go()}finally{working='';if(page==='assistant-ia')draw()}}
   const views={textes:texts,brouillon:drafts,bibliotheque:library,modele:model}
