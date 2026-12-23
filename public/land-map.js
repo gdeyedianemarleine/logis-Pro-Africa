@@ -95,7 +95,7 @@
     const communes=m.hide.limites||z<10?[]:d.communes.filter(c=>geo.near(c.box,view))
     const places=m.hide.lieux||z<9?[]:d.lieux.filter(l=>l.lon>=view[0]&&l.lon<=view[2]&&l.lat>=view[1]&&l.lat<=view[3]&&z>=({Ville:0,'Petite ville':0,Village:11,Quartier:13}[l.type]??12)).slice(0,400)
     const lieux=places.map(l=>{const [x,y]=screen([l.lon,l.lat]);return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`+label([l.lon,l.lat],l.nom)}).join('')
-    return {lieux:lieux&&`<g class="ref" aria-hidden="true">${lieux}</g>`,limites:m.hide.limites?'':`<g class="ref" aria-hidden="true"><path d="${way(seen.filter(a=>!a.major))}"/><path class="major" d="${way(seen.filter(a=>a.major))}"/><path class="town" d="${communes.flatMap(c=>c.polys.flat()).map(r=>path(r,true)).join('')}"/>
+    return {lieux:lieux&&`<g class="ref" aria-hidden="true">${lieux}</g>`,limites:`<g class="ref" aria-hidden="true"><path d="${way(seen.filter(a=>!a.major))}"/><path class="major" d="${way(seen.filter(a=>a.major))}"/><path class="town" d="${communes.flatMap(c=>c.polys.flat()).map(r=>path(r,true)).join('')}"/>
       ${[...communes,...areas].map(s=>{const at=[(Math.max(s.box[0],view[0])+Math.min(s.box[2],view[2]))/2,(Math.max(s.box[1],view[1])+Math.min(s.box[3],view[3]))/2],own=s.polys?s.polys.some(r=>landRef.inPoly(at,r)):landRef.inPoly(at,s.rings);return own?label(at,(s.polys?'Commune · ':'S/P ')+s.nom):''}).join('')}</g>`}
   }
   // --- Chaleur · densité par km², ou prix moyen au m² pondéré par la proximité ------------------
