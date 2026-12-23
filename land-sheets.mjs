@@ -1,4 +1,5 @@
 // Écritures du tableur foncier · un lot de cellules = une transaction.
+import {noteMove} from './fraud-watch.mjs'
 import './public/land-core.js'
 import './public/land-schema.js'
 import {createHash} from 'node:crypto'
@@ -90,6 +91,7 @@ export function landSheets(db,list){
     const record={...old,cells:freeze(old.sheet,next,old.id,old.cells,now),updatedAt:now,editor:user.name}
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
+    noteMove(db,kind,old,record,user.login)
     return record
   }
   function batch(ops,key,user){

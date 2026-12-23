@@ -261,14 +261,16 @@ window.renderPlatform=async()=>{
  }catch(e){if(onPlatform())el('content').innerHTML=`<div class="panel stack saPanel">${esc(e.message)}<button class="btn" data-onclick="renderPlatform()">Réessayer</button></div>`}
 }
 async function renderSaasPlans(){
- const {plans}=await api('admin/saas-plans')
+ const [{plans},modules]=await Promise.all([api('admin/saas-plans'),api('admin/modules')])
  const rows=Object.entries(servicePlans.plans).map(([k,p])=>`<article class="saPlanCard"><h3>${p.title}</h3><p>${servicePlans.range(k)} par an</p><p>${p.features}</p></article>`).join('')+Object.entries(plans).filter(([,plan])=>plan.period!=='monthly').map(([name,{amount,currency,period,features}])=>`
   <article class="saPlanCard">
    <h3>${esc(name)}${name==='Annuel'?' historique':''}</h3>
    <p class="saPlanPrice">${amount?amount.toLocaleString('fr-FR')+' '+currency+'/'+(period==='yearly'?'an':'mois'):'Sur devis'}</p>
    <ul>${features.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
   </article>`).join('')
- el('content').innerHTML=`<section class="saPlans">${rows}</section>`
+ if(page!=='saas-plans')return
+ el('content').innerHTML=`<section class="saPlans">${rows}</section><section class="panel stack saPanel" id="saModules"><h2>Modules ouverts par formule</h2><p>Une case décochée ferme le module pour toutes les agences de la formule, à l’écran et sur le serveur. Les données déjà enregistrées restent lisibles.</p>${modules.plans.map((p,i)=>`<fieldset data-plan="${i}" style="border:1px solid var(--line,#cdd9db);border-radius:12px;padding:12px"><legend><b>${esc(p.plan)}</b> · ${p.agencies} agence${p.agencies>1?'s':''}</legend>${Object.entries(modules.modules).map(([k,n])=>`<label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" value="${k}" style="width:20px;height:20px;flex:none" ${p.off.includes(k)?'':'checked'}> ${esc(n)}</label>`).join('')}<button type="button" class="btn">Enregistrer cette formule</button></fieldset>`).join('')}</section>`
+ el('content').querySelectorAll('[data-plan]').forEach(f=>f.querySelector('button').onclick=async e=>{const b=e.target;b.disabled=true;try{await api('admin/modules',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan:modules.plans[f.dataset.plan].plan,off:[...f.querySelectorAll('input:not(:checked)')].map(i=>i.value)})});toast('Modules enregistrés')}catch(err){toast(err.message,'error')}b.disabled=false})
 }
 })()
 

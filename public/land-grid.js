@@ -1136,6 +1136,7 @@
     const locked=c=>id!==null&&!!editable(row,c)
     const flags=d.key==='parcelles'&&id!==null?ctx().risk(row):null
     const links=id===null?[]:linked(d,id)
+    if(id>0&&state.landGuard?.trace&&navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:id})}).catch(()=>{})
     const box=modal(id===null?'Ajouter · '+d.title:text(d.columns[0],row[d.name])||d.title,`<form class="tb-form" data-land-row="${id??''}" novalidate>
       ${flags?`<div class="tb-risk" data-level="${flags.score>=50?'danger':flags.score>=20?'warn':'ok'}"><strong>${flags.score}<small>/100</small></strong><div><b>${riskLabel(flags)}</b>${flags.flags.length?`<ul>${flags.flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:'<p>Aucun signal dans les données saisies.</p>'}<small>Aide à la revue. Seul le service compétent confirme un droit.</small></div></div>`:''}
       ${d.key==='parcelles'&&id!==null&&Number.isFinite(row.lat)&&Number.isFinite(row.lon)?`<div class="tb-go"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}">${icon('route',16)} Itinéraire</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Position du terrain · https://www.google.com/maps?q='+row.lat+','+row.lon)}">${icon('phone',16)} Partager par WhatsApp</a></div>`:''}
@@ -1151,7 +1152,7 @@
       ${links.length?`<section class="tb-links"><h3>Lignes liées</h3>${links.slice(0,30).map(([s,r],i)=>`<button type="button" data-link="${i}"><small>${esc(s.title)}</small>${esc(text(s.columns[0],r[s.name]))}</button>`).join('')}</section>`:''}
       ${meta?.updatedAt?`<p class="tb-meta">Modifié le ${esc(new Date(meta.updatedAt).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}))} par ${esc(meta.editor||'')}</p>`:''}
       <p class="g-error" role="alert"></p>
-      <div class="g-actions">${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
+      <div class="g-actions">${id===null&&!readonly?'<button type="button" class="btn" data-fill>Proposer les champs vides</button>':''}${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
     const form=box.querySelector('form'),error=form.querySelector('.g-error')
     for(const c of d.inputs)values[c.key]=row[c.key]??null
     form.querySelectorAll('[data-combo]').forEach(input=>{
@@ -1165,6 +1166,14 @@
       input.onkeydown=e=>{if(e.key==='ArrowDown'&&!picker)open();if(picker?.key(e))return;if(e.key==='Enter'&&picker){e.preventDefault();const o=picker.choice();if(o)take(o);else{hidePop();picker=null}}if(e.key==='Escape'&&picker){e.preventDefault();e.stopPropagation();hidePop();picker=null}}
       input.onblur=()=>{hidePop();picker=null}
     })
+    // Propositions tirées des fiches semblables de l’agence. Rien n’est enregistré sans « Ajouter ».
+    const fill=form.querySelector('[data-fill]')
+    if(fill)fill.onclick=()=>{
+      const now={};for(const c of d.inputs){const f=form.elements[c.key];if(!f)continue;if(c.type==='ref')now[c.key]=f.value&&f.value===f.dataset.label?values[c.key]:null;else if(c.type==='bool')now[c.key]=f.checked||null;else now[c.key]=f.value.trim()||null}
+      const list=landLearn.suggest(ctx(),d.key,now);form.querySelector('.tb-guess')?.remove()
+      for(const s of list){const f=form.elements[s.key],c=d.columns.find(x=>x.key===s.key);if(s.type==='ref'){values[s.key]=s.value;f.value=f.dataset.label=text(c,s.value)}else f.value=raw(c,s.value)}
+      error.insertAdjacentHTML('beforebegin',list.length?`<div class="tb-guess" role="status"><b>Proposé d’après vos fiches, à relire :</b><ul>${list.map(s=>`<li>${esc(s.label)} : même valeur dans ${Math.round(s.share*100)} % des ${s.count} fiches de même « ${esc(s.from)} »</li>`).join('')}</ul></div>`:'<p class="tb-guess" role="status">Aucune proposition. Remplissez d’abord une liste, par exemple la commune ou la procédure. Il faut cinq fiches semblables.</p>')
+    }
     form.onsubmit=e=>{
       e.preventDefault()
       error.textContent=''
@@ -1205,6 +1214,9 @@
     const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
     if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
     if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    if(/\.(svg|html?)$/i.test(name))return content.replace(/^(\s*<(?:\?xml|!doctype)[^>]*>)?/i,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    // GeoJSON admet des champs supplémentaires ; les autres JSON gardent leur forme exacte.
+    if(/\.geojson$/i.test(name))try{return JSON.stringify({...JSON.parse(content),export:who})}catch{}
     return content
   }
   function download(name,content,type='text/csv;charset=utf-8'){
@@ -1289,7 +1301,7 @@
       ${links.length?`<h2>Éléments liés</h2>${table(['Registre','Élément'],links.slice(0,60).map(([s,r])=>[s.title,text(s.columns[0],r[s.name])]))}`:''}
       ${d.key==='factures'?'<p><small>Document de l’agence. Il ne constitue pas une facture normalisée électronique (FNE) de la DGI.</small></p>':''}
       ${d.key==='expertises'?'<p><small>Valeurs indicatives calculées avec les références de l’agence. À valider et signer par l’expert compétent.</small></p>':''}
-      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`)
+      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`,{sheet:d.key,ref:id})
   }
 
   globalThis.renderTableur=renderTableur
@@ -1300,7 +1312,7 @@
     resolve,
     set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
     remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
     reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;for(const v of views.values())v.order=null}}
 })()

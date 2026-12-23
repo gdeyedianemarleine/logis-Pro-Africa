@@ -116,7 +116,7 @@
       <h2>1. Offre technique</h2><h3>Compréhension du besoin</h3>${o.besoin?.trim()?esc(o.besoin).split('\n').map(l=>`<p>${l}</p>`).join(''):'<p style="color:#a00">À compléter</p>'}<h3>Démarche et planning</h3>${grid(['Étape','Semaines'],b.planning.map(p=>[esc(p.etape),p.debut===p.fin?p.debut:p.debut+' à '+p.fin]))}
       <h3>Équipe</h3>${b.equipe.length?grid(['Nom','Fonction','Compétences'],b.equipe.map(p=>[esc(p.nom),esc(p.fonction||''),esc(p.competences||'')])):'<p style="color:#a00">À compléter</p>'}<h3>Moyens</h3>${b.moyens.length?grid(['Matériel','Marque','Étalonnage'],b.moyens.map(x=>[esc(x.nom),esc(x.marque||''),x.etalonnage?fmtDate(x.etalonnage):'À préciser'])):'<p style="color:#a00">À compléter</p>'}
       <h3>Références du cabinet</h3>${b.refs.length?grid(['Procédure','Dossiers aboutis','Communes'],b.refs.map(r=>[esc(r.procedure),r.nombre,esc(r.communes.join(', '))])):'<p style="color:#a00">À compléter</p>'}
-      <div style="break-before:page"><h2>2. Offre financière</h2>${grid(['Prestation','Détail','Montant HT'],b.priced.map(l=>[esc(l.nom),esc(l.detail),fcfa(l.ht)]))}<p>Total HT : ${fcfa(b.ht)}<br>TVA ${esc(o.tva)} % : ${fcfa(b.tax)}<br><strong>Total TTC : ${fcfa(b.total)}</strong></p><p>Délai d’exécution : ${esc(o.weeks)} semaine(s).</p><p style="margin-top:36px">Signature et cachet</p></div>`)
+      <div style="break-before:page"><h2>2. Offre financière</h2>${grid(['Prestation','Détail','Montant HT'],b.priced.map(l=>[esc(l.nom),esc(l.detail),fcfa(l.ht)]))}<p>Total HT : ${fcfa(b.ht)}<br>TVA ${esc(o.tva)} % : ${fcfa(b.tax)}<br><strong>Total TTC : ${fcfa(b.total)}</strong></p><p>Délai d’exécution : ${esc(o.weeks)} semaine(s).</p><p style="margin-top:36px">Signature et cachet</p></div>`,{kind:'Offre'})
   }
 
   function render(){

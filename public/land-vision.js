@@ -26,6 +26,14 @@
   }
   const amount=s=>{const n=Number(String(s).replace(/[^\d,.]/g,'').replace(/[.,](?=\d{3}(\D|$))/g,'').replace(/[.,]\d{1,2}$/,''));return Number.isSafeInteger(n)&&n>0?n:null}
   const day=(d,m,y)=>{const s=(y.length===2?'20'+y:y)+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'),t=new Date(s+'T00:00:00Z');return Number.isNaN(+t)||t.toISOString().slice(0,10)!==s?null:s}
+  const MONEY=/(\d{1,3}(?:[ .,\u00a0\u202f]\d{3})+|\d{3,9})(?:[.,]\d{2})?(?!\d)/g
+  // Hors taxe et TVA : leur somme contrôle le total lu.
+  function taxes(text,total){
+    const flat=String(text).split(/\r?\n/).map(plain),last=l=>{const all=[...(l||'').replace(/\d+\s*%/g,'').matchAll(MONEY)];return all.length?amount(all.at(-1)[0]):null}
+    const line=re=>{const i=flat.findIndex(l=>re.test(l));return i<0?null:last(flat[i])??last(flat[i+1])}
+    const ht=line(/(TOTAL|MONTANT)\s+H\.?T\b|TOTAL HORS TAXE/),tva=line(/^(?!.*(T\.?T\.?C|H\.?T\b)).*\bT\.?V\.?A\b/)
+    return {ht,tva,coherent:total&&ht&&tva?Math.abs(ht+tva-total)<=1:null}
+  }
   function invoice(text){
     const lines=String(text).split(/\r?\n/).map(l=>l.trim()).filter(Boolean),flat=lines.map(plain),money=/(\d{1,3}(?:[ .,\u00a0\u202f]\d{3})+|\d{3,9})(?:[.,]\d{2})?(?!\d)/g
     const last=l=>{const all=[...l.replace(/\d+\s*%/g,'').matchAll(money)];return all.length?amount(all.at(-1)[0]):null}
@@ -279,5 +287,5 @@
     for(const t of texts)out.push('0','TEXT','8','TEXTES','10',f(t.at[0]),'20',f(t.at[1]),'30','0','40',f(Math.max(.01,t.size)),'1',ascii(t.text),'50',f(t.angle||0))
     return [...out,'0','ENDSEC','0','EOF',''].join('\r\n')
   }
-  globalThis.landVision=Object.freeze({classify,invoice,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,pdfLines,dxf,length})
+  globalThis.landVision=Object.freeze({classify,invoice,taxes,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,pdfLines,dxf,length})
 })()
