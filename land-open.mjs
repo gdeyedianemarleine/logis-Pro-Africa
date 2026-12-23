@@ -352,6 +352,12 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,signer}){
     const found=c.rows(sheet).filter(r=>r.id>after&&(query.since===null||Date.parse(meta.get(r.id).updatedAt)>=Date.parse(query.since))).sort((a,b)=>a.id-b.id),page=found.slice(0,limit)
     return {registre:sheet,donnees:page.map(r=>({id:r.id,modifie:meta.get(r.id).updatedAt,...Object.fromEntries(cols.map(x=>[x.key,c.get(sheet,x.key,r)??null]))})),suivant:found.length>limit?page.at(-1).id:null}
   }
+  // Un même contexte sert à toute une requête GraphQL.
+  function reader(){
+    const c=ctx(),meta=new Map(list('landRows').map(r=>[r.id,r])),seen=new Map()
+    const get=(sheet,id)=>{const at=sheet+id;if(!seen.has(at)){const r=c.rows(sheet).find(x=>x.id===id);seen.set(at,r?{id:r.id,modifie:meta.get(r.id).updatedAt,...Object.fromEntries(sheets[sheet].columns.map(x=>[x.key,c.get(sheet,x.key,r)??null]))}:null)}return seen.get(at)}
+    return {read,get}
+  }
   function push(k,sheet,data,token){
     check(k.writable,'Clé en lecture seule.',403)
     check(k.scope.includes(sheet)&&OPEN.includes(sheet),'Registre non autorisé pour cette clé.',403)
@@ -378,6 +384,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,signer}){
       const list={summary:sheets[k].title+' · lire',parameters:[{name:'limit',in:'query',schema:{type:'integer',default:100,maximum:1000}},{name:'after',in:'query',schema:{type:'integer'}},{name:'since',in:'query',schema:{type:'string',format:'date-time'}},{name:'format',in:'query',schema:{type:'string',enum:['json','csv']}}],responses:{200:{description:'Lignes du registre',content:{'application/json':{schema:{type:'object',properties:{registre:{type:'string'},donnees:{type:'array',items:{$ref:'#/components/schemas/'+k}},suivant:{type:['integer','null']}}}}}}}}
       paths['/'+k]={get:list,...(writable?{post:{summary:sheets[k].title+' · ajouter ou modifier',parameters:[{name:'Idempotency-Key',in:'header',required:true,schema:{type:'string'}}],requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['lignes'],properties:{lignes:{type:'array',maxItems:200,items:{$ref:'#/components/schemas/'+k}}}}}}},responses:{200:{description:'Identifiants enregistrés'}}}}:{})}
     }
+    paths['/graphql']={post:{summary:'Lecture GraphQL, mêmes droits. Schéma en texte : /graphql-schema',requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['query'],properties:{query:{type:'string'},variables:{type:'object'},operationName:{type:'string'}}}}}},responses:{200:{description:'data'},400:{description:'errors'}}}}
     return {openapi:'3.1.0',info:{title:'LOGIS PRO AFRICA · service foncier',version:'1',description:'Clé remise par la direction du cabinet. 120 appels par minute.'},servers:[{url:base+'/api/v1'}],security:[{cle:[]},{jeton:[]}],paths,components:{securitySchemes:{cle:{type:'http',scheme:'bearer',description:'Clé lpa_… remise par la direction.'},jeton:{type:'oauth2',description:'Jeton de 15 minutes. client_id affiché à côté de la clé, client_secret = la clé.',flows:{clientCredentials:{tokenUrl:base+'/api/v1/oauth/token',scopes:{...Object.fromEntries(OPEN.map(k=>[k,'Lire · '+sheets[k].title])),write:'Écrire dans les registres demandés'}}}}},schemas}}
   }
 
@@ -488,5 +495,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,signer}){
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {printed,fileCheck,integrity,api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {reader,printed,fileCheck,integrity,api,portal,verify,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

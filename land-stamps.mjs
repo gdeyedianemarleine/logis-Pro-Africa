@@ -72,7 +72,7 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
   function heads(holds){const all=db.prepare("SELECT subject,body,time FROM open_stamps WHERE subject LIKE 'journal:%' ORDER BY id").all();return {count:all.length,last:all.at(-1)?.time||null,missing:all.filter(s=>!holds(JSON.parse(s.body).empreinte)).map(s=>s.subject.slice(8))}}
   const robot={login:'Horodatage automatique',name:'Horodatage automatique'}
   // Inscrit les fiches nouvelles ; la file réessaie tant que l’autorité est absente.
-  function queue(subject,ref){if(settings()?.auto)jobs.add('horodatage',subject+':'+ref)}
+  function queue(subject,ref){if(settings()?.auto&&!db.prepare('SELECT 1 FROM open_stamps WHERE subject=?').get(subject+':'+ref))jobs.add('horodatage',subject+':'+ref)}
   async function follow(ref){const s=settings();if(!s?.auto)return;const i=ref.indexOf(':');try{await record(ref.slice(0,i),ref.slice(i+1),robot)}catch(e){if(e.status!==404)throw e}}
   // Une fois par jour, la tête du journal en chaîne reçoit une date extérieure au cabinet.
   function daily(){if(!settings()?.auto||!head())return;const day=now().slice(0,10);if(!db.prepare('SELECT 1 FROM open_stamps WHERE subject=?').get('journal:'+day))jobs.add('horodatage','journal:'+day)}
@@ -92,8 +92,10 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
     }
     return {count,faults}
   }
+  // Date certifiée montrée sur la page publique d’un document.
+  const ofSeal=token=>{const s=db.prepare("SELECT time,authority FROM open_stamps WHERE subject='open_seals:'||(SELECT id FROM open_seals WHERE token=?) ORDER BY id DESC LIMIT 1").get(token);return s?{date:s.time,autorite:s.authority}:null}
   const give=id=>{const s=find(id),n=s.label.replace(/[\\/:*?"<>|\p{Cc}]/gu,'_');return {name:n+'.tst',token:s.token,...(s.body?{jsonName:n+'.json',json:s.body}:{})}}
-  return {heads,state,list:all,set,file,record,queue,follow,daily,recheck,inspect,give,integrity}
+  return {heads,state,list:all,set,file,record,queue,follow,daily,recheck,inspect,give,integrity,ofSeal}
 }
 
 const present=(db,t='open_stamps')=>!!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)

@@ -18,6 +18,7 @@ import {MODULES,actionModule} from './plan-modules.mjs'
 import {officeVault} from './office-vault.mjs'
 import {objectStore} from './object-store.mjs'
 import {backupCopies,copyConfig} from './backup-copies.mjs'
+import {graphql,schemaText} from './land-graphql.mjs'
 import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
@@ -67,7 +68,7 @@ import {validateTarifs} from './tarifs.mjs'
 import { DEFAULT_SAAS_PLANS } from './platform-store.mjs'
 import { createBackupService, dailyBackups } from './backup.mjs'
 import {createRgpd} from './rgpd.mjs'
-import {gzip} from 'node:zlib'
+import {brotliCompress,constants as zlib,gzip} from 'node:zlib'
 import {promisify} from 'node:util'
 import {existsSync,createReadStream} from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -134,7 +135,7 @@ const types = {
   '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff':'font/woff', '.woff2':'font/woff2', '.ico':'image/x-icon',
   '.webmanifest':'application/manifest+json', '.pdf':'application/pdf', '.vtt':'text/vtt; charset=utf-8'
 }
-const compressStatic=promisify(gzip)
+const compressStatic=promisify(gzip),compressBrotli=b=>promisify(brotliCompress)(b,{params:{[zlib.BROTLI_PARAM_QUALITY]:9,[zlib.BROTLI_PARAM_SIZE_HINT]:b.length}})
 const compressedAssets=new Map()
 async function serveFile(req,res,path) {
   if(path==='/formation.mp4'){
@@ -175,14 +176,16 @@ async function serveFile(req,res,path) {
   res.setHeader('Vary','Accept-Encoding')
   if(req.headers['if-none-match']===tag){res.statusCode=304;return res.end()}
   if(data.length>1024 && /\.(m?js|css|html|svg|json|vtt)$/.test(file) &&
-     /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
-    let entry=compressedAssets.get(tag)
+     /(?:^|,)\s*(?:gzip|br)\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')){
+    // Brotli réduit encore le premier chargement sur une connexion lente ; gzip reste servi aux autres clients.
+    const br=/(?:^|,)\s*br\s*(?:,|$)/i.test(req.headers['accept-encoding']),slot=(br?'br':'gz')+tag
+    let entry=compressedAssets.get(slot)
     if(!entry){
-      entry=await compressStatic(data)
-      if(compressedAssets.size>=160)compressedAssets.delete(compressedAssets.keys().next().value)
-      compressedAssets.set(tag,entry)
+      entry=await (br?compressBrotli:compressStatic)(data)
+      if(compressedAssets.size>=320)compressedAssets.delete(compressedAssets.keys().next().value)
+      compressedAssets.set(slot,entry)
     }
-    res.setHeader('Content-Encoding','gzip')
+    res.setHeader('Content-Encoding',br?'br':'gzip')
     return res.end(entry)
   }
   res.end(data)
@@ -1737,7 +1740,7 @@ async function respond(req,res,localTerminal=false){
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
-    return json(outside(Number(id.split('.')[0])).open.verify(id))
+    const store=outside(Number(id.split('.')[0]));return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
@@ -1789,6 +1792,15 @@ async function respond(req,res,localTerminal=false){
     if(used>=QUOTA)res.setHeader('Retry-After','60')
     check(used<QUOTA,'Quota de '+QUOTA+' appels par minute atteint.',429)
     if(id==='openapi.json'&&method==='GET'){note('description','',0);return json(store.open.openapi((req.headers['x-forwarded-proto']==='https'||production?'https://':'http://')+req.headers.host))}
+    if(id==='graphql-schema'&&method==='GET'&&!rest.length){note('description','',0);res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(schemaText(key))}
+    if(id==='graphql'&&!rest.length){
+      check(method==='POST','GraphQL se demande en POST.',405);check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
+      const ask=await body(req,kind)
+      try{
+        const out=graphql(store.open.reader(),key,ask);for(const [sheet,n] of Object.entries(out.lines))note('graphql',sheet,n);if(!Object.keys(out.lines).length)note('graphql','',0)
+        return json({data:out.data,extensions:{cout:out.cost}})
+      }catch(e){if(!e.graphql)throw e;note('graphql refusé','',0);res.statusCode=e.status;return json({errors:[{message:e.message}]})}
+    }
     check(id&&!rest.length&&['GET','POST'].includes(method),'Ressource introuvable.',404)
     if(method==='POST'){
       check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||''),'Format JSON requis.',415)
@@ -2842,7 +2854,8 @@ async function respond(req,res,localTerminal=false){
     check(!(current.restrictions||[]).includes('exports'),'Export non autorisé pour ce compte.',403)
     if(data.sheet!==undefined)check(store.landRows(current).some(r=>r.id===data.ref&&r.sheet===data.sheet),'Fiche introuvable.',404)
     hitLimit(req,'land-seal',60)
-    return json(store.open.printed(data,current))
+    const sealed=store.open.printed(data,current);if(sealed.id){store.stamps.queue('open_seals',sealed.id);await settle(store)}
+    return json(sealed)
   }
   if(pathname==='/api/land-exports'){
     check(method==='POST','Méthode non autorisée.',405)
