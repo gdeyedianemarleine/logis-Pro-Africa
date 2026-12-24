@@ -544,7 +544,8 @@
       box.scrollLeft=view.scroll[0]
       box.scrollTop=view.scroll[1]
       let frame
-      box.onscroll=()=>{view.scroll=[box.scrollLeft,box.scrollTop];hidePop();cancelAnimationFrame(frame);frame=requestAnimationFrame(rows)}
+      // Un menu ne se ferme que si la grille a bougé depuis son ouverture.
+      box.onscroll=()=>{const at=pop?.at;view.scroll=[box.scrollLeft,box.scrollTop];if(!at||at[0]!==box.scrollLeft||at[1]!==box.scrollTop)hidePop();cancelAnimationFrame(frame);frame=requestAnimationFrame(rows)}
       new ResizeObserver(()=>{if(box.isConnected)rows()}).observe(box)
     }
     const list=cols(),sizes=list.map(width),total=48+sizes.reduce((a,b)=>a+b,0)
@@ -915,6 +916,7 @@
     hidePop()
     pop=document.createElement('div')
     pop.className='tb-pop tb-menu'
+    const grid=root?.querySelector('.tb-scroll');if(grid)pop.at=[grid.scrollLeft,grid.scrollTop]
     pop.innerHTML=html
     document.body.append(pop)
     const r=anchor.getBoundingClientRect()
@@ -1374,7 +1376,7 @@
     resolve,
     set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
     remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
     reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;if(state?.landRows)[...(sending?.ops||[]),...queue].forEach(applyLocal);for(const v of views.values())v.order=null}}
 })()

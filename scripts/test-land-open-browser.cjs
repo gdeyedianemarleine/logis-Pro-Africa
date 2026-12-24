@@ -75,7 +75,7 @@ async function run(width){
 
     // 7 · Images : facture lue, tampon recopié, plan tracé, parcelle délimitée puis calée.
     const image=(draw,type='image/png')=>page.evaluate(([code,type])=>{const c=document.createElement('canvas');c.width=900;c.height=700;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,900,700);new Function('x',code)(x);return c.toDataURL(type,.9).split(',')[1]},[draw,type])
-    const load=async(tool,draw,name)=>{await page.evaluate(k=>landLens.tool(k),tool);await page.setInputFiles('[data-image]',{name,mimeType:'image/png',buffer:Buffer.from(await image(draw),'base64')});await page.waitForSelector('.lx-image')}
+    const load=async(tool,draw,name)=>{await page.evaluate(k=>{landLens.tool(k);const old=document.querySelector('.lx-image');if(old)old.dataset.old=''},tool);await page.setInputFiles('[data-image]',{name,mimeType:'image/png',buffer:Buffer.from(await image(draw),'base64')});await page.waitForSelector('.lx-image:not([data-old])')}
     await load('facture',"x.fillStyle='#000';x.font='34px sans-serif';['STATION DEMO','FACTURE N° 2026-118','Date 14/05/2026','Gasoil 40 litres','TOTAL TTC 27 000 FCFA'].forEach((t,i)=>x.fillText(t,60,90+i*80))",'facture.png')
     await page.click('[data-run]');await page.locator('[data-do=depense]').waitFor({timeout:60000});assert.match(await page.locator('.lx-cols h2').innerText(),/27\s000 FCFA/);await look(page,'facture')
     await page.click('[data-do=depense]');assert.match(await page.inputValue(box+'[name=montant]'),/27\s?000/);await page.evaluate(()=>closeModal())

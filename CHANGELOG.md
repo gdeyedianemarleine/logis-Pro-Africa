@@ -112,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tableur foncier : une ligne ajoutée hors ligne reste affichée au retour du réseau
 - Image Docker : tous les modules du serveur sont copiés
 - Accès externes : une saisie commencée n’est plus effacée par l’actualisation de l’écran
+- Tableur foncier : le menu d’une colonne ne se referme plus seul pendant une actualisation
+- Coursiers : la case « Joindre ma position » reste cochée pendant l’enregistrement
 
 ## [3.0.0] - 2026-12-18
 

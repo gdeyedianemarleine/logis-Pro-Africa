@@ -1,12 +1,15 @@
 // Foncier sans réseau : vraie coupure du navigateur, rechargement, reprise, conflit visible et zone de carte préparée.
-const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+const {chromium}=require('playwright'),{spawn}=require('node:child_process'),{once}=require('node:events'),net=require('node:net'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
 const real=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'../fixtures/terre/akouedo.json.gz')))),roads=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/overture/reponse-cocody.json')))
 const CLEAR=real['what=clear&lat=5.370201&lon=-3.940185&size=320&year=2026&near=01-15'],SCENE=real['what=scene&lat=5.370201&lon=-3.940185&size=640&id='+CLEAR.scene.id]
 ;(async()=>{
   const root=path.resolve(__dirname,'..'),server=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,HOST:'127.0.0.1',PORT:'0',DB_PATH:':memory:',NODE_ENV:'test'},stdio:['ignore','pipe','inherit']}),profile=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'logis-foncier-'))
-  let browser
+  let browser,link,cut=false;const wires=new Set
   try{
-    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(45000)}),url=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0],errors=[]
+    const [line]=await once(server.stdout,'data',{signal:AbortSignal.timeout(45000)}),direct=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0],errors=[]
+    // Le navigateur passe par cette liaison : la couper arrête vraiment tout, même une requête partie pendant un rechargement.
+    link=net.createServer(a=>{if(cut)return a.destroy();const b=net.connect(new URL(direct).port,'127.0.0.1');for(const [x,y] of [[a,b],[b,a]]){wires.add(x);x.on('error',()=>{});x.on('close',()=>{wires.delete(x);y.destroy()});x.pipe(y)}}).listen(0,'127.0.0.1');await once(link,'listening')
+    const url='http://127.0.0.1:'+link.address().port
     browser=await chromium.launchPersistentContext(profile,{executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',viewport:{width:390,height:844},locale:'fr-FR'})
     const p=browser.pages()[0]||await browser.newPage();p.setDefaultTimeout(15000);p.on('pageerror',e=>errors.push(e.message))
     const shot=n=>process.env.SHOTS&&p.screenshot({path:process.env.SHOTS+'/hors-'+n+'.png',animations:'disabled'}),fits=async n=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),n+' déborde')
@@ -23,7 +26,8 @@ const CLEAR=real['what=clear&lat=5.370201&lon=-3.940185&size=320&year=2026&near=
     const kept=await p.evaluate(async()=>(await (await caches.open(landZone.BOX)).keys()).map(r=>new URL(r.url).pathname));assert.ok(kept.includes('/ref-ci/limites.json')&&kept.some(k=>/milieu\/-4_5/.test(k)));assert.equal(kept.some(k=>/api|tile/.test(k)),false);await fits('zone');await p.locator('.lma-zones').scrollIntoViewIfNeeded();await shot('zone')
 
     // Coupure réelle : ajout et corrections, puis rechargement toujours sans réseau.
-    // Au rechargement, le navigateur d’essai laisse parfois partir une requête locale : les appels au serveur sont aussi refusés.
+    // Au rechargement, le navigateur d’essai laisse parfois partir une requête locale : la liaison est donc coupée aussi.
+    cut=true;for(const w of wires)w.destroy()
     await browser.route('**/api/**',r=>r.abort('internetdisconnected'));await browser.setOffline(true)
     await p.evaluate(ids=>{landGrid.open('comparables');landGrid.add('comparables',[{reference:'Terrain hors ligne',commune:'Cocody'}]);landGrid.set('comparables',ids[0],{quartier:'Saisi hors ligne'});landGrid.set('comparables',ids[1],{quartier:'Correction simple'})},ids)
     await p.waitForSelector('[data-sync][data-state=off]')
@@ -36,9 +40,9 @@ const CLEAR=real['what=clear&lat=5.370201&lon=-3.940185&size=320&year=2026&near=
     await p.evaluate(()=>landCadastre.show('parcelles',landGrid.ctx().rows('parcelles').find(r=>r.designation==='Parcelle Akouédo 12').id));await p.locator('.lca-checks',{hasText:'Mer et lagune'}).waitFor()
 
     // Un collègue modifie la même cellule pendant la coupure.
-    const cookie=(await browser.cookies()).map(c=>c.name+'='+c.value).join('; '),post=ops=>fetch(url+'/api/land-rows',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie,Origin:url,'Idempotency-Key':'collegue-hors-ligne'},body:JSON.stringify({ops})})
+    const cookie=(await browser.cookies()).map(c=>c.name+'='+c.value).join('; '),post=ops=>fetch(direct+'/api/land-rows',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie,Origin:direct,'Idempotency-Key':'collegue-hors-ligne'},body:JSON.stringify({ops})})
     const other=await post([{op:'set',id:ids[0],cells:{quartier:'Valeur du collègue'}}]);assert.equal(other.status<300,true,'collègue '+other.status+' '+await other.clone().text())
-    await browser.unroute('**/api/**');await browser.setOffline(false)
+    cut=false;await browser.unroute('**/api/**');await browser.setOffline(false)
     await p.waitForFunction(()=>!landGrid.pending()&&landGrid.aside()===1,null,{timeout:30000})
     const remote=await p.evaluate(()=>api('land-rows'));assert.equal(remote.filter(r=>r.cells.reference==='Terrain hors ligne').length,1);assert.equal(remote.find(r=>r.id===ids[1]).cells.quartier,'Correction simple');assert.equal(remote.find(r=>r.id===ids[0]).cells.quartier,'Valeur du collègue')
 
@@ -47,5 +51,5 @@ const CLEAR=real['what=clear&lat=5.370201&lon=-3.940185&size=320&year=2026&near=
     await p.click('[data-take]');await p.waitForFunction(()=>!landGrid.pending()&&!landGrid.aside());assert.equal(await p.evaluate(async id=>(await api('land-rows')).find(r=>r.id===id).cells.quartier,ids[0]),'Saisi hors ligne')
     await map();await stack();await p.click('[data-zone-drop]');await p.click('[data-yes]');await p.waitForFunction(()=>!document.querySelector('.lma-zones li')&&!landOverlay.list.length);assert.equal(await p.evaluate(()=>caches.has(landZone.BOX)),false)
     assert.deepEqual(errors,[]);console.log('Tableur foncier hors ligne : saisie, rechargement, reprise unique et conflit, zone de carte vérifiés')
-  }finally{if(browser)await browser.close();server.kill();fs.rmSync(profile,{recursive:true,force:true})}
+  }finally{link?.close();for(const w of wires)w.destroy();if(browser)await browser.close();server.kill();fs.rmSync(profile,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1})

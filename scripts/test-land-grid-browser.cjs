@@ -148,6 +148,9 @@ async function run(){
     await shot(p,'05-synthese')
     await p.click('[data-mode=grille]')
     await p.click('[data-col=commune]')
+    // Le défilement déjà terminé à l’ouverture d’un menu ne le referme pas.
+    await p.evaluate(()=>document.querySelector('.tb-scroll').dispatchEvent(new Event('scroll')))
+    assert.equal(await p.evaluate(()=>landGrid.busy()),true,'un menu ouvert retient l’actualisation')
     await p.locator('.tb-menu [data-none]').click()
     await p.locator('.tb-menu label',{hasText:'Songon'}).click()
     await p.click('.tb-menu [data-ok]')
