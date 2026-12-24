@@ -114,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Accès externes : une saisie commencée n’est plus effacée par l’actualisation de l’écran
 - Tableur foncier : le menu d’une colonne ne se referme plus seul pendant une actualisation
 - Coursiers : la case « Joindre ma position » reste cochée pendant l’enregistrement
+- Règles d’accès : le motif d’un refus et les cases cochées restent affichés si l’écran s’actualise pendant l’envoi
 
 ## [3.0.0] - 2026-12-18
 

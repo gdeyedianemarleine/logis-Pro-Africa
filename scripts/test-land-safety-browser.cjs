@@ -35,7 +35,9 @@ async function run(width){
     const created=await root.evaluate(async()=>{try{return await api('admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'terrain',name:'Agent Essai',role:'agent',agencyId:1,password:'MotDePasse!2026'})})}catch(e){return e.message}});assert.ok(created.user,JSON.stringify(created))
     await root.evaluate(()=>api('admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'adjoint',name:'Adjoint Essai',role:'manager',agencyId:1,password:'MotDePasse!2026'})}))
     await page.evaluate(()=>landShare.tab('securite'));await page.waitForSelector('[data-access]')
-    await page.locator('[name=roles][value=manager]').check();await page.click('[data-access] button.primary');await page.locator('[data-access] .g-error',{hasText:'Activez d’abord'}).waitFor()
+    // L’écran est redessiné pendant l’envoi : le refus et les cases cochées restent visibles.
+    await page.route('**/api/open',async r=>{if(r.request().method()==='POST')await new Promise(k=>setTimeout(k,600));await r.continue()})
+    await page.locator('[name=roles][value=manager]').check();await page.click('[data-access] button.primary');await page.evaluate(()=>landPilot.render('foncier-acces'));await page.locator('[data-access] .g-error',{hasText:'Activez d’abord'}).waitFor();assert.equal(await page.locator('[name=roles][value=manager]').isChecked(),true);await page.unroute('**/api/open')
     await page.locator('[name=roles][value=manager]').uncheck();await page.locator('[name=roles][value=agent]').check();await page.selectOption('[name=idle]','30');await page.click('[data-access] button.primary')
     await page.getByText('Double authentification exigée').waitFor();await look(page,'securite')
     const field=await open();await field.goto(base);await field.fill('[name=login]','terrain');await field.fill('[name=password]','MotDePasse!2026');await field.locator('#signIn').evaluate(f=>f.requestSubmit())

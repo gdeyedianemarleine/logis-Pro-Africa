@@ -71,7 +71,7 @@
       const read=()=>({roles:[...f.querySelectorAll('[name=roles]:checked')].map(i=>i.value),grace:+f.elements.grace.value,idle:+f.elements.idle.value})
       f.oninput=()=>{m.rules=read()}
       f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button'),rules=read();b.disabled=true;f.querySelector('.g-error').textContent=''
-        try{const kept=m.rules;m.rules=null;try{await k.act({action:'access-set',...rules},'Règles enregistrées')}catch(err){m.rules=kept;throw err}window.watchIdle?.(rules.idle)}catch(err){f.querySelector('.g-error').textContent=err.message;b.disabled=false}}
+        try{const kept=m.rules;m.rules=null;try{await k.act({action:'access-set',...rules},'Règles enregistrées')}catch(err){m.rules=kept;throw err}window.watchIdle?.(rules.idle)}catch(err){if(!f.isConnected)k.draw();const box=document.querySelector('[data-access] .g-error');if(box)box.textContent=err.message;b.disabled=false}}
     }
   }
   globalThis.landSafety={view,visas,propose,actions,ready,reset(){m=fresh()}}
