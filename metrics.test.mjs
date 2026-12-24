@@ -14,7 +14,9 @@ test('mesures · jeton exigé, format, routes connues seulement, aucune donnée 
   process.env.METRICS_TOKEN=token;assert.equal((await get('/api/metrics')).status,401);assert.equal((await get('/api/metrics',{Authorization:'Bearer faux'})).status,401)
   await get('/api/health');await get('/api/state');await get('/api/invente-aminata-0707070707');await get('/')
   const r=await get('/api/metrics',{Authorization:'Bearer '+token}),text=await r.text();assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/^text\/plain; version=0\.0\.4/)
-  assert.match(text,/logis_http_requetes_total\{methode="GET",route="health",statut="2xx"\} 1/);assert.match(text,/route="state",statut="4xx"/);assert.match(text,/route="autre",statut="4xx"/);assert.ok(!/aminata|0707|127\.0\.0\.1/i.test(text))
+  assert.match(text,/logis_http_requetes_total\{methode="GET",route="health",statut="2xx"\} 1/);assert.match(text,/route="state",statut="4xx"/);assert.match(text,/route="autre",statut="4xx"/);assert.ok(!/aminata|0707070707|127\.0\.0\.1/i.test(text))
+  // Les valeurs sont écartées : une durée comme 0.0070748 contient « 0707 » par hasard.
+  assert.ok(!text.split('\n').some(l=>/0707/.test(l.replace(/ -?[\d.e+-]+$/,''))))
   for(const line of text.trim().split('\n'))assert.match(line,/^(# (HELP|TYPE) [a-z_]+ .+|[a-z_]+(\{([a-z]+="[^"\n]*",?)+\})? -?[\d.e+-]+)$/,line)
   assert.match(text,/logis_boucle_retard_secondes\{rang="0.99"\}/)
   assert.ok(Number(/^logis_base_octets (\d+)/m.exec(text)[1])>4096);const cells=[...text.matchAll(/duree_secondes_bucket\{route="health",le="[^"]+"\} (\d+)/g)].map(m=>+m[1]);assert.deepEqual(cells,[...cells].sort((a,b)=>a-b));assert.equal(cells.at(-1),1)
