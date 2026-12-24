@@ -58,7 +58,8 @@ export function landFiles(db,{list,jobs,agencyId,cloud=false,config=storageConfi
   function remove(id,user){check(right('pieces',user,'del'),'Suppression non autorisée pour ce compte.',403);ready();const f=find(id);db.prepare('DELETE FROM land_files WHERE id=?').run(id);jobs.add('objet',f.key);audit('delete',id,user);return {ok:true}}
   async function erase(key){check(store,'Stockage objet non configuré.',503);if(!db.prepare('SELECT 1 FROM land_files WHERE key=?').get(key))await store.remove(key)}
   async function probe(user){check(['manager','superadmin'].includes(user.role),'Réservé à la direction.',403);ready();await store.probe(agencyId);return {ok:true}}
-  return {overview,save,read,remove,erase,probe,ready:!!store}
+  const next=(after,n)=>db.prepare('SELECT id,name,size,sha,key FROM land_files WHERE id>? ORDER BY id LIMIT ?').all(after,n),raw=f=>store.get(f.key),has=id=>!!db.prepare('SELECT 1 FROM land_files WHERE id=?').get(id)
+  return {next,raw,has,overview,save,read,remove,erase,probe,ready:!!store}
 }
 
 // Sauvegarde : la fiche et l’adresse de l’objet, jamais son contenu, qui reste chez l’hébergeur.

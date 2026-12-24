@@ -71,12 +71,14 @@ export async function dispatch(req,res,storage={get,put,head}){
  // Même normalisation que le routeur Node, y compris les réécritures Vercel.
  const pathname=url.pathname.replace(/\/+$/,'')
  const caseRequest=req.method==='POST'&&/^\/api\/case-applications\/[^/]+$/.test(pathname)
- const scanRead=req.method==='GET'&&/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)
+ // Lectures qui laissent une trace : pièce, fichier remis, sauvegarde et appels d’un logiciel tiers (journal et quota).
+ const apiRead=req.method==='GET'&&/^\/api\/v1\/[a-z-]+$/i.test(pathname)
+ const scanRead=req.method==='GET'&&(apiRead||/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)||/^\/api\/land-files\/\d+$/.test(pathname)||pathname==='/api/backup/export')
  const persist=!['GET','HEAD','OPTIONS'].includes(req.method)&&pathname!=='/api/assistant-query'||['/api/cron/backup','/api/cron/messages','/api/cron/messages/envoi'].includes(pathname)
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  // Seule la connexion peut être recalculée sur une archive plus récente.
  // Chaque tentative abandonne sa base temporaire et ses cookies avant la suivante.
- const attempts=req.method==='POST'&&pathname==='/api/auth/login'&&req.body!==undefined?3:1
+ const attempts=req.method==='POST'&&pathname==='/api/auth/login'&&req.body!==undefined||apiRead?3:1
  for(let attempt=1;attempt<=attempts;attempt++){
  if(attempt>1)await new Promise(resolve=>setTimeout(resolve,attempt*50+Math.random()*100))
  let dir,app

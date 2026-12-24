@@ -16,14 +16,20 @@ function word(v){
   return [...parts,part].map(p=>'=?UTF-8?B?'+Buffer.from(p).toString('base64')+'?=').join('\r\n ')
 }
 const quoted=name=>/^[A-Za-z0-9 ]+$/.test(name)&&name.length<=60?'"'+name+'"':word(name)
-export function mime({from,fromName,to,replyTo,subject,text,unsubscribe,automatic,date=new Date()}){
+export function mime({from,fromName,to,replyTo,subject,text,unsubscribe,automatic,file,date=new Date()}){
   check(address(from)&&address(to)&&(!replyTo||address(replyTo)),'Adresse de courriel invalide.')
+  const PLAIN=['Content-Type: text/plain; charset=utf-8','Content-Transfer-Encoding: base64'],cut='lpa-'+randomBytes(18).toString('hex'),lines=b=>b.toString('base64').replace(/.{76}/g,'$&\r\n')
   const id='<'+randomBytes(16).toString('hex')+'@'+from.split('@')[1]+'>'
   const head=['From: '+(fromName?quoted(oneLine(fromName))+' ':'')+'<'+from+'>','To: <'+to+'>',...(replyTo?['Reply-To: <'+replyTo+'>']:[]),'Subject: '+word(subject),
-    'Date: '+date.toUTCString().replace('GMT','+0000'),'Message-ID: '+id,'MIME-Version: 1.0','Content-Type: text/plain; charset=utf-8','Content-Transfer-Encoding: base64',
+    'Date: '+date.toUTCString().replace('GMT','+0000'),'Message-ID: '+id,'MIME-Version: 1.0',...(file?['Content-Type: multipart/mixed; boundary="'+cut+'"']:PLAIN),
     ...(automatic?['Auto-Submitted: auto-generated']:[]),
     ...(unsubscribe?['List-Unsubscribe: <'+oneLine(unsubscribe)+'>','List-Unsubscribe-Post: List-Unsubscribe=One-Click']:[])]
-  const body=Buffer.from(String(text).replace(/\r?\n/g,'\r\n')).toString('base64').replace(/.{76}/g,'$&\r\n')
+  const body=lines(Buffer.from(String(text).replace(/\r?\n/g,'\r\n')))
+  // Une pièce jointe au plus, au nom réduit aux caractères sûrs.
+  if(file){
+    const name=String(file.name).replace(/[^A-Za-z0-9._-]/g,'-').slice(0,100)
+    return {id,data:head.join('\r\n')+'\r\n\r\n--'+cut+'\r\n'+PLAIN.join('\r\n')+'\r\n\r\n'+body+'\r\n--'+cut+'\r\nContent-Type: application/pdf; name="'+name+'"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="'+name+'"\r\n\r\n'+lines(file.data)+'\r\n--'+cut+'--\r\n'}
+  }
   return {id,data:head.join('\r\n')+'\r\n\r\n'+body+'\r\n'}
 }
 

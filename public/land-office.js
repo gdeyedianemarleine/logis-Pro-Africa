@@ -234,17 +234,44 @@
   }
 
   // --- Équipements ------------------------------------------------------------------------------
+  const SLOTS=['chef','operateur','portemire','chauffeur','renfort']
   const gear=(ctx,id)=>{const list=(ctx.index('mouvements','materiel').get(id)||[]).filter(m=>m.date&&m.nature!=='Inventaire').sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);return list.at(-1)||null}
   const inventory=(ctx,since)=>ctx.rows('materiel').filter(m=>!['Perdu'].includes(m.etat)).map(m=>({row:m,seen:(ctx.index('mouvements','materiel').get(m.id)||[]).filter(x=>x.nature==='Inventaire'&&x.date>=since).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).at(-1)||null}))
   // Compétence citée, disponibilité ces jours-là, puis charge la plus faible.
-  function crew(ctx,{debut,fin,skill=''}){
+  const crewOf=m=>[...new Set(SLOTS.map(k=>m[k]).filter(Boolean))]
+  // Missions touchées par une absence validée, avec les remplaçants libres les plus adaptés.
+  function gaps(ctx,today){
+    const out=[]
+    for(const m of ctx.rows('missions'))if(m.debut&&(m.fin||m.debut)>=today&&!['Annulée','Terminée'].includes(m.etat))for(const slot of SLOTS){
+      const off=m[slot]&&(ctx.index('absences','personne').get(m[slot])||[]).find(a=>a.etat==='Validée'&&a.debut&&a.debut<=(m.fin||m.debut)&&(a.fin||a.debut)>=m.debut);if(!off)continue
+      const gone=ctx.rows('personnel').find(p=>p.id===m[slot]),plot=ctx.rows('parcelles').find(p=>p.id===m.parcelle)
+      const list=crew(ctx,{debut:m.debut,fin:m.fin,skill:gone?.competences||'',plot}).filter(r=>r.free&&!r.expired&&!crewOf(m).includes(r.row.id)).sort((a,b)=>(b.row.id===off.remplacant)-(a.row.id===off.remplacant)||(b.row.fonction===gone?.fonction)-(a.row.fonction===gone?.fonction))
+      out.push({mission:m,slot,gone,off,list:list.slice(0,3)})
+    }
+    return out
+  }
+  // Organigramme : chaque personne active sous son responsable ; une boucle est coupée et signalée.
+  function chart(ctx){
+    const people=ctx.rows('personnel').filter(p=>p.actif),ids=new Set(people.map(p=>p.id)),out=[],seen=new Set()
+    const walk=(p,depth)=>{if(seen.has(p.id))return;seen.add(p.id);out.push({row:p,depth});for(const c of people.filter(x=>x.responsable===p.id&&x.id!==p.id))walk(c,depth+1)}
+    for(const p of people.filter(p=>!p.responsable||p.responsable===p.id||!ids.has(p.responsable)))walk(p,0)
+    const loops=people.filter(p=>!seen.has(p.id));for(const p of loops)walk(p,0)
+    return {rows:out,loops}
+  }
+  // Remboursement d’un prêt en mensualités entières ; la dernière porte l’arrondi.
+  function repay(loan,months,first){
+    if(!Number.isInteger(months)||months<1||months>60)throw Error('Durée de 1 à 60 mois.')
+    const total=loan.unitaire||0,part=Math.floor(total/months);if(part<1)throw Error('Montant du prêt trop faible pour cette durée.')
+    return Array.from({length:months},(_,i)=>({objet:('Remboursement '+(i+1)+' sur '+months+' · '+loan.objet).slice(0,200),personne:loan.personne,nature:'Retenue',mois:landSheets.addMonths(first+'-01',i),unitaire:i===months-1?total-part*(months-1):part,pret:loan.id,etat:'À valider'}))
+  }
+  function crew(ctx,{debut,fin,skill='',plot=null}){
     const end=fin&&fin>=debut?fin:debut,words=plain(skill).split(' ').filter(w=>w.length>2)
     return ctx.rows('personnel').filter(p=>p.actif).map(p=>{
-      const busy=(ctx.index('missions','chef').get(p.id)||[]).some(m=>m.debut&&!['Annulée','Terminée'].includes(m.etat)&&m.debut<=end&&(m.fin||m.debut)>=debut)
+      const busy=ctx.rows('missions').some(m=>crewOf(m).includes(p.id)&&m.debut&&!['Annulée','Terminée'].includes(m.etat)&&m.debut<=end&&(m.fin||m.debut)>=debut)
       const away=(ctx.index('absences','personne').get(p.id)||[]).some(a=>a.etat==='Validée'&&a.debut&&a.debut<=end&&(a.fin||a.debut)>=debut),text=plain(p.competences)
-      return {row:p,free:!busy&&!away,why:away?'Absence':busy?'Déjà en mission':'',fit:words.filter(w=>text.includes(w)).length,load:ctx.get('personnel','missions',p),expired:!!p.habilitation&&p.habilitation<end}
-    }).sort((a,b)=>b.free-a.free||a.expired-b.expired||b.fit-a.fit||a.load-b.load||String(a.row.nom).localeCompare(String(b.row.nom),'fr'))
+      return {row:p,free:!busy&&!away,why:away?'Absence':busy?'Déjà en mission':'',fit:words.filter(w=>text.includes(w)).length,load:ctx.get('personnel','missions',p),km:[plot?.lat,plot?.lon,p.lat,p.lon].every(Number.isFinite)?Math.round(metres([p.lat,p.lon],[plot.lat,plot.lon])/100)/10:null,expired:!!p.habilitation&&p.habilitation<end}
+    }).sort((a,b)=>b.free-a.free||a.expired-b.expired||b.fit-a.fit||(a.km??1e9)-(b.km??1e9)||a.load-b.load||String(a.row.nom).localeCompare(String(b.row.nom),'fr'))
   }
 
-  globalThis.landOffice=Object.freeze({lotsOf,calls,fee,EURO,toEuro,dcf,wear,draw,delays,bottlenecks,signals,productivity,payroll,weekly,digest,ask,pitch,anonymous,shapefile,gear,inventory,crew,metres,median,rank})
+  globalThis.landOffice=Object.freeze({lotsOf,calls,fee,EURO,toEuro,dcf,wear,draw,delays,bottlenecks,signals,productivity,payroll,weekly,digest,ask,pitch,anonymous,shapefile,gear,inventory,crew,crewOf,gaps,chart,repay,metres,median,rank})
 })()

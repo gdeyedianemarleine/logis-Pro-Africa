@@ -2,9 +2,11 @@
 // Aucun envoi par défaut. Un message n’est « envoyé » qu’après l’acceptation du serveur SMTP.
 import './public/land-core.js'
 import './public/land-schema.js'
+import './public/land-office.js'
 import {randomBytes} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {rejectedChecks} from './finance.mjs'
+import {ledger,receiptPdf} from './rent-portal.mjs'
 import {check,loopback,privateAllowed} from './outbound.mjs'
 import {PORTS,address,smtp} from './smtp.mjs'
 
@@ -15,16 +17,20 @@ export const TEMPLATES={
   etape:{title:'Étape d’un dossier',vars:['nom','dossier','etape','cabinet','telephone'],subject:'Votre dossier avance · {etape}',body:'Bonjour {nom},\n\nVotre dossier « {dossier} » est maintenant à l’étape : {etape}.\n\nPour toute question, appelez-nous au {telephone}.\n\n{cabinet}'},
   vente:{title:'Étape d’une vente',vars:['nom','dossier','etape','cabinet','telephone'],subject:'Votre achat · {etape}',body:'Bonjour {nom},\n\nVotre achat « {dossier} » est maintenant à l’étape : {etape}.\n\nPour toute question, appelez-nous au {telephone}.\n\n{cabinet}'},
   anniversaire:{title:'Anniversaire d’un client',vars:['nom','cabinet','telephone'],subject:'Joyeux anniversaire',body:'Bonjour {nom},\n\nToute l’équipe vous souhaite un joyeux anniversaire.\n\n{cabinet}'},
+  appel:{title:'Appel de loyer',vars:['nom','bien','mois','montant','echeance','cabinet','telephone'],subject:'Loyer de {mois} · {bien}',body:'Bonjour {nom},\n\nLe loyer de {mois} pour « {bien} » est à régler avant le {echeance}.\nMontant : {montant}.\n\nSi vous avez déjà payé, ne tenez pas compte de ce message.\nPour toute question, appelez-nous au {telephone}.\n\n{cabinet}'},
+  quittance:{title:'Quittance de loyer',vars:['nom','bien','mois','montant','numero','cabinet','telephone'],subject:'Votre reçu {numero} · {mois}',body:'Bonjour {nom},\n\nNous avons reçu {montant} pour le loyer de {mois}, « {bien} ».\nVotre reçu {numero} est joint à ce message.\n\n{cabinet}\n{telephone}'},
+  devis:{title:'Relance d’un devis',vars:['nom','devis','montant','date','cabinet','telephone'],subject:'Votre devis {devis}',body:'Bonjour {nom},\n\nNous vous avons envoyé le devis {devis} le {date}, pour un montant de {montant}.\nAvez-vous des questions ? Nous pouvons l’adapter à votre projet.\n\nAppelez-nous au {telephone}.\n\n{cabinet}'},
+  enquete:{title:'Avis après livraison',vars:['nom','dossier','lien','cabinet','telephone'],subject:'Votre avis sur notre travail',body:'Bonjour {nom},\n\nVotre dossier « {dossier} » est terminé. Deux questions suffisent pour nous aider à progresser :\n{lien}\n\nMerci,\n{cabinet}'},
   campagne:{title:'Campagne',vars:['nom','cabinet','telephone'],subject:'Des nouvelles de {cabinet}',body:'Bonjour {nom},\n\n\n\n{cabinet}\n{telephone}'}
 }
 export const AUDIENCES={tous:'Tous les contacts d’accord',locataires:'Locataires',proprietaires:'Propriétaires',prospects:'Prospects',retard:'Acquéreurs avec une échéance en retard'}
 const ROLES={locataires:'Locataire',proprietaires:'Propriétaire',prospects:'Prospect'}
-const PURPOSES=['dossier','annonces'],STAGES={dossiers:'etape',ventes:'etat'},CLOSED=['Obtenu','Remis','Abandonné']
+const PURPOSES=['dossier','annonces','loyer'],KINDS={etape:'dossier',vente:'dossier',appel:'loyer',quittance:'loyer',devis:'dossier',enquete:'dossier',campagne:'annonces',anniversaire:'annonces'},RULES=['etape','vente','anniversaire','appel','quittance','devis'],STAGES={dossiers:'etape',ventes:'etat'},CLOSED=['Obtenu','Remis','Abandonné']
 export const variables=body=>[...String(body).matchAll(/\{([^{}\n]{1,30})\}/g)].map(m=>m[1])
 const fill=(body,values)=>String(body).replace(/\{([^{}\n]{1,30})\}/g,(all,k)=>values[k]??all)
 const DAY=86400000
 
-export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()=>null,transport=smtp,clock=Date.now}){
+export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()=>null,transport=smtp,clock=Date.now,before:prior=()=>{}}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS courier_settings(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS courier_templates(key TEXT PRIMARY KEY,subject TEXT NOT NULL,body TEXT NOT NULL,updated TEXT NOT NULL,author TEXT NOT NULL);
@@ -73,10 +79,15 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       check(u&&(u.protocol==='https:'||loopback(u.hostname))&&!u.username&&!u.hash&&!u.search,'Adresse publique en https requise, par exemple https://gestion.votre-cabinet.ci');s.site=u.origin
     }
     if(data.rules!==undefined){
-      check(data.rules&&typeof data.rules==='object'&&Object.entries(data.rules).every(([k,v])=>['etape','vente','anniversaire'].includes(k)&&typeof v==='boolean'),'Réglage inconnu.')
+      check(data.rules&&typeof data.rules==='object'&&Object.entries(data.rules).every(([k,v])=>RULES.includes(k)&&typeof v==='boolean'),'Réglage inconnu.')
+      if(data.rules.appel||data.rules.quittance)check(service()!=='land','Ces messages appartiennent à la gestion locative.',403)
       if(Object.values(data.rules).some(Boolean))check(server(),'Réglez d’abord le serveur de courriel.',409)
+      // Seuls les reçus créés après l’activation partent : jamais un ancien paiement.
+      if(data.rules.quittance&&!s.rules.quittance)s.last={...s.last,receipt:Math.max(0,...list('payments').map(p=>p.id))}
       s.rules={...s.rules,...data.rules}
     }
+    if(data.chase!==undefined){check(Array.isArray(data.chase)&&data.chase.length>=1&&data.chase.length<=4&&data.chase.every((d,i,a)=>Number.isInteger(d)&&d>=1&&d<=90&&(!i||d>a[i-1])),'De 1 à 4 délais croissants, entre 1 et 90 jours.');s.chase=data.chase}
+    if(data.ahead!==undefined){check(Number.isInteger(data.ahead)&&data.ahead>=0&&data.ahead<=20,'Délai de 0 à 20 jours.');s.ahead=data.ahead}
     if(data.digest!==undefined){
       const d=data.digest,to=[...new Set((Array.isArray(d?.to)?d.to:[]).map(x=>String(x).trim()).filter(Boolean))]
       check(typeof d.active==='boolean'&&Number.isInteger(d.day)&&d.day>=0&&d.day<=7&&Number.isInteger(d.hour)&&d.hour>=0&&d.hour<=23,'Jour ou heure invalide.')
@@ -123,7 +134,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
   function withdraw(contact,purpose,via,actor){
     const n=db.prepare('UPDATE courier_accords SET revoked=?,via=? WHERE contact=? AND purpose=? AND revoked IS NULL').run(iso(),via,contact,purpose).changes
     if(n){
-      db.prepare("UPDATE courier_outbox SET state='annulé',reply='Accord retiré',body='' WHERE contact=? AND state='attente' AND kind IN ("+(purpose==='annonces'?"'campagne','anniversaire'":"'etape','vente'")+')').run(contact)
+      db.prepare("UPDATE courier_outbox SET state='annulé',reply='Accord retiré',body='' WHERE contact=? AND state='attente' AND kind IN ("+Object.keys(KINDS).filter(k=>KINDS[k]===purpose).map(k=>"'"+k+"'").join(',')+')').run(contact)
       audit('update','retrait-'+contact,actor)
     }
     return n
@@ -133,7 +144,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
     const a=/^\d{1,15}\.[a-f0-9]{48}$/.test(String(token))&&db.prepare('SELECT * FROM courier_accords WHERE token=?').get(token)
     check(a,'Ce lien n’est plus valable. Contactez le cabinet.',404)
     if(confirm)tx(()=>withdraw(a.contact,a.purpose,'Lien de désinscription','Destinataire du lien'))
-    return {cabinet:agency().name||'',objet:a.purpose==='annonces'?'les annonces et messages du cabinet':'le suivi de vos dossiers par courriel',fait:!!confirm||!!a.revoked}
+    return {cabinet:agency().name||'',objet:a.purpose==='annonces'?'les annonces et messages du cabinet':a.purpose==='loyer'?'les appels de loyer et reçus par courriel':'le suivi de vos dossiers par courriel',fait:!!confirm||!!a.revoked}
   }
 
   // --- File d’envoi ------------------------------------------------------------------------------
@@ -193,7 +204,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       const room=Math.max(0,settings().cap-used()),rows=db.prepare("SELECT * FROM courier_outbox WHERE state='attente' AND due<=? ORDER BY due,id LIMIT ?").all(clock(),Math.min(limit,room)),known=contacts(),batch=randomBytes(12).toString('hex')
       let count=0
       for(const r of rows){
-        const c=r.contact?known.get(r.contact):null,purpose=['etape','vente'].includes(r.kind)?'dossier':['campagne','anniversaire'].includes(r.kind)?'annonces':null
+        const c=r.contact?known.get(r.contact):null,purpose=KINDS[r.kind]||null
         if(purpose&&(!granted(c,purpose)||c.email!==r.email)){db.prepare("UPDATE courier_outbox SET state='annulé',reply='Accord retiré ou adresse modifiée',body='' WHERE id=?").run(r.id);continue}
         db.prepare("UPDATE courier_outbox SET state='prise',batch=?,claimed=?,tries=tries+1 WHERE id=?").run(batch,clock(),r.id);count++
       }
@@ -216,9 +227,18 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
         if(down){r.tries>=5?(mark(r,'échec',down),result.failed++):again(r,down);continue}
         try{
           cfg||=connection();if(!line?.alive)line=await transport(cfg)
-          const a=r.contact?accord(r.contact,['etape','vente'].includes(r.kind)?'dossier':'annonces'):null
+          const a=r.contact?accord(r.contact,KINDS[r.kind]||'annonces'):null
           if(r.contact&&!a){mark(r,'annulé','Accord retiré');continue}
-          const ok=await line.send({to:r.email,subject:r.subject,text:r.body+(a?footer(a):''),automatic:r.kind!=='essai',unsubscribe:a&&siteUrl()?siteUrl()+'/api/unsubscribe/'+a.token:null})
+          // La quittance est produite au départ : un chèque rejeté entre-temps ne part pas.
+          let file
+          if(r.kind==='quittance'){
+            const p=list('payments').find(x=>'quittance-'+x.id===r.ref)
+            if(!p||rejectedChecks(list('caseFiles')).has(p.id)){mark(r,'annulé','Reçu indisponible ou chèque rejeté');continue}
+            file={name:'recu-'+p.receipt+'.pdf',data:receiptPdf(p,{site:siteUrl()})}
+          }
+          if(r.kind==='appel'&&!rentOpen(r.ref)){mark(r,'annulé','Loyer déjà réglé');continue}
+          if(r.kind==='devis'&&!quoteOpen(r.ref)){mark(r,'annulé','Devis accepté, refusé ou modifié');continue}
+          const ok=await line.send({...(file?{file}:{}),to:r.email,subject:r.subject,text:r.body+(a?footer(a):''),automatic:r.kind!=='essai',unsubscribe:a&&siteUrl()?siteUrl()+'/api/unsubscribe/'+a.token:null})
           db.prepare("UPDATE courier_outbox SET state='envoyé',sent=?,reply=?,body='' WHERE id=?").run(iso(),ok.reply,r.id);result.sent++
         }catch(e){
           const why=e.message||'Erreur'
@@ -252,6 +272,8 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       lines.push('SERVICE FONCIER','Dossiers en cours : '+open.length,'Dossiers en retard : '+open.filter(r=>c.get('dossiers','alerte',r)==='En retard').length,'Dossiers obtenus cette semaine : '+d.filter(r=>r.obtenu>from&&r.obtenu<=now).length,
         'Règlements reçus cette semaine : '+nf(paid.reduce((n,r)=>n+(r.montant||0),0))+' FCFA','Ventes en retard : '+late.length+', pour '+nf(late.reduce((n,v)=>n+c.get('ventes','exigible',v),0))+' FCFA',
         'Demandes de terrain reçues cette semaine : '+c.rows('attentes').filter(r=>r.date>from&&r.date<=now).length,'Missions prévues dans les 7 jours : '+c.rows('missions').filter(m=>m.debut>=now&&m.debut<=soon&&m.etat!=='Annulée').length,'')
+      const office=globalThis.landOffice.weekly(c,new Date(clock()-6*DAY).toISOString().slice(0,10),now,false),old=globalThis.landOffice.weekly(c,new Date(clock()-13*DAY).toISOString().slice(0,10),from,false)
+      lines.push('RAPPORT DE L’ÉQUIPE',...office.map(([name,n],i)=>name+' : '+nf(n)+', contre '+nf(old[i][1])+' la semaine d’avant'),'')
     }
     if(kind!=='land'){
       const bad=rejectedChecks(list('caseFiles')),pay=list('payments').filter(p=>p.date>from&&p.date<=now&&!bad.has(p.id)),leases=list('leases').filter(l=>l.start<=now&&l.end>=now),limit=new Date(clock()+60*DAY).toISOString().slice(0,10)
@@ -259,13 +281,54 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
     }
     return {subject:'Synthèse de la semaine · '+(agency().name||'Agence')+' · '+date(now),body:'Situation au '+date(now)+', sur les sept derniers jours.\n\n'+lines.join('\n')+'\nDétail dans l’application. Ce message ne contient aucun nom de client.'}
   }
+  const books=()=>Object.fromEntries(['payments','caseFiles','rentRevisions'].map(k=>[k,list(k)]))
+  const rentOpen=ref=>{const [,id,month]=/^appel-(\d+)-(\d{4}-\d\d)$/.exec(ref||'')||[],l=list('leases').find(x=>x.id===+id);return !!l&&ledger(books(),l,{today:today(),ahead:2}).some(r=>r.month===month&&r.rest>0)}
+  // Appels avant l’échéance et reçus des nouveaux paiements · un seul message par mois ou par reçu.
+  function rents(s){
+    if(service()==='land'||!s.rules.appel&&!s.rules.quittance)return 0
+    const known=contacts(),homes=new Map(list('properties').map(p=>[p.id,p.name])),leases=list('leases'),seen=db.prepare('SELECT 1 FROM courier_outbox WHERE ref=?'),day=today(),limit=new Date(clock()+(s.ahead??5)*DAY).toISOString().slice(0,10)
+    const month=m=>new Date(m+'-15T12:00:00Z').toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'UTC'});let n=0
+    const put=(kind,c,ref,values,due)=>{if(seen.get(ref))return;const t=template(kind),v={...people(c),...values};enqueue({kind,contact:c,ref,subject:fill(t.subject,v),body:fill(t.body,v),due});n++}
+    if(s.rules.appel){
+      const b=books()
+      for(const l of leases){
+        const c=known.get(l.tenantId);if(l.end<day||l.start>limit||!granted(c,'loyer'))continue
+        for(const r of ledger(b,l,{today:day,ahead:2}))if(r.rest>0&&r.due>=day&&r.due<=limit)put('appel',c,'appel-'+l.id+'-'+r.month,{bien:homes.get(l.propertyId)||'',mois:month(r.month),montant:nf(r.rest)+' FCFA',echeance:date(r.due)})
+      }
+    }
+    if(s.rules.quittance){
+      const from=s.last.receipt||0,fresh=list('payments').filter(p=>p.id>from).slice(0,200)
+      for(const p of fresh){const l=leases.find(x=>x.id===p.leaseId),c=known.get(l?.tenantId);if(granted(c,'loyer'))put('quittance',c,'quittance-'+p.id,{bien:homes.get(l.propertyId)||'',mois:month(p.month),montant:nf(p.amount)+' FCFA',numero:p.receipt},clock()+5*60000)}
+      if(fresh.length){s.last={...s.last,receipt:Math.max(from,...fresh.map(p=>p.id))};store(s)}
+    }
+    return n
+  }
+  // Devis envoyés sans réponse · un message par délai, jamais pour un délai dépassé depuis plus d’une semaine.
+  const quoteOpen=ref=>list('landRows').some(r=>r.sheet==='factures'&&r.id===+String(ref).split('-')[1]&&r.cells.type==='Devis'&&r.cells.etat==='Envoyé')
+  function chase(s){
+    if(service()==='rental'||!s.rules.devis)return 0
+    const known=contacts(),seen=db.prepare('SELECT 1 FROM courier_outbox WHERE ref=?'),day=Date.parse(today()),t=template('devis');let n=0
+    for(const {id,sheet,cells:f} of list('landRows')){
+      if(sheet!=='factures'||f.type!=='Devis'||f.etat!=='Envoyé'||!f.date||!granted(known.get(f.client),'dossier'))continue
+      const age=(day-Date.parse(f.date))/DAY,step=(s.chase||[7,15]).filter(d=>age>=d&&age<=d+7).at(-1),ref='devis-'+id+'-'+f.date+'-'+step;if(!step||seen.get(ref))continue
+      const c=known.get(f.client),v={...people(c),devis:f.reference,date:date(f.date),montant:nf(globalThis.landSheets.amounts(f).total)+' FCFA'};enqueue({kind:'devis',contact:c,ref,subject:fill(t.subject,v),body:fill(t.body,v)});n++
+    }
+    return n
+  }
+  // Messages demandés par un autre module, avec le même accord et le même journal.
+  const allowed=(id,purpose)=>!!granted(contacts().get(id),purpose)&&!!server()
+  function send(kind,id,values,ref){const c=contacts().get(id);check(server(),'Réglez d’abord le serveur de courriel.',409);check(granted(c,KINDS[kind]),'Ce client n’a pas donné son accord.',409);const t=template(kind),v={...people(c),...values};return enqueue({kind,contact:c,ref,subject:fill(t.subject,v),body:fill(t.body,v)})}
+  // Alerte à l’équipe : un nom de mesure et un chiffre, aucun nom de client.
+  function alert(to,a,ref){if(!server()||!address(to))return null;const v=n=>nf(n)+(a.unite?' '+a.unite:'');return enqueue({kind:'alerte',email:to,ref,subject:'Alerte · '+a.nom,body:a.mesure+' : '+v(a.valeur)+'.\nLimite réglée : '+a.sens.toLowerCase()+' '+v(a.limite)+'.\n\nOuvrez Rapports et résultats pour voir le détail.\n\n'+(agency().name||'')})}
   // Heure d’Abidjan, identique au temps universel. Un passage manqué est rattrapé le jour même.
   function schedule(){
+    prior()
     const s=settings(),now=new Date(clock()),day=today()
     if(!server())return 0
     let n=0
     tx(()=>{
       const d=s.digest
+      n+=rents(s)+chase(s)
       if(d.active&&d.to.length&&(d.day===7||now.getUTCDay()===d.day)&&now.getUTCHours()>=d.hour&&s.last.digest!==day){
         const m=digest();for(const to of d.to){enqueue({kind:'synthese',email:to,...m});n++}
         s.last={...s.last,digest:day};store(s)
@@ -298,7 +361,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
   // --- Vue et actions de la direction -----------------------------------------------------------------
   function overview(){
     const s=settings(),srv=server(),known=contacts(),count=Object.fromEntries(db.prepare('SELECT state,count(*) AS n FROM courier_outbox GROUP BY state').all().map(r=>[r.state,r.n]))
-    return {server:srv&&{source:srv.source,host:srv.host,port:srv.port,user:srv.user,from:srv.from,fromName:srv.fromName,replyTo:srv.replyTo},tested:s.tested||null,cloud,cap:s.cap,used:used(),site:siteUrl(),siteFixed:!!process.env.PUBLIC_URL&&agencyId===1,rules:s.rules,digest:s.digest,
+    return {server:srv&&{source:srv.source,host:srv.host,port:srv.port,user:srv.user,from:srv.from,fromName:srv.fromName,replyTo:srv.replyTo},tested:s.tested||null,cloud,cap:s.cap,used:used(),site:siteUrl(),siteFixed:!!process.env.PUBLIC_URL&&agencyId===1,rules:s.rules,ahead:s.ahead??5,chase:s.chase||[7,15],digest:s.digest,
       templates:Object.keys(TEMPLATES).map(key=>({key,...template(key)})),audiences:Object.entries(AUDIENCES).filter(([k])=>!(k==='retard'&&service()==='rental'||k==='locataires'&&service()==='land')).map(([key,title])=>({key,title,count:audienceOf(key).length})),
       accords:db.prepare('SELECT contact,purpose,email,given,source,actor,revoked,via FROM courier_accords ORDER BY given DESC LIMIT 1000').all().map(a=>({...a,name:known.get(a.contact)?.name||'Contact supprimé',stale:!a.revoked&&known.get(a.contact)?.email!==a.email})),
       campaigns:db.prepare('SELECT * FROM courier_campaigns ORDER BY id DESC LIMIT 100').all().map(c=>({...c,counts:Object.fromEntries(db.prepare('SELECT state,count(*) AS n FROM courier_outbox WHERE campaign=? GROUP BY state').all(c.id).map(r=>[r.state,r.n]))})),
@@ -329,7 +392,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
     db.prepare("DELETE FROM courier_outbox WHERE contact=? AND state IN ('attente','échec','incertain')").run(contact)
     db.prepare("UPDATE courier_outbox SET email='',subject='',body='' WHERE contact=?").run(contact)
   }
-  return {overview,manage,before,after,claim,deliver,schedule,digest,tick,prepare,dispatch,unsubscribe,forget,siteUrl,server}
+  return {overview,manage,before,after,claim,deliver,schedule,digest,tick,prepare,dispatch,unsubscribe,forget,siteUrl,server,allowed,send,alert}
 }
 
 // Accords et modèles suivent les sauvegardes. Un retrait déjà enregistré n’est jamais annulé par une restauration.

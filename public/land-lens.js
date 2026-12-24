@@ -13,39 +13,44 @@
     ortho:{name:'Parcelle sur orthophoto',hint:'Touchez l’intérieur du terrain : la zone de même teinte devient un contour.',go:null}
   }
   // Le lecteur PDF est local : aucun fichier ne sort de l’appareil.
-  async function pdfPage(file,number,job){
+  async function pdfPage(file,number,job,side=1600){
     const pdf=await import('/geo-pdf/pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc='/geo-pdf/pdf.worker.min.mjs'
     const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false,useWorkerFetch:false,enableXfa:false,stopAtErrors:true,maxImageSize:16000000})
-    try{const doc=await task.promise,p=await doc.getPage(Math.min(number,doc.numPages)),v0=p.getViewport({scale:1}),scale=1600/Math.max(v0.width,v0.height);return await job(p,p.getViewport({scale}),pdf,doc,scale)}finally{await task.destroy()}
+    try{const doc=await task.promise,p=await doc.getPage(Math.min(number,doc.numPages)),v0=p.getViewport({scale:1}),scale=side/Math.max(v0.width,v0.height);return await job(p,p.getViewport({scale}),pdf,doc,scale)}finally{await task.destroy()}
+  }
+  // Fichier image ou page PDF vers une toile, au plus « side » points de côté. Sert aussi au calage sur la carte.
+  async function raster(file,sheet=1,side=1600){
+    if(file.type==='application/pdf'){
+      const canvas=document.createElement('canvas');let sheets=1
+      await pdfPage(file,sheet,async(p,v,pdf,doc)=>{sheets=doc.numPages;canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise},side)
+      return {canvas,sheets,scale:null}
+    }
+    if(!/^image\//.test(file.type))throw Error('Image ou PDF requis.')
+    const img=new Image(),url=URL.createObjectURL(file)
+    try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible. Essayez un fichier JPEG ou PNG.')}
+      if(img.naturalWidth*img.naturalHeight>64e6)throw Error('Image trop grande : 64 millions de points au maximum.')
+      const k=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*k));canvas.height=Math.max(1,Math.round(img.naturalHeight*k))
+      const x=canvas.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,canvas.width,canvas.height);x.drawImage(img,0,0,canvas.width,canvas.height)
+      return {canvas,sheets:1,scale:[canvas.width/img.naturalWidth,canvas.height/img.naturalHeight]}
+    }finally{URL.revokeObjectURL(url)}
   }
   async function open(file,sheet=1){
     if(!file)return
     const turn=++m.turn
     try{
-      let canvas
-      if(file.type==='application/pdf'){
-        canvas=document.createElement('canvas')
-        await pdfPage(file,sheet,async(p,v,pdf,doc)=>{m.sheets=doc.numPages;canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);await p.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport:v,background:'#fff',annotationMode:pdf.AnnotationMode.DISABLE}).promise})
-      }else{
-        m.sheets=1
-        if(!/^image\//.test(file.type))throw Error('Image ou PDF requis.')
-        const img=new Image(),url=URL.createObjectURL(file)
-        try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible. Essayez un fichier JPEG ou PNG.')}
-          if(img.naturalWidth*img.naturalHeight>64e6)throw Error('Image trop grande : 64 millions de points au maximum.')
-          const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*k));canvas.height=Math.max(1,Math.round(img.naturalHeight*k))
-          const x=canvas.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,canvas.width,canvas.height);x.drawImage(img,0,0,canvas.width,canvas.height)
-        }finally{URL.revokeObjectURL(url)}
-      }
+      const {canvas,sheets}=await raster(file,sheet)
       if(turn!==m.turn||page!=='foncier-images')return
-      Object.assign(m,{file,sheet,texts:null,img:canvas,out:null,marks:[],lines:null,ring:null});render()
+      Object.assign(m,{file,sheet,sheets,texts:null,img:canvas,out:null,marks:[],lines:null,ring:null});render()
     }catch(e){if(turn===m.turn)toast(e.message,'error')}
   }
   const pixels=()=>m.img.getContext('2d',{willReadFrequently:true}).getImageData(0,0,m.img.width,m.img.height)
   const pause=()=>new Promise(r=>setTimeout(r,30))
   async function read(){const [r]=await LogisScan.recognize([m.img],t=>{const s=document.querySelector('[data-status]');if(s)s.textContent=t});return r}
+  // Nature reprise des frais déjà classés chez ce fournisseur ; doublon signalé.
+  const known=o=>{if(!can('depenses'))return o;const c=landGrid.ctx(),s=landLearn.supplier(c,o.fournisseur),title=[o.fournisseur,o.numero].filter(Boolean).join(' · '),twin=o.numero&&c.rows('depenses').find(r=>landSheets.plain(r.objet)===landSheets.plain(title));return {...o,nature:s?s.nature:o.nature,learned:s,twin:twin?.id||null}}
   const jobs={
     async document(){const r=await read(),c=V.classify(r.text),d=/\b(?:N[°O.º]+|NUM[EÉ]RO)\s*[:.]?\s*([A-Z0-9][A-Z0-9/ .-]{2,30}\d)/i.exec(r.text)?.[1]?.trim();return {text:r.text,confidence:r.confidence,type:c.type,list:c.list,numero:d||''}},
-    async facture(){const r=await read();return {text:r.text,confidence:r.confidence,...V.invoice(r.text)}},
+    async facture(){const r=await read();return {text:r.text,confidence:r.confidence,...(o=>({...known(o),...V.taxes(r.text,o.total)}))(V.invoice(r.text))}},
     async controle(){
       const k=Math.min(1,800/Math.max(m.img.width,m.img.height)),c=document.createElement('canvas');c.width=Math.round(m.img.width*k);c.height=Math.round(m.img.height*k)
       const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(m.img,0,0,c.width,c.height)
@@ -79,8 +84,10 @@
   const fit=()=>{const p=m.marks.filter(q=>q.x!==''&&q.y!==''&&Number.isFinite(number(q.x))&&Number.isFinite(number(q.y))).map(q=>({...q,x:number(q.x),y:number(q.y)}));if(p.length<2)return null;try{return V.calibrate(p)}catch(e){return {error:e.message}}}
   const ready=()=>{const c=fit();if(!c)throw Error('Placez au moins deux points de calage et saisissez leurs coordonnées UTM.');if(c.error)throw Error(c.error);return c}
   const name=()=>m.file.name.replace(/\.[^.]+$/,'').slice(0,60)
+  // Nom proposé : nature, numéro lu et nom du fichier d’origine s’il apporte autre chose.
+  const title=()=>m.out.type?[m.out.type,m.out.numero||name()].filter(Boolean).join(' · ').slice(0,120):name()
   const actions={
-    piece:()=>create('pieces',{nom:name(),nature:sheetsHas('pieces','nature',m.out.type)?m.out.type:'Autre',numero:m.out.numero||undefined,controle:'À contrôler'}),
+    piece:()=>create('pieces',{nom:title(),nature:sheetsHas('pieces','nature',m.out.type)?m.out.type:'Autre',numero:m.out.numero||undefined,controle:'À contrôler'}),
     depense:()=>create('depenses',{objet:[m.out.fournisseur,m.out.numero].filter(Boolean).join(' · ')||'Achat',nature:m.out.nature||'Autre',date:m.out.date||today(),montant:m.out.total||undefined,justificatif:true,etat:'À valider'}),
     signaler:()=>create('signalements',{numero:name(),nature:'Tampon ou signature suspect',date:today(),etat:'À vérifier',note:summary().join('\n')}),
     dxf(){
@@ -98,8 +105,8 @@
   const summary=()=>[...m.out.soft.map(s=>'Fichier passé par '+s+'.'),...m.out.dup.map((_,i)=>'Zone recopiée n° '+(i+1)+' : deux endroits de la page sont identiques.'),...(m.out.odd.length?['Compression inégale sur '+accord(m.out.odd.length,'zone(s)')+'.']:[])]
   function result(){
     const o=m.out,fact=list=>`<dl class="ls-facts">${list.map(([k,v])=>`<div><dt>${k}</dt><dd>${v===null||v===undefined||v===''?'À saisir':esc(v)}</dd></div>`).join('')}</dl>`,text=o?.text!==undefined?`<details><summary>Texte lu</summary><p class="ld-pre">${esc(o.text||'Aucun texte.')}</p></details>`:''
-    if(m.tool==='document'&&o)return `<h2>${o.type?esc(o.type):'Nature non reconnue'}</h2><p class="ls-note">${o.type?'Proposition à confirmer sur l’original.':'Choisissez la nature dans la fiche.'} Lisibilité ${nf(o.confidence*100)} %.</p>${fact([['Numéro lu',o.numero]])}${text}${can('pieces','write')?'<button type="button" class="btn primary" data-do="piece">Ajouter aux pièces</button>':''}`
-    if(m.tool==='facture'&&o)return `<h2>${o.total?nf(o.total)+' FCFA':'Total non trouvé'}</h2><p class="ls-note">Comparez chaque valeur avec le papier avant d’enregistrer.</p>${fact([['Fournisseur',o.fournisseur],['Numéro',o.numero],['NCC',o.ncc],['Date',o.date&&fmtDate(o.date)],['Nature',o.nature]])}${text}${can('depenses','write')?'<button type="button" class="btn primary" data-do="depense">Préparer la dépense</button>':'<p class="ls-note">La comptabilité enregistre la dépense.</p>'}`
+    if(m.tool==='document'&&o)return `<h2>${o.type?esc(o.type):'Nature non reconnue'}</h2><p class="ls-note">${o.type?'Proposition à confirmer sur l’original.':'Choisissez la nature dans la fiche.'} Lisibilité ${nf(o.confidence*100)} %.</p>${fact([['Nom proposé',title()],['Numéro lu',o.numero]])}${text}${can('pieces','write')?'<button type="button" class="btn primary" data-do="piece">Ajouter aux pièces</button>':''}`
+    if(m.tool==='facture'&&o)return `<h2>${o.total?nf(o.total)+' FCFA':'Total non trouvé'}</h2><p class="ls-note">Comparez chaque valeur avec le papier avant d’enregistrer.</p>${o.twin?'<p class="ls-warn">Cette facture semble déjà enregistrée dans vos frais.</p>':''}${o.coherent===false?'<p class="ls-warn">Hors taxe et TVA ne donnent pas ce total. Relisez les montants.</p>':''}${o.learned?`<p class="ls-note">Nature reprise de ${o.learned.count} frais sur ${o.learned.total} chez ce fournisseur.</p>`:''}${fact([['Fournisseur',o.fournisseur],['Hors taxe',o.ht&&nf(o.ht)+' FCFA'],['TVA',o.tva&&nf(o.tva)+' FCFA'],['Numéro',o.numero],['NCC',o.ncc],['Date',o.date&&fmtDate(o.date)],['Nature',o.nature]])}${text}${can('depenses','write')?'<button type="button" class="btn primary" data-do="depense">Préparer la dépense</button>':'<p class="ls-note">La comptabilité enregistre la dépense.</p>'}`
     if(m.tool==='controle'&&o){const s=summary();return `<h2>${s.length?accord(s.length,'indice(s) à examiner'):'Aucun indice trouvé'}</h2>${s.length?`<ul>${s.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}<p class="ls-note">${s.length?'Un logo répété ou une simple conversion peut aussi donner un indice. Comparez avec l’original.':'Cela ne prouve pas que le document est authentique. Vérifiez le titre auprès du service compétent.'}</p>${s.length&&can('signalements','write')?'<button type="button" class="btn primary" data-do="signaler">Ajouter aux documents signalés</button>':''}`}
     if(m.tool==='plan'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) tracée(s)')}</h2><label>Longueur minimale (pixels)<input type="range" data-min min="10" max="200" step="5" value="${m.min}"></label><p class="ls-note">Augmentez la longueur pour retirer le texte et les petits signes.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
     if(m.tool==='pdf'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) extraite(s)')}</h2><p>${accord(m.texts.length,'texte(s)')} dans le calque TEXTES.</p><label class="lx-check"><input type="checkbox" data-fills ${m.fills?'checked':''}> Garder le contour des surfaces pleines</label><label>Échelle du plan, 1/<input data-ratio inputmode="numeric" placeholder="500" value="${esc(m.ratio)}"></label><p class="ls-note">L’échelle suffit si le PDF est au format d’origine. Le calage donne en plus la position réelle.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
@@ -144,5 +151,5 @@
     const tol=root.querySelector('[data-tol]');if(tol)tol.onchange=()=>{m.tol=+tol.value;m.seed?select():render()}
   }
   landPilot.add({'foncier-images':render})
-  globalThis.landLens={tool(k){pick(k);go('foncier-images')},reset(){m=first()}}
+  globalThis.landLens={raster,tool(k){pick(k);go('foncier-images')},reset(){m=first()}}
 })()

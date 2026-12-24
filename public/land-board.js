@@ -69,24 +69,26 @@
   function places(){
     const ctx=landGrid.ctx(),people=new Map(state.contacts.map(c=>[c.id,c.name])),out=new Map()
     for(const r of ctx.rows('parcelles')){const s=landGeo.shape(r);if(!s||!r.proprietaire||out.has(r.proprietaire)||!people.has(r.proprietaire))continue;const [lon,lat]=landGeo.lonlat(s.closed?landCore.centroid(s.pts):s.at);out.set(r.proprietaire,{id:r.proprietaire,nom:people.get(r.proprietaire),lieu:r.designation,commune:r.commune||'',lat,lon})}
+    // Identifiant négatif : une demande n’est pas une fiche client.
+    if(landPilot.kit.can('attentes'))for(const a of ctx.rows('attentes'))if(Number.isFinite(a.lat)&&Number.isFinite(a.lon)&&!['Satisfaite','Abandonnée'].includes(a.etat))out.set('a'+a.id,{id:-a.id,nom:a.demandeur,lieu:'Demande de terrain',commune:a.commune||'',lat:a.lat,lon:a.lon,prospect:true})
     return [...out.values()].sort((a,b)=>a.nom.localeCompare(b.nom,'fr'))
   }
   function map(points,path){
     const W=640,H=360,xs=points.map(p=>p.lon),ys=points.map(p=>p.lat),x0=Math.min(...xs),y0=Math.min(...ys),c=Math.cos(ys[0]*Math.PI/180),k=Math.min((W-120)/((Math.max(...xs)-x0)*c||1e-3),(H-90)/(Math.max(...ys)-y0||1e-3))
     const w=(Math.max(...xs)-x0)*c*k,h=(Math.max(...ys)-y0)*k,at=p=>[(W-w)/2+(p.lon-x0)*c*k,(H+h)/2-(p.lat-y0)*k]
-    return `<svg class="ls-sketch lb-map" viewBox="0 0 ${W} ${H}" role="img" aria-label="Carte des clients">${path.length>1?`<path d="M${path.map(p=>at(p).map(n=>n.toFixed(1)).join(' ')).join('L')}"/>`:''}${points.map(p=>{const [x,y]=at(p),n=path.indexOf(p);return `<g><title>${esc(p.nom||'Départ')}</title><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${n<0?5:11}" class="${n<0?'off':''}"/>${n<0?'':`<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}">${p.nom?path.filter(q=>q.nom).indexOf(p)+1:'D'}</text>`}</g>`}).join('')}</svg>`
+    return `<svg class="ls-sketch lb-map" viewBox="0 0 ${W} ${H}" role="img" aria-label="Carte des clients et prospects">${path.length>1?`<path d="M${path.map(p=>at(p).map(n=>n.toFixed(1)).join(' ')).join('L')}"/>`:''}${points.map(p=>{const [x,y]=at(p),n=path.indexOf(p);return `<g><title>${esc(p.nom||'Départ')}</title>${p.prospect&&n<0?`<rect x="${(x-5).toFixed(1)}" y="${(y-5).toFixed(1)}" width="10" height="10"/>`:`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${n<0?5:11}" class="${n<0?'off':''}"/>`}${n<0?'':`<text x="${x.toFixed(1)}" y="${(y+4).toFixed(1)}">${p.nom?path.filter(q=>q.nom).indexOf(p)+1:'D'}</text>`}</g>`}).join('')}</svg>`
   }
   function tournee(){
-    const list=places();if(!list.length)return none('Aucun client avec un terrain localisé. Renseignez le propriétaire et la position des parcelles.')
+    const list=places();if(!list.length)return none('Aucune position. Renseignez le propriétaire et la position des parcelles, ou les coordonnées d’une demande de terrain.')
     if(!m.visits)m.visits=[]
     m.visits=m.visits.filter(id=>list.some(p=>p.id===id))
     const chosen=list.filter(p=>m.visits.includes(p.id)),r=chosen.length?S.tour(chosen,m.start):{points:[],length:0},path=[...(m.start?[m.start]:[]),...r.points]
     // Google Maps accepte neuf étapes entre le départ et l’arrivée.
     const link=r.points.length&&r.points.length<=10?'https://www.google.com/maps/dir/?api=1'+(m.start?'&origin='+m.start.lat+','+m.start.lon:'')+'&destination='+r.points.at(-1).lat.toFixed(6)+','+r.points.at(-1).lon.toFixed(6)+(r.points.length>1?'&waypoints='+r.points.slice(0,-1).map(p=>p.lat.toFixed(6)+','+p.lon.toFixed(6)).join('%7C'):''):''
-    return `<div class="ls-cols"><section class="ls-panel"><header><h2>Carte des clients</h2><small>${accord(list.length,'client(s) localisé(s)')}</small></header>${map([...(m.start?[m.start]:[]),...list],path)}
+    return `<div class="ls-cols"><section class="ls-panel"><header><h2>Carte des clients et prospects</h2><small>${accord(list.filter(p=>!p.prospect).length,'client(s)')}, ${accord(list.filter(p=>p.prospect).length,'prospect(s)')}</small></header>${map([...(m.start?[m.start]:[]),...list],path)}
       ${r.points.length?`<ol class="lb-tour">${r.points.map(p=>`<li><b>${esc(p.nom)}</b><small>${esc([p.lieu,p.commune].filter(Boolean).join(' · '))}</small></li>`).join('')}</ol><p>Trajet à vol d’oiseau : <strong>${nf(r.length/1000,1)} km</strong></p>`:'<p class="ls-none">Cochez les clients à visiter.</p>'}
-      <div class="ls-exports"><button type="button" class="btn" data-start>${m.start?'Retirer mon point de départ':'Partir de ma position'}</button>${link?`<a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(link)}">Ouvrir l’itinéraire</a>`:''}</div><p class="ls-note">La position est celle du terrain du client, pas de son domicile. ${r.points.length>10?'L’itinéraire Google Maps accepte dix visites au plus : réduisez la sélection. ':''}Google reçoit les positions seulement si vous ouvrez l’itinéraire.</p></section>
-      <section class="ls-panel"><header><h2>Clients à visiter</h2></header><div class="lx-picks">${list.map(p=>`<label><input type="checkbox" data-visit="${p.id}" ${m.visits.includes(p.id)?'checked':''}> <span>${esc(p.nom)} <small>${esc(p.commune)}</small></span></label>`).join('')}</div></section></div>`
+      <div class="ls-exports"><button type="button" class="btn" data-start>${m.start?'Retirer mon point de départ':'Partir de ma position'}</button>${link?`<a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(link)}">Ouvrir l’itinéraire</a>`:''}</div><p class="ls-note">Rond : terrain d’un client, pas son domicile. Carré bleu : coordonnées saisies sur une demande de terrain. ${r.points.length>10?'L’itinéraire Google Maps accepte dix visites au plus : réduisez la sélection. ':''}Google reçoit les positions seulement si vous ouvrez l’itinéraire.</p></section>
+      <section class="ls-panel"><header><h2>Personnes à visiter</h2></header><div class="lx-picks">${list.map(p=>`<label><input type="checkbox" data-visit="${p.id}" ${m.visits.includes(p.id)?'checked':''}> <span>${esc(p.nom)} <small>${esc([p.prospect?'Prospect':'',p.commune].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></section></div>`
   }
   function start(){
     if(m.start){m.start=null;return render()}
@@ -116,7 +118,7 @@
       <h2>1. Offre technique</h2><h3>Compréhension du besoin</h3>${o.besoin?.trim()?esc(o.besoin).split('\n').map(l=>`<p>${l}</p>`).join(''):'<p style="color:#a00">À compléter</p>'}<h3>Démarche et planning</h3>${grid(['Étape','Semaines'],b.planning.map(p=>[esc(p.etape),p.debut===p.fin?p.debut:p.debut+' à '+p.fin]))}
       <h3>Équipe</h3>${b.equipe.length?grid(['Nom','Fonction','Compétences'],b.equipe.map(p=>[esc(p.nom),esc(p.fonction||''),esc(p.competences||'')])):'<p style="color:#a00">À compléter</p>'}<h3>Moyens</h3>${b.moyens.length?grid(['Matériel','Marque','Étalonnage'],b.moyens.map(x=>[esc(x.nom),esc(x.marque||''),x.etalonnage?fmtDate(x.etalonnage):'À préciser'])):'<p style="color:#a00">À compléter</p>'}
       <h3>Références du cabinet</h3>${b.refs.length?grid(['Procédure','Dossiers aboutis','Communes'],b.refs.map(r=>[esc(r.procedure),r.nombre,esc(r.communes.join(', '))])):'<p style="color:#a00">À compléter</p>'}
-      <div style="break-before:page"><h2>2. Offre financière</h2>${grid(['Prestation','Détail','Montant HT'],b.priced.map(l=>[esc(l.nom),esc(l.detail),fcfa(l.ht)]))}<p>Total HT : ${fcfa(b.ht)}<br>TVA ${esc(o.tva)} % : ${fcfa(b.tax)}<br><strong>Total TTC : ${fcfa(b.total)}</strong></p><p>Délai d’exécution : ${esc(o.weeks)} semaine(s).</p><p style="margin-top:36px">Signature et cachet</p></div>`)
+      <div style="break-before:page"><h2>2. Offre financière</h2>${grid(['Prestation','Détail','Montant HT'],b.priced.map(l=>[esc(l.nom),esc(l.detail),fcfa(l.ht)]))}<p>Total HT : ${fcfa(b.ht)}<br>TVA ${esc(o.tva)} % : ${fcfa(b.tax)}<br><strong>Total TTC : ${fcfa(b.total)}</strong></p><p>Délai d’exécution : ${esc(o.weeks)} semaine(s).</p><p style="margin-top:36px">Signature et cachet</p></div>`,{kind:'Offre'})
   }
 
   function render(){

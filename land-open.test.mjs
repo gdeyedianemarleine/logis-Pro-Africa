@@ -167,3 +167,9 @@ test('adresses IP · équipe limitée, direction jamais enfermée ; sorties de f
   const alert=(await rows('alertes')).filter(a=>/Téléchargement massif/.test(a.cells.objet));assert.equal(alert.length,1)
   assert.ok((await lead('audit')).rows.some(a=>a.action==='export'&&a.id==='plan-3.dxf'))
 })
+test('portail · accord sur un mandat : lecture préalable, empreinte, réponse unique',async t=>{
+  const {client,lead,rows}=await open(t),guest=client(),p=await lead('open',{action:'invite',profile:'Client',name:'Client essai',days:30,scope:{parcelles:[(await rows('parcelles'))[0].id],dossiers:[],ventes:[],developments:[],clients:[]}}),me={token:p.token,code:p.code}
+  const id=(await lead('open',{action:'send',id:p.id,accord:true,file:{name:'mandat.pdf',data:pdf}})).id,seen=await guest('portal',me),f=seen.fichiers.find(x=>x.way==='accord'),yes={...me,action:'accorder',id:f.id,sha:f.sha,accord:true,lu:true,nom:'Client Essai'}
+  await guest('portal',yes,422);await guest('portal',{...me,action:'fichier',id:f.id});await guest('portal',{...yes,sha:'0'.repeat(64)},409);await guest('portal',{...yes,lu:false},422)
+  assert.equal((await guest('portal',yes)).fichiers.find(x=>x.id===f.id).way,'accepté');await guest('portal',yes,409);const e=(await rows('echanges')).find(r=>r.cells.nature==='Document accepté');assert.ok(e.cells.texte.includes(f.sha))
+})

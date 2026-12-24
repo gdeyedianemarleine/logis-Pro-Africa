@@ -1,7 +1,7 @@
 // Assistant · recherche dans les textes du cabinet, réponses citées et brouillons par le modèle de l’agence.
 ;(()=>{
   const {mount,none,tag}=landPilot.kit,{post,keep,submit,ask,when,tabs,checked}=officeKit
-  let tab='textes',data=null,owner=null,memory={},found=null,records=[],chosen=new Map(),seen=null,draft=null,working=''
+  let tab='textes',data=null,owner=null,memory={},found=null,records=[],chosen=new Map(),seen=null,draft=null,rewritten=null,working=''
   const lead=()=>['manager','superadmin'].includes(sessionUser?.role)&&!sessionUser.restrictions?.includes('readOnly')
   const act=async(body,done)=>{data=await post('assistant',body);if(done)toast(done);return data}
   const error='<p class="g-error wide" role="alert"></p>'
@@ -15,7 +15,7 @@
     catch(e){if(page==='assistant-ia'&&user===sessionUser)mount(`${none(esc(e.message))}<button type="button" class="btn" data-again>Réessayer</button>`,{again:render})}
   }
   function render(){
-    if(owner!==sessionUser){owner=sessionUser;data=null;memory={};found=draft=seen=null;records=[];chosen=new Map();tab='textes'}
+    if(owner!==sessionUser){owner=sessionUser;data=null;memory={};found=draft=seen=rewritten=null;records=[];chosen=new Map();tab='textes'}
     data?draw():mount('<p class="ls-none" role="status">Chargement…</p>');load()
   }
   const passage=(d,i,terms)=>`<article class="ls-panel as-passage" id="as-${i}"><header><h2>${i?`[${i}] `:''}${esc(d.label)}</h2><small>${esc(d.title)}</small></header><blockquote>${mark(d.text,terms)}</blockquote><small class="ls-note">${esc([d.reference,d.dated&&'texte du '+fmtDate(d.dated),'source : '+d.source,'importé le '+when(d.added)].filter(Boolean).join(' · '))}</small></article>`
@@ -55,10 +55,17 @@
     return out.join('\n')}finally{await task.destroy()}
   }
   const run=async(kind,go)=>{working=kind;draw();try{await go()}finally{working='';if(page==='assistant-ia')draw()}}
-  const views={textes:texts,brouillon:drafts,bibliotheque:library,modele:model}
+  // Compte rendu d’une transcription et traduction, par le modèle de l’agence.
+  function rewrite(){
+    const m=data.model,s=memory.rewrite||={}
+    if(!m)return drafts()
+    return `<div class="ls-cols"><section class="ls-panel"><header><h2>Texte de départ</h2></header><form class="ls-fields cm-text" data-keep="rewrite"><label class="wide">Travail demandé<select name="job"><option value="minutes">Compte rendu d’une transcription</option><option value="en">Traduire en anglais</option><option value="fr">Traduire en français</option></select></label><label class="wide">Texte<textarea name="source" rows="12" required maxlength="12000">${esc(s.source||'')}</textarea></label>${error}<p class="ls-note wide">Ce texte part vers ${esc(m.host)}, avec tout ce qu’il contient. Retirez les données personnelles inutiles.</p><button class="btn primary wide">Envoyer au modèle</button></form></section>
+      ${working==='rewrite'?busy('Traitement en cours sur '+esc(m.host)+'…'):rewritten?`<section class="ls-panel"><header><h2>Texte à relire</h2>${tag('warn','Rédigé par un modèle')}</header>${unsure(rewritten.unsure)}${rewritten.missing.length?`<p class="ls-warn">Nombres absents du résultat : ${esc(rewritten.missing.join(', '))}</p>`:''}<form class="ls-fields cm-text" data-keep="text"><label class="wide">Texte<textarea name="body" rows="16">${esc(rewritten.text)}</textarea></label><label class="wide as-read"><input type="checkbox" data-read> J’ai relu ce texte en entier</label></form><div class="ls-exports"><button type="button" class="btn primary" data-copy disabled>${icon('copy',16)} Copier</button><button type="button" class="btn" data-print disabled>${icon('print',16)} Imprimer</button></div></section>`:''}</div>`
+  }
+  const views={textes:texts,transformer:rewrite,brouillon:drafts,bibliotheque:library,modele:model}
   function draw(){
     if(page!=='assistant-ia')return
-    const root=mount(tabs([['textes','Chercher dans les textes'],['brouillon','Rédiger un brouillon'],['bibliotheque','Textes importés'],['modele','Modèle']],tab,'Assistant')+views[tab](),{
+    const root=mount(tabs([['textes','Chercher dans les textes'],['brouillon','Rédiger un brouillon'],['transformer','Résumer et traduire'],['bibliotheque','Textes importés'],['modele','Modèle']],tab,'Assistant')+views[tab](),{
       tab:k=>{tab=k;draw()},see:n=>el('as-'+n)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'}),
       pick:k=>{if(chosen.size>=8)return toast('Huit fiches au plus.','error');chosen.set(k,records.find(r=>r.key===k));seen=null;draw()},drop:k=>{chosen.delete(k);seen=null;draw()},cancel:()=>{seen=null;draw()},
       write:()=>run('draft',async()=>{const s=seen;draft=await post('assistant-query',{action:'draft',type:s.type,wish:s.wish,records:s.records});delete memory.text;seen=null}).catch(e=>toast(e.message,'error')),
@@ -73,6 +80,8 @@
     on('draft',async f=>{const s={type:f.type.value,wish:f.wish.value,records:[...chosen.keys()]};if(!s.records.length)throw Error('Choisissez au moins une fiche.');seen={...s,...await post('assistant-query',{action:'preview',records:s.records})};draw()})
     on('model',async f=>{await act({action:'model',url:f.url.value.trim(),model:f.model.value.trim(),token:f.token.value},'Modèle enregistré');delete memory.model;draw()})
     on('import',async f=>{await act({action:'import',title:f.title.value,reference:f.reference.value,dated:f.dated.value,source:f.source.value,body:f.body.value},'Texte importé');delete memory.import;found=null;draw()})
+    on('rewrite',async f=>{const job=f.job.value,text=f.source.value;await run('rewrite',async()=>{rewritten=null;delete memory.text;rewritten=await post('assistant-query',job==='minutes'?{action:'minutes',text}:{action:'translate',to:job,text})}).catch(e=>toast(e.message,'error'))})
+    const read=root.querySelector('[data-read]');if(read)read.onchange=()=>root.querySelectorAll('[data-copy],[data-print]').forEach(b=>{b.disabled=!read.checked})
     const text=root.querySelector('form[data-keep=text]');if(text)text.onsubmit=e=>e.preventDefault()
     const file=root.querySelector('input[type=file]')
     if(file)file.onchange=async()=>{

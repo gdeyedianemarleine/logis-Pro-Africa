@@ -61,14 +61,23 @@ tableur:['Tableur foncier','lots','','Saisissez, collez depuis Excel et analysez
 'foncier-images':['Analyse d’images','file','','Documents, factures, contrôles de scan, plans papier et orthophotos.'],
 'foncier-preuves':['Preuves de terrain','camera','','Photos datées, vidéos, témoignages, visée des bornes, enquête et rapport illustré.'],
 'foncier-imagerie':['Imagerie et relief','map','','Images satellite datées, comparaison avant et après, altitudes, pentes et écoulement des eaux.'],
+'foncier-pv':['Procès-verbaux et signatures','sign','','Bornage, commission, palabre, enquête, constat, fiche socio-foncière et remise de lot, signés à l’écran.'],
+'foncier-procedures':['Procédures foncières','file','','Délais réels, dossiers liés, enquêtes, actes, frais, courriers, courses, sources et lecture de documents.'],
+'foncier-expertise':['Rapports d’expertise','trend','','Rapport complet, contre-expertise, scénarios d’aménagement, prix au m², partage, barèmes et portefeuilles.'],
 'foncier-gnss':['Récepteur GNSS','pin','','Points lus en direct, fichiers NMEA et post-traitement RINEX.'],
 'foncier-visites':['Visites 360°','camera','','Photos à 360° et points d’intérêt des parcelles et des lots.'],
+'foncier-rapports':['Rapports et résultats','trend','','Rapports sur mesure, résultat, trésorerie, rentabilité, agences, bailleurs et alertes.'],
+'foncier-tresorerie':['Trésorerie et pièces','cash','','Rapprochement bancaire et Mobile Money, avoirs, pénalités, journal, fiscalité, reçus et devises.'],
+'foncier-ventes':['Force de vente','lots','','Vendeurs, objectifs, options, transferts, commissions, opérations et terrains publiés.'],
+'foncier-relation':['Relation client','users','','Segments, doublons, relances de devis, enquêtes, appels, attribution et renouvellements.'],
 'foncier-direction':['Direction et développement','trend','','Présentation, zones d’activité, prospects, tournées et offres aux marchés.'],
 'foncier-suivi':['Couverture des 500 exigences','check','','Ce qui est disponible, partiel ou dépend d’un service externe.'],
 ...fieldPages,
+'vie-bail':['Vie du bail','file','','Révisions, compteurs, assurances, procédures et immeubles.'],
 meubles:['Locations meublées','key','','Séjours courts : calendrier, tarifs par saison, acomptes et soldes.'],
 'fiscal-bailleurs':['Revenus des propriétaires','receipt','','État préparatoire des revenus fonciers, à vérifier avec un fiscaliste.'],
 'assistant-ia':['Assistant et textes','spark','','Recherche dans vos textes de loi et brouillons par un modèle installé chez vous.'],
+'liens-paiement':['Liens de paiement','wallet','','Paiement en ligne des loyers, ventes et factures, confirmé par le prestataire.'],
 messagerie:['Messagerie','mail','','Courriels aux clients, accords, campagnes, synthèse et notifications.'],
 platform:['Tableau de bord','dashboard','','Vue d’ensemble de la plateforme LOGIS PRO AFRICA'],
 agencies:['Agences','building','','Gérez les agences et leur accès à la plateforme.'],
@@ -161,6 +170,8 @@ async function api(path,options){
  if(!r.ok){
  const err=Error(data.error||('Erreur serveur ('+r.status+')'))
  err.status=r.status
+ // Double visa : l’écran propose de transmettre la demande à un second responsable.
+ if(r.status===428)setTimeout(()=>window.landSafety?.propose(path,options),150)
  throw err
  }
  if(path==='state?photos=0'){
@@ -235,8 +246,8 @@ async function saveOrQueue(resource,data,id,label){
 const removeRow=(resource,id)=>write(resource+'/'+id,'DELETE')
 function toggleMenu(){document.body.classList.toggle('openNav')}
 window.toggleMenu=toggleMenu
-const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro','meubles','fiscal-bailleurs'])
-const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-environnement','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-gnss','foncier-visites','foncier-direction','foncier-imagerie','lots','developments'])
+const rentalRoutes=new Set(['leases','dues','payments','statements','recovery','deposits','inspections','maintenance','quotes','portals','finance','logis-ai','cashbox','reports','bilans','proprietaires','patrimoine-pro','meubles','fiscal-bailleurs','vie-bail'])
+const landRoutes=new Set(['foncier','tableur','atelier-topo','foncier-suivi','foncier-cadastre','foncier-carte','foncier-environnement','foncier-calendrier','foncier-relances','foncier-demandes','foncier-objectifs','foncier-clients','foncier-coproprietes','foncier-terrain','foncier-equipe','foncier-calculs','foncier-acces','foncier-images','foncier-preuves','foncier-pv','foncier-procedures','foncier-expertise','foncier-gnss','foncier-visites','foncier-direction','foncier-relation','foncier-ventes','foncier-tresorerie','foncier-rapports','foncier-imagerie','lots','developments'])
 // Écrans fondés sur les règlements · réservés aux comptes qui les consultent.
 const landMoney=new Set(['foncier-relances','foncier-objectifs'])
 const landOnly=()=>state?.service==='land'
@@ -294,7 +305,7 @@ if(window.logisNavigation&&typeof window.renderPlatform==='function'){
 // Menu foncier · une rubrique par métier, ses registres et ses outils en sous-menu.
 function landMenu(link){
  const geo=([tab,label,symbol])=>window.canOpenGeo560?.(tab)?`<button type="button" class="navItem" data-nav-geo="${tab}" title="${label}">${icon(symbol,19)}<span class="nav-label">${label}</span></button>`:''
- const before={parcellaire:link('foncier-cadastre')+link('foncier-carte')+link('foncier-imagerie')+link('foncier-environnement'),topo:link('atelier-topo')+link('foncier-gnss')+link('foncier-preuves'),commercial:link('developments')+link('lots')+link('foncier-visites')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-objectifs'),expertise:link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-clients')+link('foncier-acces')}
+ const before={parcellaire:link('foncier-cadastre')+link('foncier-carte')+link('foncier-imagerie')+link('foncier-environnement'),dossiers:link('foncier-procedures')+link('foncier-pv'),topo:link('atelier-topo')+link('foncier-gnss')+link('foncier-preuves'),commercial:link('foncier-ventes')+link('developments')+link('lots')+link('foncier-visites')+link('foncier-demandes')+link('foncier-relances')+link('foncier-direction'),copropriete:link('foncier-coproprietes'),finances:link('foncier-tresorerie')+link('foncier-rapports')+link('foncier-objectifs'),expertise:link('foncier-expertise')+link('foncier-calculs')+link('foncier-images'),moyens:link('foncier-calendrier')+link('foncier-terrain')+link('foncier-equipe'),suivi:link('foncier-relation')+link('foncier-clients')+link('foncier-acces')}
  const after={parcellaire:geo(['refs','Registre cadastral','file'])+geo(['map','Carte GPS','map']),topo:geo(['topo','Bornage','pin']),suivi:link('foncier-suivi')}
  const open=page==='tableur'&&landGrid.current()
  return Object.entries(landSheets.groups).map(([key,[name,symbol]])=>{
@@ -310,7 +321,7 @@ function render(){
    page=landOnly()?'foncier':'dashboard'
    history.replaceState(null,'','#'+page)
  }
- const link=(k,badge='')=>hiddenRental(k)?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
+ const shut={messagerie:'messagerie','assistant-ia':'assistant'},link=(k,badge='')=>hiddenRental(k)||state.modulesOff?.includes(shut[k])?'':`<button class="navItem ${page===k?'selected':''}" data-route="${k}" title="${nav[k][0]}" onclick="go('${k}')">${icon(nav[k][1],19)}<span class="nav-label">${nav[k][0]}</span>${badge}</button>`
  const managementTitle=state.transactionOnly?'Gestion foncière':'Gestion locative'
  navTop=el('side').querySelector('nav')?.scrollTop||0
  el('side').innerHTML=`<button class="brand" onclick="window.logisNavigation?logisNavigation.home():go('dashboard')"><img src="/mark.svg" width="35" alt=""><div class="brand-meta"><div>LOGIS <span>PRO</span></div><span class="brand-sub">AFRICA</span></div></button>
@@ -321,12 +332,12 @@ function render(){
  ${['dues','payments','leases','proprietaires','bilans'].map(k=>link(k)).join('')}
  <h4 data-domain="rental">Gestion locative</h4>
  ${link('logis-ai','<span class="nav-badge">IA</span>')}
- ${['meubles','recovery','deposits','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
+ ${['vie-bail','meubles','recovery','deposits','statements','patrimoine-pro','portals'].map(k=>link(k)).join('')}
  <h4 data-domain="rental">Entretien des biens</h4>${link('inspections')}${link('maintenance',openTickets?`<span class="nav-badge danger">${openTickets}</span>`:'')}${link('quotes')}
  <h4 data-domain="rental">Finances & Rapports</h4>${link('cashbox')}${link('reports')}${canFinance()?link('fiscal-bailleurs')+link('finance'):''}` : ''}
  ${state.service!=='rental'?`<h4 data-domain="land">Espace foncier</h4>${link('foncier')}${link('tableur')}${landMenu(link)}` : ''}
  <h4>Clients & patrimoine</h4>${['contacts','properties','mandates','crm','visits'].map(k=>link(k)).join('')}
- <h4>Outils</h4>${link('messagerie')}${link('assistant-ia')}${canFinance()?link('accounting'):''}${state.caseFiles?link('caseFiles'):''}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
+ <h4>Outils</h4>${link('messagerie')}${canWrite('payments')?link('liens-paiement'):''}${link('assistant-ia')}${canFinance()?link('accounting'):''}${state.caseFiles?link('caseFiles'):''}${allows('scanner')?link('scanner'):''}${window.scannerTerminalEntry?.(true)||''}${isAdmin()?link('enterprise-setup')+link('updates')+link('sync-cloud')+link('audit')+link('backup'):''}${allows('conformite')?link('conformite'):''}</nav>
  <div class="sideFoot">${canDelete()?link('settings'):''}<button class="navItem" title="Centre d’aide" onclick="help()">${icon('help',19)}<span class="nav-label">Centre d’aide</span></button></div>`
  bindNavigation(false)
  el('side').querySelector('nav').scrollTop=navTop
@@ -344,7 +355,7 @@ function render(){
  ${page==='dashboard'&&!state.transactionOnly?'<button class="btn" onclick="go(\'logis-ai\')">'+icon('spark',17)+'LOGIS AI</button><button class="btn" onclick="openPortfolioAnalytics()">'+icon('pie',18)+'Analytique</button>':''}
  ${['properties','leases','patrimoine-pro'].includes(page)&&!state.transactionOnly&&canWrite('leases')?'<button class="btn" onclick="openRentalWizard()">'+icon('sign',18)+'Nouvelle location</button>':''}
  ${page==='payments'?'<button class="btn" onclick="printBatchReceipts(document.querySelector(&quot;.lr-toolbar [name=period]&quot;)?.value||month)">'+icon('print',18)+'Imprimer le mois</button>':''}
- ${!page.startsWith('foncier-')&&!['messagerie','assistant-ia','meubles','fiscal-bailleurs','foncier','tableur','atelier-topo','bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
+ ${!page.startsWith('foncier-')&&!['messagerie','liens-paiement','vie-bail','assistant-ia','meubles','fiscal-bailleurs','foncier','tableur','atelier-topo','bilans','caseFiles','dashboard','admin','audit','settings','finance','conformite','backup','cashbox','recovery','logis-ai','portals','reports','sync-cloud','scanner','enterprise-setup','updates'].includes(page)&&(canWrite(btnResource)||page==='statements')?`<button class="btn primary" onclick="${fieldPages[page]?'runField(5)':page==='statements'?'window.print()':page==='proprietaires'?'startProprietaire()':page==='accounting'?'openExpenseForm()':page==='maintenance'?'openTicketForm()':page==='crm'?'openProspectForm()':page==='contacts'?'addGroupedClient()':page==='patrimoine-pro'?"editRecord('properties')":financial?'collect()':'editRecord(page)'}">${icon(page==='statements'?'print':page==='proprietaires'||page==='contacts'?'users':'plus',19)}${action||'Encaisser un loyer'}</button>`:''}</div>`
  window.landDesk?.watch()
  el('content').innerHTML=''
  if(page==='finance')renderFinance()
@@ -393,6 +404,7 @@ function settings(){
  const a=state.agency[0]
  el('content').innerHTML=`<form class="panel stack" id="agencyForm"><h2>Votre agence</h2><p id="agencyReadiness" role="status"></p>${Object.entries({name:'Nom de l’agence',address:'Adresse',phone:'Téléphone',email:'Adresse e-mail',agent:'Agent responsable',license:'Numéro d’agrément'}).map(([k,v])=>`<label>${v}${k==='license'?' (facultatif)':' *'}<input type="${k==='email'?'email':'text'}" name="${k}" value="${esc(a[k])}" ${k==='license'?'':'required'}></label>`).join('')}<button class="btn primary">Enregistrer</button></form>
  ${canDelete()?`<section class="panel stack" style="margin-top:16px"><h2>Documents et entreprise</h2><button class="btn" type="button" onclick="openEnterpriseSetupWizard(1)">Informations de l’entreprise</button><div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="btn primary" onclick="openDocumentCustomizerModal('lease')">${icon('file',17)} Personnaliser Contrats & Reçus</button><button type="button" class="btn" onclick="setScannerTab('config');go('scanner')">${icon('camera',17)} Configurer Scanner & OCR</button>${isAdmin()?`<button type="button" class="btn" onclick="openRgpdModal()">${icon('shield',17)} Politique RGPD / ARTCI</button><button type="button" class="btn" onclick="go('backup')">${icon('download',17)} Sauvegardes & Import CSV</button><button type="button" class="btn" onclick="go('conformite')">${icon('clipboard',17)} Registre de conformité</button>`:''}</div></section>`:''}`
+ if(['manager','superadmin'].includes(sessionUser?.role)&&!sessionUser.restrictions?.length){const box=document.createElement('section');box.className='panel stack';box.style.marginTop='16px';box.innerHTML='<h2>Copie des sauvegardes</h2><div data-copies-box>Chargement…</div>';el('content').append(box);mountCopies(box.lastElementChild)}
  const profile=el('agencyForm')
  const required=[...profile.querySelectorAll('input[required]')]
  function explainFields(){
@@ -469,7 +481,7 @@ function refreshView(){
  // Une saisie, une caméra ou un enregistrement en cours n’est jamais interrompu par la modification d’un collègue.
  if(page==='settings'||onPlatform()||!state)return
  clearTimeout(refreshView.later)
- if(window.landProof?.busy()||window.landPano?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea,select)')){refreshView.later=setTimeout(refreshView,3000);return}
+ if(window.landProof?.busy()||window.landPano?.busy()||window.landPilot?.typing()){refreshView.later=setTimeout(refreshView,3000);return}
  if(el('dialog').open)el('dialog').addEventListener('close',render,{once:true})
  else render()
 }

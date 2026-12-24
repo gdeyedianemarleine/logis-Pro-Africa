@@ -220,13 +220,37 @@ Les agences qui gèrent les deux activités choisissent **Locatif** ou **Foncier
 - **Récepteur GNSS** (Topographie) : activez GGA, GST, RMC et GSA sur le récepteur. Ouvrez l’écran dans Chrome ou Edge, connectez-le, saisissez la hauteur d’antenne, puis mesurez. Contrôlez d’abord un repère connu : aucun matériel réel n’a encore été essayé.
   - *Post-traitement* : ajoutez les fichiers RINEX du mobile, de la base et de navigation, puis les coordonnées connues de la base. Un résultat flottant ne convient pas à une borne, et une solution fixe peut être fausse.
 - **Visites 360°** (Aménagement & ventes) : choisissez la parcelle ou le lot et ajoutez la photo 360° complète. Conservez l’original : l’image reste sur cet appareil.
-- **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression se fait dans l’application.
+- **QGIS** (Accès externes, Logiciels) : créez une clé par personne, téléchargez le projet et ouvrez-le dans QGIS. Saisissez `qgis` comme nom et la clé comme mot de passe. La suppression demande un droit distinct sur la clé et reste soumise au double visa. Elle est définitive.
 - **Preuves de date** (Accès externes) : l’application envoie une empreinte brouillée, jamais le document. La preuve est complète quand l’écran affiche *Ancré*, après plusieurs heures.
 - **Fichiers volumineux** (Accès externes) : disponibles si votre hébergeur a configuré un stockage. Ils ne figurent pas dans la sauvegarde, qui n’en garde que la liste.
 - **Messagerie** : réglez le serveur de courriel de l’agence et envoyez un essai. Enregistrez l’accord de chaque client avant de lui écrire. Chaque campagne contient un lien de désinscription. Rien ne part par défaut.
 - **Assistant et textes** : importez un texte avec sa source, puis posez une question. L’application affiche le passage exact. Un modèle libre installé par l’agence peut rédiger une réponse citée ou un brouillon à relire.
 - **Formulaire public** (Accès externes) : fermé par défaut. Ouvert, il ajoute les demandes de terrain au registre, avec l’accord de la personne.
 - **Seuils d’alerte** et **Documents signalés** : fixez vos propres seuils et tenez la liste interne des numéros douteux. Une parcelle qui porte un numéro signalé voit son risque relevé.
+- **Double facteur et double visa** (Accès externes, Sécurité et Double visa) : la direction choisit les rôles qui saisissent un code, puis les actions qui demandent l’accord d’un second responsable. Il faut deux comptes de direction actifs.
+- **Journal protégé** (Accès externes, Sécurité) : contrôlez la chaîne et exportez-la. Gardez l’export hors de l’application.
+- **Horodatage certifié** (Accès externes, Preuves de date) : saisissez l’adresse de l’autorité choisie. Seule l’empreinte du document lui est envoyée. La valeur juridique dépend de cette autorité.
+- **Coffre** (Accès externes) : rangez-y les clés, certificats et pièces maîtresses du cabinet. La restauration demande la même clé `VAULT_KEY`.
+- **Procès-verbaux** : remplissez le modèle, choisissez *Mettre à la signature*, puis faites signer chaque personne. Pour corriger, annulez puis créez une nouvelle version. Cette signature interne n’est pas qualifiée.
+- **Lecture d’un QR ou d’un PDF** (Procédures foncières) : l’application montre le contenu lu. Elle ne prouve pas l’authenticité : vérifiez auprès du service émetteur.
+- **Rapport d’expertise** : la validation fige les valeurs. Relisez avant de valider : un rapport validé ne peut plus être rouvert, seulement remplacé par une nouvelle version.
+- **Accord sur un mandat** (Accès externes, Portails) : choisissez le PDF puis *Demander un accord*. Le partenaire le télécharge, puis l’accepte ou le refuse. Ce n’est pas une signature qualifiée.
+- **Vote de copropriété** : ouvrez le vote depuis l’assemblée, après avoir vérifié que la loi et le règlement le permettent. Les choix restent cachés jusqu’à la clôture.
+- **Qui envoyer ?** (Équipe et matériel) : choisissez les dates et le terrain. Les remplacements à prévoir s’affichent en haut.
+- **Prêt à un salarié** (Éléments de paie) : ajoutez un prêt, validez-le, puis choisissez *Préparer un remboursement*.
+- **Numéros de plan** (Accès externes, Documents vérifiables) : la direction choisit le préfixe. Un numéro émis n’est jamais réattribué.
+- **Dossier technique et découpage** (Atelier topographique, Plans) : un filigrane reste tant que le client n’a pas soldé. Faites valider tout découpage par un géomètre-expert et un urbaniste.
+- **Dessin DXF** : modifiez une copie et lisez la liste des objets non repris. Enregistrez d’abord un DWG en DXF.
+- **Nuage de points** (Relief) : un fichier LAS, LAZ ou OBJ est lu sur l’appareil, sans envoi. Contrôlez le terrain calculé sous les arbres.
+- **Travailler sans réseau** : ouvrez d’abord le tableur avec Internet. Les saisies partent au retour du réseau ; un conflit montre les deux valeurs. Sur la carte, préparez la zone avant de partir. Les données gardées sur l’appareil ne sont pas chiffrées : verrouillez-le.
+- **Extrait topographique** (Contrôle cadastral) : photographiez le tableau des bornes, relisez chaque coordonnée, puis placez le terrain.
+- **Surface en marchant** et **piquet** (Carte foncière) : l’écran affiche l’erreur probable. Seul un récepteur RTK permet une implantation précise.
+- **Surveiller une parcelle** (Imagerie et relief) : le signal compare deux images à 10 m. Il ne voit ni clôture ni petite maison. Allez vérifier sur place.
+- **Trésorerie, ventes et rapports : avant de commencer**, saisissez vos comptes avec leur solde relevé, vos coûts horaires, vos taux fiscaux avec leur référence et les mentions de vos factures. L’application ne propose ni taux ni clause.
+- **Relevé de banque ou Mobile Money** (Trésorerie) : importez le fichier, relisez les rapprochements proposés, puis validez.
+- **Automatismes** (Ventes et Relation client) : l’expiration des options, l’attribution des demandes et les relances de devis sont éteintes. Seule la direction les active.
+- **Fusion de deux clients** : comparez les fiches, indiquez la raison, puis confirmez. Elle est bloquée si le double visa protège les suppressions.
+- **Prix des lots** (Calculs et aides) : écrivez les règles, contrôlez chaque majoration, puis appliquez. Seuls les lots disponibles changent de prix.
 - **Règlements** : un règlement enregistré ne se modifie plus. Corrigez-le par une écriture inverse.
 
 L’indice de risque est une aide interne. L’application n’est raccordée à aucun service officiel (SIGFU, GUFH, Conservation foncière, AFOR, DGI) : ces consultations sont saisies à la main. La page **Couverture des 500 exigences** précise ce qui est disponible, partiel ou absent.

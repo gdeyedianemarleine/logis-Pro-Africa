@@ -9,6 +9,7 @@
 .ph-figures div{background:var(--logis-bg);border-radius:10px;padding:10px 12px}
 .ph-figures dt,.ph-list dt{font-size:12px;color:var(--logis-muted);font-weight:500}
 .ph-figures dd{margin:3px 0 0;font-size:17px;font-weight:700}
+.ph-figures dd small{display:block;margin-top:2px;font-size:12px;font-weight:500;color:var(--logis-muted)}
 .ph-figures .ok{color:var(--logis-good)}.ph-figures .danger{color:var(--logis-danger)}
 .ph-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 18px;margin:0}
 .ph-list dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}

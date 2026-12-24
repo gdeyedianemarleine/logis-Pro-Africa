@@ -12,13 +12,20 @@
   const pages={'foncier-calendrier':calendar,'foncier-relances':reminders,'foncier-demandes':requests,'foncier-objectifs':goals,'foncier-clients':clients}
   // L’écran suit la saisie, puis le numéro définitif donné par le serveur.
   let watching=null
+  // Un formulaire commencé n’est jamais redessiné par une actualisation : son contenu serait perdu.
+  // Le message de mission garde lui-même son brouillon.
+  function typing(){
+    if(document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea,select)'))return true
+    return [...document.querySelectorAll('.lpi form:not([data-say]) :is(input,textarea,select)')].some(f=>f.type==='checkbox'||f.type==='radio'?f.checked!==f.defaultChecked
+      :f.tagName==='SELECT'?f.selectedIndex!==Math.max(0,[...f.options].findLastIndex(o=>o.defaultSelected)):f.value!==f.defaultValue)
+  }
   function follow(){
     const here=page
     clearInterval(watching)
     const again=()=>{if(page===here&&pages[here]&&!document.querySelector('dialog[open]'))pages[here]()}
     again()
     let n=0
-    watching=setInterval(()=>{if(++n<=60&&(landGrid.pending()||window.landProof?.busy()||document.activeElement?.matches?.('.lpi :is(input:not([type=checkbox]),textarea)')))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
+    watching=setInterval(()=>{if(typing()||++n<=60&&(landGrid.pending()||window.landProof?.busy()))return;clearInterval(watching);if(!window.landProof?.busy())again()},250)
   }
   function entry(fn){fn();const box=el('dialog');if(box.open)box.addEventListener('close',()=>setTimeout(follow),{once:true});else follow()}
   const create=(sheet,preset)=>entry(()=>landGrid.create(sheet,preset))
@@ -45,10 +52,10 @@
   function calendar(){
     const ctx=landGrid.ctx(),now=today(),ym=memory.month||now.slice(0,7),days=plan.month(ym),chiefs=ctx.rows('personnel')
     const names=new Map(chiefs.map(p=>[p.id,p.nom])),write=can('missions','write')
-    const list=plan.missions(ctx,days[0],days.at(-1)).filter(m=>!memory.chef||m.chef===+memory.chef)
+    const list=plan.missions(ctx,days[0],days.at(-1)).filter(m=>!memory.chef||landOffice.crewOf(m).includes(+memory.chef))
     const away=plan.absences(ctx,days[0],days.at(-1)).filter(a=>!memory.chef||a.personne===+memory.chef)
     const conflict=m=>ctx.get('missions','conflit',m)==='Conflit'
-    const chip=m=>`<button type="button" class="lpi-chip ${conflict(m)?'danger':m.etat==='Terminée'?'mute':m.etat==='En cours'?'ok':'info'}" data-edit="missions:${m.id}" title="${esc(label('missions',m)+(m.chef?' · '+(names.get(m.chef)||''):'')+(conflict(m)?' · planning en conflit':''))}">${conflict(m)?icon('alert',12):''}<span>${esc(label('missions',m))}</span></button>`
+    const chip=m=>`<button type="button" class="lpi-chip ${conflict(m)?'danger':m.etat==='Terminée'?'mute':m.etat==='En cours'?'ok':'info'}" data-edit="missions:${m.id}" title="${esc(label('missions',m)+(landOffice.crewOf(m).map(id=>' · '+(names.get(id)||'')).join(''))+(conflict(m)?' · planning en conflit':''))}">${conflict(m)?icon('alert',12):''}<span>${esc(label('missions',m))}</span></button>`
     const active=days.filter(d=>d.slice(0,7)===ym&&(list.some(m=>m.debut<=d&&plan.until(m)>=d)||away.some(a=>a.debut<=d&&plan.until(a)>=d)))
     const on=d=>[...list.filter(m=>m.debut<=d&&plan.until(m)>=d).map(chip),...away.filter(a=>a.debut<=d&&plan.until(a)>=d).map(a=>`<span class="lpi-away">Absence · ${esc(names.get(a.personne)||'équipe')}</span>`)]
     const tabs=`<div class="ls-tabs" role="tablist" aria-label="Calendrier terrain">${[['calendrier','Calendrier'],['usage','Utilisation du matériel']].map(([k,n])=>`<button type="button" role="tab" data-view="${k}" aria-selected="${k===memory.view}">${n}</button>`).join('')}</div>`
@@ -66,7 +73,7 @@
     }
     const root=mount(`${tabs}
       <div class="lpi-bar"><div class="lpi-nav"><button type="button" class="btn" data-move="-1" aria-label="Mois précédent">${icon('right',16)}</button><h2 aria-live="polite">${fmtMonth(ym)}</h2><button type="button" class="btn" data-move="1" aria-label="Mois suivant">${icon('right',16)}</button><button type="button" class="btn" data-move="0">Aujourd’hui</button></div>
-        <label>Chef de brigade<select data-chef><option value="">Toutes les équipes</option>${chiefs.map(p=>`<option value="${p.id}" ${p.id===+memory.chef?'selected':''}>${esc(p.nom)}</option>`).join('')}</select></label>
+        <label>Personne<select data-chef><option value="">Toute l’équipe</option>${chiefs.map(p=>`<option value="${p.id}" ${p.id===+memory.chef?'selected':''}>${esc(p.nom)}</option>`).join('')}</select></label>
         ${write?`<button type="button" class="btn primary" data-day="${now.slice(0,7)===ym?now:ym+'-01'}">${icon('plus',16)} Planifier une mission</button>`:''}${register('missions','Registre')}</div>
       <div class="lpi-cal" role="group" aria-label="${fmtMonth(ym)}">${['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(d=>`<b>${d}</b>`).join('')}${days.map(d=>{const items=on(d);return `<div class="${d.slice(0,7)!==ym?'out':''} ${d===now?'now':''}" data-date="${d}">${write?`<button type="button" class="lpi-day" data-day="${d}" aria-label="Planifier le ${fmtDate(d)}">${+d.slice(8)}</button>`:`<span class="lpi-day">${+d.slice(8)}</span>`}${items.slice(0,3).join('')}${items.length>3?`<small>+ ${items.length-3}</small>`:''}</div>`}).join('')}</div>
       <div class="lpi-agenda">${active.length?active.map(d=>`<section class="ls-panel"><h2>${fmtDate(d)}${d===now?' · aujourd’hui':''}</h2>${on(d).join('')}</section>`).join(''):none('Aucune mission ce mois-ci.')}</div>
@@ -188,11 +195,13 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
     mount(`<div class="lpi-bar"><button type="button" class="btn" data-back>${icon('right',16)} Tous les clients</button><button type="button" class="btn" data-card>${icon('users',16)} Fiche client</button>${canExport()?`<button type="button" class="btn" data-print>${icon('print',16)} Imprimer le dossier</button>`:''}</div>
       <section class="ls-panel lpi-who"><h2>${esc(who.name)}</h2><p>${esc([who.role,who.phone,who.email].filter(Boolean).join(' · '))}</p></section>
       <div class="ls-kpis">${kpi('Parcelles et lots',of('parcelles').length+lots.length,accord(lots.length,'lot(s) attribué(s)'))}${kpi('Dossiers en cours',of('dossiers').filter(d=>!['Obtenu','Remis','Abandonné'].includes(d.etape)).length,'Sur '+accord(of('dossiers').length,'dossier(s)'))}${money?kpi('Reste à payer',short(due)+' <em>FCFA</em>','Ventes et factures',due?'bad':''):''}${kpi('Litiges ouverts',of('oppositions').filter(o=>o.etat!=='Levée').length,'Sur ses parcelles et dossiers')}</div>
+      ${globalThis.landCrm?.panel(who.id)||''}
       <div class="lpi-dossier">${[...(lots.length?[['Lots',lots.map(l=>`<li><button type="button" data-lot="${l.id}"><b>Lot ${esc([l.blockCode,l.number].filter(Boolean).join(' · '))}</b><small>${esc(state.developments.find(d=>d.id===l.developmentId)?.name||'')} · ${nf(l.area)} m²</small>${tag('mute',l.status)}</button></li>`)]]:[]),...(projects.length?[['Lotissements',projects.map(d=>`<li><button type="button" data-project="${d.id}"><b>${esc(d.name)}</b><small>${esc(d.city||'')}</small></button></li>`)]]:[]),
         ...groups.map(([k,rows])=>[sheets[k].title,rows.map(r=>`<li><button type="button" data-edit="${k}:${r.id}"><b>${esc(label(k,r))}</b><small>${esc(detail(k,r))}</small>${state_(k,r)?tag('mute',state_(k,r)):''}</button></li>`)])]
         .map(([name,items])=>`<details class="ls-panel" open><summary>${esc(name)} <small>${items.length}</small></summary><ul>${items.slice(0,50).join('')}</ul>${items.length>50?none('Les 50 plus récents sont affichés.'):''}</details>`).join('')||none('Aucun élément foncier pour ce client.')}</div>`,
-      {back:()=>{memory.client=null;clients()},card:()=>showRecord('contacts',who.id),lot:id=>showRecord('lots',+id),project:id=>showRecord('developments',+id),print:()=>printSheet('Dossier foncier · '+who.name,`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Dossier foncier</h1><h2>${esc(who.name)}</h2><p>${esc([who.phone,who.email].filter(Boolean).join(' · '))}</p>${money?'<p>Reste à payer · '+fcfa(due)+'</p>':''}
-        ${lots.length?'<h2>Lots</h2><ul>'+lots.map(l=>'<li>Lot '+esc([l.blockCode,l.number].filter(Boolean).join(' · '))+' · '+esc(state.developments.find(d=>d.id===l.developmentId)?.name||'')+' · '+esc(l.status)+'</li>').join('')+'</ul>':''}${groups.map(([k,rows])=>'<h2>'+esc(sheets[k].title)+'</h2><ul>'+rows.map(r=>'<li>'+esc([label(k,r),detail(k,r),state_(k,r)].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>').join('')}<p>Établi le ${fmtDate(today())} par ${esc(sessionUser.name)}</p>`)})
+      {phone:id=>landCrm.call(id+'::'),see:v=>edit(v.split(':')[0],+v.split(':')[1]),back:()=>{memory.client=null;clients()},card:()=>showRecord('contacts',who.id),lot:id=>showRecord('lots',+id),project:id=>showRecord('developments',+id),print:()=>printSheet('Dossier foncier · '+who.name,`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Dossier foncier</h1><h2>${esc(who.name)}</h2><p>${esc([who.phone,who.email].filter(Boolean).join(' · '))}</p>${money?'<p>Reste à payer · '+fcfa(due)+'</p>':''}
+        ${lots.length?'<h2>Lots</h2><ul>'+lots.map(l=>'<li>Lot '+esc([l.blockCode,l.number].filter(Boolean).join(' · '))+' · '+esc(state.developments.find(d=>d.id===l.developmentId)?.name||'')+' · '+esc(l.status)+'</li>').join('')+'</ul>':''}${groups.map(([k,rows])=>'<h2>'+esc(sheets[k].title)+'</h2><ul>'+rows.map(r=>'<li>'+esc([label(k,r),detail(k,r),state_(k,r)].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>').join('')}<p>Établi le ${fmtDate(today())} par ${esc(sessionUser.name)}</p>`,{kind:'Dossier foncier'})})
+    globalThis.landCrm?.history(who.id,groups)
   }
 
   // --- Tableau de bord ---------------------------------------------------------------------
@@ -212,8 +221,10 @@ ${agency.name}${agency.phone?' · '+agency.phone:''}`
       const y=+now.slice(0,4),list=plan.goals(ctx,y,state.lots).filter(g=>g.goal.encaissement)
       card('foncier-objectifs','Objectifs '+y,'Encaissements',list.length?rows(list.map(g=>[g.goal.nom,short(g.cash)+' sur '+short(g.goal.encaissement)+' FCFA',tag('info',Math.round(g.cash/g.goal.encaissement*100)+' %')])):none('Aucun objectif chiffré pour cette année.'))
     }
+    const hot=globalThis.landReports?.crossed()||[]
+    if(hot.length)card('foncier-rapports','Alertes de gestion',accord(hot.length,'limite(s) franchie(s)'),rows(hot.map(([a,b])=>[a,b,tag('danger','À traiter')])))
     landCadastre.cards({ctx,card,rows,tag,none})
     return `<div class="lpi-dash">${cards.join('')}</div>`
   }
-  globalThis.landPilot={kit:{mount,kpi,none,register,tag,can,person,label,edit,create,follow},create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
+  globalThis.landPilot={typing,kit:{mount,kpi,none,register,tag,can,person,label,edit,create,follow},create,edit,follow,add:more=>Object.assign(pages,more),render:key=>pages[key](),dashboard,has:key=>Object.hasOwn(pages,key),client(id){memory.client=id;go('foncier-clients')}}
 })()

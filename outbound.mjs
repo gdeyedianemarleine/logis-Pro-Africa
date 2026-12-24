@@ -54,7 +54,7 @@ export function secretBox({path=':memory:',cloud=false,agencyId=1}={}){
 }
 
 // Une requête, une adresse vérifiée, aucune redirection suivie, durée et taille limitées.
-export async function post(url,body,headers={},{timeout=3000,max=1024*1024}={}){
+export async function post(url,body,headers={},{timeout=3000,max=1024*1024,binary=false}={}){
   const u=new URL(url),secure=u.protocol==='https:',port=Number(u.port)||(secure?443:80),host=bare(u.hostname)
   check(secure||u.protocol==='http:'&&privateAllowed(host,port),'HTTPS requis pour une adresse publique.')
   const at=await resolveHost(host,port)
@@ -63,7 +63,7 @@ export async function post(url,body,headers={},{timeout=3000,max=1024*1024}={}){
       headers:{...headers,Host:u.host,'Content-Length':Buffer.byteLength(body)}},res=>{
       const parts=[];let size=0
       res.on('data',c=>{size+=c.length;if(size>max)req.destroy(Error('Réponse trop volumineuse'));else parts.push(c)})
-      res.on('end',()=>ok({status:res.statusCode,text:Buffer.concat(parts).toString('utf8')}))
+      res.on('end',()=>{const all=Buffer.concat(parts);ok({status:res.statusCode,...(binary?{bytes:all}:{text:all.toString('utf8')})})})
       res.on('error',no)
     })
     const stop=setTimeout(()=>req.destroy(Error('Délai dépassé')),timeout)

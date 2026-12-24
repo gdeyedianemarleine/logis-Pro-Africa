@@ -29,10 +29,13 @@
   }
   // Les limites administratives arrivent après le premier affichage, sans couper une recherche en cours.
   let asked=false
+  addEventListener('online',()=>{asked=false})
   function limits(){
-    if(asked||landRef.data)return
-    asked=true
-    landRef.load().then(()=>{if(page==='foncier-cadastre'&&!el('dialog').open&&memory.tab!=='import'&&!document.activeElement?.matches('.lpi input'))render()},()=>{asked=false})
+    const spots=landGrid.ctx().rows('parcelles').map(geo.shape).filter(Boolean).map(s=>geo.lonlat(s.at)).filter(p=>geo.country(...p)),key=[...new Set(spots.map(p=>p.map(v=>v.toFixed(1)).join()))].sort().join(' ')
+    // Un terrain ajouté ailleurs demande d’autres cases ; les mêmes ne sont pas relues.
+    if(asked===key)return
+    asked=key
+    Promise.all([landRef.load(),landRef.prepare(spots)]).then(()=>{if(page==='foncier-cadastre'&&!el('dialog').open&&memory.tab!=='import'&&!document.activeElement?.matches('.lpi input'))render()},()=>{asked=false})
   }
   function render(){
     if(memory.tab==='import')return importer()
@@ -69,7 +72,7 @@
       <section class="ls-panel lpi-who"><header><h2>${esc(name(d,k,row))}</h2>${tag(level,tones[level][0])}</header><p>${esc(where(d,k,row))}</p></section>
       <div class="ls-cols"><section class="ls-panel"><header><h2>Contrôles automatiques</h2><small>${accord(checks.length,'contrôle(s)')}</small></header><ul class="lca-checks">${checks.map(c=>`<li><i class="${c.tone}">${icon(tones[c.tone][1],15)}</i><div><b>${esc(c.title)}</b><small>${esc(c.detail)}</small></div><span class="lca-word">${tones[c.tone][0]}</span>${link(c)}</li>`).join('')}</ul></section>
       <section class="ls-panel"><header><h2>Consultations officielles</h2><small>Portail ou guichet</small></header><ul class="lca-services">${list.map((s,i)=>`<li><div><b>${esc(s.name)}</b><small>${esc(s.ask)}</small>${s.reference?`<small>À rechercher · <strong>${esc(s.reference)}</strong></small>`:''}${s.last?`<small>Dernière · ${fmtDate(s.last.date)}${s.last.preuve?' · reçu '+esc(s.last.preuve):''}</small>`:''}</div>${tag(stateTone(s.state)==='mute'?'off':stateTone(s.state),s.state)}
-        <div class="lca-act">${s.reference?`<button type="button" class="btn" data-copy="${esc(s.reference)}">${icon('copy',15)} Copier</button>`:''}${s.url?`<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${icon('link',15)} Portail</a>`:''}${write?`<button type="button" class="btn" data-log="${i}">Consigner</button>`:''}</div></li>`).join('')}</ul>
+        <div class="lca-act">${s.reference?`<button type="button" class="btn" data-copy="${esc(s.reference)}">${icon('copy',15)} Copier</button>`:''}${s.url?`<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" data-name="${esc(s.name)}" data-ref="${esc(s.reference||'')}" onclick="landProcedures.visit(this.dataset.name,this.href,this.dataset.ref)">${icon('link',15)} Portail</a>`:''}${write?`<button type="button" class="btn" data-log="${i}">Consigner</button>`:''}</div></li>`).join('')}</ul>
         <p class="ls-note">Ces services n’offrent pas d’interface ouverte aux logiciels tiers. Consultez-les, puis consignez le résultat ici. Vous pouvez changer l’adresse d’un portail dans le registre Services externes.</p></section></div>
       ${seen.length?`<section class="ls-panel"><header><h2>Historique des vérifications</h2><small>${seen.length}</small></header><div class="ls-scroll" tabindex="0"><table><thead><tr><th>Date</th><th>Service</th><th>Résultat</th><th>Référence</th><th></th></tr></thead><tbody>${seen.slice(0,50).map(v=>`<tr><td>${fmtDate(v.date)}</td><td>${esc(v.plateforme)}</td><td>${tag(stateTone(v.resultat||'En attente')==='mute'?'off':stateTone(v.resultat||'En attente'),v.resultat||'En attente')}</td><td>${esc(v.recherche||'')}</td><td><button type="button" class="ls-link" data-edit="verifications:${v.id}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div></section>`:''}
       <p class="ls-note">Aide à la vérification, établie sur les données saisies. Seul le service compétent confirme un droit, un titre ou une limite.</p>`,
@@ -78,8 +81,71 @@
         log:i=>{const s=list[+i];landPilot.create('verifications',{objet:(s.name+' · '+name(d,k,row)).slice(0,240),plateforme:s.name,[{parcelles:'parcelle',lots:'lot',developments:'lotissement'}[k]]:row.id,...(s.reference?{recherche:s.reference.slice(0,240)}:{}),date:today()})},
         print:()=>{
           const table=(h,r)=>`<table style="width:100%;border-collapse:collapse"><tr>${h.map(x=>`<th style="text-align:left;border-bottom:1px solid #064E3B;padding:4px">${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(v=>`<td style="border-bottom:1px solid #dde5e2;padding:4px">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`
-          printSheet('Contrôle cadastral · '+name(d,k,row),`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Rapport de contrôle cadastral</h1><h2>${esc(name(d,k,row))}</h2><p>${esc(where(d,k,row))} · ${tones[level][0]}</p><h2>Contrôles</h2>${table(['Contrôle','État','Constat'],checks.map(c=>[c.title,tones[c.tone][0],c.detail]))}<h2>Consultations officielles</h2>${table(['Service','État','Dernière consultation','Reçu'],list.map(s=>[s.name,s.state,s.last?fmtDate(s.last.date):'',s.last?.preuve||'']))}<p><small>Aide interne à la vérification. Ce rapport ne remplace ni un état foncier, ni un bornage, ni l’avis du service compétent.</small></p><p>Établi le ${fmtDate(today())} par ${esc(sessionUser.name)}</p>`)
+          printSheet('Contrôle cadastral · '+name(d,k,row),`<header><strong>${esc(state.agency[0].name)}</strong></header><h1>Rapport de contrôle cadastral</h1><h2>${esc(name(d,k,row))}</h2><p>${esc(where(d,k,row))} · ${tones[level][0]}</p><h2>Contrôles</h2>${table(['Contrôle','État','Constat'],checks.map(c=>[c.title,tones[c.tone][0],c.detail]))}<h2>Consultations officielles</h2>${table(['Service','État','Dernière consultation','Reçu'],list.map(s=>[s.name,s.state,s.last?fmtDate(s.last.date):'',s.last?.preuve||'']))}<p><small>Aide interne à la vérification. Ce rapport ne remplace ni un état foncier, ni un bornage, ni l’avis du service compétent.</small></p><p>Établi le ${fmtDate(today())} par ${esc(sessionUser.name)}</p>`,{kind:'Rapport de contrôle cadastral'})
         }})
+  }
+
+  // --- Extrait topographique · lecture du tableau des bornes, relecture obligatoire --------------
+  const lost=f=>[f.skipped?accord(f.skipped,'objet(s) non repris')+' (blocs, textes ou courbes)':'',f.arcs?accord(f.arcs,'tracé(s)')+' avec arcs rendus en segments droits':''].filter(Boolean).join(' · ')+'.'
+  const blank=()=>({text:'',rows:null,area:null,crs:'32630',read:false,name:'',status:'',canvas:null,busy:false})
+  let x=blank(),xOwner=null
+  const num=v=>{const n=Number(String(v).replace(/[\s\u00a0\u202f]/g,'').replace(',','.'));return String(v).trim()&&Number.isFinite(n)?n:NaN}
+  function placed(){
+    if(!x.rows?.length)return {error:'Aucune borne lue.'}
+    const pts=x.rows.map(r=>[num(r.x),num(r.y)]),bad=pts.findIndex(p=>!p.every(Number.isFinite));if(bad>=0)return {error:'Borne '+(x.rows[bad].name||bad+1)+' · X ou Y illisible.'}
+    try{const change=landFiles.convert(+x.crs),geoPts=pts.map(change);if(geoPts.some(p=>!geo.country(...p)))return {error:'Ces coordonnées sortent de Côte d’Ivoire. Vérifiez le fuseau et les chiffres.'}
+      const ring=geoPts.map(p=>landCore.toUtm(...p,30)),bad=pts.length>2?landCore.defects(ring):['Trois bornes au moins pour un contour.'];return {geoPts,ring,bad,area:pts.length>2?landCore.area(pts):null}}catch(e){return {error:e.message}}
+  }
+  const verdict=()=>{
+    const p=placed();if(p.error)return `<p class="ls-warn">${icon('alert',16)} ${esc(p.error)}</p>`
+    const gap=x.area&&p.area?Math.abs(p.area-x.area)/x.area*100:null
+    return `<dl class="ls-facts"><div><dt>Surface calculée</dt><dd>${p.area?nf(p.area,1)+' m²':'—'}</dd></div><div><dt>Surface écrite sur le document</dt><dd>${x.area?nf(x.area,1)+' m²':'Non trouvée'}</dd></div></dl>${p.bad.length?`<p class="ls-warn">${icon('alert',16)} ${p.bad.map(esc).join(' · ')}</p>`:gap!==null&&gap>1?`<p class="ls-warn">${icon('alert',16)} Écart de ${nf(gap,1)} % : un chiffre est sans doute mal lu, ou une borne manque.</p>`:''}`
+  }
+  const extract=()=>{
+    if(xOwner!==sessionUser.id){xOwner=sessionUser.id;x=blank()}
+    return `<section class="ls-panel lca-extract"><header><h2>Lire un extrait topographique</h2></header>
+      <p class="ls-note">Photographiez ou scannez le tableau des bornes, bien à plat. La lecture se fait sur votre appareil. Elle peut se tromper d’un chiffre : relisez chaque ligne avec le document.</p>
+      <div class="lma-acts"><label class="btn primary lca-file">${icon('camera',16)} Choisir la photo ou le PDF<input type="file" data-extract accept="image/*,application/pdf"></label></div><p role="status" data-xs>${esc(x.status)}</p>
+      <details ${x.rows&&!x.rows.length?'open':''}><summary>Coller ou corriger le texte lu</summary><label class="wide">Texte du tableau<textarea data-xt rows="7" spellcheck="false">${esc(x.text)}</textarea></label><button type="button" class="btn" data-xparse>Relire ce texte</button></details>
+      ${x.rows?`<div class="lca-shot" data-shot></div><div class="lca-table"><table class="lov-points"><thead><tr><th>Borne</th><th>X (m)</th><th>Y (m)</th><th>À vérifier</th><th aria-label="Retirer"></th></tr></thead><tbody>${x.rows.map((r,i)=>`<tr class="${r.doubt.length?'doubt':''}"><td><input data-xr="${i}" data-c="name" aria-label="Nom de la borne ${i+1}" value="${esc(r.name)}"></td><td><input data-xr="${i}" data-c="x" inputmode="decimal" aria-label="X de ${esc(r.name)}" value="${esc(r.x)}"></td><td><input data-xr="${i}" data-c="y" inputmode="decimal" aria-label="Y de ${esc(r.name)}" value="${esc(r.y)}"></td><td>${esc(r.doubt.join(', '))||'—'}</td><td><button type="button" class="btn" data-xdrop="${i}" aria-label="Retirer ${esc(r.name)}">${icon('close',16)}</button></td></tr>`).join('')}</tbody></table></div>
+        <button type="button" class="btn" data-xadd>Ajouter une borne</button><div data-xv aria-live="polite">${verdict()}</div>
+        <div class="ls-fields"><label>Système écrit sur le document<select data-xcrs>${Object.entries(landFiles.CRS).filter(([k])=>k!=='4326').map(([k,c])=>`<option value="${k}" ${k===x.crs?'selected':''}>${c[0]}</option>`).join('')}</select></label></div>
+        <label class="lov-check"><input type="checkbox" data-xread ${x.read?'checked':''}> J’ai comparé chaque ligne avec le document</label>
+        <div class="ls-actions"><button type="button" class="btn primary" data-xplace ${x.read?'':'disabled'}>Placer sur la carte</button></div>`:''}</section>`
+  }
+  const french=v=>v===null?'':v.toFixed(3).replace(/0$/,'').replace('.',',')
+  function parse(text){const t=landGis.table(text);x.text=text;x.rows=t.rows.map(r=>({...r,x:french(r.x),y:french(r.y)}));x.area=t.area;x.read=false;x.status=t.rows.length?accord(t.rows.length,'borne(s) lue(s)')+'. Relisez-les avant de placer le terrain.':'Aucune ligne « borne, X, Y » reconnue. Cadrez le tableau de plus près ou collez le texte.'}
+  function wire(root){
+    const box=root.querySelector('.lca-extract'),again=()=>{if(page==='foncier-cadastre'&&memory.tab==='import')importer()}
+    if(x.canvas&&x.rows)box.querySelector('[data-shot]').append(x.canvas)
+    const live=()=>{const v=box.querySelector('[data-xv]');if(v)v.innerHTML=verdict()}
+    box.addEventListener('change',async e=>{
+      const d=e.target.dataset
+      if(d.xcrs!==undefined){x.crs=e.target.value;live()}
+      if(d.xread!==undefined){x.read=e.target.checked;box.querySelector('[data-xplace]').disabled=!x.read}
+      if(d.extract===undefined||!e.target.files[0]||x.busy)return
+      const file=e.target.files[0],say=t=>{x.status=t;const p=document.querySelector('[data-xs]');if(p)p.textContent=t}
+      x={...blank(),busy:true,name:file.name}
+      try{say('Préparation de l’image…');const {canvas}=await landLens.raster(file,1,2600);x.canvas=canvas;say('Lecture en cours…');const [r]=await LogisScan.recognize([canvas],say);parse(r?.text||'')}catch(err){x.status=err.message;x.rows=null}
+      x.busy=false;again()
+    })
+    box.addEventListener('input',e=>{
+      const d=e.target.dataset
+      if(d.xt!==undefined)x.text=e.target.value
+      if(d.xr!==undefined){const r=x.rows[d.xr];r[d.c]=e.target.value;r.doubt=[];x.read=false;box.querySelector('[data-xread]').checked=false;box.querySelector('[data-xplace]').disabled=true;live()}
+    })
+    box.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;const d=b.dataset
+      if(d.xparse!==undefined){parse(x.text);again()}
+      if(d.xdrop!==undefined){x.rows.splice(+d.xdrop,1);x.read=false;again()}
+      if(d.xadd!==undefined){x.rows.push({name:'B'+(x.rows.length+1),x:'',y:'',doubt:[]});x.read=false;again()}
+      if(d.xplace!==undefined){
+        const p=placed();if(p.error)return toast(p.error,'error');if(p.bad.length)return toast(p.bad[0],'error')
+        if(!can('parcelles','write'))return toast('Votre rôle ne permet pas de créer une parcelle.','error')
+        const c=geo.lonlat(landCore.centroid(p.ring)).map(n=>Math.round(n*1e7)/1e7),zone=landCore.zoneOf(c[0])
+        landPilot.create('parcelles',{contour:geo.contour(p.geoPts,zone),lon:c[0],lat:c[1],surface:x.area||Math.round(p.area*100)/100,note:'Bornes lues sur '+(x.name||'un texte collé')+' ('+landFiles.CRS[x.crs][0]+'), relues par '+sessionUser.name+' le '+fmtDate(today())+'.'})
+      }
+    })
   }
 
   // --- Import de couches ----------------------------------------------------------
@@ -88,9 +154,10 @@
     if(!targets.length)return void mount('<p class="ls-none">Votre rôle ne permet pas d’importer une couche.</p>',{})
     const target=targets.some(t=>t[0]===f?.target)?f.target:targets[0][0],fits=f?f.rows.filter(r=>target==='zones'?r.form!=='Point':target==='reperes'?r.form==='Point':r.form!=='Ligne'):[]
     const root=mount(`<section class="ls-panel lca-import"><header><h2>Importer une couche géographique</h2></header>
-      <p class="ls-note">Fichier GeoJSON ou KML en WGS 84, 8 Mo au maximum. Il est lu sur votre appareil, rien n’est enregistré avant votre validation. Pour un plan DXF ou Shapefile, utilisez Bornage ou Carte GPS.</p>
-      <label class="btn primary lca-file">${icon('up',16)} Choisir un fichier<input type="file" accept=".geojson,.json,.kml"></label><p class="g-error" role="alert"></p>
-      ${f?`<form class="ls-fields"><p class="wide"><b>${esc(f.name)}</b> · ${accord(f.rows.length,'élément(s) lu(s)')}</p>
+      <p class="ls-note">GeoJSON, KML, KMZ, Shapefile (ZIP, ou .shp avec .dbf et .prj) ou DXF texte, 20 Mo au maximum. La projection du fichier est lue et convertie : WGS 84, UTM 29 ou 30 Nord, Abidjan 1987 ou Locodjo 1965. Rien n’est enregistré avant votre validation.</p>
+      <label class="btn primary lca-file">${icon('up',16)} Choisir un fichier<input type="file" multiple accept=".geojson,.json,.kml,.kmz,.zip,.shp,.dbf,.prj,.cpg,.dxf"></label><p class="g-error" role="alert"></p>
+      ${memory.raw?`<div class="ls-fields" data-crs><p class="wide"><b>${esc(memory.raw.name)}</b> · ${accord(memory.raw.count,'élément(s) lu(s)')}. Ce fichier n’indique pas sa projection.${memory.raw.skipped||memory.raw.arcs?' '+lost(memory.raw):''}</p><label>Projection du fichier<select data-epsg><option value="">Choisir…</option>${Object.entries(landFiles.CRS).sort((a,b)=>a[1][0].localeCompare(b[1][0],'fr')).map(([k,c])=>`<option value="${k}">${c[0]} · EPSG ${k}</option>`).join('')}</select></label></div>`:''}
+      ${f?`<form class="ls-fields"><p class="wide"><b>${esc(f.name)}</b> · ${accord(f.rows.length,'élément(s) lu(s)')} · ${landFiles.CRS[f.epsg][0]}${f.declared?', projection lue dans le fichier':f.asked?', projection choisie par vous':''}.${f.skipped||f.arcs?' '+lost(f):''}</p>
         <label>Enregistrer dans<select name="target">${targets.map(([k,n])=>`<option value="${k}" ${k===target?'selected':''}>${n}</option>`).join('')}</select></label>
         ${target!=='parcelles'?`<label>Nature<select name="nature" required><option value=""></option>${natures(target).map(n=>`<option ${n===f.nature?'selected':''}>${n}</option>`).join('')}</select></label>`:''}
         ${target==='zones'?`<label>Recul à respecter (m)<input name="recul" inputmode="decimal" value="${esc(f.recul||'')}"></label>`:''}
@@ -98,18 +165,24 @@
         <div class="wide"><p>${accord(fits.length,'élément(s) convient(nent)')
           .replace('convient(nent)',fits.length>1?'conviennent':'convient')} à ce registre${f.rows.length-fits.length?' · '+accord(f.rows.length-fits.length,'autre(s) ignoré(s)'):''}.${f.holes?' '+accord(f.holes,'vide(s) intérieur(s)')+' non pris en compte : contrôlez les alertes à ces endroits.':''}${f.reduced?' '+accord(f.reduced,'tracé(s) allégé(s)')+' pour tenir dans le registre.':''}</p>
         <ul class="lpi-mini">${fits.slice(0,6).map(r=>`<li><span><b>${esc(r.name)}</b><small>${r.form}${r.area?' · '+nf(r.area)+' m²':''}</small></span></li>`).join('')}</ul>${fits.length>6?`<p class="ls-none">et ${nf(fits.length-6)} de plus</p>`:''}</div>
-        <div class="g-actions wide"><button class="btn primary" ${fits.length?'':'disabled'}>Importer ${accord(fits.length,'élément(s)')}</button></div></form>`:''}</section>`,{})
+        <div class="g-actions wide"><button class="btn primary" ${fits.length?'':'disabled'}>Importer ${accord(fits.length,'élément(s)')}</button></div></form>`:''}</section>${extract()}`,{})
+    wire(root)
     const error=root.querySelector('.g-error')
-    root.querySelector('[type=file]').onchange=async e=>{
-      const file=e.target.files[0];if(!file)return
-      try{
-        if(file.size>8*1024*1024)throw Error('Fichier de 8 Mo au maximum.')
-        const text=await file.text(),read=/\.kml$/i.test(file.name)?geo.kml(text):geo.geojson(text)
-        memory.file={...read,name:file.name,source:file.name.slice(0,200),target:read.rows.every(r=>r.form==='Point')&&can('reperes','write')?'reperes':target}
-        importer()
-      }catch(err){error.textContent=err.message}
+    const take=(got,name,asked)=>{
+      if(got.need){memory.raw={...memory.raw,...got};memory.file=null}
+      else{memory.raw=null;memory.file={...got,asked,name,source:name.slice(0,200),target:got.rows.every(r=>r.form==='Point')&&can('reperes','write')?'reperes':target}}
+      importer()
     }
-    const form=root.querySelector('form');if(!form)return
+    root.querySelector('[type=file]').onchange=async e=>{
+      const files=[...e.target.files];if(!files.length)return
+      try{
+        if(files.reduce((n,x)=>n+x.size,0)>20*1024*1024)throw Error('Fichier de 20 Mo au maximum.')
+        const parts=await Promise.all(files.map(async x=>({name:x.name,bytes:new Uint8Array(await x.arrayBuffer())}))),name=(files.find(x=>/\.(shp|zip|kmz|kml|geojson|json|dxf)$/i.test(x.name))||files[0]).name
+        memory.raw={parts,name};take(landFiles.read(parts),name,false)
+      }catch(err){memory.raw=null;error.textContent=err.message}
+    }
+    const crs=root.querySelector('[data-epsg]');if(crs)crs.onchange=()=>{if(crs.value)try{take(landFiles.read(memory.raw.parts,+crs.value),memory.raw.name,true)}catch(err){error.textContent=err.message}}
+    const form=root.querySelector('.lca-import form');if(!form)return
     const keep=()=>{for(const n of ['nature','recul','source'])if(form.elements[n])f[n]=form.elements[n].value}
     form.elements.target.onchange=e=>{keep();f.nature='';f.target=e.target.value;importer()}
     form.onsubmit=e=>{

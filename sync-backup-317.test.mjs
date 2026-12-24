@@ -107,7 +107,7 @@ test('Restauration de la clé exacte parmi deux versions du même jour, aucune s
 test('Le formulaire ignore une simulation périmée et bloque le remplacement pendant une reprise', async()=>{
   const fields=new Map()
   const control=name=>{
-    if(!fields.has(name))fields.set(name,{isConnected:true,querySelector:control})
+    if(!fields.has(name))fields.set(name,{isConnected:true,querySelector:control,querySelectorAll:()=>[]})
     return fields.get(name)
   }
   const file={files:[{text:async()=>'{}'}]}

@@ -1,11 +1,11 @@
 let sessionUser=null,sessionStream=null,selfUpdate=false,signingOut=false
 const WRITE_MATRIX={
-  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates'],
+  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps'],
   comptable:['payments','reconciliations','payouts','cashboxes','recoveries','expenses','finance','stays','taxRules'],
   caisse:['payments','deposits','settlements','returns','expenses','cashboxes'],
-  juriste:['mandates','properties','lots','developments','recoveries'],
+  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','insurances','claims'],
   foncier:['properties','lots','developments','mandates','contacts','leases'],
-  inspecteur:['inspections','visits','tickets']
+  inspecteur:['inspections','visits','tickets','meters','meterReadings']
 }
 const DELETE_MATRIX={
   comptable:['expenses','taxRules'],
@@ -249,7 +249,10 @@ async function loginPage(demo){
  if(values.otp&&values.otp.trim())payload.otp=values.otp.trim()
  const result=await api('auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
  form.reset()
+ if(result.enrol)return enrolPage(result.user)
+ watchIdle(result.idle)
  await openApp(result.user,result.expiresAt)
+ landNotice(result)
  }catch(error){
  message.textContent=error.message
  message.hidden=false
@@ -281,6 +284,57 @@ async function eraseDevice(){
  }
  return false
 }
+// Rôle soumis à la double authentification : l’espace reste fermé jusqu’à l’inscription du téléphone.
+function enrolPage(user){
+ const box=el('login'),post=(action,data)=>api('auth/mfa/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ function step(html,button,go){
+  box.innerHTML='<main class="stack loginRetry" style="max-width:480px;margin:8vh auto 0;padding:24px"><h1 style="font-size:1.35rem">Protégez votre compte</h1><form class="stack">'+html+'<p role="alert" class="login-error" hidden></p><button class="btn primary">'+button+'</button></form><button type="button" class="btn" data-leave>Se déconnecter</button></main>'
+  const form=box.querySelector('form'),note=form.querySelector('[role=alert]'),b=form.querySelector('button')
+  form.onsubmit=async e=>{e.preventDefault();b.disabled=true;note.hidden=true;try{await go(Object.fromEntries(new FormData(form)))}catch(err){note.textContent=err.message;note.hidden=false;b.disabled=false}}
+  box.querySelector('[data-leave]').onclick=()=>api('auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).finally(()=>location.reload())
+  form.querySelector('input:not([readonly])')?.focus()
+ }
+ step('<p>Votre agence demande un code temporaire à votre rôle. Préparez une application d’authentification sur votre téléphone, puis confirmez votre mot de passe.</p><label>Mot de passe actuel<input name="password" type="password" required autocomplete="current-password"></label>','Continuer',async data=>{
+  const {secret}=await post('start',data)
+  const code=qrcode(0,'M');code.addData('otpauth://totp/'+encodeURIComponent('LOGIS PRO AFRICA:'+user.login)+'?secret='+secret+'&issuer='+encodeURIComponent('LOGIS PRO AFRICA'),'Byte');code.make()
+  step('<p>Scannez ce code avec l’application, ou recopiez la clé. Ne la partagez jamais.</p><div style="background:#fff;padding:8px;width:200px;max-width:100%">'+code.createSvgTag({scalable:true})+'</div><label>Clé secrète<input readonly autocomplete="off" onclick="this.select()" value="'+esc(secret)+'"></label><label>Code temporaire<input name="otp" required pattern="[0-9]{6}" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres"></label>','Activer la protection',async data=>{
+   const {recovery}=await post('enable',data)
+   step('<p>Protection activée. Conservez ce code de secours dans un endroit sûr : il ne sera plus affiché et sert une seule fois, si vous perdez le téléphone.</p><label>Code de secours<input readonly autocomplete="off" onclick="this.select()" value="'+esc(recovery)+'"></label>','Ouvrir mon espace',async()=>location.reload())
+  })
+ })
+}
+// Inactivité : un geste réel prolonge la session. L’heure est partagée entre les onglets.
+const IDLE='logis_idle'
+let idleTimer=0
+const idleState=()=>{try{return JSON.parse(localStorage.getItem(IDLE))||{}}catch{return {}}}
+const idleOver=()=>{const {minutes,last}=idleState();return !!minutes&&Date.now()-last>=minutes*60000}
+function watchIdle(minutes=0){
+ clearInterval(idleTimer);if(!minutes){localStorage.removeItem(IDLE);return}
+ const save=last=>localStorage.setItem(IDLE,JSON.stringify({minutes,last}))
+ let sent=Date.now();save(sent);clearTimeout(watchIdle.later)
+ if(!watchIdle.bound){
+  watchIdle.bound=true
+  const act=()=>watchIdle.act?.()
+  for(const name of ['pointerdown','keydown','wheel','touchmove'])addEventListener(name,act,{passive:true,capture:true})
+ }
+ watchIdle.act=()=>{
+  if(!sessionUser||idleOver())return
+  const now=Date.now();if(now-idleState().last>5000)save(now)
+  // Au plus un signal par minute, et assez tôt pour les durées courtes.
+  const wait=Math.max(60000,minutes*15000)-(now-sent);clearTimeout(watchIdle.later)
+  if(wait>0){watchIdle.later=setTimeout(watchIdle.act,wait);return}
+  sent=now;api('auth/active',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{sent=0})
+ }
+ idleTimer=setInterval(()=>{
+  if(!sessionUser){clearInterval(idleTimer);return}
+  if(!idleOver())return
+  clearInterval(idleTimer);api('auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{}).finally(()=>{if(sessionUser)endSession()})
+ },10000)
+}
+function landNotice(identity){
+ if(identity.enrolBefore)toast('Votre agence exige la double authentification à partir du '+new Date(identity.enrolBefore).toLocaleDateString('fr-FR')+'. Activez-la depuis votre profil.')
+ else if(identity.alerts&&page.startsWith?.('foncier'))toast(identity.alerts>1?identity.alerts+' connexions inhabituelles à vérifier dans Accès externes, onglet Sécurité.':'Une connexion inhabituelle à vérifier dans Accès externes, onglet Sécurité.')
+}
 async function boot(){
  const terminal=window.scannerTerminalEntry?.()||''
  if(terminal)el('login').innerHTML='<div class="stack loginRetry">Ouverture de votre espace…'+terminal+'</div>'
@@ -292,7 +346,7 @@ async function boot(){
    identity=await api('auth/me')
  }catch(error){
    if(error.status && error.status < 500)throw error
-   const cached=await window.logisOffline?.resumeSession()
+   const cached=idleOver()?null:await window.logisOffline?.resumeSession()
    if(!cached)throw error
    state=cached.state
    pollMode=true
@@ -301,7 +355,8 @@ async function boot(){
    return
  }
  if(identity.wipe&&!await eraseDevice())return
- if(identity.user)await openApp(identity.user,identity.expiresAt)
+ if(identity.enrol)enrolPage(identity.user)
+ else if(identity.user){watchIdle(identity.idle);await openApp(identity.user,identity.expiresAt);landNotice(identity)}
  else {
    window.logisOffline?.forgetSession()
    await loginPage(identity.demo)
@@ -337,8 +392,9 @@ async function mfaProfile(){
  const endpoint='auth/mfa/'
  const title='Double authentification'
  try {
-   const {enabled,available}=await api(endpoint+'status')
+   const {enabled,available,required}=await api(endpoint+'status')
    if(!available)return modal(title,'<p>Configuration indisponible. Contactez l’exploitant pour configurer la clé de chiffrement du service.</p>')
+   if(enabled&&required)return modal(title,'<p>Votre compte est protégé. Votre agence exige cette protection pour votre rôle : elle ne peut pas être retirée.</p>')
    const otp='<label>Code temporaire<input name="otp" required pattern="[0-9]{6}" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres"></label>'
    function step(action,body,button){
      const node=modal(title,`<form class="stack">${body}<p class="mfa-error" role="alert" hidden></p><button class="btn primary">${button}</button></form>`,460)

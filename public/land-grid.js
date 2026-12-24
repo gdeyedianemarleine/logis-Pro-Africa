@@ -97,7 +97,7 @@
   function viewOf(key){
     if(!views.has(key)){
       const p=prefs().sheets?.[key]||{}
-      views.set(key,{mode:p.mode||(matchMedia('(max-width:760px)').matches?'fiches':'grille'),sort:null,filters:{},search:'',hidden:new Set(p.hidden||[]),widths:p.widths||{},order:null,cur:[0,0],anchor:[0,0],scroll:[0,0],draft:{},by:null,sum:null,shown:60})
+      views.set(key,{mode:p.mode||(matchMedia('(max-width:760px)').matches?'fiches':'grille'),sort:null,filters:{},search:'',hidden:new Set(p.hidden||all[key]?.hide||[]),widths:p.widths||{},order:null,cur:[0,0],anchor:[0,0],scroll:[0,0],draft:{},by:null,sum:null,shown:60})
     }
     return views.get(key)
   }
@@ -141,14 +141,14 @@
   function keep(){
     if(!sessionUser||!window.logisNavigation?.scope)return
     try{
-      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending&&{key:sending.key,ops:sending.ops},queue}))
+      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}))
       else localStorage.removeItem(mark())
       kept=true
     }catch{kept=false}
   }
   let adopting=null
   function adopt(){
-    if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks||!navigator.onLine)return
+    if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks)return
     return adopting??=recover().catch(()=>{}).finally(()=>{adopting=null})
   }
   async function recover(){
@@ -163,7 +163,7 @@
         const saved=JSON.parse(localStorage.getItem(name)||'null')
         if(!saved)return
         // Même clé pour le lot déjà parti : le serveur ne l’enregistre qu’une fois.
-        temp=Math.min(temp,saved.temp||0)
+        temp=Math.min(temp,saved.temp||0,...state.landRows.map(r=>r.id))
         sending=saved.sending?{...saved.sending,user}:null
         if(sending)own.add(sending.key)
         queue.push(...saved.queue||[])
@@ -189,6 +189,7 @@
     node.dataset.state=trouble?'off':n?'busy':'ok'
     node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} ${kept?'en attente · conservée':'non enregistrée'}${n>1?'s':''}${kept?' sur cet appareil':' · gardez cette page ouverte'}</span><button type="button" data-act="retry">Réessayer</button>`
       :n?'<i class="tb-spin"></i><span>Enregistrement…</span>':icon('check',15)+'<span>Enregistré</span>'
+    const waiting=aside();if(waiting.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(waiting.length,'saisie(s)')} à vérifier</button>`)
   }
   const local=id=>state.landRows.find(r=>r.id===id)
   function patch(id,cells){
@@ -199,7 +200,8 @@
     r.cells=next
   }
   function applyLocal(op){
-    if(op.op==='add')state.landRows.push({id:op.id,sheet:op.sheet,cells:Object.fromEntries(Object.entries(op.cells).filter(([,v])=>v!==null)),editor:sessionUser.name})
+    // Une ligne déjà présente, reprise d’une copie locale, n’est pas ajoutée deux fois.
+    if(op.op==='add'){state.landRows=state.landRows.filter(r=>r.id!==op.id);state.landRows.push({id:op.id,sheet:op.sheet,cells:Object.fromEntries(Object.entries(op.cells).filter(([,v])=>v!==null)),editor:sessionUser.name})}
     else if(op.op==='del')state.landRows=state.landRows.filter(r=>r.id!==op.id)
     else patch(op.id,op.cells)
   }
@@ -274,7 +276,10 @@
     if(root?.isConnected)draw()
     if(queue.length)flush()
   }
+  // Un écran ouvert avant la réponse du serveur retrouve sa fiche par son ancien numéro.
+  const moved=new Map(),resolve=id=>moved.get(id)??id
   function remap(ids){
+    for(const [a,b] of ids)moved.set(a,b)
     const fix=(sheet,cells)=>{for(const c of all[sheet]?.columns||[])if(c.type==='ref'&&cells&&ids.has(cells[c.key]))cells[c.key]=ids.get(cells[c.key])}
     for(const r of state.landRows)fix(r.sheet,r.cells)
     for(const o of queue){fix(o.sheet||local(o.id)?.sheet,o.cells);if(ids.has(o.id))o.id=ids.get(o.id)}
@@ -285,9 +290,41 @@
     }
     for(const form of document.querySelectorAll('form[data-land-row]')){const id=ids.get(Number(form.dataset.landRow));if(id)form.dataset.landRow=id}
   }
+  // Saisies refusées par le serveur, conservées jusqu’à la décision de l’utilisateur.
+  const asideKey=()=>'logis.tableur.conflits.v1.'+logisNavigation.scope(sessionUser,false)
+  function aside(){try{const l=JSON.parse(localStorage.getItem(asideKey())||'[]');return Array.isArray(l)?l:[]}catch{return []}}
+  function setAside(list){
+    try{if(list.length)localStorage.setItem(asideKey(),JSON.stringify(list));else localStorage.removeItem(asideKey());return true}
+    catch{toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return false}
+  }
+  const tag=(op,why)=>{
+    const sheet=op.sheet||local(op.id)?.sheet,d=all[sheet],r=local(op.id)?.cells||op.cells||{}
+    return {id:token(),at:new Date().toISOString(),sheet,row:op.id,op:op.op,cells:op.cells||{},was:op.was||{},name:String(r[d?.name]??'').slice(0,120),why}
+  }
+  // Même ligne modifiée plusieurs fois : une seule décision, première valeur connue et dernière saisie.
+  function hold(found){
+    const list=aside()
+    for(const x of found){
+      const old=list.find(y=>y.sheet===x.sheet&&y.row===x.row&&y.op!=='del'&&x.op==='set'&&(x.row>0||found.includes(y)))
+      if(old){old.cells={...old.cells,...x.cells};old.was={...x.was,...old.was}}else list.push(x)
+    }
+    return setAside(list)
+  }
   async function refused(batch,err){
-    const dropped=new Set(batch.ops.map(o=>o.id))
-    for(let i=queue.length-1;i>=0;i--)if(dropped.has(queue[i].id)||waits(queue[i]))queue.splice(i,1)
+    // Une ligne refusée ne bloque pas les autres : elle est mise de côté, le reste repart.
+    if(batch.ops.length){
+      const at=/^Ligne (\d+) · /.exec(err.message),bad=batch.ops.length===1?0:at?Number(at[1])-1:-1,why=err.message.replace(/^Ligne \d+ · /,''),first=batch.ops[bad]
+      const lost=bad<0?batch.ops.slice():batch.ops.filter(o=>o.id===first.id),rest=batch.ops.filter(o=>!lost.includes(o)),ids=new Set(lost.map(o=>o.id)),found=lost.map(o=>tag(o,why))
+      const gone=new Set(lost.filter(o=>o.op==='add').map(o=>o.id))
+      queue.unshift(...rest)
+      for(let i=0;i<queue.length;i++){
+        const o=queue[i],tied=Object.entries(o.cells||{}).some(([k,v])=>gone.has(v)&&all[o.sheet||local(o.id)?.sheet]?.columns.find(c=>c.key===k)?.type==='ref')
+        if(!ids.has(o.id)&&!tied)continue
+        found.push(tag(o,ids.has(o.id)?why:'Dépend d’une ligne refusée.'));queue.splice(i,1);if(o.op==='add'){gone.add(o.id);ids.add(o.id);i=-1}else i--
+      }
+      // L’envoi reste réservé pendant la relecture du serveur.
+      sending={key:batch.key,ops:[],user:batch.user};hold(found);sync()
+    }
     history.length=future.length=0
     toast(err.message,'error')
     try{
@@ -308,8 +345,35 @@
     if(root?.isConnected)draw()
     if(queue.length)flush()
   }
-  addEventListener('online',()=>{if(sending&&trouble)send();else adopt()})
+  addEventListener('online',()=>{if(sending&&trouble)send();else if(queue.length)flush();else adopt()})
   addEventListener('beforeunload',e=>{if(pending()&&sessionUser&&!kept){e.preventDefault();e.returnValue=''}})
+
+  // Saisies refusées : valeur saisie, valeur du serveur et choix explicite.
+  function review(){
+    const list=aside();if(!list.length)return toast('Aucune saisie à vérifier.')
+    const box=modal('Saisies à vérifier',`<p class="ls-note">Le serveur n’a pas accepté ces saisies. Elles restent sur cet appareil jusqu’à votre choix.</p><ul class="tb-conflicts">${list.map(x=>{
+      const d=all[x.sheet],r=x.row>0?local(x.row):null,show=(k,v)=>{const c=d?.columns.find(c=>c.key===k);return v===null||v===undefined||v===''?'vide':c?.type==='ref'&&v<0?'ligne non enregistrée':c?text(c,v):String(v)}
+      const lines=Object.entries(x.cells).filter(([,v])=>x.op==='set'||v!==null)
+      return `<li><h3>${esc(d?.title||x.sheet)} · ${esc(x.name||(x.op==='add'?'nouvelle ligne':'ligne '+x.row))}</h3><p>${esc(x.why)} <small>${esc(fmtDate(x.at.slice(0,10)))} à ${esc(new Date(x.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))}</small></p>
+        ${x.op==='del'?'<p>Suppression demandée.</p>':`<table><thead><tr><th>Champ</th><th>Votre saisie</th>${x.op==='set'?'<th>Valeur du serveur</th>':''}</tr></thead><tbody>${lines.map(([k,v])=>`<tr><th>${esc(d?.columns.find(c=>c.key===k)?.label||k)}</th><td>${esc(show(k,v))}</td>${x.op==='set'?`<td>${r?esc(show(k,r.cells[k])):'ligne supprimée'}</td>`:''}</tr>`).join('')}</tbody></table>`}
+        <div class="lma-acts">${x.op==='add'?`<button type="button" class="btn primary" data-take="${x.id}">Corriger et enregistrer</button>`:r?`<button type="button" class="btn primary" data-take="${x.id}">${x.op==='del'?'Redemander la suppression':'Appliquer ma saisie'}</button>`:''}<button type="button" class="btn" data-drop="${x.id}">${x.op==='add'?'Abandonner ma saisie':'Garder la valeur du serveur'}</button></div></li>`}).join('')}</ul>`)
+    box.onclick=e=>{
+      const b=e.target.closest('[data-take],[data-drop]');if(!b)return
+      const x=aside().find(y=>y.id===(b.dataset.take||b.dataset.drop));if(!x)return review()
+      if(b.dataset.take){
+        if(!right(x.sheet,sessionUser,x.op==='del'?'del':'write'))return toast('Droits insuffisants pour cette opération.','error')
+        const r=local(x.row)
+        if(x.op==='add'){
+          closeModal();setAside(aside().filter(y=>y.id!==x.id));focusOn(x.sheet)
+          // Un lien vers une ligne jamais enregistrée ne peut pas être repris.
+          return openForm(null,Object.fromEntries(Object.entries(x.cells).filter(([k,v])=>v!==null&&!(v<0&&all[x.sheet].columns.find(c=>c.key===k)?.type==='ref'))))
+        }
+        focusOn(x.sheet);setAside(aside().filter(y=>y.id!==x.id))
+        commit([{id:x.row,sheet:x.sheet,before:x.op==='del'?{...r.cells}:Object.fromEntries(Object.keys(x.cells).map(k=>[k,r.cells[k]??null])),after:x.op==='del'?null:x.cells}])
+      }else setAside(aside().filter(y=>y.id!==x.id))
+      sync();if(aside().length)review();else closeModal()
+    }
+  }
 
   // Une action annulable = liste d’états avant/après par ligne.
   function commit(list,{track=true}={}){
@@ -343,7 +407,7 @@
     if(!may('write'))return 'Lecture seule pour votre rôle.'
     if(!row)return ''
     if(def.final)return 'Écriture définitive. Saisissez une annulation motivée.'
-    if(def.locked?.(row)&&!(def.unlock?.[col.key]&&['manager','superadmin'].includes(sessionUser.role)))return 'Ligne validée et verrouillée. Créez une nouvelle version.'
+    if(def.locked?.(row)&&!def.free?.includes(col.key)&&!(!def.sealed?.(row)&&def.unlock?.[col.key]&&['manager','superadmin'].includes(sessionUser.role)))return 'Ligne validée et verrouillée. Créez une nouvelle version.'
     return ''
   }
   function change(entries){
@@ -480,7 +544,8 @@
       box.scrollLeft=view.scroll[0]
       box.scrollTop=view.scroll[1]
       let frame
-      box.onscroll=()=>{view.scroll=[box.scrollLeft,box.scrollTop];hidePop();cancelAnimationFrame(frame);frame=requestAnimationFrame(rows)}
+      // Un menu ne se ferme que si la grille a bougé depuis son ouverture.
+      box.onscroll=()=>{const at=pop?.at;view.scroll=[box.scrollLeft,box.scrollTop];if(!at||at[0]!==box.scrollLeft||at[1]!==box.scrollTop)hidePop();cancelAnimationFrame(frame);frame=requestAnimationFrame(rows)}
       new ResizeObserver(()=>{if(box.isConnected)rows()}).observe(box)
     }
     const list=cols(),sizes=list.map(width),total=48+sizes.reduce((a,b)=>a+b,0)
@@ -839,8 +904,9 @@
   }
   function duplicate(ids){
     if(!may('write')||def.native||def.final)return toast('Duplication indisponible pour ce registre.')
-    const list=ids.map(id=>({...local(id)?.cells})).filter(c=>Object.keys(c).length)
-    if(def.key==='plans')for(const c of list){c.version=(c.version||1)+1;c.etat='Brouillon';delete c.empreinte}
+    const list=ids.map(id=>({...local(id)?.cells,...(def.key==='plans'&&id>0?{remplace:id}:{})})).filter(c=>Object.keys(c).length)
+    if(def.key==='plans')for(const c of list){c.version=(c.version||1)+1;c.etat='Brouillon';delete c.empreinte;delete c.emission}
+    if(def.key==='expertises')for(const c of list)if(c.etat==='Validée'){c.etat='Brouillon';delete c.instantane}
     addMany(list)
     toast(list.length>1?list.length+' lignes dupliquées':'Ligne dupliquée')
   }
@@ -850,6 +916,7 @@
     hidePop()
     pop=document.createElement('div')
     pop.className='tb-pop tb-menu'
+    const grid=root?.querySelector('.tb-scroll');if(grid)pop.at=[grid.scrollLeft,grid.scrollTop]
     pop.innerHTML=html
     document.body.append(pop)
     const r=anchor.getBoundingClientRect()
@@ -913,7 +980,7 @@
       if(d.col)return columnMenu(b,d.col)
       if(d.open)return openForm(+d.open)
       if(d.more){view.shown+=60;return draw()}
-      const act={new:()=>def.native?editRecord(def.key):view.mode==='grille'&&!def.final&&!matchMedia('(max-width:760px)').matches?(move(order().length,0),edit()):openForm(null),retry:()=>{if(sending)send();else flush()},undo:()=>replay(history,future,true),redo:()=>replay(future,history,false),
+      const act={new:()=>def.native?editRecord(def.key):view.mode==='grille'&&!def.final&&!matchMedia('(max-width:760px)').matches?(move(order().length,0),edit()):openForm(null),retry:()=>{if(sending)send();else flush()},conflicts:()=>review(),undo:()=>replay(history,future,true),redo:()=>replay(future,history,false),
         columns:()=>columnsMenu(b),import:importFile,export:exportCsv,print:()=>{const id=order()[view.cur[0]];id===undefined?toast('Sélectionnez une ligne à imprimer.'):printRow(id)},help:shortcuts,
         draft:()=>{const r=saveDraft();if(r!==true)toast(r,'error');else toast('Ligne enregistrée')}}[d.act]
       act?.()
@@ -1127,11 +1194,12 @@
     if(def.native)return id?showRecord(def.key,id):editRecord(def.key)
     const d=def,row=id===null?{...view.draft,...preset}:byId(d,id)
     if(!row)return
-    const readonly=!may('write')||id!==null&&(d.final||d.locked?.(row)&&!d.unlock)
+    const readonly=!may('write')||id!==null&&(d.final||d.locked?.(row)&&!d.unlock&&!d.free)
     const meta=id===null?null:local(id),values={}
     const locked=c=>id!==null&&!!editable(row,c)
     const flags=d.key==='parcelles'&&id!==null?ctx().risk(row):null
     const links=id===null?[]:linked(d,id)
+    if(id>0&&state.landGuard?.trace&&navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:id})}).catch(()=>{})
     const box=modal(id===null?'Ajouter · '+d.title:text(d.columns[0],row[d.name])||d.title,`<form class="tb-form" data-land-row="${id??''}" novalidate>
       ${flags?`<div class="tb-risk" data-level="${flags.score>=50?'danger':flags.score>=20?'warn':'ok'}"><strong>${flags.score}<small>/100</small></strong><div><b>${riskLabel(flags)}</b>${flags.flags.length?`<ul>${flags.flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:'<p>Aucun signal dans les données saisies.</p>'}<small>Aide à la revue. Seul le service compétent confirme un droit.</small></div></div>`:''}
       ${d.key==='parcelles'&&id!==null&&Number.isFinite(row.lat)&&Number.isFinite(row.lon)?`<div class="tb-go"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}">${icon('route',16)} Itinéraire</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Position du terrain · https://www.google.com/maps?q='+row.lat+','+row.lon)}">${icon('phone',16)} Partager par WhatsApp</a></div>`:''}
@@ -1147,7 +1215,7 @@
       ${links.length?`<section class="tb-links"><h3>Lignes liées</h3>${links.slice(0,30).map(([s,r],i)=>`<button type="button" data-link="${i}"><small>${esc(s.title)}</small>${esc(text(s.columns[0],r[s.name]))}</button>`).join('')}</section>`:''}
       ${meta?.updatedAt?`<p class="tb-meta">Modifié le ${esc(new Date(meta.updatedAt).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}))} par ${esc(meta.editor||'')}</p>`:''}
       <p class="g-error" role="alert"></p>
-      <div class="g-actions">${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
+      <div class="g-actions">${id===null&&!readonly?'<button type="button" class="btn" data-fill>Proposer les champs vides</button>':''}${id!==null&&may('del')&&!d.locked?.(row)?'<button type="button" class="btn" data-del>Supprimer</button>':''}${id!==null?'<button type="button" class="btn" data-print>Imprimer</button>':''}${id!==null&&may('write')&&!d.final?`<button type="button" class="btn" data-dup>${d.key==='plans'?'Créer la version suivante':'Dupliquer'}</button>`:''}${readonly?'':`<button class="btn primary">${id===null?'Enregistrer '+(d.final?'définitivement':'la ligne'):'Enregistrer les changements'}</button>`}</div></form>`,760)
     const form=box.querySelector('form'),error=form.querySelector('.g-error')
     for(const c of d.inputs)values[c.key]=row[c.key]??null
     form.querySelectorAll('[data-combo]').forEach(input=>{
@@ -1161,6 +1229,14 @@
       input.onkeydown=e=>{if(e.key==='ArrowDown'&&!picker)open();if(picker?.key(e))return;if(e.key==='Enter'&&picker){e.preventDefault();const o=picker.choice();if(o)take(o);else{hidePop();picker=null}}if(e.key==='Escape'&&picker){e.preventDefault();e.stopPropagation();hidePop();picker=null}}
       input.onblur=()=>{hidePop();picker=null}
     })
+    // Propositions tirées des fiches semblables de l’agence. Rien n’est enregistré sans « Ajouter ».
+    const fill=form.querySelector('[data-fill]')
+    if(fill)fill.onclick=()=>{
+      const now={};for(const c of d.inputs){const f=form.elements[c.key];if(!f)continue;if(c.type==='ref')now[c.key]=f.value&&f.value===f.dataset.label?values[c.key]:null;else if(c.type==='bool')now[c.key]=f.checked||null;else now[c.key]=f.value.trim()||null}
+      const list=landLearn.suggest(ctx(),d.key,now);form.querySelector('.tb-guess')?.remove()
+      for(const s of list){const f=form.elements[s.key],c=d.columns.find(x=>x.key===s.key);if(s.type==='ref'){values[s.key]=s.value;f.value=f.dataset.label=text(c,s.value)}else f.value=raw(c,s.value)}
+      error.insertAdjacentHTML('beforebegin',list.length?`<div class="tb-guess" role="status"><b>Proposé d’après vos fiches, à relire :</b><ul>${list.map(s=>`<li>${esc(s.label)} : même valeur dans ${Math.round(s.share*100)} % des ${s.count} fiches de même « ${esc(s.from)} »</li>`).join('')}</ul></div>`:'<p class="tb-guess" role="status">Aucune proposition. Remplissez d’abord une liste, par exemple la commune ou la procédure. Il faut cinq fiches semblables.</p>')
+    }
     form.onsubmit=e=>{
       e.preventDefault()
       error.textContent=''
@@ -1201,6 +1277,9 @@
     const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
     if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
     if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    if(/\.(svg|html?)$/i.test(name))return content.replace(/^(\s*<(?:\?xml|!doctype)[^>]*>)?/i,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
+    // GeoJSON admet des champs supplémentaires ; les autres JSON gardent leur forme exacte.
+    if(/\.geojson$/i.test(name))try{return JSON.stringify({...JSON.parse(content),export:who})}catch{}
     return content
   }
   function download(name,content,type='text/csv;charset=utf-8'){
@@ -1272,6 +1351,7 @@
     if(d.native)return showRecord(d.key,id)
     const row=byId(d,id)
     if(!row)return
+    if(d.key==='factures'&&globalThis.landBooks)return landBooks.invoice(row)
     const agency=state.agency[0],name=text(d.columns[0],row[d.name]),risk=d.key==='parcelles'?ctx().risk(row):null
     const table=(head,rows)=>`<table style="width:100%;border-collapse:collapse"><thead><tr>${head.map(h=>`<th style="text-align:left;border-bottom:1.5px solid #064E3B;padding:4px">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td style="border-bottom:1px solid #dde5e2;padding:4px">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
     const ring=d.geo&&ringOf(row),links=linked(d,id)
@@ -1285,16 +1365,18 @@
       ${links.length?`<h2>Éléments liés</h2>${table(['Registre','Élément'],links.slice(0,60).map(([s,r])=>[s.title,text(s.columns[0],r[s.name])]))}`:''}
       ${d.key==='factures'?'<p><small>Document de l’agence. Il ne constitue pas une facture normalisée électronique (FNE) de la DGI.</small></p>':''}
       ${d.key==='expertises'?'<p><small>Valeurs indicatives calculées avec les références de l’agence. À valider et signer par l’expert compétent.</small></p>':''}
-      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`)
+      <p style="margin-top:28px">Établi le ${fdate(today())} par ${esc(sessionUser.name)}</p>`,{sheet:d.key,ref:id})
   }
 
   globalThis.renderTableur=renderTableur
   globalThis.landGrid={trace,open:openSheet,
     // Saisie depuis un autre écran, sans le quitter.
     create(key,preset={}){if(!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);openForm(null,preset)},
-    edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(id)},
-    set(key,id,cells){const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||pending()>0,pending,sent:k=>own.has(k),all,readable,ctx,text,download,safe,importTable,
-    reset(){queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
-    refreshed(){stamp++;for(const v of views.values())v.order=null}}
+    edit(key,id){if(!Object.hasOwn(all,key)||!may('read',all[key]))return toast('Registre non accessible à votre rôle.','error');focusOn(key);openForm(resolve(id))},
+    resolve,
+    set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
+    remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
+    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
+    reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
+    refreshed(){stamp++;if(state?.landRows)[...(sending?.ops||[]),...queue].forEach(applyLocal);for(const v of views.values())v.order=null}}
 })()

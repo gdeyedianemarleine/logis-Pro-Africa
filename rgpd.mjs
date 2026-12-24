@@ -1,4 +1,5 @@
 // Gestion de la conformité ARTCI (Loi n° 2013-450) et RGPD par agence.
+import {forgetTrade} from './land-trade.mjs'
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 function defaultCheck(ok, message, status = 422) {
@@ -199,6 +200,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       inspections,
       quotes,
       ...(safeList('stays').some(s => s.clientId === id) ? { stays: safeList('stays').filter(s => s.clientId === id) } : {}),
+      ...Object.fromEntries(['rentRevisions','procedures'].map(k => [k, safeList(k).filter(x => leases.some(l => l.id === x.leaseId && l.tenantId === id))]).filter(([, v]) => v.length)),
       deposits,
       settlements,
       returns,
@@ -262,6 +264,16 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
       }
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rental_access'").get()){
+        db.prepare('DELETE FROM rental_access_log WHERE access IN (SELECT id FROM rental_access WHERE contact=?)').run(id)
+        db.prepare('DELETE FROM rental_access WHERE contact=?').run(id)
+        db.prepare('UPDATE pay_links SET contact=NULL WHERE contact=?').run(id)
+      }
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vote_tickets'").get())db.prepare("UPDATE vote_tickets SET contact=NULL,name=? WHERE contact=?").run('Contact anonymisé #'+id,id)
+      // Les observations libres d’une procédure peuvent nommer la personne.
+      const own=new Set(safeList('leases').filter(l=>l.tenantId===id).map(l=>l.id)),cases=new Set(safeList('procedures').filter(p=>own.has(p.leaseId)).map(p=>p.id))
+      for(const [kind,rows] of [['rentRevisions',safeList('rentRevisions').filter(x=>own.has(x.leaseId))],['procedures',safeList('procedures').filter(x=>own.has(x.leaseId))],['procedureSteps',safeList('procedureSteps').filter(x=>cases.has(x.procedureId))]])
+        for(const {notes,...kept} of rows)if(notes)db.prepare('UPDATE records SET data=? WHERE kind=? AND id=?').run(JSON.stringify(kept),kind,String(kept.id))
       for(const s of safeList('stays'))if(s.clientId===id){
         const {phone,email,notes,...kept}=s
         db.prepare("UPDATE records SET data=? WHERE kind='stays' AND id=?").run(JSON.stringify({...kept,guest:'Voyageur anonymisé'}),String(s.id))
@@ -271,6 +283,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
         db.prepare("DELETE FROM courier_outbox WHERE contact=? AND state IN ('attente','échec','incertain')").run(id)
         db.prepare("UPDATE courier_outbox SET email='',subject='',body='' WHERE contact=?").run(id)
       }
+      forgetTrade(db,id)
       logAudit('anonymize', 'contacts', String(id), actorName)
       return anonymized
     })

@@ -41,7 +41,10 @@ async function run(width){
     const visitor=await open();await visitor.goto(pub);await visitor.waitForSelector('#fee')
     await visitor.selectOption('#tarif',{label:'Dossier technique'});for(const i of await visitor.locator('#fields input').all())await i.fill('2')
     await visitor.click('#fee button');await visitor.waitForSelector('.total');assert.match((await visitor.locator('.total').innerText()).replace(/\s/g,' '),/330 400 FCFA/);await visitor.locator('summary').first().click();await look(visitor,'demarches')
-    await page.evaluate(()=>landShare.tab('appareils'));await page.waitForSelector('[data-network]');await page.fill('[name=ranges]','pas une adresse');await page.click('[data-network] button');await page.waitForFunction(()=>document.querySelector('[data-network] .g-error').textContent);await look(page,'adresses')
+    // Une saisie commencée pendant l’actualisation de l’écran n’est pas effacée.
+    await page.route('**/api/open',async r=>{await new Promise(k=>setTimeout(k,700));await r.continue()});const fresh=page.waitForResponse('**/api/open')
+    await page.evaluate(()=>landShare.tab('appareils'));await page.waitForSelector('[data-network]');await page.fill('[name=ranges]','saisie en cours');await fresh;await page.waitForTimeout(150);assert.equal(await page.inputValue('[name=ranges]'),'saisie en cours');await page.unroute('**/api/open')
+    await page.fill('[name=ranges]','pas une adresse');await page.click('[data-network] button');await page.waitForFunction(()=>document.querySelector('[data-network] .g-error').textContent);await look(page,'adresses')
     await page.fill('[name=ranges]','102.67.10.4');await page.click('[data-network] button');await page.getByText('Accès limité').waitFor();await page.fill('[name=ranges]','');await page.click('[data-network] button');await page.getByText('Accès libre').waitFor()
 
     // 2 · Portail client : compte regroupé, devis accepté, rendez-vous pris puis rendu.

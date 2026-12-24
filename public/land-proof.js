@@ -64,14 +64,15 @@
       for(const file of files){
         const c=await bitmap(file,2400),lines=S.caption({cabinet:state.agency[0].name,objet:m.form.objet,borne:m.form.borne,at:stampOf(),position:where});engrave(c,lines)
         const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.88)),name=safeName(m.form.objet)+'-'+today()+'-'+Date.now().toString(36)+'.jpg'
-        await keep(blob,name,'Photo',where)
+        let share={};if(m.form.partage){busy('Partage de la copie réduite…');try{share={photo:await landPv.photo.send(blob)}}catch(e){toast('Copie non partagée : '+e.message,'error')}}
+        await keep(blob,name,'Photo',where,share)
         const small=await bitmap(blob,1100);m.shots.unshift({src:small.toDataURL('image/jpeg',.8),legend:lines[0]});m.shots.length=Math.min(m.shots.length,24)
       }
       if(page==='foncier-preuves'&&m.tab==='photo')render()
     }catch(e){busy('');toast(e.message,'error')}
   }
   const busy=t=>{const s=document.querySelector('[data-status]');if(s)s.textContent=t}
-  const photo=()=>`<section class="ls-panel">${fields()}<div class="ls-exports"><label class="btn primary lx-file">${icon('camera',18)} Prendre une photo<input type="file" data-shoot accept="image/*" capture="environment"></label><label class="btn lx-file">Choisir des images<input type="file" data-shoot accept="image/*" multiple></label></div><p role="status" data-status></p>
+  const photo=()=>`<section class="ls-panel">${fields()}<div class="ls-exports"><label class="btn primary lx-file">${icon('camera',18)} Prendre une photo<input type="file" data-shoot accept="image/*" capture="environment"></label><label class="btn lx-file">Choisir des images<input type="file" data-shoot accept="image/*" multiple></label></div><label class="lx-check"><input type="checkbox" name="partage" ${m.form.partage?'checked':''}> Partager une copie réduite avec l’agence, pour les rapports</label><p role="status" data-status></p>
     <p class="ls-note">Le cabinet, la légende, la date et la position sont gravés en bas de l’image. Ils sont relevés au moment de l’ajout, pas à la prise de vue d’une ancienne photo.</p></section>
     ${m.shots.length?`<section class="ls-panel"><header><h2>Photos de cette session</h2><small>${m.shots.length}</small></header><div class="lpr-shots">${m.shots.map(s=>`<img src="${s.src}" alt="${esc(s.legend)}">`).join('')}</div></section>`:''}`
 
@@ -123,16 +124,26 @@
       const stream=await media({audio:false,video:{facingMode:{ideal:'environment'}}});if(page!=='foncier-preuves'||m.tab!=='viser'){stream.getTracks().forEach(t=>t.stop());return}
       stop();const box=document.querySelector('.lpr-aim'),v=box.querySelector('video'),mine=live={stream,on:[]}
       box.hidden=false;v.srcObject=stream;v.play().catch(()=>{});document.querySelector('[data-look]').textContent='Arrêter'
-      const s={me:null,cap:null},others=list.filter(t=>t.plot===goal.plot),layer=box.querySelector('[data-layer]')
+      const s={me:null,cap:null},others=list.filter(t=>t.plot===goal.plot),layer=box.querySelector('[data-layer]'),draw=box.querySelector('[data-limits]')
+      const shape=landGeo.shape(landGrid.ctx().rows('parcelles').find(r=>r.id===goal.plot)||{}),ring=shape?.closed?shape.pts:[]
       const paint=()=>{
         if(live!==mine)return
         const fix=number(document.querySelector('[data-fix]')?.value)||0
         if(!s.me)return busy('Recherche de la position…')
         const d=S.toward(s.me,goal);if(s.cap===null)return busy('À '+far(d.distance)+'. Bougez le téléphone en forme de huit pour réveiller la boussole.')
         layer.innerHTML=others.map(t=>({t,a:S.aim(s.me,t,s.cap+fix)})).filter(x=>x.a.visible).map(({t,a})=>`<span class="lpr-pin ${t.id===goal.id?'on':''}" style="left:${(50+a.at*50).toFixed(1)}%"><b>${esc(t.name.split(' · ').at(-1))}</b>${far(a.distance)}</span>`).join('')
+        // Limites du lot posées sur un sol plat, 1,5 m sous l’appareil, dans la partie visible de l’image.
+        const W=box.clientWidth,H=box.clientHeight,vw=v.videoWidth||3,vh=v.videoHeight||4,k=Math.max(W/vw,H/vh),field=Math.min(100,Math.max(30,number(document.querySelector('[data-field]')?.value)||66)),flat=S.heading(0,s.beta,s.gamma)
+        let drawn=0
+        if(ring.length&&flat!==null){
+          const L=landGis.lens({alpha:(flat-s.cap-fix+720)%360,beta:s.beta,gamma:s.gamma,turn:s.turn,view:field,width:vw*k,height:vh*k}),ox=(W-vw*k)/2,oy=(H-vh*k)/2,[x,y]=landCore.toUtm(s.me.lon,s.me.lat,30),at=ring.map(p=>[p[0]-x,p[1]-y,-1.5])
+          draw.setAttribute('viewBox',`0 0 ${W} ${H}`)
+          draw.innerHTML=at.map((p,i)=>{const g=L.line(p,at[(i+1)%at.length]);if(!g)return '';const [q,r]=g.map(z=>[z[0]+ox,z[1]+oy]);if(Math.max(q[0],r[0])<0||Math.min(q[0],r[0])>W||Math.max(q[1],r[1])<0||Math.min(q[1],r[1])>H)return '';drawn++;return `<line x1="${q[0].toFixed(1)}" y1="${q[1].toFixed(1)}" x2="${r[0].toFixed(1)}" y2="${r[1].toFixed(1)}"/>`}).join('')
+        }else draw.innerHTML=''
+        document.querySelector('[data-margin]').textContent=!ring.length?'Ce terrain n’a pas de contour : seul son point est affiché.':(drawn?'Limites affichées':'Aucune limite dans l’image, tournez-vous vers le terrain')+' · GPS ± '+nf(s.me.precision)+' m · boussole '+(s.sure===null?'précision non communiquée':'± '+nf(s.sure)+'°')+' · à 20 m, le tracé peut être décalé d’environ '+nf(s.me.precision+20*Math.tan((s.sure??10)*Math.PI/180))+' m'+(s.sure===null?' pour 10° d’erreur':'')
         const a=S.aim(s.me,goal,s.cap+fix);busy(far(a.distance)+' · '+(Math.abs(a.turn)<4?'droit devant':'tournez à '+(a.turn>0?'droite':'gauche')+' de '+Math.round(Math.abs(a.turn))+'°')+' · GPS ±'+Math.round(s.me.precision)+' m')
       }
-      const turn=e=>{const angle=(screen.orientation?.angle??0);const cap=Number.isFinite(e.webkitCompassHeading)?(e.webkitCompassHeading+angle)%360:e.absolute&&e.alpha!==null?S.heading(e.alpha,e.beta,e.gamma):null;if(cap!==null){s.cap=cap;paint()}}
+      const turn=e=>{const angle=(screen.orientation?.angle??0);const cap=Number.isFinite(e.webkitCompassHeading)?(e.webkitCompassHeading+angle)%360:e.absolute&&e.alpha!==null?S.heading(e.alpha,e.beta,e.gamma):null;if(cap!==null){s.cap=cap;s.beta=e.beta;s.gamma=e.gamma;s.turn=angle;s.sure=Number.isFinite(e.webkitCompassAccuracy)&&e.webkitCompassAccuracy>=0?e.webkitCompassAccuracy:null;paint()}}
       for(const n of ['deviceorientationabsolute','deviceorientation']){addEventListener(n,turn,true);mine.on.push([n,turn])}
       mine.watch=navigator.geolocation.watchPosition(p=>{s.me={lat:p.coords.latitude,lon:p.coords.longitude,precision:p.coords.accuracy};paint()},()=>busy('Position introuvable. Allez à ciel ouvert.'),{enableHighAccuracy:true,maximumAge:2000})
       mine.timer=guard(box);paint()
@@ -141,7 +152,7 @@
   const number=v=>Number(String(v??'').replace(',','.')),far=d=>d>=1000?nf(d/1000,2)+' km':nf(d,d<20?1:0)+' m'
   function viser(){
     const list=targets();if(!list.length)return none('Aucun terrain localisé. Ajoutez un contour ou une position à une parcelle.')
-    return `<section class="ls-panel"><div class="ls-fields"><label class="wide">Point à retrouver<select data-target>${options(list.slice(0,2000).map(t=>[t.id,t.name]),m.target)}</select></label><label>Correction de la boussole (°)<input data-fix inputmode="decimal" value="0"></label></div><div class="ls-exports"><button type="button" class="btn primary" data-look>Ouvrir la caméra</button></div><div class="lpr-aim" hidden><video muted playsinline></video><div data-layer aria-hidden="true"></div></div><p role="status" data-status></p><p class="ls-warn">Aide à la recherche seulement : quelques mètres d’erreur au GPS, plusieurs degrés à la boussole. N’implantez jamais une borne avec cet écran.</p></section>`
+    return `<section class="ls-panel"><div class="ls-fields"><label class="wide">Point à retrouver<select data-target>${options(list.slice(0,2000).map(t=>[t.id,t.name]),m.target)}</select></label><label>Correction de la boussole (°)<input data-fix inputmode="decimal" value="0"></label><label>Champ de la caméra (°)<input data-field inputmode="decimal" value="66"></label></div><div class="ls-exports"><button type="button" class="btn primary" data-look>Ouvrir la caméra</button></div><div class="lpr-aim" hidden><video muted playsinline></video><svg data-limits aria-hidden="true"></svg><div data-layer aria-hidden="true"></div></div><p role="status" data-status></p><p class="ls-note" data-margin></p><p class="ls-note">Visez un repère connu, puis corrigez la boussole jusqu’à ce que le tracé tombe dessus. Le sol est supposé plat et l’appareil tenu à 1,50 m.</p><p class="ls-warn">Aide à la recherche seulement : quelques mètres d’erreur au GPS, plusieurs degrés à la boussole. N’implantez jamais une borne avec cet écran.</p></section>`
   }
 
   // --- 5 · Enquête simplifiée -----------------------------------------------------------------------------------
@@ -153,6 +164,29 @@
     {k:'depuis',q:'Depuis combien de temps l’utilisez-vous ?',icon:'calendar',list:['Moins de 5 ans','5 à 10 ans','Plus de 10 ans','Avant mes parents']},
     {k:'limites',q:'Les voisins reconnaissent-ils les limites ?',icon:'pin',list:['Oui','En partie','Non']},{k:'conflit',q:'Y a-t-il une dispute sur cette terre ?',icon:'alert',list:['Non','Oui']},
     {k:'femme',q:'Une femme a-t-elle des droits sur cette terre ?',icon:'users',list:['Oui','Non']}]
+  // Dessins des réponses, pour une personne qui ne lit pas.
+  const DRAW={"Une personne": "<circle cx=\"12\" cy=\"6\" r=\"2.4\"/><path d=\"M9 18v-5a3 3 0 0 1 6 0v5\"/>",
+    "Une famille": "<circle cx=\"6\" cy=\"6\" r=\"2.4\"/><path d=\"M3 18v-5a3 3 0 0 1 6 0v5\"/><circle cx=\"18\" cy=\"6\" r=\"2.4\"/><path d=\"M15 18v-5a3 3 0 0 1 6 0v5\"/><circle cx=\"12\" cy=\"13\" r=\"1.6\"/><path d=\"M10 21v-3a2 2 0 0 1 4 0v3\"/>",
+    "Le village": "<path d=\"M2 12l5-5 5 5v8H2zM12 12l5-5 5 5v8H12zM6 20v-4h2v4M16 20v-4h2v4\"/>",
+    "Héritage": "<circle cx=\"6\" cy=\"4\" r=\"2.4\"/><path d=\"M3 16v-5a3 3 0 0 1 6 0v5\"/><circle cx=\"18\" cy=\"7\" r=\"2.4\"/><path d=\"M15 19v-5a3 3 0 0 1 6 0v5\"/><path d=\"M10 11h4m-1.5-1.5L14 11l-1.5 1.5\"/>",
+    "Don": "<path d=\"M3 11h18v10H3zM2 7h20v4H2zM12 7v14M12 7c-5 0-5-5-2-5 2 0 2 5 2 5s0-5 2-5c3 0 3 5-2 5\"/>",
+    "Achat": "<rect x=\"2\" y=\"6\" width=\"20\" height=\"12\" rx=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M5 9v0M19 15v0\"/>",
+    "Premier à défricher": "<path d=\"M5 21L17 7M14 3c4 0 7 3 7 7l-4-1-3-3z\"/>",
+    "Prêt ou location": "<path d=\"M3 8h15l-3-3M21 16H6l3 3\"/>",
+    "Cacao ou café": "<path d=\"M12 5c4 2 5 11 0 16-5-5-4-14 0-16zM12 5V2M12 8v10\"/>",
+    "Hévéa ou palmier": "<path d=\"M12 9v13M12 9c-1-4-5-5-8-3M12 9c1-4 5-5 8-3M12 9c-4-1-7 2-7 5M12 9c4-1 7 2 7 5\"/>",
+    "Cultures à manger": "<path d=\"M12 22V8M12 12c-4 0-6-2-6-6 4 0 6 2 6 6zM12 16c4 0 6-2 6-6-4 0-6 2-6 6z\"/>",
+    "Élevage": "<path d=\"M4 10h12l3-4 2 3-2 3v8M5 10v10M9 15v5M15 15v5M4 10l-2 3M9 15h6\"/>",
+    "Repos de la terre": "<path d=\"M2 20h20M5 20c0-4 1-6 0-9M9 20c0-3 2-4 2-7M15 20c0-4-2-5-1-9M19 20c0-3 1-4 1-7\"/><circle cx=\"18\" cy=\"5\" r=\"2.5\"/>",
+    "Habitation": "<path d=\"M3 11l9-8 9 8v10H3zM10 21v-6h4v6\"/>",
+    "Moins de 5 ans": "<path d=\"M12 21v-7M12 14c-3 0-5-1-5-4 3 0 5 1 5 4zM12 14c3 0 5-1 5-4-3 0-5 1-5 4zM5 21h14\"/>",
+    "5 à 10 ans": "<path d=\"M12 21v-9M5 21h14\"/><circle cx=\"12\" cy=\"8\" r=\"4.5\"/>",
+    "Plus de 10 ans": "<path d=\"M10 21v-8M14 21v-8M4 21h16\"/><circle cx=\"8\" cy=\"9\" r=\"4.5\"/><circle cx=\"16\" cy=\"9\" r=\"4.5\"/><circle cx=\"12\" cy=\"6\" r=\"4\"/>",
+    "Avant mes parents": "<circle cx=\"5\" cy=\"8\" r=\"2.4\"/><path d=\"M2 20v-5a3 3 0 0 1 6 0v5\"/><circle cx=\"12\" cy=\"5\" r=\"2.4\"/><path d=\"M9 17v-5a3 3 0 0 1 6 0v5\"/><circle cx=\"19\" cy=\"2\" r=\"2.4\"/><path d=\"M16 14v-5a3 3 0 0 1 6 0v5\"/><path d=\"M2 22h20\"/>",
+    "Oui": "<path d=\"M4 13l5 5L20 6\"/>",
+    "En partie": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 3v18M12 7h7M12 12h9M12 17h7\"/>",
+    "Non": "<path d=\"M5 5l14 14M19 5L5 19\"/>"}
+  const draw=a=>`<svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${DRAW[a]||''}</svg>`
   // Voix locales : le cabinet enregistre lui-même chaque question dans la langue du village. Elles restent sur l’appareil.
   const store=mode=>new Promise((ok,no)=>{const r=indexedDB.open('logis_langues',1);r.onupgradeneeded=()=>r.result.createObjectStore('voix');r.onerror=()=>no(r.error);r.onsuccess=()=>ok({db:r.result,box:r.result.transaction('voix',mode).objectStore('voix')})})
   const voice=async(key,blob)=>{const {db,box}=await store(blob?'readwrite':'readonly');try{return await new Promise((ok,no)=>{const r=blob?box.put(blob,key):box.get(key);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}finally{db.close()}}
@@ -162,7 +196,7 @@
     const q=ASK[m.survey.step];playing?.pause();globalThis.speechSynthesis?.cancel()
     try{const clip=m.lang.trim()&&await voice(voiceKey(q));if(clip){playing=new Audio(URL.createObjectURL(clip));playing.onended=()=>URL.revokeObjectURL(playing.src);return void await playing.play()}}catch{}
     if(!globalThis.speechSynthesis)return toast('Lecture vocale indisponible sur cet appareil.','error')
-    const u=new SpeechSynthesisUtterance(q.q);u.lang='fr-FR';u.rate=.9;speechSynthesis.speak(u);if(m.lang.trim())toast('Question lue en français : aucune voix enregistrée en '+m.lang.trim()+'.')
+    const u=new SpeechSynthesisUtterance(q.q+(q.list?' '+q.list.join('. ')+'.':''));u.lang='fr-FR';u.rate=.9;speechSynthesis.speak(u);if(m.lang.trim())toast('Question lue en français : aucune voix enregistrée en '+m.lang.trim()+'.')
   }
   async function dub(){
     if(live?.recorder){live.recorder.stop();return}
@@ -179,9 +213,9 @@
     const s=m.survey,q=ASK[s.step]
     if(!q)return `<section class="ls-panel"><header><h2>Réponses à relire</h2></header><dl class="ls-facts">${ASK.map((a,i)=>`<div><dt>${esc(a.q)}</dt><dd><button type="button" class="ph-link" data-step="${i}">${esc(s.answers[a.k]||'Sans réponse')}</button></dd></div>`).join('')}</dl><div class="ls-exports">${can('ruraux','write')?'<button type="button" class="btn primary" data-survey>Créer le dossier rural</button>':''}<button type="button" class="btn" data-restart>Nouvelle enquête</button></div><p class="ls-note">Relisez les réponses avec la personne avant d’enregistrer. Cette enquête prépare le dossier, elle ne remplace pas l’enquête officielle.</p></section>`
     return `<section class="ls-panel lpr-ask"><p class="ls-note">Question ${s.step+1} sur ${ASK.length}</p><progress max="${ASK.length}" value="${s.step}" aria-label="Avancement"></progress><h2>${icon(q.icon,34)} ${esc(q.q)}</h2><button type="button" class="btn" data-listen>Écouter la question</button>
-      ${q.list?`<div class="lpr-answers">${q.list.map(a=>`<button type="button" data-answer="${esc(a)}" aria-pressed="${s.answers[q.k]===a}">${esc(a)}</button>`).join('')}</div>`:`<form data-text><label>Réponse<input name="v" maxlength="120" autocomplete="off" value="${esc(s.answers[q.k]||'')}"></label><button class="btn primary">Continuer</button></form>`}
+      ${q.list?`<div class="lpr-answers">${q.list.map(a=>`<button type="button" data-answer="${esc(a)}" aria-pressed="${s.answers[q.k]===a}">${draw(a)}<span>${esc(a)}</span></button>`).join('')}</div>`:`<form data-text><label>Réponse<input name="v" maxlength="120" autocomplete="off" value="${esc(s.answers[q.k]||'')}"></label><button class="btn primary">Continuer</button></form>`}
       <div class="ls-exports">${s.step?'<button type="button" class="btn" data-back>Question précédente</button>':''}<button type="button" class="btn" data-skip>Passer</button></div>
-      <details><summary>Voix en langue locale</summary><div class="ls-fields"><label>Langue<input data-lang maxlength="40" placeholder="Baoulé, dioula, bété…" value="${esc(m.lang)}"></label><button type="button" class="btn" data-dub>Enregistrer cette question</button></div><p role="status" data-status></p><p class="ls-note">Une personne qui parle la langue enregistre chaque question une fois. Les voix restent sur cet appareil. L’application ne traduit pas elle-même.</p></details></section>`
+      <details><summary>Voix en langue locale</summary><div class="ls-fields"><label>Langue<input data-lang maxlength="40" placeholder="Baoulé, dioula, bété…" value="${esc(m.lang)}"></label><button type="button" class="btn" data-dub>Enregistrer cette question</button></div><p role="status" data-status></p><p class="ls-note">Une personne qui parle la langue enregistre chaque question une fois, avec les réponses possibles. Les voix restent sur cet appareil. L’application ne traduit pas elle-même.</p></details></section>`
   }
   function toFile(){
     const a=m.survey.answers,type={'Le village':'Collectif','Une famille':'Collectif','Une personne':'Individuel'}[a.type]

@@ -67,7 +67,7 @@ async function run(width){
 
     // 4 · Calculs : chaque outil répond, aucun message d’erreur.
     await page.evaluate(()=>go('foncier-calculs'))
-    const list=await page.$$eval('[data-tool]',a=>a.map(b=>b.dataset.tool));assert.equal(list.length,8)
+    const list=await page.$$eval('[data-tool]',a=>a.map(b=>b.dataset.tool));assert.deepEqual([...list].sort(),['annonce','chercher','contrat','delais','exporter','honoraires','lots','partage','previsions','resumer','revenus'])
     for(const t of list){await page.click('[data-tool='+t+']');assert.equal(await page.locator('[data-out] .ls-warn').count(),t==='delais'?1:0,t);assert.ok((await page.locator('[data-out]').innerText()).length>10,t);await look(t)}
     await page.click('[data-tool=honoraires]');await page.fill('[name=bornes]','4');await page.fill('[name=km]','20')
     await page.waitForFunction(()=>/259.600/.test(document.querySelector('[data-out]').innerText));assert.match(await page.locator('[data-out]').innerText(),/395,76/)
