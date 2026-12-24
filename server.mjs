@@ -148,8 +148,8 @@ const types = {
 const compressStatic=promisify(gzip),compressBrotli=b=>promisify(brotliCompress)(b,{params:{[zlib.BROTLI_PARAM_QUALITY]:5,[zlib.BROTLI_PARAM_SIZE_HINT]:b.length}})
 const compressedAssets=new Map()
 async function serveFile(req,res,path) {
-  if(path==='/formation.mp4'){
-    const source=new URL('./public/formation.mp4',import.meta.url)
+  if(path==='/formation-locatif.mp4'||path==='/formation-foncier.mp4'){
+    const source=new URL('./public'+path,import.meta.url)
     const {size}=await stat(source)
     const range=req.headers.range
     let start=0,end=size-1

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Mode d’emploi interactif (`/guide.html`) : 31 fiches locatives et 27 foncières, recherche, étapes à cocher, vidéos, test, impression
+- Deux vidéos de prise en main commentées et sous-titrées, une par métier, à la place de la vidéo unique
 - Assistant « Nouvelle location » : propriétaire, bien, locataire, bail et avance en une opération (`POST /api/rentals`)
 - Encaissement de plusieurs mois choisis en une fois, un reçu par mois (`POST /api/payments/months`)
 - Affichage automatique des mois à encaisser, y compris sur la fiche du bail
