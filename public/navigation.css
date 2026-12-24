@@ -39,7 +39,7 @@
 #side .np-links button i {color:#fde38e}
 #side .np-links small {padding:7px 10px;color:#ddf2ed}
 #side [data-customize-nav] {color:#a7f3d0;margin-top:3px}
-#side .np-tools {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:5px 0}
+#side .np-tools {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:5px 0}
 #side .np-tools button {justify-content:center;background:#ffffff15}
 #side .np-tools button span {display:none}
 #side :is(.np-links,.np-tools) button:hover,#side [data-customize-nav]:hover {background:#ffffff24}

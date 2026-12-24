@@ -79,6 +79,8 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/browser-tests/node_modules"
           export CHROMIUM_PATH="$(command -v google-chrome)"
           node scripts/test-dashboard-browser.cjs
+          node scripts/test-guide-browser.cjs
+          node scripts/test-video-browser.cjs
           node scripts/test-documents-browser.cjs
           node scripts/test-payout-browser.cjs
           node scripts/test-rent-browser.cjs

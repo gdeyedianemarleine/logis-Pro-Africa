@@ -163,6 +163,7 @@
         <select aria-label="Thème du manuel"><option value="">Tous les thèmes</option>${themes.map(t=>`<option value="${t.i}">${t.name}</option>`).join('')}</select></div>
         <div class="lm-tools">
           <button type="button" data-print>Imprimer / PDF</button>
+          <button type="button" data-tool="openGuide">Mode d’emploi interactif</button>
           <button type="button" data-tool="openDemoVideo">Démonstration vidéo</button>
           <button type="button" data-tool="openVoice">Assistant vocal</button>
         </div>
@@ -187,7 +188,7 @@
         if(!cards.length)return ''
         count+=cards.length
         return `<section class="lm-chapter">
-          <div class="lm-label">LOGIS PRO AFRICA · Manuel 3.0.14 · ${String(i+1).padStart(2,'0')}</div>
+          <div class="lm-label">LOGIS PRO AFRICA · Manuel · ${String(i+1).padStart(2,'0')}</div>
           <h3>${name}</h3><p>${desc}</p>
           ${cards.map(([key,title,text,write])=>`<article>
           <div class="lm-label">${nav[key][0]}${write&&!canWrite(write)?' · Consultation':''}</div>

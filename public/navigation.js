@@ -8,7 +8,7 @@
     root.classList.toggle('np-compact',compact)
     root.classList.toggle('np-reduced',reduced)
   }
-  const tools={manual:['Manuel','file','openManual'],video:['Démonstration vidéo','play','openDemoVideo'],voice:['Assistant vocal','mic','openVoice']}
+  const tools={guide:['Mode d’emploi interactif','help','openGuide'],manual:['Manuel','file','openManual'],video:['Démonstration vidéo','play','openDemoVideo'],voice:['Assistant vocal','mic','openVoice']}
   const defaults=['payments','contacts','properties','dues','crm','lots','developments','visits']
   const validKey=k=>typeof k==='string'&&/^[a-zA-Z][a-zA-Z0-9-]{0,39}$/.test(k)
   const memory=new Map()
