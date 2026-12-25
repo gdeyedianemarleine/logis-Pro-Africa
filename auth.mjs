@@ -1,4 +1,5 @@
 import {platformStore} from './platform-store.mjs'
+import {publicNames} from './public-names.mjs'
 import {accessPolicy} from './access-policy.mjs'
 import {planModules} from './plan-modules.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -641,7 +642,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   // Copie cohérente de la base des comptes, sans arrêter le service.
   const dump=file=>{rmSync(file,{force:true});try{db.prepare('VACUUM INTO ?').run(file);return readFileSync(file)}finally{rmSync(file,{force:true})}}
   const team=agencyId=>db.prepare('SELECT name,login,role FROM users WHERE agencyId=? AND active=1 ORDER BY name').all(agencyId)
-  return {team,dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  return {names:publicNames(db),team,dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

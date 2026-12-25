@@ -68,7 +68,7 @@ async function deliver(url,body,headers){
   })
 }
 
-export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signer}){
+export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signer,showcase=()=>null}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS open_partners(id INTEGER PRIMARY KEY AUTOINCREMENT,profile TEXT NOT NULL,name TEXT NOT NULL,contact INTEGER,digest TEXT UNIQUE NOT NULL,
       scope TEXT NOT NULL,expires INTEGER NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,seen TEXT);
@@ -158,7 +158,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
       creneaux:c.rows('creneaux').filter(s=>s.date>today&&(s.etat||'Libre')==='Libre').sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure)).slice(0,60).map(s=>({id:s.id,date:s.date,heure:s.heure,duree:s.duree||null,lieu:s.lieu||''})),
       rendezvous:c.rows('creneaux').filter(s=>s.date>=today&&s.etat==='Réservé'&&s.acces===p.id).map(s=>({id:s.id,date:s.date,heure:s.heure,lieu:s.lieu||'',motif:s.motif||'',annulable:s.date>today})),
       echanges:rows('echanges').filter(e=>e.acces===p.id).slice(-100).map(e=>({id:e.id,type:e.type,nature:e.nature||'',texte:e.texte||'',date:e.date,etat:e.etat||'Nouveau',reponse:e.reponse||'',repondu:!!e.reponse,cabinet:e.type==='Message du cabinet'})),
-      fichiers:db.prepare('SELECT id,way,name,type,size,sha,at FROM open_files WHERE partner=? ORDER BY id').all(p.id)}
+      fichiers:db.prepare("SELECT id,way,name,type,size,sha,at,data='' AS lourd FROM open_files WHERE partner=? ORDER BY id").all(p.id),...showcase()?.view(p)}
   }
   // Devis et factures : réservés aux clients désignés sur l’accès, jamais les brouillons.
   const billsOf=p=>{const ids=new Set([p.contact,...(p.scope.clients||[])].filter(Boolean));return ['Client','Diaspora','Promoteur'].includes(p.profile)?ctx().rows('factures').filter(f=>ids.has(f.client)&&!['Brouillon','Annulée'].includes(f.etat||'Brouillon')):[]}
@@ -210,10 +210,10 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   function keepFile(partner,way,data){
     const f=readFile(data)
     check(db.prepare('SELECT count(*) AS n FROM open_files WHERE partner=? AND way=?').get(partner,way).n<FILES,'Limite de '+FILES+' fichiers atteinte.',409)
-    check(db.prepare('SELECT coalesce(sum(size),0) AS n FROM open_files').get().n+f.size<=TOTAL,'Espace des fichiers partagés plein. Supprimez les anciens fichiers.',409)
+    check(db.prepare('SELECT coalesce(sum(size),0) AS n FROM open_files WHERE data<>\'\'').get().n+f.size<=TOTAL,'Espace des fichiers partagés plein. Supprimez les anciens fichiers.',409)
     return Number(db.prepare('INSERT INTO open_files(partner,way,name,type,size,sha,data,at) VALUES(?,?,?,?,?,?,?,?)').run(partner,way,f.name,f.type,f.size,f.sha,f.data,now()).lastInsertRowid)
   }
-  const fileOf=(id,partner)=>{const f=db.prepare('SELECT * FROM open_files WHERE id=?').get(id);check(f&&(partner===undefined||f.partner===partner),'Fichier introuvable.',404);return {name:f.name,type:f.type,sha:f.sha,data:f.data}}
+  const fileOf=(id,partner)=>{const f=db.prepare('SELECT * FROM open_files WHERE id=?').get(id);check(f&&(partner===undefined||f.partner===partner),'Fichier introuvable.',404);check(f.data,'Fichier lourd : utilisez le téléchargement direct.',409);return {name:f.name,type:f.type,sha:f.sha,data:f.data}}
   // Point d’entrée unique du portail. Chaque appel revérifie le lien, le code et l’échéance.
   function portal(data){
     const p=enter(data)
@@ -241,6 +241,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
       }
       return {...view(p),changed:true}
     }
+    if(showcase()?.act(p,data))return {...view(p),changed:true}
     check(data.action===undefined||data.action==='voir','Action inconnue.')
     db.prepare('UPDATE open_partners SET seen=? WHERE id=?').run(now(),p.id)
     note(p,'Consultation')
@@ -344,7 +345,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   // Contrôle interne : un document partagé ou une émission modifiés directement dans la base sont signalés.
   function integrity(){
     const faults=[];let count=0
-    for(const f of db.prepare('SELECT id,name,sha,data FROM open_files').iterate()){count++;if(sha(Buffer.from(f.data,'base64'))!==f.sha)faults.push({key:'open_files:'+f.id,text:'Fichier partagé altéré : '+f.name})}
+    for(const f of db.prepare('SELECT id,name,sha,data FROM open_files WHERE data<>\'\'').iterate()){count++;if(sha(Buffer.from(f.data,'base64'))!==f.sha)faults.push({key:'open_files:'+f.id,text:'Fichier partagé altéré : '+f.name})}
     for(const s of db.prepare('SELECT * FROM open_seals WHERE sig IS NOT NULL').iterate()){count++;if(!checkSignature(sealText(s),s.sig,s.signer))faults.push({key:'open_seals:'+s.id,text:'Document vérifiable n° '+s.id+' : signature rompue'})}
     return {count,faults}
   }
@@ -365,6 +366,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
       delais:steps.map(d=>({procedure:d.procedure,median:d.median,safe:d.safe,count:d.count})),
       questions:c.rows('questions').filter(q=>q.publiee).sort((a,b)=>(a.rang??999)-(b.rang??999)||a.id-b.id).slice(0,60).map(q=>({q:q.question,r:q.reponse}))}
   }
+
+  const pageToken=()=>db.prepare('SELECT token FROM open_page').get()?.token||null
 
   // --- Interface pour logiciels tiers ------------------------------------------------------------
   const scopeKeys=(input,all=OPEN)=>{check(Array.isArray(input)&&input.length&&input.every(k=>all.includes(k)),'Choisissez au moins un registre autorisé.');return [...new Set(input)]}
@@ -502,7 +505,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
     return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
       log:db.prepare('SELECT partner,at,action,detail FROM open_log ORDER BY seq DESC LIMIT 200').all(),
-      files:db.prepare('SELECT id,partner,way,name,type,size,at FROM open_files ORDER BY id DESC').all(),
+      files:db.prepare('SELECT id,partner,way,name,type,size,at,data=\'\' AS lourd FROM open_files ORDER BY id DESC').all(),
       keys:db.prepare('SELECT id,label,tail,scope,writable,removable,expires,created,used,short FROM open_keys ORDER BY id DESC').all().map(k=>({...k,client:api.clientId(k.id),scope:JSON.parse(k.scope)})),
       hooks:db.prepare('SELECT h.id,h.url,h.scope,h.active,h.last,h.status,(SELECT count(*) FROM open_queue q WHERE q.hook=h.id) AS waiting FROM open_hooks h ORDER BY h.id DESC').all().map(h=>({...h,scope:JSON.parse(h.scope)}))}
   }
@@ -537,5 +540,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {reader,rental,rentalSeal,printed,fileCheck,integrity,api,portal,verify,receipt,receipts,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {pageToken,enter,note,view,line,writer,keepFile,reader,rental,rentalSeal,printed,fileCheck,integrity,api,portal,verify,receipt,receipts,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

@@ -11,6 +11,7 @@ import { createRentCalls } from './rent-calls.mjs'
 import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
 import { attachFiles, restoreFiles } from './land-files.mjs'
 import {attachPhotos,restorePhotos} from './land-photos.mjs'
+import {attachShowcase,restoreShowcase} from './land-showcase.mjs'
 import { sealText } from './land-open.mjs'
 import { checkSignature } from './doc-signer.mjs'
 import { attachStamps, restoreStamps } from './land-stamps.mjs'
@@ -75,6 +76,7 @@ function attachGeo(db,data){
   attachLedger(db,data)
   attachFiles(db,data)
   attachPhotos(db,data)
+  attachShowcase(db,data)
   attachGuard(db,data)
   attachMoves(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
@@ -837,6 +839,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreLedger(db,envelope.data.ledgerMonths)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restorePhotos(db,envelope.data.landPhotos)
+      restoreShowcase(db,envelope.data.showcase,agencyId)
       restoreGuard(db,envelope.data.guardRules)
       restoreMoves(db,envelope.data.valueMoves)
       restoreCourier(db,envelope.data.courier)
