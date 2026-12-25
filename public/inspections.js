@@ -113,7 +113,7 @@
     const box=modal(x.status===READY?'Constat validé':'Brouillon du constat',`<section class="ins">
       <div class="ins-bar">${btn('print','Imprimer / PDF','print')}
       ${!canWrite('inspections')&&!next?'':x.type===OUT?btn('quote','Devis de réparation','tools','btn primary'):btn('exit','État de sortie','arrow','btn primary')}</div>${html}</section>`,840)
-    box.querySelector('[data-cmd=print]').onclick=()=>printSheet('État des lieux '+x.id,html)
+    box.querySelector('[data-cmd=print]').onclick=()=>printSheet('État des lieux '+x.id,html,{rental:'inspections',ref:x.id})
     if(!canWrite('inspections')&&!next)return
     if(x.type===OUT)box.querySelector('[data-cmd=quote]').onclick=()=>editQuote(x.leaseId)
     else box.querySelector('[data-cmd=exit]').onclick=()=>editInspection(x.leaseId,OUT)

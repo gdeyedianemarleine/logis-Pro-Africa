@@ -180,6 +180,6 @@ function statement(d){
  <p>Agent · ${esc(s.agent)}. Ce décompte couvre uniquement le dépôt et les réparations.</p><footer>Signatures de l’agence et du locataire</footer>${doc.footer}`
  modal(doc.title,`<div class="dpBox"><div class="dpActions"><button class="btn" id="dpBack">Retour</button><button class="btn primary" id="dpPrint">${icon('print')} Imprimer / PDF</button></div><article class="dpPaper">${html}</article></div>`,720)
  el('dpBack').onclick=()=>openDeposit(d.lease.id)
- el('dpPrint').onclick=()=>printSheet('Décompte n° '+s.id,html)
+ el('dpPrint').onclick=()=>printSheet('Décompte n° '+s.id,html,{rental:'settlements',ref:s.id})
 }
 })()

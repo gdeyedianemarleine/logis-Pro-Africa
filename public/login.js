@@ -1,9 +1,9 @@
 let sessionUser=null,sessionStream=null,selfUpdate=false,signingOut=false
 const WRITE_MATRIX={
-  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps'],
+  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps','procedurePapers'],
   comptable:['payments','reconciliations','payouts','cashboxes','recoveries','expenses','finance','stays','taxRules'],
   caisse:['payments','deposits','settlements','returns','expenses','cashboxes'],
-  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','insurances','claims'],
+  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','procedurePapers','insurances','claims'],
   foncier:['properties','lots','developments','mandates','contacts','leases'],
   inspecteur:['inspections','visits','tickets','meters','meterReadings']
 }

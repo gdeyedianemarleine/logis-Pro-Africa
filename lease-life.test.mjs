@@ -61,3 +61,22 @@ test('Appels de loyer et reçus par courriel : accord, date, doublon, paiement e
   // Mois réglé entre la préparation et le départ, ou accord retiré : rien ne part.
   now=Date.parse('2026-04-02T09:00:00Z');lists.payments.push(pay(3,'2026-04',50000));await c.tick();now+=6*60000;await c.manage({action:'disallow',contact:7,purpose:'loyer'},me);await c.tick();assert.equal(sent.length,2)
 })
+test('Pièces d’un litige : contenu contrôlé, absent de l’état, conservé à la clôture',()=>lab(async({login})=>{
+  const call=await login('rental'),{lease}=await base(call),p=await call('POST','procedures',{leaseId:lease.id,subject:'Loyers impayés',procedureState:'En cours'},201),other=await call('POST','procedures',{leaseId:lease.id,subject:'Autre',procedureState:'En cours'},201),s=await call('POST','procedureSteps',{procedureId:other.id,stepType:'Audience',stepOn:now},201)
+  const url=(type,b)=>'data:'+type+';base64,'+Buffer.from(b).toString('base64'),pdf=url('application/pdf','%PDF-1.4 jugement'),add=(more,want=201)=>call('POST','procedurePapers',{procedureId:p.id,paperName:'Jugement',paperFile:pdf,...more},want)
+  await add({paperFile:url('application/pdf','<html>')},422);await add({paperFile:url('text/html','%PDF-')},422);await add({paperFile:url('image/png',Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(900*1024)]))},422);await add({stepId:s.id},422);await add({paperName:'../x'},422)
+  const x=await add({});assert.equal((await call('GET','procedurePapers/'+x.id)).paperFile,pdf);const st=await call('GET','state');assert.deepEqual(st.procedurePapers.map(v=>[v.paperName,v.paperFile,v.addedAt]),[['Jugement',undefined,now]])
+  await call('PUT','procedurePapers/'+x.id,{paperName:'Autre'},409);const y=await add({paperName:'Brouillon'});await call('DELETE','procedurePapers/'+y.id)
+  await call('PUT','procedures/'+p.id,{procedureState:'Terminée',closedOn:now});await call('DELETE','procedurePapers/'+x.id,null,409)
+  await (await login('land'))('POST','procedurePapers',{procedureId:p.id,paperName:'X',paperFile:pdf},403)
+}))
+test('QR d’un document locatif : émission, vérification publique, évolution et refus',()=>lab(async({login,open})=>{
+  const call=await login('rental'),{lease,tenant}=await base(call),seal=(kind,ref,want)=>call('POST','rental-seal',{kind,ref},want),a=await seal('leases',lease.id)
+  assert.match(a.token,/^\d+\.[a-f0-9]{32}$/);assert.equal((await seal('leases',lease.id)).token,a.token)
+  const see=async t=>(await call('GET','verify-document/'+t)),v=await see(a.token)
+  assert.deepEqual([v.document,v.reference,v.commune,v.signature,v.evolution],['Contrat de bail','BAIL-'+lease.start.slice(0,4)+'-'+String(lease.id).padStart(4,'0'),'Abidjan','valide',false]);assert.ok(!JSON.stringify(v).includes(tenant.name)&&!/50000/.test(JSON.stringify(v)))
+  await call('PUT','leases/'+lease.id,{notes:'Avenant'});assert.equal((await see(a.token)).evolution,true);assert.notEqual((await seal('leases',lease.id)).token,a.token)
+  await seal('payments',1,422);await seal('leases',99999,404);await seal('lots',1,403)
+  const r=await call('POST','rentRevisions',{leaseId:lease.id,newRent:60000,revisedFrom:month(3),noticeDays:0,legalRef:'Clause',revisionState:'Préparée'},201);assert.ok((await seal('rentRevisions',r.id)).none);await call('PUT','rentRevisions/'+r.id,{revisionState:'Notifiée',noticeOn:now});assert.ok((await seal('rentRevisions',r.id)).token)
+  await (await login('land'))('POST','rental-seal',{kind:'leases',ref:1},403)
+}))

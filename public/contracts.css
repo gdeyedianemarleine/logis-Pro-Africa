@@ -129,16 +129,6 @@
   border-radius: 5px;
 }
 
-.ct-verify-code {
-  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.9);
-  background: rgba(0, 0, 0, 0.22);
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-
 .ct-date-stamp {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.8);

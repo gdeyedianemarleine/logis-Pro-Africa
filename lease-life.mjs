@@ -9,9 +9,17 @@ export const lifeSchema=Object.freeze({
   insurances:'propertyId coverType insurer policyNo? coverFrom coverTo premium? notes?',
   claims:'propertyId insuranceId? claimType claimState happenedOn declaredOn? claimRef? claimed? indemnity? settledOn? notes?',
   procedures:'leaseId subject procedureState court? lawyer? bailiff? claimed? closedOn? notes?',
-  procedureSteps:'procedureId stepType stepOn nextOn? actRef? stepCost? notes?'
+  procedureSteps:'procedureId stepType stepOn nextOn? actRef? stepCost? notes?',
+  procedurePapers:'procedureId stepId? paperName paperFile'
 })
-export const lifeRefs={buildingId:'buildings',meterId:'meters',insuranceId:'insurances',procedureId:'procedures'}
+export const lifeRefs={buildingId:'buildings',meterId:'meters',insuranceId:'insurances',procedureId:'procedures',stepId:'procedureSteps'}
+// Pièce d’un dossier : 900 Ko, contenu contrôlé d’après ses premiers octets.
+export const PAPER_MAX=900*1024
+const PAPERS=[['application/pdf',b=>b.toString('latin1',0,5)==='%PDF-'],['image/jpeg',b=>b[0]===0xff&&b[1]===0xd8&&b[2]===0xff],['image/png',b=>b.toString('hex',0,8)==='89504e470d0a1a0a'],['image/webp',b=>b.toString('latin1',0,4)==='RIFF'&&b.toString('latin1',8,12)==='WEBP']]
+export function paperBytes(value){
+  const m=typeof value==='string'&&value.length<=PAPER_MAX*4/3+100&&/^data:([a-z]+\/[a-z]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value),bytes=m&&Buffer.from(m[2],'base64')
+  return bytes&&bytes.length<=PAPER_MAX&&PAPERS.some(([type,test])=>type===m[1]&&test(bytes))?{type:m[1],bytes}:null
+}
 export const lifeNumbers=['floorCount','assetValue','newRent','noticeDays','indexOld','indexNew','unitPrice','readValue','premium','claimed','indemnity','stepCost']
 export const lifeDecimals=['indexOld','indexNew','unitPrice','readValue']
 export const lifeDates=['valuedOn','revisedFrom','noticeOn','readOn','coverFrom','coverTo','happenedOn','declaredOn','settledOn','closedOn','stepOn','nextOn']
@@ -91,10 +99,16 @@ export function validateLife(kind,row,old,{get,list,check,actor,role,today}){
     same('procedureId');past('stepOn','La date de l’acte');check(get('procedures',row.procedureId).procedureState!=='Terminée','Cette procédure est terminée.',409)
     check(!row.nextOn||row.nextOn>=row.stepOn,'La prochaine échéance précède l’acte.')
   }
+  if(kind==='procedurePapers'){
+    check(!old,'Une pièce ne se modifie pas. Ajoutez la nouvelle version.',409)
+    if(row.stepId)check(get('procedureSteps',row.stepId).procedureId===row.procedureId,'Cet acte appartient à un autre dossier.')
+    check(paperBytes(row.paperFile),'Choisissez un PDF, JPEG, PNG ou WebP de 900 Ko au maximum.');check(!/[\\/<>\p{Cc}\p{Cf}]/u.test(row.paperName),'Nom de fichier invalide.')
+    check(list(kind).filter(x=>x.procedureId===row.procedureId).length<20,'Vingt pièces au maximum par dossier.',409);row.addedAt=today
+  }
   row.createdBy=old?.createdBy||actor
 }
 export function guardLife(kind,old,data,{get,check}){
   if(data)return
   if(kind==='rentRevisions')check(!['Notifiée','Appliquée'].includes(old.revisionState),'Cette révision a été notifiée. Gardez sa trace.',409)
-  if(kind==='procedureSteps')check(get('procedures',old.procedureId).procedureState!=='Terminée','Cette procédure est terminée.',409)
+  if(['procedureSteps','procedurePapers'].includes(kind))check(get('procedures',old.procedureId).procedureState!=='Terminée','Cette procédure est terminée.',409)
 }

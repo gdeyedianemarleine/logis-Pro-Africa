@@ -164,7 +164,7 @@
     const thick=Math.max(1.5,Math.max(w,h)/900)
     for(const s of shapes){x.beginPath();s.ring.forEach((p,i)=>x[i?'lineTo':'moveTo'](...at(p)));if(s.closed)x.closePath();x.lineJoin='round';x.strokeStyle='#fff';x.lineWidth=thick*2.2;x.stroke();x.strokeStyle=s.color;x.lineWidth=thick;x.stroke()}
     const text='LOGIS PRO AFRICA. '+(seen.map(l=>l.image.name+' : '+credit(l.image)).join(' ; ')||'Sans fond image')+'. Export indicatif, sans valeur officielle.'
-    return G.geotiff({width:w,height:h,data:x.getImageData(0,0,w,h).data,matrix:[cell,0,x0,0,-cell,y1],epsg:32600+zone,text,date:today()},b=>fflate.zlibSync(b,{level:6}))
+    return G.geotiff({width:w,height:h,data:x.getImageData(0,0,w,h).data,matrix:[cell,0,x0,0,-cell,y1],epsg:32600+zone,text:[text,landGrid.who()].filter(Boolean).join(' · '),date:today()},b=>fflate.zlibSync(b,{level:6}))
   }
 
   // --- Fiche GPS · coordonnées, image cadrée et code à scanner -----------------------------------------------------------------

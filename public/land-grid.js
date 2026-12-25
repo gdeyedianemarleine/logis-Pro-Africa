@@ -1313,9 +1313,12 @@
   function trace(name){
     try{if(navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:String(name).slice(0,160)})}).catch(()=>{})}catch{}
   }
+  const who_=()=>'Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
+  // Dernière ligne d’un tableau destiné à être lu. L’import la reconnaît et l’ignore.
+  const csvMark=()=>'\r\n'+safe(who_())
   function signed(name,content){
     if(typeof content!=='string')return content
-    const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
+    const who=who_()
     if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
     if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
     if(/\.(svg|html?)$/i.test(name))return content.replace(/^(\s*<(?:\?xml|!doctype)[^>]*>)?/i,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
@@ -1323,8 +1326,9 @@
     if(/\.geojson$/i.test(name))try{return JSON.stringify({...JSON.parse(content),export:who})}catch{}
     return content
   }
-  function download(name,content,type='text/csv;charset=utf-8'){
+  async function download(name,content,type='text/csv;charset=utf-8'){
     content=signed(name,content);trace(name)
+    if(content instanceof Blob&&/\.(png|jpe?g)$/i.test(name))content=landXport.markImage(new Uint8Array(await content.arrayBuffer()),who_())
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([content],{type}))
     a.download=name
@@ -1335,7 +1339,7 @@
     if(!canExport())return toast('Export non autorisé pour ce compte.','error')
     const list=cols(),map=new Map(rowsOf(def).map(r=>[r.id,r]))
     const out=[list.map(c=>safe(c.label)),...order().map(id=>list.map(c=>{const v=get(def,c,map.get(id));return typeof v==='number'&&c.type!=='ref'?String(Math.round(v*1e8)/1e8).replace('.',','):safe(raw(c,v))}))]
-    download(def.key+'-'+today()+'.csv','\ufeff'+out.map(l=>l.join(';')).join('\r\n'))
+    download(def.key+'-'+today()+'.csv','\ufeff'+out.map(l=>l.join(';')).join('\r\n')+csvMark())
     toast(order().length+' lignes exportées')
   }
   function importFile(){
@@ -1417,7 +1421,7 @@
     resolve,
     set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
     remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
+    current:()=>current,who:who_,csvMark,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
     reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;if(state?.landRows)[...(sending?.ops||[]),...queue].forEach(applyLocal);for(const v of views.values())v.order=null}}
 })()

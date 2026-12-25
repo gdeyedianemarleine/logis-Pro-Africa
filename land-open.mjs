@@ -5,6 +5,7 @@ import './public/land-schema.js'
 import './public/land-office.js'
 import {apiAccess} from './api-access.mjs'
 import {checkSignature} from './doc-signer.mjs'
+import {RENTAL,rentalFace} from './rental-seals.mjs'
 import {createHash,createHmac,randomBytes,randomInt} from 'node:crypto'
 import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
@@ -300,6 +301,16 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
     const token=agencyId+'.'+randomBytes(16).toString('hex'),kind=REPORTS.includes(data.kind)?data.kind:'Rapport'
     return keepSeal({token,sheet:'rapport',ref:0,face:{document:kind,reference:'R-'+token.split('.')[1].slice(0,8).toUpperCase(),nature:'',commune:'',superficie:null,date:now().slice(0,10),auteur:user.name},state:'',file:null},user,1)
   }
+  // Même code pour un document locatif. La même version réimprimée garde le sien.
+  function rental(kind,ref,user){
+    check(typeof kind==='string'&&Object.hasOwn(RENTAL,kind),'Type de document non vérifiable.')
+    const row=list(kind).find(r=>r.id===ref);check(row,'Fiche introuvable.',404)
+    const shown=rentalFace(kind,row,list);if(!shown)return {none:'Document de travail, non émis : aucun QR de vérification.'}
+    const state=sha(JSON.stringify(row)),old=db.prepare('SELECT id,token,sig,face FROM open_seals WHERE sheet=? AND ref=? AND state=? AND revoked IS NULL ORDER BY id DESC LIMIT 1').get(kind,ref,state)
+    if(old&&old.face===JSON.stringify(shown))return {id:old.id,token:old.token,sig:old.sig}
+    return keepSeal({token:agencyId+'.'+randomBytes(16).toString('hex'),sheet:kind,ref,face:shown,state,file:null},user,1)
+  }
+  const rentalSeal=token=>Object.hasOwn(RENTAL,db.prepare('SELECT sheet FROM open_seals WHERE token=?').get(token)?.sheet??'')
   function preview(data,user){
     const image=data.image??null
     if(image!==null){
@@ -322,9 +333,9 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   function verify(token){
     const s=/^\d{1,15}\.[a-f0-9]{32}$/.test(String(token))&&db.prepare('SELECT * FROM open_seals WHERE token=?').get(token)
     check(s,'Aucun document ne correspond à ce code.',404)
-    const row=list('landRows').find(r=>r.id===s.ref&&r.sheet===s.sheet)
+    const rent=Object.hasOwn(RENTAL,s.sheet),row=rent?list(s.sheet).find(r=>r.id===s.ref):list('landRows').find(r=>r.id===s.ref&&r.sheet===s.sheet)
     return {etat:s.revoked?'Révoqué':'Émis par le cabinet',motif:s.revoked?s.reason:'',cabinet:list('agency')[0]?.name||'',emis:s.created,empreinte:s.file,
-      evolution:!s.revoked&&s.sheet!=='rapport'&&(!row||sha(JSON.stringify(row.cells))!==s.state),
+      evolution:!s.revoked&&s.sheet!=='rapport'&&(!row||sha(JSON.stringify(rent?row:row.cells))!==s.state),
       signature:s.sig?checkSignature(sealText(s),s.sig,s.signer)?'valide':'invalide':'absente',message:sealText(s),cle:s.signer,apercu:s.revoked?null:s.preview,...JSON.parse(s.face)}
   }
 
@@ -484,7 +495,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
 
   // --- Vue et actions de la direction --------------------------------------------------------------
   function overview(full){
-    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason,sig,auto,preview IS NOT NULL AS preview FROM open_seals WHERE sheet<>\'reglements\' ORDER BY auto,id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
+    const seals=db.prepare('SELECT id,token,sheet,ref,face,file,created,author,revoked,reason,sig,auto,preview IS NOT NULL AS preview FROM open_seals WHERE sheet NOT IN (\'reglements\','+Object.keys(RENTAL).map(k=>"'"+k+"'").join()+') ORDER BY auto,id DESC LIMIT 300').all().map(s=>({...s,face:JSON.parse(s.face)}))
     if(!full)return {full,seals,sealable:SEALABLE}
     return {full,seals,sealable:SEALABLE,profiles:PROFILES,open:OPEN,page:db.prepare('SELECT token,created FROM open_page').get()||null,
       partners:db.prepare('SELECT id,profile,name,scope,expires,created,author,seen FROM open_partners ORDER BY id DESC').all().map(p=>({...p,scope:JSON.parse(p.scope)})),
@@ -524,5 +535,5 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
     }
     const ids=db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(r=>r.id);drop(ids);db.prepare('DELETE FROM open_partners WHERE contact=?').run(contact)
   }
-  return {reader,printed,fileCheck,integrity,api,portal,verify,receipt,receipts,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
+  return {reader,rental,rentalSeal,printed,fileCheck,integrity,api,portal,verify,receipt,receipts,publicPage,exported,warn,overview,manage,access,robot,read,push,openapi,notify,flush,forget}
 }

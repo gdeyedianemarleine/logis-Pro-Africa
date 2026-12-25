@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createRequire} from 'node:module'
+import {crc32} from 'node:zlib'
 import './public/land-core.js'
 import './public/land-schema.js'
 import './public/land-figures.js'
@@ -115,4 +116,12 @@ test('travaux et stages · retard prévu au rythme constaté, suivi du stage et 
   assert.deepEqual(ctx.rows('stages').map(r=>[ctx.get('stages','suivi',r),ctx.get('stages','missions',r)]),[['À évaluer',1],['Convention manquante',1]])
   assert.throws(()=>S.complete('stages',{sujet:'x',personne:4,encadreur:4,ecole:'e',debut:'2026-01-01',fin:'2026-02-01'}),/encadreur/);assert.throws(()=>S.complete('stages',{sujet:'x',personne:4,ecole:'e',debut:'2026-01-01',fin:'2026-02-01',note20:21}),/20/)
   assert.equal(S.right('stages',{role:'foncier'}),false);assert.equal(S.right('stages',{role:'manager'}),true)
+})
+test('exports · nom de l’exportateur dans Excel, PNG et JPEG, image inchangée',()=>{
+  const who='Export LOGIS PRO · Awa Koné · compte 7',read=b=>new TextDecoder().decode(b),z=fflate.unzipSync(X.xlsx({title:'T',author:'A',mark:who+' <x>',sheets:[{name:'F',heads:['a'],types:['t'],rows:[['b']]}]}))
+  assert.match(read(z['docProps/core.xml']),/<dc:description>Export LOGIS PRO · Awa Koné · compte 7 &lt;x&gt;<\/dc:description>/)
+  const png=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')),out=X.markImage(png,who),chunks=[]
+  for(let at=8,v=new DataView(out.buffer);at<out.length;){const n=v.getUint32(at),type=read(out.subarray(at+4,at+8));assert.equal(v.getUint32(at+8+n),crc32(out.subarray(at+4,at+8+n)));chunks.push([type,out.slice(at+8,at+8+n)]);at+=12+n}
+  assert.deepEqual(chunks.map(c=>c[0]),['IHDR','iTXt','IDAT','IEND']);assert.equal(read(chunks[1][1]),'Comment\0\0\0\0\0'+who);assert.deepEqual(Buffer.from(chunks[2][1]),Buffer.from(png.subarray(41,54)))
+  const jpg=new Uint8Array([255,216,255,224,0,4,1,2,255,219,0,3,9,255,217]),j=X.markImage(jpg,who);assert.deepEqual([...j.subarray(0,8)],[...jpg.subarray(0,8)]);assert.deepEqual([j[8],j[9],j[10]*256+j[11]],[255,254,Buffer.byteLength(who)+2]);assert.deepEqual([...j.subarray(-7)],[...jpg.subarray(8)]);assert.equal(X.markImage(jpg.subarray(3),who).length,12)
 })

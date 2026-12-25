@@ -34,7 +34,7 @@ import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
 import overtureIndex from './land-around-index.mjs'
 import {secretBox} from './outbound.mjs'
-import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife} from './lease-life.mjs'
+import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife,PAPER_MAX} from './lease-life.mjs'
 import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
@@ -101,7 +101,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise'||kind==='procedurePapers') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -283,7 +283,7 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'insurances', 'claims']) base[k] = W
+    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'procedurePapers', 'insurances', 'claims']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -488,7 +488,7 @@ function fields(kind,id,source) {
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
     } else {
-      const maxLen = (field === 'idFrontImage' || field === 'idBackImage') ? 500000 : (field === 'notes' ? 8000 : 500)
+      const maxLen = (field === 'idFrontImage' || field === 'idBackImage') ? 500000 : field==='paperFile' ? PAPER_MAX*4/3+100 : (field === 'notes' ? 8000 : 500)
       check(typeof v === 'string' && v.length <= maxLen, 'Texte invalide ou trop long.')
       if (field === 'idFrontImage' || field === 'idBackImage') {
         check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v), 'Format d’image de pièce d’identité non supporté.')
@@ -839,7 +839,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],buildings:['immeuble','immeubles']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],procedurePapers:['pièce','pièces'],buildings:['immeuble','immeubles']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1848,7 +1848,8 @@ async function respond(req,res,localTerminal=false){
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
-    const store=outside(Number(id.split('.')[0]));return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
+    const agencyId=Number(id.split('.')[0]),known=auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&storeFor({agencyId})
+    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId);return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
@@ -2801,6 +2802,8 @@ async function respond(req,res,localTerminal=false){
     if(shutModules.length)records.modulesOff=shutModules
     if(records.service!=='rental')records.landGuard={trace:store.guard.on('trace'),waiting:store.guard.waiting(user)}
     for(const name of Object.keys(records))if(Array.isArray(records[name])&&globalThis.servicePlans.foreign(records.service,name))records[name]=[]
+    // Le contenu d’une pièce se lit à l’ouverture, jamais avec tout le dossier.
+    for(const paper of records.procedurePapers||[])delete paper.paperFile
     records.caseFiles=records.caseFiles.filter(f=>!foreignFile(f))
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'
     records.serviceRequired=records.service==='both'||!records.service&&(production||user.agencyId!==1)
@@ -3048,6 +3051,17 @@ async function respond(req,res,localTerminal=false){
     if(data.sheet!==undefined)check(store.landRows(current).some(r=>r.id===data.ref&&r.sheet===data.sheet),'Fiche introuvable.',404)
     hitLimit(req,'land-seal',60)
     const sealed=store.open.printed(data,current);if(sealed.id){store.stamps.queue('open_seals',sealed.id);await settle(store)}
+    return json(sealed)
+  }
+  // Même preuve pour un bail, un état des lieux, un devis, un décompte ou un avis de révision.
+  if(pathname==='/api/rental-seal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(typeof data.kind==='string'&&Object.hasOwn(schema,data.kind)&&!globalThis.servicePlans.foreign(serviceOf(user),data.kind)&&can(data.kind,'read',current),'Document non accessible.',403)
+    check(!(current.restrictions||[]).includes('exports'),'Export non autorisé pour ce compte.',403)
+    hitLimit(req,'rental-seal',60)
+    const sealed=store.open.rental(data.kind,data.ref,current);if(sealed.id)await settle(store)
     return json(sealed)
   }
   if(pathname==='/api/land-exports'){

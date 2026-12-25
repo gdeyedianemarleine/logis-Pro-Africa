@@ -108,8 +108,14 @@
     })
   }
   const address=s=>base()+'/verifier.html#'+s.token+(s.sig?'~'+s.sig:'')
+  async function rentalStamp({rental,ref}){
+    const line=t=>`<p style="font-size:7.5pt;color:#667;margin-top:8mm">${esc(t)}</p>`
+    let s;try{s=await Promise.race([api('rental-seal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:rental,ref})}),new Promise((_,no)=>setTimeout(()=>no(Error('délai')),6000))])}catch{return line('Serveur injoignable à l’impression : aucun QR de vérification.')}
+    return s.none?line(s.none):`<div data-seal="${esc(s.token)}" style="display:flex;gap:4mm;align-items:center;margin-top:6mm;break-inside:avoid"><div style="width:26mm;flex:none;line-height:0">${qr(address(s))}</div><p style="font-size:7.5pt;line-height:1.35;margin:0;overflow-wrap:anywhere">Vérifiez ce document : scannez le QR ou saisissez ce code sur ${esc(base())}/verifier.html<br>${esc(s.token)}</p></div>`
+  }
   // QR posé par printSheet. Une impression n’est jamais bloquée : sans réponse du serveur, le papier dit qu’il n’a pas de QR.
   async function stampOf(o){
+    if(o.rental)return rentalStamp(o)
     const line=t=>o.at?'':`<p style="font-size:7.5pt;color:#667;margin-top:8mm">${esc(t)}</p>`
     if(o.sheet&&(!(o.ref>0)||landGrid.pending()))return line('Fiche non encore enregistrée : aucun QR de vérification.')
     let s;try{s=await Promise.race([api('land-seal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o.sheet?{sheet:o.sheet,ref:o.ref}:{kind:o.kind})}),new Promise((_,no)=>setTimeout(()=>no(Error('délai')),6000))])}catch{return line('Serveur injoignable à l’impression : aucun QR de vérification.')}

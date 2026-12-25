@@ -3,7 +3,7 @@
   const x=v=>String(v??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
   const HEAD='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',pack=files=>fflate.zipSync(Object.fromEntries(Object.entries(files).map(([k,v])=>[k,fflate.strToU8(HEAD+v)])),{level:6})
   const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships',rels=list=>`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id,type,target])=>`<Relationship Id="${id}" Type="${type.startsWith('http')?type:REL+'/'+type}" Target="${target}"/>`).join('')}</Relationships>`
-  const core=(title,author)=>`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${x(title)}</dc:title><dc:creator>${x(author)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0,19)}Z</dcterms:created></cp:coreProperties>`
+  const core=(title,author,mark='')=>`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${x(title)}</dc:title><dc:creator>${x(author)}</dc:creator>${mark?`<dc:description>${x(mark)}</dc:description>`:''}<dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0,19)}Z</dcterms:created></cp:coreProperties>`
   const letter=i=>{let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s}
   const serial=d=>Math.round(Date.parse(d+'T00:00:00Z')/864e5)+25569
 
@@ -26,12 +26,12 @@
     const end=r;for(const n of s.notes||[]){r++;lines.push(`<row r="${r+1}">${text('A'+(r+1),n,7)}</row>`)}
     return `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${top}" topLeftCell="A${top+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${width.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${Math.max(10,w)}" customWidth="1"/>`).join('')}</cols><sheetData>${lines.join('')}</sheetData>${s.rows.length?`<autoFilter ref="A${top}:${letter(s.heads.length-1)}${end}"/>`:''}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`
   }
-  function xlsx({title='Rapport',author='',sheets}){
+  function xlsx({title='Rapport',author='',mark='',sheets}){
     const used=new Set(),names=sheets.map((s,i)=>{let n=String(s.name||'Feuille '+(i+1)).replace(/[\\/?*[\]:']/g,' ').trim().slice(0,28)||'Feuille',k=n,j=2;while(used.has(k.toLowerCase()))k=n+' '+j++;used.add(k.toLowerCase());return k})
     const files={
       '[Content_Types].xml':`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
       '_rels/.rels':rels([['rId1','officeDocument','xl/workbook.xml'],['rId2','http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties','docProps/core.xml']]),
-      'docProps/core.xml':core(title,author),
+      'docProps/core.xml':core(title,author,mark),
       'xl/workbook.xml':`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${names.map((n,i)=>`<sheet name="${x(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`,
       'xl/_rels/workbook.xml.rels':rels([...sheets.map((s,i)=>['rId'+(i+1),'worksheet','worksheets/sheet'+(i+1)+'.xml']),['rId'+(sheets.length+1),'styles','styles.xml']]),
       'xl/styles.xml':`<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0.##"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF064E3B"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="10"/><color rgb="FF4C5B66"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B6B4F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">${[[0,0,0],[0,1,0],[0,2,2],[165,0,0],[164,0,0],[165,0,0],[166,0,0],[0,3,0]].map(([n,f,b])=>`<xf numFmtId="${n}" fontId="${f}" fillId="${b}" borderId="0" xfId="0"${n?' applyNumberFormat="1"':''}${f?' applyFont="1"':''}${b?' applyFill="1"':''}/>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
@@ -59,7 +59,7 @@
     body+=box(1.6,17.9,24,.7,agency+' · '+date,10,{c:MUTE})+box(27.2,17.9,5,.7,no+' / '+of,10,{c:MUTE,align:'r'})
     return `<p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
   }
-  function pptx({title,subtitle='',agency='',date='',author='',slides}){
+  function pptx({title,subtitle='',agency='',date='',author='',mark='',slides}){
     // Un long tableau se poursuit sur la diapositive suivante.
     const all=[{cover:true,title,subtitle}]
     for(const s of slides){if(!s.table||s.table.rows.length<=11){all.push(s);continue}const n=Math.ceil(s.table.rows.length/11);for(let i=0;i<n;i++)all.push({...s,title:s.title+' ('+(i+1)+'/'+n+')',table:{...s.table,rows:s.table.rows.slice(i*11,i*11+11)}})}
@@ -67,7 +67,7 @@
     const files={
       '[Content_Types].xml':`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>${[['presentation','presentation.main'],['slideMasters/slideMaster1','slideMaster'],['slideLayouts/slideLayout1','slideLayout'],...all.map((_,i)=>['slides/slide'+(i+1),'slide'])].map(([p,t])=>`<Override PartName="/ppt/${p}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.${t}+xml"/>`).join('')}<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`,
       '_rels/.rels':rels([['rId1','officeDocument','ppt/presentation.xml'],['rId2','http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties','docProps/core.xml']]),
-      'docProps/core.xml':core(title,author),
+      'docProps/core.xml':core(title,author,mark),
       'ppt/presentation.xml':`<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${all.map((_,i)=>`<p:sldId id="${256+i}" r:id="rId${i+2}"/>`).join('')}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
       'ppt/_rels/presentation.xml.rels':rels([['rId1','slideMaster','slideMasters/slideMaster1.xml'],...all.map((_,i)=>['rId'+(i+2),'slide','slides/slide'+(i+1)+'.xml']),['rId'+(all.length+2),'theme','theme/theme1.xml']]),
       'ppt/slideMasters/slideMaster1.xml':`<p:sldMaster ${NS}>${tree}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
@@ -79,5 +79,14 @@
     all.forEach((s,i)=>{files['ppt/slides/slide'+(i+1)+'.xml']=slideXml(s,{agency,date,no:i+1,of:all.length});files['ppt/slides/_rels/slide'+(i+1)+'.xml.rels']=rels([['rId1','slideLayout','../slideLayouts/slideLayout1.xml']])})
     return pack(files)
   }
-  globalThis.landXport=Object.freeze({xlsx,pptx,XLSX:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',PPTX:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
+  // --- Marque de l’exportateur dans une image · commentaire prévu par les formats PNG et JPEG, l’image elle-même ne change pas ---
+  const utf=s=>new TextEncoder().encode(s),join=list=>{const out=new Uint8Array(list.reduce((n,b)=>n+b.length,0));let at=0;for(const b of list){out.set(b,at);at+=b.length}return out}
+  function crc(bytes){let c=-1;for(const b of bytes){c^=b;for(let i=0;i<8;i++)c=c>>>1^(c&1?0xedb88320:0)}return ~c>>>0}
+  const u32=n=>new Uint8Array([n>>>24,n>>>16&255,n>>>8&255,n&255])
+  function markImage(bytes,text){
+    if([137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v)){const chunk=join([utf('iTXtComment'),new Uint8Array(5),utf(text)]);return join([bytes.subarray(0,33),u32(chunk.length-4),chunk,u32(crc(chunk)),bytes.subarray(33)])}
+    if(bytes[0]===255&&bytes[1]===216){const t=utf(text).subarray(0,60000),n=t.length+2;let at=2;while(bytes[at]===255&&bytes[at+1]>=0xe0&&bytes[at+1]<=0xef)at+=2+bytes[at+2]*256+bytes[at+3];return join([bytes.subarray(0,at),new Uint8Array([255,254,n>>8,n&255]),t,bytes.subarray(at)])}
+    return bytes
+  }
+  globalThis.landXport=Object.freeze({markImage,xlsx,pptx,XLSX:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',PPTX:'application/vnd.openxmlformats-officedocument.presentationml.presentation'})
 })()

@@ -26,20 +26,28 @@
       const code=typeof row.originEx==='string'&&/^EX\d{3}$/.test(row.originEx)?' '+row.originEx:''
       events.push({id:row.id,day,code})
     }
+    return write(events,'suivi-'+agencyId+'-',e=>'Suivi LOGIS'+e.code+' - dossier '+e.id)
+  }
+  // Échéances des procédures d’un bail · ni nom, ni objet du litige.
+  function deadlines(rows,agencyId){
+    if(!Array.isArray(rows)||!validId(agencyId))return null
+    return write(rows.map(r=>({id:r.id,file:r.file,day:calendarDate(r.date)})).filter(e=>validId(e.id)&&validId(e.file)&&e.day),'procedure-'+agencyId+'-',e=>'Echeance LOGIS - dossier '+e.file)
+  }
+  function write(events,prefix,label){
     if(!events.length)return null
     events.sort((a,b)=>a.day.localeCompare(b.day)||a.id-b.id)
     const stamp=new Date().toISOString().slice(0,19).replace(/[-:]/g,'')+'Z'
     const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LOGIS PRO AFRICA//Suivi//FR','CALSCALE:GREGORIAN']
     // Les dates civiles sans heure restent identiques dans tous les fuseaux.
     // Chaque ligne est bornée à moins de 75 octets par construction.
-    for(const {id,day,code} of events){
-      lines.push('BEGIN:VEVENT','UID:suivi-'+agencyId+'-'+id+'@logis-pro-africa.invalid',
-        'DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+day,'DURATION:P1D',
-        'SUMMARY:Suivi LOGIS'+code+' - dossier '+id,
+    for(const e of events){
+      lines.push('BEGIN:VEVENT','UID:'+prefix+e.id+'@logis-pro-africa.invalid',
+        'DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+e.day,'DURATION:P1D',
+        'SUMMARY:'+label(e),
         'CLASS:PRIVATE','TRANSP:TRANSPARENT','END:VEVENT')
     }
     lines.push('END:VCALENDAR','')
     return lines.join('\r\n')
   }
-  globalThis.logisFollowupCalendar=Object.freeze({make})
+  globalThis.logisFollowupCalendar=Object.freeze({make,deadlines})
 })()
