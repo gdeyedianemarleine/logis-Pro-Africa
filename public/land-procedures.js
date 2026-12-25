@@ -17,7 +17,7 @@
   const toneOf=t=>({'En retard':'danger',Rejet:'danger','Quittance manquante':'warn','À payer':'warn',Payé:'ok',Publié:'ok',Constatée:'ok','Arrêté pris':'ok','Réserves à lever':'danger',Conservée:'ok','Lisibilité à vérifier':'warn'})[t]||'info'
 
   function render(){
-    if(owner!==sessionUser?.id){m=first();owner=sessionUser?.id}
+    if(owner!==sessionUser?.id){m={...first(),tab:m.tab};owner=sessionUser?.id}
     if(!can('dossiers'))return mount(none('Les procédures ne sont pas accessibles à votre rôle.'))
     const ctx=landGrid.ctx(),[html,actions={},after]=views[m.tab](ctx)
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Procédures">${TABS.map(([k,n])=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${k===m.tab}">${n}</button>`).join('')}</div>${html}`,{tab(k){m.tab=k;render()},...actions})
@@ -113,9 +113,9 @@
     lecture(){
       const r=m.read,d=r?.info
       return [`<section class="ls-panel"><header><h2>Lire un QR ou un PDF</h2><small>Rien ne quitte l’appareil</small></header><div class="ls-exports"><label class="btn primary lx-file">${icon('camera',16)} Photographier un QR<input type="file" accept="image/*" capture="environment" data-doc></label><label class="btn lx-file">Choisir une image ou un PDF<input type="file" accept="image/*,application/pdf" data-doc></label></div><p role="status" data-status>${esc(m.status||'')}</p></section>
-        ${r?`<section class="ls-panel"><header><h2>${esc(r.nom)}</h2><small>${esc(r.kind)}</small></header><p class="ls-warn">Ce contenu est seulement lu. Il ne prouve pas que le document est authentique : comparez-le avec le registre du service émetteur.</p>
+        ${r?`<section class="ls-panel"><header><h2>${esc(r.nom)}</h2><small>${esc(r.kind)}</small></header><p class="ls-warn">Ce contenu est seulement lu. Il ne prouve pas que le document est authentique : comparez-le avec le registre du service émetteur.</p>${r.ocr!==undefined?`<p class="ls-note">Texte lu sur l’image, lisibilité ${r.ocr} %. Relisez chaque numéro sur l’original.${r.nature?' Nature proposée : '+esc(r.nature)+'.':''}</p>`:''}
           ${r.codes.length?r.codes.map((c,i)=>`<h3>QR ${i+1} · ${esc(c.nature)}</h3><dl class="pv-text">${c.champs.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}<div><dt>Contenu exact</dt><dd>${esc(c.brut)}</dd></div></dl>${c.hote?`<p>${c.official?'Le nom du site se termine par .gouv.ci. Vérifiez-le quand même avant de saisir une information.':'Ce site n’est pas en .gouv.ci. Demandez au service émetteur s’il l’utilise vraiment.'}</p><div class="ls-exports"><button type="button" class="btn" data-copy="${i}">Copier l’adresse</button></div>`:''}`).join(''):'<p>Aucun QR lisible.</p>'}
-          ${r.facts?`<h3>Fichier PDF</h3><dl class="pv-text">${r.facts.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${r.spots?.length?`<h3>Mentions repérées dans le texte</h3><dl class="pv-text">${r.spots.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${r.text?`<details class="lt-help"><summary>Texte complet</summary><p class="pc-raw">${esc(r.text)}</p></details>`:r.facts?'<p>Ce PDF ne contient pas de texte : c’est sans doute un scan. Ouvrez Analyse d’images pour le lire.</p>':''}
+          ${r.facts?`<h3>Fichier PDF</h3><dl class="pv-text">${r.facts.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${r.spots?.length?`<h3>Mentions repérées dans le texte</h3><dl class="pv-text">${r.spots.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${r.text?`<details class="lt-help"><summary>Texte complet</summary><p class="pc-raw">${esc(r.text)}</p></details>`:r.facts?'<p>Aucun texte lisible dans ce PDF. '+esc(r.ocrFail||'')+'</p>':''}
           <p class="ls-note">Empreinte SHA-256 : <code>${esc(r.sha)}</code></p>${can('pieces','write')?'<div class="ls-exports"><button type="button" class="btn primary" data-piece>Ajouter aux pièces</button></div>':''}</section>`:''}`,
       {copy:i=>navigator.clipboard.writeText(r.codes[+i].brut).then(()=>toast('Adresse copiée'),()=>toast('Copie refusée par le navigateur.','error')),piece:()=>create('pieces',{nom:r.nom.slice(0,200),numero:r.spots?.find(s=>/titre/.test(s[0]))?.[1]?.slice(0,200),controle:'À contrôler',note:('Lu le '+fmtDate(today())+'. Empreinte SHA-256 : '+r.sha+(r.codes[0]?'\nQR : '+r.codes[0].brut:'')).slice(0,7900)})},
       root=>root.querySelectorAll('[data-doc]').forEach(i=>i.onchange=()=>readFile(i.files[0]))]
@@ -176,7 +176,15 @@
       }else{
         if(!/^image\//.test(file.type))throw Error('Choisissez une image ou un PDF.')
         const url=URL.createObjectURL(file),img=new Image();try{img.src=url;try{await img.decode()}catch{throw Error('Image illisible.')}out.kind='Image';out.codes=await codes(img,img.naturalWidth,img.naturalHeight)}finally{URL.revokeObjectURL(url)}
-        if(!out.codes.length)throw Error('Aucun QR lisible. Rapprochez-vous et évitez les reflets.')
+      }
+      // Sans QR ni texte, le lecteur de texte local prend le relais sans autre geste.
+      if(!out.codes.length&&!out.text?.trim()){
+        say('Aucun QR. Lecture du texte en cours…')
+        try{
+          const {canvas}=await landLens.raster(file,1,2200),[r]=await LogisScan.recognize([canvas],say),text=(r?.text||'').trim()
+          if(text.replace(/[^\p{L}\d]/gu,'').length>=12)Object.assign(out,{text,ocr:Math.round(r.confidence*100),spots:acts.spot(text),nature:landVision.classify(text).type})
+        }catch(e){out.ocrFail=e.message}
+        if(!out.text&&out.kind==='Image')throw Error(out.ocrFail||'Aucun QR et aucun texte lisibles. Rapprochez-vous et évitez les reflets.')
       }
       if(turn!==m.turn)return
       out.codes=out.codes.map(acts.describe);m.read=out;m.status=''

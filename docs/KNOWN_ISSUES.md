@@ -27,20 +27,21 @@
 - **Constat** : Dans `scanner-service.mjs`, le parseur MRZ ICAO 9303 et le parseur texte CNI fonctionnent 100 % hors-ligne/localement, mais l'extraction IA depuis une photo brute requiert une clé API Gemini (`process.env.GEMINI_API_KEY` ou clé saisie dans la configuration agence).
 - **Impact** : Sans clé API configurée et sans saisie/lecture MRZ, le scan d'une image seule ne peut pas extraire automatiquement les champs d'identité par vision IA.
 
-### 2.3 Absence d'envoi réel Email / SMS / WhatsApp
-- **Constat** : Les formulaires `/api/contact` et `/api/signup` enregistrent les demandes dans la table SQLite `public_leads` mais n'envoient pas d'e-mail de confirmation. De même, les relances de recouvrement et quittances ne sont pas expédiées automatiquement par SMTP/SMS/WhatsApp API depuis le serveur.
+### 2.3 SMS et WhatsApp non automatiques
+- **Constat** : les courriels partent par le serveur d’envoi que l’agence configure (`courier.mjs`, `smtp.mjs`). SMS et WhatsApp ouvrent seulement l’application du téléphone avec le texte préparé.
+- **Impact** : un envoi automatique par SMS ou WhatsApp exige un contrat avec un opérateur. L’envoi de courriels n’a pas été essayé avec un serveur réel.
 
 ---
 
 ## 3. Architecture Frontend, Portails & Offline
 
-### 3.1 Portails Propriétaire & Locataire non autonomes
-- **Constat** : `public/logis-portals.js` propose des vues riches « LOGIS Owner » et « LOGIS Tenant », mais elles s'exécutent à l'intérieur de la session authentifiée de l'agence (avec sélecteur de propriétaire/locataire).
-- **Impact** : Il n'existe pas encore de rôles/comptes externes dédiés permettant à un locataire ou un propriétaire de se connecter avec ses propres identifiants en isolation stricte sur ses seuls biens/baux.
+### 3.1 Portails propriétaire et locataire
+- **Constat** : chaque propriétaire ou locataire reçoit un lien personnel et un code (`rent-portal.mjs`). Il ne voit que ses propres biens ou baux.
+- **Impact** : ce n’est pas un compte avec mot de passe choisi. Le lien expire et l’agence peut le retirer.
 
-### 3.2 Mode Offline PWA partiel lors d'un rechargement à froid
-- **Constat** : `public/logis-offline.js` gère un cache IndexedDB (`logis_pro_offline_v1`) et une file d'attente Outbox idempotente, mais `public/sw.js` ne met volontairement pas en cache les assets statiques (`/index.html`, `*.js`, `*.css`) et renvoie une page `503 Connexion indisponible` en cas de navigation hors-ligne.
-- **Impact** : Le mode offline fonctionne tant que l'onglet PWA reste ouvert en mémoire ; un rafraîchissement complet sans connexion réseau bloque l'accès à l'interface jusqu'au retour du réseau.
+### 3.2 Hors ligne
+- **Constat** : `public/sw.js` garde l’application après une première ouverture en ligne. Les copies de données et les saisies en attente sont chiffrées avec une clé propre à l’appareil, non extractible.
+- **Impact** : ce chiffrement protège des fichiers copiés du disque, pas un appareil laissé ouvert avec la session active. Un navigateur sans stockage sécurisé garde les saisies non chiffrées, pour ne pas les perdre.
 
 ### 3.3 CSP autorisant `'unsafe-inline'`
 - **Constat** : La politique CSP (`server.mjs` et `vercel.json`) inclut `script-src 'self' 'unsafe-inline'` et `style-src 'self' 'unsafe-inline'` en raison des gestionnaires d'événements inline (`onclick="..."`) présents dans le HTML généré par les vues Vanilla JS.
@@ -50,9 +51,9 @@
 
 ## 4. Packaging & Distribution
 
-### 4.1 Installateurs natifs non encore générés
-- **Constat** : Aucun script Inno Setup (`.iss`), aucun projet Capacitor Android (`capacitor.config.*`, `android/`) et aucun `Dockerfile` ne sont présents dans le dépôt.
-- **Impact** : La génération d'un APK Android nécessite un runner équipé du JDK 17 + Android SDK + Capacitor CLI ; la génération d'un `.exe` Windows nécessite Inno Setup 6 (`iscc`).
+### 4.1 Paquets Android, iOS et Windows
+- **Constat** : les paquets sont construits par `.github/workflows/build-android.yml`, `build-ios.yml` et `build-windows.yml`, puis joints aux versions publiées.
+- **Impact** : l’application iOS reste à valider sur un appareil réel.
 
 ### 4.2 Fichiers de travail / artefacts locaux dans le répertoire racine
 - **Constat** : Le répertoire racine contient des fichiers temporaires ou d'exécution locale (`data.sqlite*`, `server.log`, `find_curly.js`, un fichier `nul` de 52 octets sous Windows).

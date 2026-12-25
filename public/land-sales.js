@@ -116,7 +116,7 @@
 
   async function load(){const user=sessionUser;try{const r=await api('trade');if(user!==sessionUser)return;remote=r;if(page==='foncier-ventes'&&['options','publies'].includes(m.tab)&&!landPilot.typing?.())render(true)}catch(e){if(page==='foncier-ventes')toast(e.message,'error')}}
   function render(kept){
-    if(owner!==sessionUser){owner=sessionUser;m=first();remote=null}
+    if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab};remote=null}
     const ok=can('ventes'),V={tableau:board,options,commissions,operations,documents,publies:published},money=ok&&(m.tab!=='tableau'&&m.tab!=='operations'||R.money())
     const root=landPilot.kit.mount(ok?`<div class="lpi-bar rp-top">${R.tabs(TABS,m.tab,'Force de vente')}</div><div class="rp">${money?V[m.tab]():none('Ces chiffres sont réservés aux comptes qui voient les finances.')}</div>`:none('La force de vente est réservée aux comptes qui voient les ventes.'),{
       tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20,pub:null});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),option:optionForm,book,cancel,transfer,pay,draft,next:()=>{m.shown+=40;render()},goal:()=>create('objectifs',{annee:m.goal,periode:+today().slice(5,7),nom:'Objectif du mois'}),work:()=>create('decomptes',{date:today(),etat:'Reçu'}),keep:()=>create('reserves',{depuis:today(),etat:'Conservée'}),

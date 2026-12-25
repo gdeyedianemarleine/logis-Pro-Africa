@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Copies locales chiffrées (AES-GCM) : consultation hors ligne, saisies en attente, constats et campagnes
+- QR signé et vérifiable sur les baux, mandats, états des lieux validés, devis validés, décomptes et avis de révision
+- Procédures locatives : pièces jointes, échéances à venir et export vers l’agenda
+- Analyse d’images : classement d’un lot de documents, articles de facture, lecture du texte quand aucun QR n’est trouvé
+- Rapports fonciers : rentabilité des appareils et état des indemnités ; registre des stages ; blocs agro-industriels sur la carte
+- Import DXF : splines, ellipses, contours de hachures, cotes et blocs déformés ; plan d’intérieur avec murs obliques et courbes
+- Nom de l’exportateur dans les CSV, Excel, PowerPoint et images du service foncier
 - Mode d’emploi interactif (`/guide.html`) : 31 fiches locatives et 27 foncières, recherche, étapes à cocher, vidéos, test, impression
 - Deux vidéos de prise en main commentées et sous-titrées, une par métier, à la place de la vidéo unique
 - Assistant « Nouvelle location » : propriétaire, bien, locataire, bail et avance en une opération (`POST /api/rentals`)

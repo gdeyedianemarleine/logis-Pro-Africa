@@ -110,6 +110,7 @@ jobs:
           node scripts/test-land-field-browser.cjs
           node scripts/test-land-suite-browser.cjs
           node scripts/test-land-trade-browser.cjs
+          node scripts/test-land-more-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs
 

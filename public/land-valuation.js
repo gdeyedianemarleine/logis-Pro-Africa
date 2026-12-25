@@ -15,7 +15,7 @@
   const show=(k,v)=>!has(v)?'—':typeof v==='number'?/median|comparaison|capitalisation|cout|marche|liquidation|assurable|construction|loyer/.test(k)?fcfa(v):nf(v,4):k==='date'?fmtDate(v):esc(v)
 
   function render(){
-    if(owner!==sessionUser?.id){m=first();owner=sessionUser?.id}
+    if(owner!==sessionUser?.id){m={...first(),tab:m.tab};owner=sessionUser?.id}
     if(!can('expertises'))return mount(none('L’expertise n’est pas accessible à votre rôle.'))
     const ctx=landGrid.ctx(),[html,actions={},after]=views[m.tab](ctx)
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Expertise">${TABS.map(([k,n])=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${k===m.tab}">${n}</button>`).join('')}</div>${html}`,{tab(k){m.tab=k;render()},...actions})

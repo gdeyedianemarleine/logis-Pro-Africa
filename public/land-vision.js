@@ -48,6 +48,34 @@
     return {fournisseur:lines.find(l=>/[A-Za-zÀ-ÿ]{3}/.test(l)&&!/^(facture|re[çc]u|date|ticket)\b/i.test(l))?.slice(0,80)||null,numero:num?.[1]||null,ncc:ncc?.[1]||null,date:d?day(d[1],d[2],d[3]):null,total,nature}
   }
 
+  // Lignes d’articles : le découpage n’est retenu que si quantité × prix donne le montant. Sinon seul le montant est repris.
+  const ENDS=/TOTAL|NET A PAYER|\bT\.?V\.?A\b|T\.?T\.?C\b|H\.?T\b|REMISE|ACOMPTE|RESTE|ARRETE|SOMME|MONNAIE|ESPECES|RENDU/
+  const HEAD=/\bDATE\b|FACTURE|\bRECU\b|TICKET|\bN\.?C\.?C\b|RCCM|\bTEL\b|CONTACT|\bBP\b|CLIENT|DESIGNATION|CAISSE|ADRESSE|EMAIL|\bIFU\b/
+  function items(text){
+    const out=[]
+    for(const raw of String(text).split(/\r?\n/).map(l=>l.trim()).filter(Boolean)){
+      const flat=plain(raw)
+      if(ENDS.test(flat)){if(out.length)break;continue}
+      if(HEAD.test(flat)||/\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/.test(raw))continue
+      const words=raw.replace(/[|_\[\]]/g,' ').replace(/[\u00a0\u202f]/g,' ').replace(/\b(?:F\s?CFA|FCFA|XOF|CFA|F)\b/gi,' ').trim().split(/\s+/)
+      let at=words.length;while(at>0&&/^(?:\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?|[xX×*])$/.test(words[at-1]))at--
+      const label=words.slice(0,at).join(' ').replace(/^[-•*.\s]+/,'').slice(0,120),tail=words.slice(at).filter(w=>!/^[xX×*]$/.test(w))
+      if(!/[A-Za-zÀ-ÿ]{3}/.test(label)||!tail.length||tail.length>9)continue
+      const value=part=>part.length>1?part[0].length<=3&&/^\d+$/.test(part[0])&&part.slice(1).every(p=>/^\d{3}$/.test(p))?Number(part.join('')):null:/^\d{1,3}(?:[.,]\d{3})+$/.test(part[0])?Number(part[0].replace(/[.,]/g,'')):Number(part[0].replace(',','.'))
+      let best=null
+      // Une taille ou une référence peut précéder la quantité : elle reste alors dans la désignation.
+      for(let s=0;s<3&&!best;s++)for(let i=s+1;i<tail.length-1&&!best;i++)for(let j=i+1;j<tail.length;j++){
+        const name=[label,...tail.slice(0,s)].join(' '),a=value(tail.slice(s,i)),b=value(tail.slice(i,j)),t=value(tail.slice(j))
+        if(a>0&&b>0&&t>0&&Math.abs(a*b-t)<=1){best=a<=b?{designation:name,quantite:a,prix:b,montant:t,controle:true}:{designation:name,quantite:b,prix:a,montant:t,controle:true};break}
+      }
+      // Un nombre isolé, comme une taille ou une référence, n’est pas un montant.
+      const alone=tail.length<=3?value(tail):null
+      if(!best&&alone>=100&&Number.isSafeInteger(alone))best={designation:label,quantite:null,prix:null,montant:alone,controle:false}
+      if(best)out.push(best)
+      if(out.length===60)break
+    }
+    return out
+  }
   // --- Images ---------------------------------------------------------------------------------------
   function gray({data,width,height}){
     const out=new Uint8Array(width*height)
@@ -287,5 +315,5 @@
     for(const t of texts)out.push('0','TEXT','8','TEXTES','10',f(t.at[0]),'20',f(t.at[1]),'30','0','40',f(Math.max(.01,t.size)),'1',ascii(t.text),'50',f(t.angle||0))
     return [...out,'0','ENDSEC','0','EOF',''].join('\r\n')
   }
-  globalThis.landVision=Object.freeze({classify,invoice,taxes,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,pdfLines,dxf,length})
+  globalThis.landVision=Object.freeze({classify,invoice,items,taxes,gray,duplicates,uneven,software,ink,thin,simplify,simplifyRing,vectorize,region,calibrate,pdfLines,dxf,length})
 })()

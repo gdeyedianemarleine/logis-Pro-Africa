@@ -83,7 +83,7 @@
 
   async function load(){const user=sessionUser;try{const r=await api('trade');if(user!==sessionUser)return;remote=r;if(page==='foncier-relation'&&!landPilot.typing?.())render(true)}catch(e){if(page==='foncier-relation')toast(e.message,'error')}}
   function render(kept){
-    if(owner!==sessionUser){owner=sessionUser;m=first();remote=null}
+    if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab};remote=null}
     const V={segments,doublons:twins,devis:quotes,enquetes:surveys,appels:calls,attribution:assign,familles:families,contrats:renewals},need={devis:'factures',enquetes:'dossiers'}[m.tab]
     const root=landPilot.kit.mount(`<div class="lpi-bar rp-top">${R.tabs(TABS,m.tab,'Relation client')}</div><div class="rp">${need&&!can(need)?none('Ces informations ne sont pas ouvertes à votre rôle.'):V[m.tab]()}</div>`,{
       tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20,people:null});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),save:saveSegment,merge:compare,next:()=>{m.shown+=40;render()},mail:()=>courierDesk.tab('synthese'),call,quote:answer,ask:invite,rule,client:id=>landPilot.client(+id),

@@ -35,3 +35,17 @@
 .lb-map rect{fill:#4f7fe0;stroke:#fff;stroke-width:1.5}
 @media(max-width:640px){.rp-twin{grid-template-columns:1fr 1fr}.rp-twin .btn{grid-column:1/-1}.rp-agent{grid-template-columns:1fr}}
 .lx-picks input[type=radio]{width:20px;height:20px;min-height:0;flex:none;padding:0;margin:0}
+
+/* Lot de documents et lignes de facture */
+.lx-pile{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:10px}
+.lx-pile li{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;border-top:1px solid var(--tb-line);padding-top:10px}
+.lx-pile .lx-check{min-height:44px;display:grid;place-items:center}
+.lx-pile small{display:block;overflow-wrap:anywhere}
+.lx-pair{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(0,1.3fr);gap:10px;margin-top:6px}
+.lx-scroll{overflow-x:auto}
+.lx-items{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.lx-items th,.lx-items td{padding:7px 8px;border-bottom:1px solid var(--tb-line);text-align:right}
+.lx-items th:first-child,.lx-items td:first-child{text-align:left;overflow-wrap:anywhere}
+@media(max-width:560px){.lx-pair{grid-template-columns:1fr}}
+.lx-pair label,.ls-panel>label:has([data-link]){display:grid;gap:4px;min-width:0}
+.lx-pair select,.lx-pair input,.ls-panel>label:has([data-link]) select{width:100%;min-width:0}

@@ -1,11 +1,12 @@
 // Analyse d’images · tout se passe sur l’appareil. Le lecteur de texte est local, les autres contrôles sont des calculs.
 ;(()=>{
   const {mount,none,create,can}=landPilot.kit,V=landVision
-  const first=()=>({tool:'document',file:null,img:null,scale:1,out:null,marks:[],lines:null,ring:null,tol:28,min:40,turn:0,sheet:1,sheets:1,ratio:'',fills:false})
+  const first=()=>({tool:'document',file:null,img:null,scale:1,out:null,marks:[],lines:null,ring:null,tol:28,min:40,turn:0,sheet:1,sheets:1,ratio:'',fills:false,pile:[],at:0,link:''})
   let m=first(),owner=null
   const nf=(v,d=0)=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:d})
   const TOOLS={
     document:{name:'Reconnaître un document',hint:'Photo nette d’un ACD, d’un titre, d’une CNI ou d’un certificat.',go:'Lire le document'},
+    lot:{name:'Classer un lot',hint:'Jusqu’à 30 images ou PDF. Chaque fichier reçoit une nature et un nom proposés, à relire avant l’ajout.',go:null},
     facture:{name:'Facture fournisseur',hint:'Ticket de carburant, facture de matériel ou reçu.',go:'Lire la facture'},
     controle:{name:'Contrôle d’un scan',hint:'Recherche un tampon recopié, une zone retouchée ou un logiciel de retouche.',go:'Contrôler l’image'},
     plan:{name:'Plan papier vers DAO',hint:'Plan scanné bien contrasté. Les traits deviennent des lignes modifiables.',go:'Tracer les lignes'},
@@ -50,7 +51,7 @@
   const known=o=>{if(!can('depenses'))return o;const c=landGrid.ctx(),s=landLearn.supplier(c,o.fournisseur),title=[o.fournisseur,o.numero].filter(Boolean).join(' · '),twin=o.numero&&c.rows('depenses').find(r=>landSheets.plain(r.objet)===landSheets.plain(title));return {...o,nature:s?s.nature:o.nature,learned:s,twin:twin?.id||null}}
   const jobs={
     async document(){const r=await read(),c=V.classify(r.text),d=/\b(?:N[°O.º]+|NUM[EÉ]RO)\s*[:.]?\s*([A-Z0-9][A-Z0-9/ .-]{2,30}\d)/i.exec(r.text)?.[1]?.trim();return {text:r.text,confidence:r.confidence,type:c.type,list:c.list,numero:d||''}},
-    async facture(){const r=await read();return {text:r.text,confidence:r.confidence,...(o=>({...known(o),...V.taxes(r.text,o.total)}))(V.invoice(r.text))}},
+    async facture(){const r=await read();return {text:r.text,confidence:r.confidence,items:V.items(r.text),...(o=>({...known(o),...V.taxes(r.text,o.total)}))(V.invoice(r.text))}},
     async controle(){
       const k=Math.min(1,800/Math.max(m.img.width,m.img.height)),c=document.createElement('canvas');c.width=Math.round(m.img.width*k);c.height=Math.round(m.img.height*k)
       const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(m.img,0,0,c.width,c.height)
@@ -79,6 +80,45 @@
     try{const out=await jobs[tool]();if(turn!==m.turn||page!=='foncier-images'||tool!==m.tool)return;m.out=out;render()}
     catch(e){if(turn===m.turn){if(s)s.textContent='';if(b)b.disabled=false;toast(e.message,'error')}}
   }
+  // --- Lot de documents · un fichier après l’autre, arrêt possible à tout moment ---
+  const number_=t=>/\b(?:N[°O.º]+|NUM[EÉ]RO)\s*[:.]?\s*([A-Z0-9][A-Z0-9/ .-]{2,30}\d)/i.exec(t)?.[1]?.trim()||''
+  const clean_=t=>t.replace(/[\\/:*?"<>|\p{Cc}]/gu,'-').replace(/\s+/g,' ').trim()
+  async function textOf(file){
+    if(file.type==='application/pdf'){
+      const t=await pdfPage(file,1,async p=>(await p.getTextContent()).items.map(i=>i.str+(i.hasEOL?'\n':' ')).join(''));if(t.replace(/\s/g,'').length>40)return {text:t.slice(0,8000),how:'Texte du PDF'}
+    }
+    const {canvas}=await raster(file,1,2000),[r]=await LogisScan.recognize([canvas]);return {text:r?.text||'',how:'Lisibilité '+nf((r?.confidence||0)*100)+' %'}
+  }
+  async function pile(files){
+    if(files.length>30)return toast('30 fichiers au maximum par lot.','error')
+    const turn=++m.turn,mine=m;Object.assign(m,{img:null,out:null,at:0,busy:true,pile:files.map(file=>({file,nature:'Autre',nom:file.name.replace(/\.[^.]+$/,'').slice(0,120),on:true,how:'En attente'}))});render()
+    for(const x of m.pile){
+      if(turn!==mine.turn||m!==mine||page!=='foncier-images'||m.tool!=='lot')return
+      try{
+        if(x.file.size>25*1024*1024)throw Error('Plus de 25 Mo')
+        const {text,how}=await textOf(x.file),c=V.classify(text);if(m!==mine||turn!==mine.turn)return
+        x.sure=!!c.type;x.nature=sheetsHas('pieces','nature',c.type)?c.type:'Autre';x.numero=number_(text);x.how=how
+        if(c.type&&!x.touched)x.nom=clean_([c.type,x.numero||x.nom].join(' · ')).slice(0,120)
+      }catch(e){x.how=e.message;x.on=false}
+      m.at++;if(page==='foncier-images'&&m.tool==='lot')render()
+    }
+    m.busy=false;if(page==='foncier-images'&&m.tool==='lot')render()
+  }
+  // Deux documents de même nom reçoivent un numéro : aucun fichier n’en écrase un autre.
+  function named(){const used=new Map();return m.pile.filter(x=>x.on).map(x=>{const base=clean_(x.nom)||'Document',n=(used.get(base.toLowerCase())||0)+1;used.set(base.toLowerCase(),n);return {...x,nom:n>1?base+' ('+n+')':base}})}
+  function pileView(){
+    if(!m.pile.length)return none('Choisissez plusieurs fichiers à la fois. Rien ne quitte cet appareil.')
+    const natures=landSheets.sheets.pieces.columns.find(c=>c.key==='nature').options,c=landGrid.ctx(),plots=can('parcelles')?c.rows('parcelles'):[],n=m.pile.filter(x=>x.on).length
+    return `<section class="ls-panel"><header><h2>${m.busy?'Lecture '+Math.min(m.at+1,m.pile.length)+' sur '+m.pile.length:accord(m.pile.length,'document(s)')}</h2><small>${accord(m.pile.filter(x=>x.sure).length,'nature(s) reconnue(s)')}</small></header>
+      <ul class="lx-pile">${m.pile.map((x,i)=>`<li><label class="lx-check"><input type="checkbox" data-pile="${i}:on" ${x.on?'checked':''} aria-label="Retenir ${esc(x.file.name)}"></label><div><small>${esc(x.file.name)} · ${esc(x.how)}</small><div class="lx-pair"><label>Nature<select data-pile="${i}:nature">${natures.map(v=>`<option ${v===x.nature?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label>Nom<input data-pile="${i}:nom" maxlength="120" value="${esc(x.nom)}"></label></div></div></li>`).join('')}</ul>
+      ${plots.length?`<label>Parcelle commune, facultatif<select data-link><option value="">Aucune</option>${plots.map(p=>`<option value="${p.id}" ${String(p.id)===m.link?'selected':''}>${esc(p.designation)}</option>`).join('')}</select></label>`:''}
+      <p class="ls-note">Nature et nom sont proposés d’après le texte lu. Relisez chaque ligne. Le registre garde la fiche, pas le fichier : conservez vos originaux.</p>
+      ${m.busy||!n?'':`<div class="ls-exports">${can('pieces','write')?`<button type="button" class="btn primary" data-keepall>Ajouter ${accord(n,'pièce(s)')}</button>`:''}${canExport()?'<button type="button" class="btn" data-zip>Télécharger les fichiers renommés (ZIP)</button>':''}</div>`}</section>`
+  }
+  const pileActs={
+    keepall(){const list=named();landGrid.add('pieces',list.map(x=>({nom:x.nom,nature:x.nature,controle:'À contrôler',...(x.numero?{numero:x.numero.slice(0,200)}:{}),...(m.link?{parcelle:+m.link}:{}),note:'Fichier d’origine : '+x.file.name.slice(0,200)})));toast(accord(list.length,'pièce(s) ajoutée(s)'));m.pile=m.pile.filter(x=>!x.on);render()},
+    async zip(){try{const files={};for(const x of named())files[x.nom+(/\.[a-z0-9]{2,5}$/i.exec(x.file.name)?.[0]||'')]=[new Uint8Array(await x.file.arrayBuffer()),{level:0}];landGrid.download('documents-classes-'+today()+'.zip',new Blob([fflate.zipSync(files)],{type:'application/zip'}),'application/zip')}catch(e){toast(e.message,'error')}}
+  }
   // --- Calage et exports --------------------------------------------------------------------------------
   const number=v=>Number(String(v).replace(/[\s\u00a0\u202f]/g,'').replace(',','.'))
   const fit=()=>{const p=m.marks.filter(q=>q.x!==''&&q.y!==''&&Number.isFinite(number(q.x))&&Number.isFinite(number(q.y))).map(q=>({...q,x:number(q.x),y:number(q.y)}));if(p.length<2)return null;try{return V.calibrate(p)}catch(e){return {error:e.message}}}
@@ -88,7 +128,7 @@
   const title=()=>m.out.type?[m.out.type,m.out.numero||name()].filter(Boolean).join(' · ').slice(0,120):name()
   const actions={
     piece:()=>create('pieces',{nom:title(),nature:sheetsHas('pieces','nature',m.out.type)?m.out.type:'Autre',numero:m.out.numero||undefined,controle:'À contrôler'}),
-    depense:()=>create('depenses',{objet:[m.out.fournisseur,m.out.numero].filter(Boolean).join(' · ')||'Achat',nature:m.out.nature||'Autre',date:m.out.date||today(),montant:m.out.total||undefined,justificatif:true,etat:'À valider'}),
+    depense:()=>create('depenses',{objet:[m.out.fournisseur,m.out.numero].filter(Boolean).join(' · ')||'Achat',nature:m.out.nature||'Autre',date:m.out.date||today(),montant:m.out.total||undefined,justificatif:true,taxe:m.out.coherent!==false&&m.out.tva||undefined,etat:'À valider',...(m.out.items.length?{note:lines_(m.out.items).slice(0,7900)}:{})}),
     signaler:()=>create('signalements',{numero:name(),nature:'Tampon ou signature suspect',date:today(),etat:'À vérifier',note:summary().join('\n')}),
     dxf(){
       if(!canExport())return toast('Export non autorisé pour ce compte.','error')
@@ -101,12 +141,19 @@
     },
     parcelle(){try{const c=ready(),pts=m.ring.ring.map(c.apply),bad=landCore.defects(pts);if(bad.length)throw Error(bad[0]);create('parcelles',{designation:name(),levee:Math.round(landCore.area(pts)*10)/10,contour:pts.map((p,i)=>'B'+(i+1)+' ; '+p[0].toFixed(2)+' ; '+p[1].toFixed(2)).join('\n'),note:'Contour lu sur une image, à confirmer par un levé.'})}catch(e){toast(e.message,'error')}}
   }
+  const lines_=list=>list.map(x=>x.designation+' : '+(x.quantite?nf(x.quantite,2)+' × '+nf(x.prix)+' = ':'')+nf(x.montant)+' FCFA').join('\n')
+  // Les lignes sont comparées au hors taxe, ou au total quand la facture n’a pas de TVA.
+  function basket(o){
+    if(!o.items?.length)return ''
+    const sum=o.items.reduce((n,x)=>n+x.montant,0),goal=[o.ht,o.total].filter(Boolean),fits=goal.some(g=>Math.abs(g-sum)<=1)
+    return `<h3>${accord(o.items.length,'article(s) lu(s)')}</h3><div class="lx-scroll"><table class="lx-items"><thead><tr><th>Désignation</th><th>Qté</th><th>Prix</th><th>Montant</th></tr></thead><tbody>${o.items.map(x=>`<tr><td>${esc(x.designation)}</td><td>${x.quantite?nf(x.quantite,2):''}</td><td>${x.prix?nf(x.prix):''}</td><td>${nf(x.montant)}</td></tr>`).join('')}</tbody><tfoot><tr><th colspan="3">Total des lignes</th><td>${nf(sum)}</td></tr></tfoot></table></div>${goal.length?`<p class="${fits?'ls-note':'ls-warn'}">${fits?'Les lignes donnent bien le montant de la facture.':'Les lignes ne donnent pas le montant de la facture : une ligne a pu échapper à la lecture.'}</p>`:''}`
+  }
   const sheetsHas=(s,k,v)=>landSheets.sheets[s].columns.find(c=>c.key===k).options.includes(v)
   const summary=()=>[...m.out.soft.map(s=>'Fichier passé par '+s+'.'),...m.out.dup.map((_,i)=>'Zone recopiée n° '+(i+1)+' : deux endroits de la page sont identiques.'),...(m.out.odd.length?['Compression inégale sur '+accord(m.out.odd.length,'zone(s)')+'.']:[])]
   function result(){
     const o=m.out,fact=list=>`<dl class="ls-facts">${list.map(([k,v])=>`<div><dt>${k}</dt><dd>${v===null||v===undefined||v===''?'À saisir':esc(v)}</dd></div>`).join('')}</dl>`,text=o?.text!==undefined?`<details><summary>Texte lu</summary><p class="ld-pre">${esc(o.text||'Aucun texte.')}</p></details>`:''
     if(m.tool==='document'&&o)return `<h2>${o.type?esc(o.type):'Nature non reconnue'}</h2><p class="ls-note">${o.type?'Proposition à confirmer sur l’original.':'Choisissez la nature dans la fiche.'} Lisibilité ${nf(o.confidence*100)} %.</p>${fact([['Nom proposé',title()],['Numéro lu',o.numero]])}${text}${can('pieces','write')?'<button type="button" class="btn primary" data-do="piece">Ajouter aux pièces</button>':''}`
-    if(m.tool==='facture'&&o)return `<h2>${o.total?nf(o.total)+' FCFA':'Total non trouvé'}</h2><p class="ls-note">Comparez chaque valeur avec le papier avant d’enregistrer.</p>${o.twin?'<p class="ls-warn">Cette facture semble déjà enregistrée dans vos frais.</p>':''}${o.coherent===false?'<p class="ls-warn">Hors taxe et TVA ne donnent pas ce total. Relisez les montants.</p>':''}${o.learned?`<p class="ls-note">Nature reprise de ${o.learned.count} frais sur ${o.learned.total} chez ce fournisseur.</p>`:''}${fact([['Fournisseur',o.fournisseur],['Hors taxe',o.ht&&nf(o.ht)+' FCFA'],['TVA',o.tva&&nf(o.tva)+' FCFA'],['Numéro',o.numero],['NCC',o.ncc],['Date',o.date&&fmtDate(o.date)],['Nature',o.nature]])}${text}${can('depenses','write')?'<button type="button" class="btn primary" data-do="depense">Préparer la dépense</button>':'<p class="ls-note">La comptabilité enregistre la dépense.</p>'}`
+    if(m.tool==='facture'&&o)return `<h2>${o.total?nf(o.total)+' FCFA':'Total non trouvé'}</h2><p class="ls-note">Comparez chaque valeur avec le papier avant d’enregistrer.</p>${o.twin?'<p class="ls-warn">Cette facture semble déjà enregistrée dans vos frais.</p>':''}${o.coherent===false?'<p class="ls-warn">Hors taxe et TVA ne donnent pas ce total. Relisez les montants.</p>':''}${o.learned?`<p class="ls-note">Nature reprise de ${o.learned.count} frais sur ${o.learned.total} chez ce fournisseur.</p>`:''}${fact([['Fournisseur',o.fournisseur],['Hors taxe',o.ht&&nf(o.ht)+' FCFA'],['TVA',o.tva&&nf(o.tva)+' FCFA'],['Numéro',o.numero],['NCC',o.ncc],['Date',o.date&&fmtDate(o.date)],['Nature',o.nature]])}${basket(o)}${text}${can('depenses','write')?'<button type="button" class="btn primary" data-do="depense">Préparer la dépense</button>':'<p class="ls-note">La comptabilité enregistre la dépense.</p>'}`
     if(m.tool==='controle'&&o){const s=summary();return `<h2>${s.length?accord(s.length,'indice(s) à examiner'):'Aucun indice trouvé'}</h2>${s.length?`<ul>${s.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}<p class="ls-note">${s.length?'Un logo répété ou une simple conversion peut aussi donner un indice. Comparez avec l’original.':'Cela ne prouve pas que le document est authentique. Vérifiez le titre auprès du service compétent.'}</p>${s.length&&can('signalements','write')?'<button type="button" class="btn primary" data-do="signaler">Ajouter aux documents signalés</button>':''}`}
     if(m.tool==='plan'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) tracée(s)')}</h2><label>Longueur minimale (pixels)<input type="range" data-min min="10" max="200" step="5" value="${m.min}"></label><p class="ls-note">Augmentez la longueur pour retirer le texte et les petits signes.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
     if(m.tool==='pdf'&&m.lines)return `<h2>${accord(m.lines.length,'ligne(s) extraite(s)')}</h2><p>${accord(m.texts.length,'texte(s)')} dans le calque TEXTES.</p><label class="lx-check"><input type="checkbox" data-fills ${m.fills?'checked':''}> Garder le contour des surfaces pleines</label><label>Échelle du plan, 1/<input data-ratio inputmode="numeric" placeholder="500" value="${esc(m.ratio)}"></label><p class="ls-note">L’échelle suffit si le PDF est au format d’origine. Le calage donne en plus la position réelle.</p>${marks()}${m.lines.length?'<button type="button" class="btn primary" data-do="dxf">Exporter en DXF</button>':''}`
@@ -128,15 +175,18 @@
     if(['plan','pdf','ortho'].includes(m.tool))m.marks.forEach((p,i)=>{x.fillStyle='#1d4ed8';x.beginPath();x.arc(p.px,p.py,9*u,0,7);x.fill();x.fillStyle='#fff';x.font='bold '+12*u+'px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(i+1,p.px,p.py)})
   }
   function select(){try{m.ring=V.region(pixels(),...m.seed,m.tol)}catch(e){m.ring=null;toast(e.message,'error')}render()}
-  const pick=k=>{if(k!==m.tool)Object.assign(m,{tool:k,out:null,lines:null,placing:false,turn:m.turn+1})}
+  const pick=k=>{if(k!==m.tool)Object.assign(m,{tool:k,out:null,lines:null,placing:false,busy:false,turn:m.turn+1})}
   function render(){
     if(owner!==sessionUser){owner=sessionUser;m={...first(),tool:m.tool,turn:m.turn+1}}
     const t=TOOLS[m.tool]
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Analyses">${Object.entries(TOOLS).map(([k,x])=>`<button type="button" role="tab" data-lens="${k}" aria-selected="${k===m.tool}">${x.name}</button>`).join('')}</div>
-      <div class="lpi-bar"><label class="btn primary lx-file">${icon('up',16)} ${m.img?'Changer d’image':'Choisir une image'}<input type="file" data-image accept="image/*,application/pdf"></label>${m.img&&t.go?`<button type="button" class="btn" data-run>${t.go}</button>`:''}${m.img&&m.sheets>1?`<label>Page<select data-sheet>${Array.from({length:Math.min(m.sheets,200)},(_,i)=>`<option ${i+1===m.sheet?'selected':''}>${i+1}</option>`).join('')}</select></label>`:''}<span role="status" data-status></span></div>
-      <p class="ls-note">${t.hint} L’image reste sur cet appareil.</p>${m.img?`<div class="ls-cols lx-cols"><section class="ls-panel"><canvas class="lx-image" role="img" aria-label="${esc(m.file.name)}"></canvas></section><section class="ls-panel">${result()}</section></div>`:none('Aucune image. Les résultats sont des propositions à relire, jamais une décision.')}`,{
-      lens:k=>{pick(k);render()},run,do:k=>actions[k](),place:()=>{m.placing=!m.placing;render()},unmark:i=>{m.marks.splice(+i,1);render()}})
-    root.querySelector('[data-image]').onchange=e=>open(e.target.files[0])
+      <div class="lpi-bar">${m.tool==='lot'?`<label class="btn primary lx-file">${icon('up',16)} Choisir les fichiers<input type="file" data-files multiple accept="image/*,application/pdf"></label>${m.busy?'<button type="button" class="btn" data-halt>Arrêter la lecture</button>':''}`:`<label class="btn primary lx-file">${icon('up',16)} ${m.img?'Changer d’image':'Choisir une image'}<input type="file" data-image accept="image/*,application/pdf"></label>`}${m.img&&t.go?`<button type="button" class="btn" data-run>${t.go}</button>`:''}${m.img&&m.sheets>1?`<label>Page<select data-sheet>${Array.from({length:Math.min(m.sheets,200)},(_,i)=>`<option ${i+1===m.sheet?'selected':''}>${i+1}</option>`).join('')}</select></label>`:''}<span role="status" data-status></span></div>
+      <p class="ls-note">${t.hint} L’image reste sur cet appareil.</p>${m.tool==='lot'?pileView():m.img?`<div class="ls-cols lx-cols"><section class="ls-panel"><canvas class="lx-image" role="img" aria-label="${esc(m.file.name)}"></canvas></section><section class="ls-panel">${result()}</section></div>`:none('Aucune image. Les résultats sont des propositions à relire, jamais une décision.')}`,{
+      ...pileActs,halt:()=>{m.turn++;m.busy=false;render()},lens:k=>{pick(k);render()},run,do:k=>actions[k](),place:()=>{m.placing=!m.placing;render()},unmark:i=>{m.marks.splice(+i,1);render()}})
+    const single=root.querySelector('[data-image]');if(single)single.onchange=e=>open(e.target.files[0])
+    const many=root.querySelector('[data-files]');if(many)many.onchange=e=>{if(e.target.files.length)pile([...e.target.files])}
+    root.querySelectorAll('[data-pile]').forEach(i=>i.onchange=()=>{const [n,k]=i.dataset.pile.split(':'),x=m.pile[n];x[k]=k==='on'?i.checked:i.value;if(k==='nom')x.touched=true;if(k==='on')render()})
+    const link=root.querySelector('[data-link]');if(link)link.onchange=()=>{m.link=link.value}
     const c=root.querySelector('canvas')
     if(c){paint(c);c.onclick=e=>{
       const r=c.getBoundingClientRect(),p=[(e.clientX-r.left)/r.width*m.img.width,(e.clientY-r.top)/r.height*m.img.height]

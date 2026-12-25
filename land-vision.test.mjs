@@ -59,3 +59,8 @@ test('calage · échelle, rotation, écart et refus',()=>{
   assert.ok(Math.abs(c.scale-k)<1e-9&&c.rms<1e-6);const t=to(200,150),q=c.apply([200,150]);assert.ok(Math.hypot(q[0]-t.x,q[1]-t.y)<1e-6)
   assert.equal(v.calibrate(pts.slice(0,2)).rms,null);pts[2].x+=5;assert.ok(v.calibrate(pts).rms>1);assert.throws(()=>v.calibrate(pts.slice(0,1)),/Deux/);assert.throws(()=>v.calibrate([to(0,0),to(1,1)]),/proches/)
 })
+test('articles d’une facture · retenus quand le calcul tombe juste',()=>{
+  const list=v.items('QUINCAILLERIE DÉMO\nTel 07 00 00 00 00\nFacture N° 12\nDésignation Qté PU Montant\nCiment CPJ 45 10 5 500 55 000\nBornes béton 24 x 2.500 60.000 FCFA\nTransport 15 000\nFil 2,5 12 1 000 12 000\nTotal HT 142 000\nRemise 500')
+  assert.deepEqual(list,[{designation:'Ciment CPJ 45',quantite:10,prix:5500,montant:55000,controle:true},{designation:'Bornes béton',quantite:24,prix:2500,montant:60000,controle:true},{designation:'Transport',quantite:null,prix:null,montant:15000,controle:false},{designation:'Fil 2,5',quantite:12,prix:1000,montant:12000,controle:true}])
+  assert.deepEqual(v.items('Merci de votre visite\nTotal 5 000'),[])
+})

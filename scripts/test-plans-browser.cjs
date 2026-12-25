@@ -58,6 +58,9 @@ async function run(width){
 
     // --- Intérieur et façade ---
     await open('interieur');await out.getByText('73,16 m²').first().waitFor();assert.equal((await take('pdf')).subarray(0,5).toString(),'%PDF-')
+    // Mur courbe : une flèche trop forte est refusée, puis un demi-cercle de 1,5 m de rayon sur un rectangle de 4 × 3 m, puis un pan coupé.
+    await page.fill('[name=rooms]','Salon ; 0 ; 0 ; 4 ; 0 ; ~2 ; 4 ; 3 ; 0 ; 3');await out.getByText('moitié du mur').waitFor()
+    await page.fill('[name=rooms]','Salon ; 0 ; 0 ; 4 ; 0 ; ~1,5 ; 4 ; 3 ; 0 ; 3\nBureau ; 6 ; 0 ; 9 ; 0 ; 9 ; 3 ; 7 ; 3');await out.getByText('Bureau').first().waitFor();const free=(await out.innerText()).replace(/\s/g,' ');assert.match(free,/Bureau 3,00 3,00 7,50/);assert.match(free,/Salon 5,50 3,00 15,52/);assert.equal((await take('pdf')).subarray(0,5).toString(),'%PDF-');assert.match((await take('dxf')).toString(),/CLOISONS/)
     await page.selectOption('[name=view]','facade');await out.getByText('Façade nette').waitFor();assert.match(await out.innerText(),/65,84 m²/);await shot('facade')
     await page.fill('[name=rooms]','Mur ; 0 ; 0 ; 5 ; 3\nPorte ; 4,5 ; 0 ; 1 ; 2');await out.getByText('Porte est en dehors de la façade').waitFor()
 

@@ -142,7 +142,7 @@
 
   async function load(){const user=sessionUser;try{const r=await api('trade');if(user!==sessionUser)return;remote=r;if(page==='foncier-tresorerie'&&m.tab==='recus'&&!landPilot.typing?.())render(true)}catch(e){if(page==='foncier-tresorerie')toast(e.message,'error')}}
   function render(kept){
-    if(owner!==sessionUser){owner=sessionUser;m=first();remote=null}
+    if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab};remote=null}
     const ok=can('reglements')&&can('factures'),V={rapprocher:bank,penalites:penalties,journal,fiscal,recus:receipts,reperes:marks}
     const root=landPilot.kit.mount(ok?`<div class="lpi-bar rp-top">${R.tabs(TABS,m.tab,'Trésorerie')}</div><div class="rp">${write('depenses')?`<div class="lpi-bar"><button type="button" class="btn" data-expense>${icon('plus',16)} Ajouter une note de frais</button></div>`:''}${V[m.tab]()}</div>`:none('La trésorerie est réservée aux comptes qui voient les finances.'),{
       tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),account:()=>landPilot.create('comptes',{actif:true}),more:id=>{m.open=+id;render()},next:()=>{m.shown+=40;render()},cost:costForm,class:classForm,bill:billPenalty,credit:creditForm,journal:journalFile,receipt,revoke,expense,
