@@ -1,9 +1,6 @@
 name: Build iOS
+# iOS se construit seulement à la demande : seuls Windows et Android sont livrés automatiquement.
 on:
-  push:
-    branches: ['**']
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
     inputs:
       distribution:
