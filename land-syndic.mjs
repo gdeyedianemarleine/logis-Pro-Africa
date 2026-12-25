@@ -137,7 +137,7 @@ export function landSyndic(db,{list,transaction,apply,sees=()=>true,clock=Date.n
     return change(d,user,copro=>{
       const all=entries(copro),e=all.find(x=>x.id===d.entry);check(e,'Écriture introuvable.',404);const kind=e.source.split(':')[0],reason=words(d.reason,120,'Motif')
       check(['recu','charge','paie','od','produit'].includes(kind),kind==='appel'?'Corrigez l’appel de fonds, puis reprenez les appels.':'Cette écriture ne s’annule pas.',409);check(!closedBy(all,e),'Cette écriture est déjà annulée, ou son paiement doit l’être d’abord.',409)
-      const lot=kind==='recu'&&e.lines.find(l=>l.lot)?.lot,before=lot&&received(all,lot),from=opened(copro),day=today()<from?from:today();check(day<=today(),'L’exercice ouvert n’a pas commencé.',409)
+      const lot=kind==='recu'&&e.lines.find(l=>l.lot)?.lot,before=lot&&received(all,lot),day=dated(d.date,copro);check(day>=e.date,'L’annulation ne précède pas l’écriture.')
       post(copro,{date:day,journal:e.journal,piece:e.piece,label:'Annulation n° '+e.no+' · '+reason,source:(kind==='recu'?'annule-recu:':'annule:')+e.id,lines:e.lines.map(l=>({...l,debit:l.credit,credit:l.debit}))},user)
       if(lot)align(copro,lot,before,user,'annule-'+e.id);return {}
     })

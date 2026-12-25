@@ -147,16 +147,7 @@
     m.busy=false;if(page==='foncier-procedures'&&m.tab==='sources')render()
   }
   // --- Lecture locale -------------------------------------------------------------------------------------------------
-  let engine=null
-  const qr=()=>engine||=new Promise((ok,no)=>{if(globalThis.jsQR)return ok(globalThis.jsQR);const s=document.createElement('script');s.src='/jsqr.js';s.onload=()=>ok(globalThis.jsQR);s.onerror=()=>{engine=null;no(Error('Lecteur de QR non chargé. Vérifiez la connexion.'))};document.head.append(s)})
-  // Plusieurs tailles, puis chaque quart de l’image : un petit QR en bas de page reste lisible.
-  async function codes(source,w,h){
-    const read=await qr(),found=new Set(),c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true})
-    const look=(sx,sy,sw,sh,side)=>{const k=Math.min(1.6,side/Math.max(sw,sh));c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(source,sx,sy,sw,sh,0,0,c.width,c.height);const hit=read(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(hit?.data)found.add(hit.data)}
-    for(const side of [900,1500])if(!found.size)look(0,0,w,h,side)
-    for(const fx of [0,.4])for(const fy of [0,.4])look(w*fx,h*fy,w*.6,h*.6,1000)
-    return [...found]
-  }
+  const codes=(...a)=>qrReader.codes(...a)
   async function readFile(file){
     if(!file)return
     const say=t=>{m.status=t;const s=document.querySelector('[data-status]');if(s)s.textContent=t},turn=m.turn=(m.turn||0)+1
