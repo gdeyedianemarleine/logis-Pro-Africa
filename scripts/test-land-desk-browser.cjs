@@ -49,7 +49,7 @@ async function run(width){
     await page.check('[data-clock] [name=gps]');await page.click('[data-clock] .primary');await page.waitForSelector('[data-leave]');await saved()
     assert.match(await page.locator('.ld-row',{hasText:'en cours'}).innerText(),/m du terrain/)
     await page.waitForFunction(()=>+document.querySelector('[data-leave]').dataset.leave>0)
-    await page.click('[data-leave]');await saved();assert.ok((await rows('pointages'))[0].depart)
+    await page.click('[data-leave]');await page.click('dialog[open] .btn.primary.wide');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));await saved();assert.ok((await rows('pointages'))[0].depart)
     await page.fill('[data-say] textarea','Borne B2 à remplacer');await page.click('[data-say] .primary');await page.locator('.ld-talk .me',{hasText:'Borne B2'}).waitFor();await saved();await look('terrain')
     await page.click('[data-sos]');await page.click('dialog[open] .ld-red');await page.waitForFunction(()=>!document.querySelector('dialog[open]'));await saved()
     await page.evaluate(()=>go('foncier'));await page.waitForSelector('#landAlarm a');await look('alerte')
