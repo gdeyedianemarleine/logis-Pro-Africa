@@ -87,7 +87,7 @@ test('lot acheté · l’acquéreur suit son lot et son lotissement, pas ceux de
   assert.deepEqual((await ok(guest,'portal',a.key)).medias.map(m=>m.titre).sort(),['Mon lot','Voirie'])
 })
 test('procuration · dépôt unique, validité, visa, révocation par le client',async t=>{
-  const {boss,staff,guest,ok,rows,access}=await bench(t),[plot,far]=await rows('parcelles'),contact=(await ok(boss,'state')).contacts[0].id
+  const {boss,staff,guest,ok,rows,access}=await bench(t),[plot,far]=await rows('parcelles'),contact=(await ok(boss,'contacts',{name:'Client Diaspora',phone:'0700000000',role:'Prospect'})).id
   const a=await access('Diaspora',{parcelles:[plot.id]},{contact}),b=await access('Notaire',{parcelles:[plot.id]}),had=(await rows('pieces')).length
   const ask={...a.key,action:'procuration',mandant:'Awa Essai',mandataire:'Yao Essai',objet:'Signer le procès-verbal de bornage',debut:day(-1),fin:day(90),parcelle:plot.id,compris:true,file:{name:'procuration.pdf',data:pdf},key:'procuration-0001'}
   for(const [bad,status] of [[{compris:false},422],[{fin:day(-5)},422],[{fin:day(4000)},422],[{debut:'2026-02-31'},422],[{parcelle:far.id},403],[{file:{name:'x.svg',data:'data:image/svg+xml;base64,PHN2Zz4='}},422],[{file:undefined,fichier:999},404]])assert.equal((await guest('portal',{...ask,...bad})).status,status,JSON.stringify(bad))
@@ -103,6 +103,8 @@ test('procuration · dépôt unique, validité, visa, révocation par le client'
   p=(await ok(guest,'portal',{...a.key,action:'revoquer',id,key:'revocation-0002'})).procurations[0];assert.equal(p.etat,'Révoquée');assert.equal((await rows('pieces')).find(r=>r.id===piece.id).cells.controle,'Rejetée')
   assert.equal((await boss('open',{action:'power-visa',id,accord:true,lu:true})).status,409);assert.equal((await ok(boss,'open')).showcase.powers.length,1)
   await ok(boss,'open',{action:'uninvite',id:a.id});assert.equal((await ok(boss,'open')).showcase.powers.length,0,'les noms partent avec l’accès')
+  // Effacement demandé par le client : le registre et les échanges perdent aussi ces noms.
+  await ok(boss,'rgpd/anonymize/'+contact,{});assert.doesNotMatch(JSON.stringify(await ok(boss,'land-rows')),/Awa Essai|Yao Essai/)
 })
 test('identité et nom court · contraste, image seule, plusieurs agences, réponse unique',async t=>{
   const {boss,root,agent,guest,ok,access,rows,base}=await bench(t),[plot]=await rows('parcelles'),png='data:image/png;base64,'+PNG.toString('base64')

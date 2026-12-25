@@ -8,9 +8,12 @@ const {once}=require('node:events')
 const day=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10)
 // Mots français qui ne doivent plus rester sur une page passée en anglais.
 const FRENCH=/\b(le|la|les|des|une|vous|votre|vos|avec|pour|dans|sur|est|sont|aucun|aucune|cette|jours|saisissez|envoyer|choisir|afficher|ouvrir|télécharger)\b/i
-async function run(width,part){
+async function storage(){
   const box=new Map(),s3=createServer(async(q,r)=>{const c=[];for await(const x of q)c.push(x);if(q.method==='PUT'){box.set(q.url,Buffer.concat(c));r.end()}else if(q.method==='DELETE'){box.delete(q.url);r.writeHead(204).end()}else box.has(q.url)?r.end(box.get(q.url)):r.writeHead(404).end()});s3.listen(0,'127.0.0.1');await once(s3,'listening')
   Object.assign(process.env,{S3_ENDPOINT:'http://127.0.0.1:'+s3.address().port,S3_BUCKET:'essai',S3_ACCESS_KEY_ID:'a',S3_SECRET_ACCESS_KEY:'b',VAULT_KEY:'c'.repeat(64)})
+  return ()=>{s3.closeAllConnections();s3.close()}
+}
+async function run(width,part){
   const {application}=await import('../server.mjs'),app=await application(':memory:')
   const http=createServer((req,res)=>app.respond(req,res).catch(e=>{if(!e.status&&e.code!=='ENOENT')console.error(e);res.writeHead(e.status||500,{'Content-Type':'application/json'}).end(JSON.stringify({error:e.message}))}))
   let browser
@@ -19,7 +22,7 @@ async function run(width,part){
     const base='http://127.0.0.1:'+http.address().port,errors=[];browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']})
     const open=async(locale='fr-FR')=>{
       const c=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block',acceptDownloads:true,locale,colorScheme:width<500?'dark':'light'}),p=await c.newPage()
-      p.setDefaultTimeout(9000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_|Failed to load|mises à jour/.test(m.text()))errors.push(m.text())});return p
+      p.setDefaultTimeout(20000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_|Failed to load|mises à jour/.test(m.text()))errors.push(m.text())});return p
     }
     const look=async(p,name)=>{assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' déborde à '+width);if(process.env.SHOTS)await p.screenshot({animations:'disabled',path:process.env.SHOTS+'/v'+width+'-'+name+'.png',fullPage:true})}
     const dark=p=>width<500?p.evaluate(()=>{localStorage.setItem('logis_theme','dark');document.documentElement.setAttribute('data-theme','dark')}):null
@@ -66,7 +69,7 @@ async function run(width,part){
       const rest=await visitor.evaluate(src=>[document.title,...document.body.innerText.split('\n')].filter(l=>new RegExp(src,'i').test(l)),FRENCH.source);assert.deepEqual(rest,[],path);await look(visitor,'en-'+path.replace(/\.html.*/,''));assert.ok(await visitor.locator('#lang').isVisible()&&await visitor.locator('#size').isVisible())
     }
     assert.deepEqual(errors,[])
-  }finally{await browser?.close();http.closeAllConnections();http.close();app.close();s3.closeAllConnections();s3.close()}
+  }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }
 // Texte agrandi et contraste : les écrans restent dans la largeur, le réglage tient au rechargement et se retire sans trace.
 async function reading(page,look,part){
@@ -80,5 +83,7 @@ async function reading(page,look,part){
   await page.evaluate(()=>{affichage.set('texte',false);affichage.set('contraste',false)});await page.evaluate(k=>go(k),known[0]);await page.waitForTimeout(300);assert.equal(await size(),small);assert.equal(await page.locator('[data-taille]').count(),0)
 }
 ;(async()=>{
-  for(const width of process.env.WIDTH?[+process.env.WIDTH]:[1366,390])for(const part of process.env.PART?[process.env.PART]:['pages','lecture','locatif']){const start=Date.now();await run(width,part);console.log('✓ '+part+' · '+width+' px · '+((Date.now()-start)/1000).toFixed(1)+' s')}
+  const stop=await storage(),parts=process.env.PART?[process.env.PART]:['pages','lecture','locatif']
+  // Les trois parcours d’une largeur sont indépendants : chacun a son serveur et son navigateur.
+  try{for(const width of process.env.WIDTH?[+process.env.WIDTH]:[1366,390])await Promise.all(parts.map(async part=>{const start=Date.now();await run(width,part);console.log('✓ '+part+' · '+width+' px · '+((Date.now()-start)/1000).toFixed(1)+' s')}))}finally{stop()}
 })().catch(e=>{console.error(e);process.exit(1)})

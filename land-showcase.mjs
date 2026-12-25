@@ -214,6 +214,17 @@ export function landShowcase(db,{list,batch,jobs,agencyId,cloud=false,open,names
   return {add,keepBig,readFile,deposit,download,view,act,page,publicView,overview,manage,erase,content:async id=>contentOf(media(id)),ready:!!store,max,limits:{PHOTO,PANO}}
 }
 
+// Effacement d’un client · les noms des procurations reçues par le portail quittent aussi le registre et les échanges.
+export function forgetPowers(db,contact){
+  const put=db.prepare("UPDATE records SET data=? WHERE kind='landRows' AND id=?"),rows=db.prepare("SELECT id,data FROM records WHERE kind='landRows'").all().map(r=>({id:r.id,row:JSON.parse(r.data)})),open=new Set(db.prepare('SELECT id FROM open_partners WHERE contact=?').all(contact).map(p=>p.id))
+  // Un accès déjà révoqué se retrouve par la note de sa pièce.
+  for(const {id,row} of rows){
+    const c=row.cells||{},from=row.sheet==='pieces'&&c.client===contact&&c.nature==='Procuration'&&/^Reçue par le portail, accès n° (\d+)/.exec(c.note||'');if(!from)continue
+    open.add(+from[1]);put.run(JSON.stringify({...row,cells:{...c,nom:'Procuration anonymisée',titulaire:'',note:''}}),id)
+  }
+  for(const {id,row} of rows){const c=row.cells||{};if(row.sheet==='echanges'&&open.has(c.acces)&&/^Procuration( révoquée)?$/.test(c.nature||''))put.run(JSON.stringify({...row,cells:{...c,objet:'Procuration anonymisée',texte:'',partenaire:''}}),id)}
+}
+
 // Sauvegarde · les images suivent, une vidéo garde seulement son adresse chez l’hébergeur. Rien n’est republié après une restauration.
 const present=db=>!!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='portal_media'").get()
 export function attachShowcase(db,data){
