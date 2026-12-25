@@ -54,13 +54,16 @@ export function secretBox({path=':memory:',cloud=false,agencyId=1}={}){
 }
 
 // Une requête, une adresse vérifiée, aucune redirection suivie, durée et taille limitées.
-export async function post(url,body,headers={},{timeout=3000,max=1024*1024,binary=false}={}){
+export const post=(url,body,headers={},{timeout=3000,max=1024*1024,binary=false}={})=>exchange(url,{method:'POST',body,headers,timeout,max,binary})
+// Réponse signée par une autorité (OCSP, liste CRL) : HTTP simple admis, la signature étant contrôlée après lecture.
+export const fetchOnce=(url,{method='GET',body,headers={},timeout=3000,max=1024*1024}={})=>exchange(url,{method,body,headers,timeout,max,binary:true,plain:true})
+async function exchange(url,{method,body,headers,timeout,max,binary,plain=false}){
   const u=new URL(url),secure=u.protocol==='https:',port=Number(u.port)||(secure?443:80),host=bare(u.hostname)
-  check(secure||u.protocol==='http:'&&privateAllowed(host,port),'HTTPS requis pour une adresse publique.')
+  check(secure||u.protocol==='http:'&&(plain||privateAllowed(host,port)),'HTTPS requis pour une adresse publique.')
   const at=await resolveHost(host,port)
   return new Promise((ok,no)=>{
-    const req=(secure?https:http)({host:at.address,port,servername:secure&&!isIP(host)?host:undefined,path:u.pathname+u.search,method:'POST',
-      headers:{...headers,Host:u.host,'Content-Length':Buffer.byteLength(body)}},res=>{
+    const req=(secure?https:http)({host:at.address,port,servername:secure&&!isIP(host)?host:undefined,path:u.pathname+u.search,method,
+      headers:{...headers,Host:u.host,...(body===undefined?{}:{'Content-Length':Buffer.byteLength(body)})}},res=>{
       const parts=[];let size=0
       res.on('data',c=>{size+=c.length;if(size>max)req.destroy(Error('Réponse trop volumineuse'));else parts.push(c)})
       res.on('end',()=>{const all=Buffer.concat(parts);ok({status:res.statusCode,...(binary?{bytes:all}:{text:all.toString('utf8')})})})

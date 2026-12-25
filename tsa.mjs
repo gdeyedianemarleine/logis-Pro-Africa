@@ -1,10 +1,10 @@
 // Horodatage RFC 3161 : demande, lecture stricte du DER et contrôle complet du jeton, sans dépendance.
 // Contrôlé : empreinte, nonce, attributs signés, signature, certificat signataire (ESSCertID), usage « horodatage »,
-// chaîne jusqu’à une racine reconnue, dates de validité à l’heure du jeton. Non contrôlé : la révocation (CRL, OCSP).
+// chaîne jusqu’à une racine reconnue, dates de validité à l’heure du jeton. La révocation (OCSP, CRL) se contrôle à part, en ligne : revocation.mjs.
 import {X509Certificate,constants,createHash,randomBytes,verify as checkSignature} from 'node:crypto'
 import {rootCertificates} from 'node:tls'
 
-const bad=text=>{throw Object.assign(Error(text),{status:422})}
+export const bad=text=>{throw Object.assign(Error(text),{status:422})}
 const need=(ok,text)=>{if(!ok)bad(text)}
 const HASH={'2.16.840.1.101.3.4.2.1':'sha256','2.16.840.1.101.3.4.2.2':'sha384','2.16.840.1.101.3.4.2.3':'sha512'}
 const SIGN={'1.2.840.113549.1.1.1':['rsa'],'1.2.840.113549.1.1.11':['rsa','sha256'],'1.2.840.113549.1.1.12':['rsa','sha384'],'1.2.840.113549.1.1.13':['rsa','sha512'],'1.2.840.113549.1.1.10':['pss'],
@@ -14,7 +14,7 @@ const STAMPING='1.3.6.1.5.5.7.3.8',ANY='2.5.29.37.0'
 const HANDLED=new Set(['2.5.29.15','2.5.29.19','2.5.29.37','2.5.29.32'])
 
 // --- DER ---------------------------------------------------------------------------------------
-function node(b,at=0,end=b.length){
+export function node(b,at=0,end=b.length){
   need(at+2<=end,'Jeton tronqué.')
   const tag=b[at];need((tag&31)!==31,'Jeton illisible.')
   let size=b[at+1],start=at+2
@@ -26,17 +26,17 @@ function node(b,at=0,end=b.length){
   need(start+size<=end,'Jeton tronqué.')
   return {tag,start,end:start+size,raw:b.subarray(at,start+size),body:b.subarray(start,start+size)}
 }
-function kids(n){const out=[];let at=0;while(at<n.body.length){need(out.length<2000,'Jeton trop long.');const k=node(n.body,at);out.push(k);at+=k.raw.length}return out}
-const whole=b=>{const n=node(b);need(n.raw.length===b.length,'Octets en trop dans le jeton.');return n}
-const is=(n,tag,what)=>{need(n?.tag===tag,'Structure inattendue : '+what+'.');return n}
-function oid(n){
+export function kids(n){const out=[];let at=0;while(at<n.body.length){need(out.length<2000,'Jeton trop long.');const k=node(n.body,at);out.push(k);at+=k.raw.length}return out}
+export const whole=b=>{const n=node(b);need(n.raw.length===b.length,'Octets en trop dans le jeton.');return n}
+export const is=(n,tag,what)=>{need(n?.tag===tag,'Structure inattendue : '+what+'.');return n}
+export function oid(n){
   is(n,6,'identifiant');need(n.body.length&&n.body.length<40,'Identifiant illisible.')
   const out=[];let v=0n
   for(const x of n.body){v=v<<7n|BigInt(x&127);if(!(x&128)){if(!out.length){const a=v<80n?v/40n:2n;out.push(a,v-a*40n)}else out.push(v);v=0n}}
   return out.join('.')
 }
-const int=n=>{is(n,2,'nombre');need(n.body.length,'Nombre vide.');return n.body.toString('hex').replace(/^(?:00)+(?=.)/,'')}
-const encode=(tag,...parts)=>{const body=Buffer.concat(parts),n=body.length;return Buffer.concat([Buffer.from(n<128?[tag,n]:n<256?[tag,129,n]:[tag,130,n>>8,n&255]),body])}
+export const int=n=>{is(n,2,'nombre');need(n.body.length,'Nombre vide.');return n.body.toString('hex').replace(/^(?:00)+(?=.)/,'')}
+export const encode=(tag,...parts)=>{const body=Buffer.concat(parts),n=body.length;return Buffer.concat([Buffer.from(n<128?[tag,n]:n<256?[tag,129,n]:[tag,130,n>>8,n&255]),body])}
 function when(n){
   is(n,0x18,'heure');const m=/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(?:\.(\d{1,9}))?Z$/.exec(n.body.toString('latin1'));need(m,'Heure du jeton illisible.')
   const t=Date.UTC(m[1],m[2]-1,m[3],m[4],m[5],m[6],Math.floor(Number('0.'+(m[7]||0))*1000));need(new Date(t).toISOString().startsWith(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]),'Heure du jeton impossible.');return t
@@ -57,12 +57,12 @@ export function tokenOf(reply){
 }
 
 // --- Certificats -----------------------------------------------------------------------------------
-function certificate(raw){
+export function certificate(raw){
   let x;try{x=new X509Certificate(raw)}catch{bad('Certificat illisible dans le jeton.')}
   const tbs=kids(is(kids(whole(raw))[0],0x30,'certificat')),shift=tbs[0].tag===0xa0?1:0,ext=new Map(),box=tbs.find(k=>k.tag===0xa3)
   if(box)for(const e of kids(kids(box)[0])){const p=kids(e),id=oid(p[0]),critical=p[1].tag===1&&p[1].body[0]!==0;need(!ext.has(id),'Extension répétée dans un certificat.');ext.set(id,{critical,value:p.at(-1).body})}
   const uses=ext.has('2.5.29.37')?kids(whole(ext.get('2.5.29.37').value)).map(oid):null,basic=ext.has('2.5.29.19')?kids(whole(ext.get('2.5.29.19').value)):[],path=basic.find(k=>k.tag===2)
-  return {x,raw,print:createHash('sha256').update(raw).digest('hex'),serial:int(tbs[shift]),issuer:tbs[shift+2].raw,ski:ext.has('2.5.29.14')?whole(ext.get('2.5.29.14').value).body:null,ext,uses,path:path?parseInt(int(path),16):Infinity}
+  return {x,raw,print:createHash('sha256').update(raw).digest('hex'),serial:int(tbs[shift]),issuer:tbs[shift+2].raw,subject:tbs[shift+4].raw,ski:ext.has('2.5.29.14')?whole(ext.get('2.5.29.14').value).body:null,ext,uses,path:path?parseInt(int(path),16):Infinity}
 }
 export function readRoots(pem){
   const found=String(pem).match(/-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----/g)||[]
@@ -92,9 +92,24 @@ function chain(leaf,extra,roots,t){
   return climb(leaf,0,new Set([leaf.print]))
 }
 
+// Signature détachée d’une réponse OCSP ou d’une liste CRL. SHA-1 est refusé.
+export function signedBy(key,algo,data,bits){
+  const method=SIGN[oid(kids(algo)[0])],type=key.asymmetricKeyType,sig=is(bits,3,'signature').body.subarray(1)
+  if(!method||method[0]==='rsa'&&!method[1])return false
+  try{
+    if(method[0]==='ed25519')return type==='ed25519'&&checkSignature(null,data,key,sig)
+    if(method[0]==='ec')return type==='ec'&&checkSignature(method[1],data,key,sig)
+    if(method[0]==='rsa')return type==='rsa'&&key.asymmetricKeyDetails.modulusLength>=2048&&checkSignature(method[1],data,{key,padding:constants.RSA_PKCS1_PADDING},sig)
+    // PSS : l’empreinte est dans les paramètres ; absente, elle vaudrait SHA-1.
+    const p=kids(algo)[1],h=p&&kids(p).find(k=>k.tag===0xa0),hash=h&&HASH[oid(kids(kids(h)[0])[0])];return !!hash&&/^rsa/.test(type)&&checkSignature(hash,data,{key,padding:constants.RSA_PKCS1_PSS_PADDING,saltLength:constants.RSA_PSS_SALTLEN_AUTO},sig)
+  }catch{return false}
+}
+
 // --- Contrôle du jeton --------------------------------------------------------------------------------
 // roots : certificats rendus par readRoots, ou rien pour les racines publiques livrées avec Node.
-export function verifyToken(token,{digest,nonce,roots}={}){
+export const verifyToken=(token,options)=>examine(token,options).result
+// path : du certificat signataire à la racine, pour le contrôle de révocation.
+export function examine(token,{digest,nonce,roots}={}){
   need(Buffer.isBuffer(token)&&token.length<=200000,'Jeton illisible.')
   const [kind,box]=kids(is(whole(token),0x30,'jeton'));need(oid(kind)==='1.2.840.113549.1.7.2'&&box?.tag===0xa0,'Ce fichier n’est pas un jeton d’horodatage.')
   const signed=kids(is(whole(box.body),0x30,'données signées')),content=kids(is(signed[2],0x30,'contenu'))
@@ -137,5 +152,5 @@ export function verifyToken(token,{digest,nonce,roots}={}){
   need(ok,'Signature du jeton incorrecte.')
   need(leaf.uses?.length===1&&leaf.uses[0]===STAMPING&&leaf.ext.get('2.5.29.37').critical,'Le certificat n’est pas réservé à l’horodatage.')
   const path=chain(leaf,certs,roots||systemRoots(),time);need(path,'L’autorité ne remonte pas à une racine reconnue, ou un certificat était hors validité.')
-  return {time:new Date(time).toISOString(),digest:stamped,hash,serial,policy,authority:name(leaf.x),root:name(path.at(-1).x),until:new Date(leaf.x.validTo).toISOString()}
+  return {path,result:{time:new Date(time).toISOString(),digest:stamped,hash,serial,policy,authority:name(leaf.x),root:name(path.at(-1).x),until:new Date(leaf.x.validTo).toISOString()}}
 }

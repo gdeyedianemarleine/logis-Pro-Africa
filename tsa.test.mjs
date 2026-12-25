@@ -81,7 +81,7 @@ test('registre : réglage essayé, preuves automatiques, réessai, sauvegarde sa
   for(const url of ['http://exemple.org/tsa','https://127.0.0.1/tsa','https://serveur.local/tsa'])await assert.rejects(s.set({url,roots:a.root,auto:true},user))
   await assert.rejects(s.set({url:'https://exemple.org/tsa',roots:'',auto:true},user),/racine reconnue/);assert.equal(s.state(),null)
   await s.set({url:'https://exemple.org/tsa',roots:a.root,auto:true},user);assert.equal(s.state().host,'exemple.org')
-  const one=await s.file({digest:sha('a'),label:'A'},user);assert.equal((await s.file({digest:sha('a'),label:'A'},user)).id,one.id,'pas de doublon');assert.equal(s.recheck(one.id).ok,true)
+  const one=await s.file({digest:sha('a'),label:'A'},user);assert.equal((await s.file({digest:sha('a'),label:'A'},user)).id,one.id,'pas de doublon');assert.equal((await s.recheck(one.id)).ok,true);assert.equal(s.list()[0].revocation.etat,'inconnu','aucune adresse de contrôle dans ce certificat')
   // Rejouer une ancienne réponse : le nonce la fait refuser.
   fake=a.sign(request(sha('b')).body);await assert.rejects(s.file({digest:sha('b'),label:'B'},user),/ne correspond pas/);fake=null
   // Panne : la vérification reste dans la file, puis elle est datée sans nom de propriétaire.

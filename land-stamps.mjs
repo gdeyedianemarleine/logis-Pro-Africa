@@ -1,7 +1,8 @@
 // Horodatage par une autorité choisie par la direction · fichiers, vérifications, documents et journal du cabinet.
 // Seule une empreinte SHA-256 sort du cabinet. Un jeton n’est gardé qu’après un contrôle complet (tsa.mjs).
 import {createHash} from 'node:crypto'
-import {request,tokenOf,verifyToken,readRoots,name} from './tsa.mjs'
+import {request,tokenOf,verifyToken,examine,readRoots,name} from './tsa.mjs'
+import {revocation} from './revocation.mjs'
 import {post} from './outbound.mjs'
 import {hookUrl} from './land-open.mjs'
 
@@ -10,14 +11,16 @@ const sha=v=>createHash('sha256').update(v).digest('hex'),DAY=86400000
 const columns=['subject','label','digest','body','token','time','authority','root','serial','policy','until','created','author']
 export const SUBJECTS={fichier:'Fichier',verifications:'Vérification officielle',open_seals:'Document vérifiable',journal:'Journal du cabinet'}
 
-export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'Content-Type':'application/timestamp-query',Accept:'application/timestamp-reply'},{timeout:8000,max:200000,binary:true})}){
+export function landStamps(db,{jobs,list,head,revoked=revocation,send=(url,body)=>post(url,body,{'Content-Type':'application/timestamp-query',Accept:'application/timestamp-reply'},{timeout:8000,max:200000,binary:true})}){
   db.exec(`CREATE TABLE IF NOT EXISTS open_tsa(id INTEGER PRIMARY KEY CHECK(id=1),url TEXT NOT NULL,roots TEXT NOT NULL,auto INTEGER NOT NULL,updated TEXT NOT NULL,author TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS open_stamps(id INTEGER PRIMARY KEY AUTOINCREMENT,subject TEXT NOT NULL,label TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT,token TEXT NOT NULL,time TEXT NOT NULL,authority TEXT NOT NULL,root TEXT NOT NULL,serial TEXT NOT NULL,policy TEXT NOT NULL,until TEXT NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL);`)
+    CREATE TABLE IF NOT EXISTS open_stamps(id INTEGER PRIMARY KEY AUTOINCREMENT,subject TEXT NOT NULL,label TEXT NOT NULL,digest TEXT UNIQUE NOT NULL,body TEXT,token TEXT NOT NULL,time TEXT NOT NULL,authority TEXT NOT NULL,root TEXT NOT NULL,serial TEXT NOT NULL,policy TEXT NOT NULL,until TEXT NOT NULL,created TEXT NOT NULL,author TEXT NOT NULL,revocation TEXT);`)
+  // Dernier état de révocation relevé. Absent d’une sauvegarde : après une restauration, il se contrôle de nouveau.
+  if(!db.prepare('PRAGMA table_info(open_stamps)').all().some(c=>c.name==='revocation'))db.exec('ALTER TABLE open_stamps ADD COLUMN revocation TEXT')
   const now=()=>new Date().toISOString(),audit=(action,id,user,kind='open_stamps')=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),user.login)
   const settings=()=>db.prepare('SELECT * FROM open_tsa').get()
   const roots=()=>{const s=settings();return s?.roots?readRoots(s.roots):undefined}
   const state=()=>{const s=settings();return s?{host:new URL(s.url).host,url:s.url,auto:!!s.auto,roots:s.roots?readRoots(s.roots).map(c=>({name:name(c.x),print:c.print})):[],updated:s.updated,author:s.author}:null}
-  const view=({token,body,...s})=>({...s,json:!!body})
+  const view=({token,body,...s})=>({...s,json:!!body,revocation:s.revocation?JSON.parse(s.revocation):null})
   const all=()=>db.prepare('SELECT * FROM open_stamps ORDER BY id DESC LIMIT 300').all().map(view)
   const find=id=>{const s=Number.isSafeInteger(id)&&db.prepare('SELECT * FROM open_stamps WHERE id=?').get(id);check(s,'Horodatage introuvable.',404);return s}
 
@@ -25,25 +28,27 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
     const q=request(digest);let r
     try{r=await send(s.url,q.body)}catch(e){if(e.status)throw e;check(false,'Autorité injoignable : '+new URL(s.url).host+'. Réessayez plus tard.',502)}
     check(r.status===200,'L’autorité a répondu '+r.status+'.',502)
-    const token=tokenOf(r.bytes),v=verifyToken(token,{digest,nonce:q.nonce,roots:trusted})
+    const token=tokenOf(r.bytes),{result:v,path}=examine(token,{digest,nonce:q.nonce,roots:trusted})
     check(Math.abs(Date.parse(v.time)-Date.now())<10*60000,'L’heure de l’autorité et celle du serveur diffèrent de plus de dix minutes.')
-    return {token,v}
+    // Un certificat révoqué fait refuser le jeton. Un service de contrôle muet laisse l’état « inconnu », affiché tel quel.
+    const state=await revoked(path,{time:v.time});check(state.etat!=='revoque','Le certificat de l’autorité est révoqué. Le jeton est refusé.')
+    return {token,v,state}
   }
   // Le réglage n’est gardé que si l’autorité rend un jeton entièrement contrôlé.
   async function set(data,user){
     if(data.url===''||data.url===null){db.prepare('DELETE FROM open_tsa').run();audit('delete',1,user,'open_tsa');return {state:null}}
     const url=hookUrl(String(data.url||'')),pem=typeof data.roots==='string'?data.roots.trim():'';check(pem.length<=40000,'Certificats trop longs.');const old=settings();check(typeof data.auto==='boolean','Choix de l’automatisme requis.')
-    const trusted=pem?readRoots(pem):data.roots===undefined&&old?.url===url?roots():undefined,{v}=await ask(sha('essai '+now()),{url},trusted)
+    const trusted=pem?readRoots(pem):data.roots===undefined&&old?.url===url?roots():undefined,{v,state:known}=await ask(sha('essai '+now()),{url},trusted)
     db.prepare('INSERT INTO open_tsa VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,roots=excluded.roots,auto=excluded.auto,updated=excluded.updated,author=excluded.author').run(url,trusted?trusted.map(c=>c.x.toString()).join(''):'',data.auto?1:0,now(),user.name)
-    audit('update',1,user,'open_tsa');return {state:state(),test:v}
+    audit('update',1,user,'open_tsa');return {state:state(),test:{...v,revocation:known}}
   }
   async function keep({subject,label,digest,body=null},user){
     const s=settings();check(s,'Choisissez d’abord une autorité d’horodatage.',409)
     const known=()=>db.prepare('SELECT * FROM open_stamps WHERE digest=?').get(digest)
     if(known())return view(known())
     check(db.prepare('SELECT count(*) AS n FROM open_stamps WHERE created>=?').get(new Date(Date.now()-DAY).toISOString()).n<300,'Limite de 300 horodatages par jour atteinte.',429)
-    const {token,v}=await ask(digest,s,roots());if(known())return view(known())
-    const id=Number(db.prepare('INSERT INTO open_stamps('+columns.join(',')+') VALUES('+columns.map(()=>'?').join(',')+')').run(subject,label,digest,body,token.toString('base64'),v.time,v.authority,v.root,v.serial,v.policy,v.until,now(),user.name).lastInsertRowid)
+    const {token,v,state:held}=await ask(digest,s,roots());if(known())return view(known())
+    const id=Number(db.prepare('INSERT INTO open_stamps('+columns.join(',')+',revocation) VALUES('+columns.map(()=>'?').join(',')+',?)').run(subject,label,digest,body,token.toString('base64'),v.time,v.authority,v.root,v.serial,v.policy,v.until,now(),user.name,JSON.stringify(held)).lastInsertRowid)
     audit('create',id,user);return view(find(id))
   }
   function file(data,user){
@@ -76,11 +81,16 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
   async function follow(ref){const s=settings();if(!s?.auto)return;const i=ref.indexOf(':');try{await record(ref.slice(0,i),ref.slice(i+1),robot)}catch(e){if(e.status!==404)throw e}}
   // Une fois par jour, la tête du journal en chaîne reçoit une date extérieure au cabinet.
   function daily(){if(!settings()?.auto||!head())return;const day=now().slice(0,10);if(!db.prepare('SELECT 1 FROM open_stamps WHERE subject=?').get('journal:'+day))jobs.add('horodatage','journal:'+day)}
-  function recheck(id){const s=find(id);const v=verifyToken(Buffer.from(s.token,'base64'),{digest:s.digest,roots:roots()});check(!s.body||sha(s.body)===s.digest,'Le contenu conservé a changé.');return {...v,ok:true}}
-  function inspect(data){
+  async function recheck(id){const s=find(id),{result:v,path}=examine(Buffer.from(s.token,'base64'),{digest:s.digest,roots:roots()});check(!s.body||sha(s.body)===s.digest,'Le contenu conservé a changé.')
+    const state=settle(s.revocation&&JSON.parse(s.revocation),await revoked(path,{time:v.time}));db.prepare('UPDATE open_stamps SET revocation=? WHERE id=?').run(JSON.stringify(state),id)
+    return {...v,ok:accepted(state),revocation:state}}
+  // Une révocation constatée ne disparaît pas parce que le service ne répond plus.
+  const settle=(old,next)=>old?.etat==='revoque'&&next.etat==='inconnu'?old:next
+  const accepted=r=>r.etat!=='revoque'||r.jetonConserve===true
+  async function inspect(data){
     check(typeof data.token==='string'&&data.token.length<=280000&&/^[A-Za-z0-9+/]+={0,2}$/.test(data.token),'Jeton requis.');check(typeof data.digest==='string'&&/^[a-f0-9]{64}$/.test(data.digest),'Choisissez aussi le fichier concerné.')
     let b=Buffer.from(data.token,'base64');try{b=tokenOf(b)}catch{}
-    return {...verifyToken(b,{digest:data.digest,roots:roots()}),ok:true}
+    const {result:v,path}=examine(b,{digest:data.digest,roots:roots()}),state=await revoked(path,{time:v.time});return {...v,ok:accepted(state),revocation:state}
   }
   function integrity(){
     const faults=[];let count=0,known;try{known=roots()}catch{}
@@ -93,7 +103,7 @@ export function landStamps(db,{jobs,list,head,send=(url,body)=>post(url,body,{'C
     return {count,faults}
   }
   // Date certifiée montrée sur la page publique d’un document.
-  const ofSeal=token=>{const s=db.prepare("SELECT time,authority FROM open_stamps WHERE subject LIKE 'open_seals:%' AND json_extract(body,'$.token')=? ORDER BY id LIMIT 1").get(token);return s?{date:s.time,autorite:s.authority}:null}
+  const ofSeal=token=>{const s=db.prepare("SELECT time,authority,revocation FROM open_stamps WHERE subject LIKE 'open_seals:%' AND json_extract(body,'$.token')=? ORDER BY id LIMIT 1").get(token);return s&&(!s.revocation||accepted(JSON.parse(s.revocation)))?{date:s.time,autorite:s.authority}:null}
   const give=id=>{const s=find(id),n=s.label.replace(/[\\/:*?"<>|\p{Cc}]/gu,'_');return {name:n+'.tst',token:s.token,...(s.body?{jsonName:n+'.json',json:s.body}:{})}}
   return {heads,state,list:all,set,file,record,queue,follow,daily,recheck,inspect,give,integrity,ofSeal}
 }

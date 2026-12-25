@@ -11,6 +11,7 @@ import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
 import {HELD,staging} from './stage.mjs'
+import {printed as withPrint} from './land-trace.mjs'
 
 const {sheets,context,clean,right,riskLabel,schedule}=globalThis.landSheets,office=globalThis.landOffice
 const sha=v=>createHash('sha256').update(v).digest('hex')
@@ -398,7 +399,8 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   function reader(){
     const c=ctx(),meta=new Map(list('landRows').map(r=>[r.id,r])),seen=new Map()
     const get=(sheet,id)=>{const at=sheet+id;if(!seen.has(at)){const r=c.rows(sheet).find(x=>x.id===id);seen.set(at,r?{id:r.id,modifie:meta.get(r.id).updatedAt,...Object.fromEntries(sheets[sheet].columns.map(x=>[x.key,c.get(sheet,x.key,r)??null]))}:null)}return seen.get(at)}
-    return {read,get}
+    const all=sheet=>c.rows(sheet).map(r=>({id:r.id,modifie:meta.get(r.id).updatedAt,...Object.fromEntries(sheets[sheet].columns.map(x=>[x.key,c.get(sheet,x.key,r)??null]))}))
+    return {read,get,all}
   }
   function push(k,sheet,data,token){
     check(k.writable,'Clé en lecture seule.',403)
@@ -481,7 +483,7 @@ export function landOpen(db,{list,batch,agencyId,send=deliver,pay=()=>null,signe
   // --- Sorties de fichiers · journal et alerte de téléchargement massif --------------------------------
   const MASS=15,WINDOW=600
   function exported(data,user){
-    const name=text(data.name,160,'Nom du fichier')
+    const name=withPrint(text(data.name,160,'Nom du fichier'),data.digest)
     return tx(()=>{
       audit('export','landFiles',name,user.login)
       const n=db.prepare("SELECT count(*) AS n FROM audit WHERE action='export' AND kind='landFiles' AND actor=? AND at>=datetime('now',?)").get(user.login,'-'+WINDOW+' seconds').n

@@ -241,6 +241,7 @@ textarea.tb-editor{padding:8px!important}
 .ls-bars strong{text-align:right}
 .ls-topo .tb-groups{background:var(--logis-surface);border:1px solid var(--tb-line);border-radius:12px;padding:4px 8px 0}
 .ls-work{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
+.ls-fields[hidden]{display:none}
 .ls-fields label{display:grid;gap:5px;font-size:13px;font-weight:600;align-content:start}
 .ls-fields textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;resize:vertical}
 .ls-form-foot{display:flex;justify-content:space-between;flex-wrap:wrap;margin-top:8px}

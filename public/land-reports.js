@@ -31,7 +31,7 @@
     if(!o||!canExport())return
     const name=(landSheets.plain(o.title).toLowerCase().replaceAll(' ','-')||'rapport')+'-'+today(),agency=state.agency[0],list=o.tables.filter(t=>t.rows.length)
     try{
-      if(kind==='csv')landGrid.trace(name+'.csv'),officeKit.download(name+'.csv',officeKit.csv(list.flatMap((t,i)=>[...(i?[[]]:[]),...(list.length>1?[[t.title]]:[]),t.heads,...t.rows.map(r=>r.map((v,j)=>plainCell(v,t.types[j]))),...(t.total?[t.total.map((v,j)=>plainCell(v,t.types[j]))]:[])]).concat([[landGrid.who()]])))
+      if(kind==='csv')csvOut(name+'.csv',officeKit.csv(list.flatMap((t,i)=>[...(i?[[]]:[]),...(list.length>1?[[t.title]]:[]),t.heads,...t.rows.map(r=>r.map((v,j)=>plainCell(v,t.types[j]))),...(t.total?[t.total.map((v,j)=>plainCell(v,t.types[j]))]:[])]).concat([[landGrid.who()]])))
       if(kind==='xlsx'){if(!list.length)throw Error('Aucune ligne à exporter.');save(name+'.xlsx',landXport.xlsx({title:o.title,author:agency.name,mark:landGrid.who(),sheets:list.map(t=>({name:t.title,title:o.title+' · '+t.title+(o.subtitle?' · '+o.subtitle:''),heads:t.heads,types:t.types,rows:t.total?[...t.rows,t.total]:t.rows,notes:[t.formula,'Établi le '+fmtDate(today())+' par '+sessionUser.name].filter(Boolean)}))}),landXport.XLSX)}
       if(kind==='pptx')save(name+'.pptx',landXport.pptx({title:o.title,subtitle:o.subtitle,agency:agency.name,date:fmtDate(today()),author:sessionUser.name,mark:landGrid.who(),slides:[...(o.cards?.length?[{title:'Chiffres clés',cards:o.cards}]:[]),...(o.bars?.list.length?[{title:o.bars.title,bars:o.bars.list.slice(0,10).map(([n,v])=>[n,v,(o.bars.unit||fcfa)(v)])}]:[]),...list.map(t=>({title:t.title,note:t.formula,table:{heads:t.heads.slice(0,8),right:t.types.map((x,i)=>x==='t'?-1:i).filter(i=>i>=0),rows:[...t.rows.slice(0,110),...(t.total?[t.total]:[])].map(r=>r.slice(0,8).map((v,j)=>v===null||v===undefined||v===''?'—':t.types[j]==='t'?String(v):t.types[j]==='d'?fmtDate(v):t.types[j]==='p'?pct(v):nf(v,t.types[j]==='n'?2:0)))}}))]}),landXport.PPTX)
       if(kind==='pdf'){
@@ -40,7 +40,8 @@
       }
     }catch(e){toast(e.message,'error')}
   }
-  function save(name,bytes,type){landGrid.trace(name);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+  const csvOut=(name,text)=>{landGrid.trace(name,'\ufeff'+text);officeKit.download(name,text)}
+  function save(name,bytes,type){landGrid.trace(name,bytes);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
   // Période commune aux écrans de gestion.
   const span={kind:'annee',from:'',to:''}
   function period(){
