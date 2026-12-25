@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Cloisonnement par succursale : chaque compte voit sa succursale et les fiches communes (`land-branch.mjs`)
+- Clôture mensuelle du journal comptable foncier, avec régularisation des pièces modifiées après coup (`land-ledger.mjs`)
+- Préproduction (`APP_STAGE=preproduction`, `docker-compose.preprod.yml`) : bandeau, aucun message ni paiement réel
+- Carte foncière : ouverture d’un bloc au clavier
 - Copies locales chiffrées (AES-GCM) : consultation hors ligne, saisies en attente, constats et campagnes
 - QR signé et vérifiable sur les baux, mandats, états des lieux validés, devis validés, décomptes et avis de révision
 - Procédures locatives : pièces jointes, échéances à venir et export vers l’agenda

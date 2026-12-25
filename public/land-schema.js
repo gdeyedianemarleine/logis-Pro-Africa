@@ -185,7 +185,7 @@
         'proprietaire|Propriétaire|ref:contacts','titre|Nature du titre|pick:'+TITRES,'numero|N° du titre|text',
         'controle|Contrôle du titre|pick:À faire,Demandé,Conforme,Non conforme','surface|Surface déclarée (m²)|num','levee|Surface levée (m²)|num','ecart|Écart|calc:pct',
         'approuve|Lotissement approuvé|pick:'+OUI,'mere|Parcelle mère|ref:parcelles','zone|Contrainte|pick:Aucune,Bas-fond ou marécage,Talus instable,Domaine maritime ou lagunaire,Réserve administrative,Forêt classée ou parc,Emprise de voie,Ligne haute tension',
-        'facade|Façade|pick:Nord,Nord-est,Est,Sud-est,Sud,Sud-ouest,Ouest,Nord-ouest','litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','reference|Réf. dossier|text','note|Observations|long'],
+        'facade|Façade|pick:Nord,Nord-est,Est,Sud-est,Sud,Sud-ouest,Ouest,Nord-ouest','litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','reference|Réf. dossier|text','agence|Agence|text','note|Observations|long'],
       group1:'niveau',geo:true,report:'diligence',
       calc:{indice:(r,c)=>c.risk(r).score,niveau:(r,c)=>riskLabel(c.risk(r)),ecart:r=>has(r.surface)&&has(r.levee)&&r.surface?(r.levee-r.surface)/r.surface*100:null,
         prixm2:r=>r.prix&&(r.levee||r.surface)?Math.round(r.prix/(r.levee||r.surface)):null}},
@@ -232,7 +232,7 @@
     {key:'dossiers',group:'dossiers',title:'Dossiers urbains',one:'un dossier',hint:'ACD, titres, mutations, permis et lotissements. Le délai est comparé à l’objectif fixé par l’agence.',
       cols:['objet*|Objet|text','procedure|Procédure|pick:ACD,Titre foncier,CPF,Mutation,Lettre d’attribution,ACP,Permis de construire,Certificat de conformité,Permis de démolir,Certificat d’urbanisme,Approbation de lotissement,Morcellement,Fusion,Régularisation,Mainlevée,État foncier',
         'client|Client|ref:contacts','parcelle|Parcelle|ref:parcelles','commune|Commune|pick+:'+COMMUNES,'etape|Étape|pick:Constitution,Levé,Dessin,Déposé,En instruction,Complément demandé,Signature,Obtenu,Remis,Abandonné','service|Service saisi|pick:GUFH,MCLU,Cadastre,Conservation foncière,Mairie,Notaire,Autre',
-        'recepisse|N° de récépissé|text','ouverture|Ouvert le|date','depot|Déposé le|date','objectif|Objectif (jours)|num','echeance|Échéance|calc:date','alerte|Délai|calc:tag','obtenu|Obtenu le|date','duree|Durée (jours)|calc:num','frais|Frais et taxes (FCFA)|money','agent|Suivi par|ref:personnel','rejet|Motif de rejet|text','mandat|Procuration reçue|bool','pieces|Pièces|calc:num','manquantes|Pièces à réunir|calc:text','parent|Dossier parent|ref:dossiers','programme|Lotissement|ref:developments','enfants|Dossiers enfants|calc:num','detail|Frais détaillés|calc:money','note|Observations|long'],
+        'recepisse|N° de récépissé|text','ouverture|Ouvert le|date','depot|Déposé le|date','objectif|Objectif (jours)|num','echeance|Échéance|calc:date','alerte|Délai|calc:tag','obtenu|Obtenu le|date','duree|Durée (jours)|calc:num','frais|Frais et taxes (FCFA)|money','agent|Suivi par|ref:personnel','rejet|Motif de rejet|text','mandat|Procuration reçue|bool','pieces|Pièces|calc:num','manquantes|Pièces à réunir|calc:text','parent|Dossier parent|ref:dossiers','programme|Lotissement|ref:developments','enfants|Dossiers enfants|calc:num','detail|Frais détaillés|calc:money','agence|Agence|text','note|Observations|long'],
       validate:r=>{if(r.id&&r.parent===r.id)fail('Un dossier ne peut pas être son propre parent.')},
       guard:(r,x)=>{if(!r.parent)return;const all=new Map(x.rows('dossiers').map(d=>[d.id,d]));for(let at=r.parent,n=0;at;at=all.get(at)?.parent){if(at===r.id||++n>20)fail('Ce rattachement forme une boucle entre dossiers.')}},
       stage:'etape',calc:{enfants:(r,c)=>countBy(c,'dossiers','parent',r.id),detail:(r,c)=>sumBy(c,'fraisdossier','dossier',r.id,'montant')||null,manquantes:(r,c)=>FINISHED.includes(r.etape)?'':missing(r,c).map(n=>n.replace('|',' ou ')).join(', '),echeance:r=>r.depot&&r.objectif?addDays(r.depot,r.objectif):'',
@@ -802,6 +802,21 @@
     if(role==='juriste')return ['parcellaire','dossiers','rural'].includes(def.group)
     return role==='inspecteur'&&(def.group==='topo'||sheet==='missions')
   }
+  // Succursale d’une fiche : sa colonne, puis la personne qui la suit, puis la fiche dont elle dépend, puis celle de son auteur.
+  const EVERYWHERE='Toutes',sameBranch=(a,b)=>plain(a).trim().toLowerCase()===plain(b).trim().toLowerCase()
+  const FOLLOWS=['vendeur','agent','personne','chef'],BELONGS=['vente','dossier','mission','travaux','parcelle']
+  const first=(keys,list)=>[...list.filter(c=>keys.includes(c.key)).sort((a,b)=>keys.indexOf(a.key)-keys.indexOf(b.key)),...list.filter(c=>!keys.includes(c.key))]
+  function branchOf(record,get,seen=new Set()){
+    if(!record||seen.has(record.id)||seen.size>12||!Object.hasOwn(sheets,record.sheet))return ''
+    seen.add(record.id)
+    const {cells}=record,known=v=>{const s=String(v??'').trim();return s&&!sameBranch(s,EVERYWHERE)?s:''}
+    if(cells.agence)return known(cells.agence)
+    if(record.sheet==='personnel')return known(record.branch)
+    const refs=sheets[record.sheet].inputs.filter(c=>c.type==='ref'&&cells[c.key]&&Object.hasOwn(sheets,c.ref))
+    for(const c of first(FOLLOWS,refs.filter(c=>c.ref==='personnel'))){const at=known(get(cells[c.key])?.cells?.agence);if(at)return at}
+    for(const c of first(BELONGS,refs.filter(c=>c.ref!=='personnel'))){const at=branchOf(get(cells[c.key]),get,seen);if(at)return at}
+    return known(record.branch)
+  }
   // Contexte de calcul · index construits une seule fois par lecture.
   function context(records,today){
     const store=new Map(),indexes=new Map(),risks=new Map()
@@ -833,5 +848,5 @@
     }
     return ctx
   }
-  globalThis.landSheets=Object.freeze({gearUse,amounts,optionEnd,optionPaid,optionState,activeSale,valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
+  globalThis.landSheets=Object.freeze({branchOf,sameBranch,EVERYWHERE,gearUse,amounts,optionEnd,optionPaid,optionState,activeSale,valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
 })()

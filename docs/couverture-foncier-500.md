@@ -4,9 +4,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 307 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 310 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 136 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 133 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 28 | Convention, matériel ou contrat à obtenir |
 | Non réalisé | 3 | Aucun développement livré |
 
@@ -364,7 +364,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 293 | Gestion des commandes fournisseurs et sous-traitants (bureau d'études, dessinateurs externes, huissiers). | Disponible |  |
 | 294 | Calcul automatique de la rentabilité par dossier (chiffre d'affaires - temps passé - frais de mission - sous-traitance). | Disponible | Coûts horaires à saisir. |
 | 295 | Tableau de bord financier en temps réel : CA encaissé, CA facturé, charges, trésorerie disponible, prévisions à 90 jours. | Disponible |  |
-| 296 | Export comptable direct compatible SYSCOHADA (Sage Saari, Odoo, Excel). | Partiel | Import non essayé dans Sage ou Odoo. Journal recalculé, non figé. |
+| 296 | Export comptable direct compatible SYSCOHADA (Sage Saari, Odoo, Excel). | Partiel | Mois clôturés, figés et chaînés par empreinte, régularisations au mois suivant. Import non essayé dans Sage ou Odoo. |
 | 297 | Génération de reçus de paiement numérotés avec QR Code infalsifiable. | Disponible | Numéros jamais réutilisés, vérifiables par QR. |
 | 298 | Gestion des retenues de garantie sur les gros marchés publics ou BTP. | Disponible |  |
 | 299 | Alertes automatiques de seuils de dépenses (ex: dépassement du budget carburant sur un dossier). | Disponible |  |
@@ -478,7 +478,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 387 | Gestion des objectifs individuels et KPIs de productivité (nombre de levés/mois, nombre de plans livrés, taux de retouche). | Disponible |  |
 | 388 | Pipeline de traitement DAO interne : assignation d'un levé à un dessinateur, délai cible, validation par l'ingénieur. | Disponible |  |
 | 389 | Alertes de goulot d'étranglement (ex: trop de levés en attente de dessin au bureau). | Disponible |  |
-| 390 | Gestion multi-agences / succursales (siège + bureaux régionaux) avec cloisonnement ou partage des ressources. | Partiel | Colonne Agence, sans cloisonnement. |
+| 390 | Gestion multi-agences / succursales (siège + bureaux régionaux) avec cloisonnement ou partage des ressources. | Disponible | Cloisonnement au choix de la direction : registres, pièces, reçus, liens de paiement et assistant. Clients, lots et programmes partagés. |
 | 391 | Organigramme dynamique et annuaire interne de contact rapide. | Disponible | Responsable à saisir sur chaque fiche. |
 | 392 | Évaluations périodiques de performance des équipes. | Disponible |  |
 | 393 | Suivi des EPI (Équipements de Protection Individuelle) : bottes, gilets haute visibilité, casques, machettes, trousses de secours. | Disponible |  |
@@ -574,7 +574,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 468 | Analyse du temps passé non facturable (retouches, réunions internes, déplacements annulés). | Disponible |  |
 | 469 | Visualisation consolidée de la valeur totale du portefeuille foncier et immobilier géré par le cabinet. | Disponible |  |
 | 470 | Reporting spécifique pour les bailleurs de fonds et partenaires institutionnels (format standardisé). | Partiel | Cadre départ, cible et réalisé. Aucun modèle propre à un bailleur. |
-| 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Partiel | Agences d’une même base, d’après la colonne Agence. |
+| 471 | Comparaison des performances multi-agences (ex: Abidjan vs Bouaké vs Yamoussoukro). | Disponible | Comparaison des agences d’une même base, d’après la colonne Agence, la personne ou le dossier. |
 | 472 | Alertes personnalisables sur seuils critiques (ex: trésorerie < X millions FCFA, dossiers en retard > 15%). | Disponible | Contrôle quotidien en ligne, continu sur un serveur permanent. |
 | 473 | Indicateurs de disponibilité et d'utilisation du parc matériel topographique. | Disponible |  |
 | 474 | Mode présentation Conseil d'Administration (plein écran, chiffres clés lisibles). | Disponible |  |
@@ -598,7 +598,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 487 | Optimisation pour connexions internet faibles ou instables (compression Brotli/Gzip, lazy loading des cartes, cache intelligent). | Partiel | Compression Brotli. Pas de cache partagé. |
 | 488 | Mises à jour logicielles sans interruption de service (Zero-Downtime Deployment / CI-CD). | Partiel | Interruption non mesurée. |
 | 489 | Monitoring technique et alertes de performance en temps réel (Sentry, Prometheus, Grafana). | Disponible | Mesures Prometheus protégées. Prometheus et Grafana à installer. Par instance sur Vercel. |
-| 490 | Gestion multi-environnements (Développement, Test/Staging, Production). | Partiel | Développement et production, sans préproduction. |
+| 490 | Gestion multi-environnements (Développement, Test/Staging, Production). | Disponible | Développement, préproduction et production. En préproduction, aucun message ni paiement réel. |
 | 491 | API dédiée pour l'importation massive initiale de l'historique papier/Excel/QGIS d'un cabinet existant (Migration Tool). | Disponible | 5 000 lignes par fichier, CSV ou XLSX. |
 | 492 | Système de Webhooks sortants configurables pour notifier les ERP externes des clients ou promoteurs. | Disponible |  |
 | 493 | Architecture API Gateway gérant l'authentification, le chiffrement et les quotas d'appels externes. | Partiel | Quota par clé tenu dans la base, sans passerelle dédiée. |

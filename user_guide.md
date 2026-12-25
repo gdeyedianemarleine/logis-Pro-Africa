@@ -636,6 +636,7 @@ Rapprocher les relevés et tenir le journal.
 3. Contrôlez chaque proposition, puis confirmez.
 4. Gérez les avoirs et les pénalités.
 5. Consultez le journal, la fiscalité et les reçus.
+6. Clôturez chaque mois contrôlé dans Journal comptable.
 
 > **À savoir.** Les taux de taxe viennent de vos réglages. Faites-les confirmer.
 
@@ -700,7 +701,8 @@ Partager sans tout montrer.
 3. Choisissez la durée et transmettez le code séparément.
 4. Ajoutez un QR à vos documents.
 5. Activez Double visa pour les actions sensibles.
-6. En cas de perte, ouvrez Appareils et effacez la tablette.
+6. Cloisonnez les succursales si chaque bureau doit garder ses dossiers.
+7. En cas de perte, ouvrez Appareils et effacez la tablette.
 
 > **À savoir.** Les liens et les QR fonctionnent seulement depuis votre espace en ligne.
 

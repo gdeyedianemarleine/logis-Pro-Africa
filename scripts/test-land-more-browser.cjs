@@ -1,4 +1,4 @@
-// Trois parcours indépendants : PART=images, registres ou locatif pour n’en lancer qu’un.
+// Quatre parcours indépendants : PART=images, registres, locatif ou succursales pour n’en lancer qu’un.
 // Lot de documents, articles de facture, appareils, indemnités, blocs, pièces de litige et QR du bail · ordinateur et téléphone.
 const assert=require('node:assert/strict')
 const {readFileSync}=require('node:fs')
@@ -15,12 +15,26 @@ async function run(width,part){
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
     const open=async()=>{
       const c=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block',acceptDownloads:true,locale:'fr-FR',colorScheme:width<500?'dark':'light'}),p=await c.newPage()
-      p.setDefaultTimeout(9000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_|Failed to load/.test(m.text()))errors.push(m.text())})
+      p.setDefaultTimeout(9000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/ERR_|Failed to load|mises à jour/.test(m.text()))errors.push(m.text())})
       await c.addInitScript(()=>{window.print=()=>{};if(window.top!==window)return});return p
     }
     const look=async(p,name)=>{assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' déborde à '+width);if(process.env.SHOTS)await p.screenshot({animations:'disabled',path:process.env.SHOTS+'/m'+width+'-'+name+'.png',fullPage:true})}
     const box='dialog[open] '
-    if(part!=='locatif'){
+    if(part==='succursales'){
+    // La direction cloisonne, puis un agent de Bouaké ouvre ses écrans.
+    const post=(p,path,body)=>p.evaluate(([path,body])=>api(path,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(body)}),[path,body])
+    const root=await open();await root.goto(base);await root.click('#demoButton');await root.waitForFunction(()=>sessionUser);await post(root,'admin/users',{login:'bouake',name:'Agent Bouaké',role:'agent',agencyId:1,password:'MotDePasse!2026'})
+    const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
+    const add=async(sheet,cells)=>(await post(page,'land-rows',{ops:[{op:'add',sheet,cells}]})).rows[0].id
+    const here=await add('personnel',{nom:'Agent Bouaké',compte:'bouake',agence:'Bouaké',actif:true}),there=await add('personnel',{nom:'Agent Abidjan',agence:'Abidjan',actif:true})
+    await add('dossiers',{objet:'Dossier de Bouaké',agent:here});const far=await add('dossiers',{objet:'Dossier d’Abidjan',agent:there})
+    await page.evaluate(()=>landShare.tab('visas'));await page.waitForSelector('[data-rule=branch]');await page.locator('.ld-row',{hasText:'bouake'}).getByText('Bouaké',{exact:true}).waitFor();await page.locator('[data-rule=branch]').check();await page.getByText('Cloisonnées').waitFor();await look(page,'succursales')
+    const agent=await open();await agent.context().request.post(base+'/api/auth/login',{data:{login:'bouake',password:'MotDePasse!2026',space:'land'}});await agent.goto(base);await agent.waitForFunction(()=>typeof sessionUser!=='undefined'&&sessionUser&&state?.landRows?.length)
+    await agent.evaluate(()=>document.querySelector('#logisOnboardingGate')?.remove());assert.equal(await agent.evaluate(id=>state.landRows.some(r=>r.id===id),far),false)
+    await agent.evaluate(()=>landGrid.open('dossiers'));await agent.getByText('Dossier de Bouaké').first().waitFor();assert.equal(await agent.getByText('Dossier d’Abidjan').count(),0);await look(agent,'agent')
+    // Les écrans de synthèse s’ouvrent avec les seules fiches visibles.
+    for(const key of ['foncier-direction','foncier-rapports','foncier-acces','foncier-ventes','foncier-relation','foncier-procedures']){await agent.evaluate(k=>go(k),key);await agent.waitForFunction(k=>page===k,key);await agent.waitForTimeout(200);await look(agent,key)}
+    }else if(part!=='locatif'){
     const page=await open();await page.goto(base);await page.click('#demoLand');await page.waitForSelector('[data-pilot]')
     const rows=s=>page.evaluate(k=>landGrid.ctx().rows(k),s),saved=()=>page.waitForFunction(()=>!landGrid.pending())
     if(part==='images'){
@@ -38,6 +52,19 @@ async function run(width,part){
     }else{
     // Rapports nouveaux et bloc de culture sur la carte.
     for(const tab of ['appareils','indemnites']){await page.evaluate(k=>landReports.tab(k),tab);await page.waitForFunction(k=>document.querySelector('[data-tabs="'+k+'"]')?.getAttribute('aria-selected')==='true',tab);await look(page,tab)}
+    // Un bloc tracé apparaît sur la carte et ouvre sa fiche.
+    const area=(await rows('ruraux'))[0].id
+    await page.evaluate(area=>api('land-rows',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({ops:[{op:'add',sheet:'blocs',cells:{rural:area,nom:'Bloc essai A1',etat:'Délimité',surface:4,contour:'395800 593700\n396000 593700\n396000 593900\n395800 593900'}}]})}),area)
+    await page.waitForFunction(()=>landGrid.ctx().rows('blocs').some(r=>r.nom==='Bloc essai A1'));const bloc=await page.evaluate(()=>landGrid.ctx().rows('blocs').find(r=>r.nom==='Bloc essai A1').id)
+    await page.evaluate(()=>go('foncier-carte'));await page.waitForSelector('[data-bloc="'+bloc+'"]',{state:'attached'});const opened=async()=>{await page.waitForSelector(box);assert.ok(await page.locator(box+'input').evaluateAll(l=>l.some(x=>x.value==='Bloc essai A1')));await page.evaluate(()=>closeModal())}
+    await page.locator('[data-bloc="'+bloc+'"]').focus();await page.keyboard.press('Enter');await opened()
+    // À la souris ou au doigt : un point du bloc qu’aucun terrain ne recouvre.
+    const size=()=>page.evaluate(id=>{const p=document.querySelector('[data-bloc="'+id+'"] path');if(!p)return null;p.closest('svg').scrollIntoView({block:'center'});const r=p.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r.width]},bloc)
+    await page.keyboard.down('Control');for(let i=0,r;i<45&&(r=await size())&&r[2]<90;i++){await page.mouse.move(r[0],r[1]);await page.mouse.wheel(0,-100);await page.waitForFunction(([id,w])=>{const p=document.querySelector('[data-bloc="'+id+'"] path');return p&&p.getBoundingClientRect().width>w*1.1},[bloc,r[2]])}await page.keyboard.up('Control');await size()
+    const spot=await page.evaluate(id=>{const g=document.querySelector('[data-bloc="'+id+'"]');const r=g.querySelector('path').getBoundingClientRect();for(let i=1;i<20;i++)for(let j=1;j<20;j++){const x=r.left+r.width*i/20,y=r.top+r.height*j/20;if(document.elementFromPoint(x,y)?.closest('[data-bloc="'+id+'"]'))return [x,y]}return null},bloc);assert.ok(spot,'bloc entièrement recouvert');await page.mouse.click(...spot);await opened()
+    // Clôture du premier mois, puis fichier figé.
+    await page.evaluate(()=>landBooks.tab('journal'));await page.click('[data-closemonth]');await page.selectOption(box+'[name=month]',{index:20});await page.locator(box+'[name=sure]').check();await look(page,'cloture');await page.click(box+'button.primary');await page.locator('[data-frozen^=odoo]').waitFor();await look(page,'clos')
+    const [frozen]=await Promise.all([page.waitForEvent('download'),page.click('[data-frozen^=sage]')]);assert.match(frozen.suggestedFilename(),/^journal-sage-clos_20\d\d-\d\d\.csv$/)
     for(const s of ['stages','travaux','materiel','blocs']){await page.evaluate(k=>landGrid.open?landGrid.open(k):go('foncier-'+k),s);await page.waitForTimeout(150);await look(page,s)}
     }}else{
     // Espace locatif : pièces d’un litige, échéance et QR du bail.
@@ -53,4 +80,4 @@ async function run(width,part){
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }
 const {WIDTH,PART}=process.env
-Promise.all([1366,390].filter(w=>!WIDTH||w===+WIDTH).flatMap(w=>['images','registres','locatif'].filter(p=>!PART||p===PART).map(p=>run(w,p).catch(e=>{throw Error(p+' '+w+' · '+e.stack)})))).then(()=>console.log('Lot, articles, rapports, litige et QR locatif : ok')).catch(e=>{console.error(e);process.exit(1)})
+Promise.all([1366,390].filter(w=>!WIDTH||w===+WIDTH).flatMap(w=>['images','registres','locatif','succursales'].filter(p=>!PART||p===PART).map(p=>run(w,p).catch(e=>{throw Error(p+' '+w+' · '+e.stack)})))).then(()=>console.log('Lot, articles, rapports, litige et QR locatif : ok')).catch(e=>{console.error(e);process.exit(1)})

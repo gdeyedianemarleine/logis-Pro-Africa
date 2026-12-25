@@ -18,6 +18,7 @@ import { attachVault, restoreVault as restoreOffice } from './office-vault.mjs'
 import { attachMoves, restoreMoves } from './fraud-watch.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 import { attachPlans, restorePlans } from './plan-numbers.mjs'
+import { attachLedger, restoreLedger } from './land-ledger.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
@@ -71,6 +72,7 @@ function attachGeo(db,data){
   attachStamps(db,data)
   attachVault(db,data)
   attachPlans(db,data)
+  attachLedger(db,data)
   attachFiles(db,data)
   attachPhotos(db,data)
   attachGuard(db,data)
@@ -832,6 +834,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreStamps(db,envelope.data.openStamps)
       restoreOffice(db,envelope.data.officeVault)
       restorePlans(db,envelope.data.planNumbers)
+      restoreLedger(db,envelope.data.ledgerMonths)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restorePhotos(db,envelope.data.landPhotos)
       restoreGuard(db,envelope.data.guardRules)

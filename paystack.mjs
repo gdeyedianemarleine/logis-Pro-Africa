@@ -1,3 +1,4 @@
+import {liveMoney} from './stage.mjs'
 // Vérification serveur uniquement. Cette fonction ne crée ni débit ni écriture comptable.
 function failure(status,message){
   return Object.assign(new Error(message),{status})
@@ -19,7 +20,7 @@ async function payload(response){
 
 export async function verifyPaystack({amount,reference},{
   secret=process.env.PAYSTACK_SECRET_KEY,
-  production=process.env.NODE_ENV==='production',
+  production=liveMoney(),
   fetchImpl=globalThis.fetch
 }={}){
   if(typeof reference!=='string'||!/^[a-zA-Z0-9.=-]{1,128}$/.test(reference)||reference==='.'||reference==='..')
@@ -62,12 +63,12 @@ export async function verifyPaystack({amount,reference},{
   return {provider:'Paystack',reference,amount,currency:'XOF',status:'success',transactionId:tx.id,paidAt:new Date(paidAt).toISOString(),domain}
 }
 
-export const paystackMode=(production=process.env.NODE_ENV==='production')=>production?'live':'test'
+export const paystackMode=(production=liveMoney())=>production?'live':'test'
 export const paystackKey=(secret,production)=>typeof secret==='string'&&/^sk_(test|live)_[a-zA-Z0-9_-]{8,200}$/.test(secret)&&secret.startsWith('sk_'+paystackMode(production)+'_')
 
 // Ouvre une page de paiement chez Paystack. Aucun débit ici : le client saisit ses moyens de paiement chez le prestataire.
 // Le montant vient du serveur. L’adresse renvoyée n’est suivie que si elle appartient à Paystack.
-export async function startPaystack({amount,email,reference,callback},{secret,production=process.env.NODE_ENV==='production',fetchImpl=globalThis.fetch}={}){
+export async function startPaystack({amount,email,reference,callback},{secret,production=liveMoney(),fetchImpl=globalThis.fetch}={}){
   if(!paystackKey(secret,production))throw failure(503,'Paiement en ligne non configuré pour cette agence.')
   if(!/^[a-zA-Z0-9.=-]{1,128}$/.test(String(reference)))throw failure(422,'Référence de transaction invalide.')
   if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(amount*100))throw failure(422,'Montant invalide.')

@@ -378,6 +378,7 @@
       if(step){e.preventDefault();shift(...step);draw()}
       else if(['+','='].includes(e.key))zoom(1)
       else if(e.key==='-')zoom(-1)
+      else if(['Enter',' '].includes(e.key)&&e.target.closest('[data-bloc]')){e.preventDefault();landPilot.edit('blocs',+e.target.closest('[data-bloc]').dataset.bloc)}
       else if(g&&['Enter',' '].includes(e.key)){e.preventDefault();m.sel=+g.dataset.plot;m.goal=0;draw();svg.querySelector('[data-plot="'+m.sel+'"]')?.focus()}
     }
   }

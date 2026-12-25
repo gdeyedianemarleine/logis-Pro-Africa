@@ -43,7 +43,11 @@
 - **Constat** : `public/sw.js` garde l’application après une première ouverture en ligne. Les copies de données et les saisies en attente sont chiffrées avec une clé propre à l’appareil, non extractible.
 - **Impact** : ce chiffrement protège des fichiers copiés du disque, pas un appareil laissé ouvert avec la session active. Un navigateur sans stockage sécurisé garde les saisies non chiffrées, pour ne pas les perdre.
 
-### 3.3 CSP autorisant `'unsafe-inline'`
+### 3.3 Cloisonnement par succursale
+- **Constat** : la règle porte sur les registres fonciers et leurs pièces. Les clients, les lots et les programmes restent communs à toute l’agence.
+- **Impact** : les clés d’accès des logiciels et la direction voient toutes les succursales. Un appareil garde ses copies hors ligne jusqu’à sa prochaine connexion.
+
+### 3.4 CSP autorisant `'unsafe-inline'`
 - **Constat** : La politique CSP (`server.mjs` et `vercel.json`) inclut `script-src 'self' 'unsafe-inline'` et `style-src 'self' 'unsafe-inline'` en raison des gestionnaires d'événements inline (`onclick="..."`) présents dans le HTML généré par les vues Vanilla JS.
 - **Impact** : Réduit la défense en profondeur contre une éventuelle faille XSS stockée (malgré l'échappement `esc()`).
 

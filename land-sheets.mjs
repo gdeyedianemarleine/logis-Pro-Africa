@@ -14,7 +14,7 @@ function check(ok,message,status=422){
 }
 const same=(a,b)=>(a??null)===(b??null)
 
-export function landSheets(db,list){
+export function landSheets(db,list,{branch=null}={}){
   const kind='landRows',numbers=planNumbers(db,{list})
   const read=db.prepare("SELECT data FROM records WHERE kind='landRows' AND id=?")
   const store=db.prepare("INSERT INTO records VALUES('landRows',?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data")
@@ -58,7 +58,7 @@ export function landSheets(db,list){
     const {errors}=globalThis.planCore.campaign({...row(sale.campagne).cells,id:sale.campagne},sale,lot&&JSON.parse(lot.data),list(kind).filter(r=>r.sheet==='ventes').map(r=>({...r.cells,id:r.id})))
     check(!errors.length,'Campagne de remise · '+errors.join(' '))
   }
-  function apply(op,user,now){
+  function apply(op,user,now,scope){
     check(op&&typeof op==='object'&&['add','set','del'].includes(op.op),'Opération inconnue.')
     const audit=(action,id)=>db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run(action,kind,String(id),user.login)
     if(op.op==='add'){
@@ -66,15 +66,16 @@ export function landSheets(db,list){
       const cells=clean(op.sheet,op.cells)
       for(const k of Object.keys(cells))if(cells[k]===null)delete cells[k]
       complete(op.sheet,cells)
-      references(op.sheet,cells)
+      references(op.sheet,cells);scope?.before(op.sheet,null,cells)
       if(op.sheet==='ventes')promotion(cells);guard(op.sheet,cells)
       const id=db.prepare('UPDATE counters SET n=n+1 WHERE kind=? RETURNING n').get(kind).n
-      const record={id,sheet:op.sheet,cells:op.sheet==='plans'&&cells.etat==='Validé'?numbers.issue(id,cells,user,now):freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
+      let record={id,sheet:op.sheet,cells:op.sheet==='plans'&&cells.etat==='Validé'?numbers.issue(id,cells,user,now):freeze(op.sheet,cells,id,null,now),createdAt:now,author:user.name,updatedAt:now,editor:user.name}
+      if(scope){record=scope.stamp(record);scope.after(record)}
       store.run(String(id),JSON.stringify(record))
       audit('create',id)
       return record
     }
-    const old=row(op.id),def=sheets[old.sheet]
+    const old=row(op.id),def=sheets[old.sheet];scope?.before(old.sheet,old,op.op==='set'?op.cells:null)
     if(op.op==='del'){
       check(right(old.sheet,user,'del'),'Suppression non autorisée dans ce registre.',403)
       check(!def.locked?.(old.cells),'Ligne validée et verrouillée.',409)
@@ -96,11 +97,12 @@ export function landSheets(db,list){
     const next={...old.cells,...cells}
     for(const k of Object.keys(next))if(next[k]===null)delete next[k]
     complete(old.sheet,next)
-    references(old.sheet,cells)
+    references(old.sheet,cells);scope?.before(old.sheet,old,cells)
     if(old.sheet==='ventes')promotion({...next,id:old.id},old.cells)
     guard(old.sheet,next,old.id,old.cells)
     if(old.sheet==='plans'&&next.etat==='Validé'&&old.cells.etat!=='Validé'&&!next.emission)Object.assign(next,numbers.issue(old.id,next,user,now))
     const record={...old,cells:freeze(old.sheet,next,old.id,old.cells,now),updatedAt:now,editor:user.name}
+    scope?.after(record)
     store.run(String(old.id),JSON.stringify(record))
     audit('update',old.id)
     noteMove(db,kind,old,record,user.login)
@@ -116,7 +118,7 @@ export function landSheets(db,list){
       const rows=JSON.parse(previous.recordId).map(id=>{const r=read.get(String(id));return r?JSON.parse(r.data):{id,deleted:true}})
       return {rows,replay:true}
     }
-    const now=new Date().toISOString(),made=new Map()
+    const now=new Date().toISOString(),made=new Map(),scope=branch?.writer(user)
     // Dans un même envoi, une ligne peut citer une ligne ajoutée avant elle : « as » lui donne un numéro provisoire négatif.
     const settle=op=>{
       if(!made.size||!op||typeof op!=='object')return op
@@ -125,7 +127,7 @@ export function landSheets(db,list){
       return {...op,cells}
     }
     const rows=ops.map((op,i)=>{
-      try{const saved=apply(settle(op),user,now);if(op.op==='add'&&Number.isSafeInteger(op.as)&&op.as<0){check(!made.has(op.as),'Numéro provisoire déjà utilisé.');made.set(op.as,saved.id)}return saved}
+      try{const saved=apply(settle(op),user,now,scope);if(op.op==='add'&&Number.isSafeInteger(op.as)&&op.as<0){check(!made.has(op.as),'Numéro provisoire déjà utilisé.');made.set(op.as,saved.id)}return saved}
       catch(e){
         if(e.status===undefined&&!(e instanceof TypeError))e.status=422
         if(e.status&&ops.length>1)e.message='Ligne '+(i+1)+' · '+e.message
@@ -135,6 +137,6 @@ export function landSheets(db,list){
     db.prepare('INSERT INTO idempotency_keys(kind,token,payload,recordId) VALUES(?,?,?,?)').run(kind,key,payload,JSON.stringify(rows.map(r=>r.id)))
     return {rows}
   }
-  const visible=user=>list(kind).filter(r=>right(r.sheet,user))
+  const visible=user=>(branch?branch.filter(list(kind),user):list(kind)).filter(r=>right(r.sheet,user))
   return {batch,visible,uses,numbers}
 }

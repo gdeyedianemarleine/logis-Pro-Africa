@@ -109,7 +109,7 @@
     const {ctx}=data,project=id=>data.developments?.find(d=>d.id===id),file=rowOf(ctx,'dossiers',caseOf(ctx,x)),plot=rowOf(ctx,'parcelles',x.parcelle||file?.parcelle||rowOf(ctx,'missions',x.mission)?.parcelle)
     return file?.commune||plot?.commune||project(x.programme||file?.programme)?.city||(x.lot?project(data.lots?.find(l=>l.id===x.lot)?.developmentId)?.city:null)||'Non renseignée'
   }
-  function agencyOf(ctx,x){const p=id=>rowOf(ctx,'personnel',id)?.agence,file=rowOf(ctx,'dossiers',caseOf(ctx,x));return p(x.vendeur)||p(x.agent)||p(x.personne)||p(x.chef)||p(file?.agent)||'Non attribuée'}
+  function agencyOf(ctx,x){const p=id=>rowOf(ctx,'personnel',id)?.agence,file=rowOf(ctx,'dossiers',caseOf(ctx,x));return x.agence||p(x.vendeur)||p(x.agent)||p(x.personne)||p(x.chef)||file?.agence||p(file?.agent)||'Non attribuée'}
   // Même calcul pour une activité, une commune ou une agence : chaque pièce va dans une seule ligne, le total est donc exact.
   function split(data,from,to,by){
     const {ctx,rental=[]}=data,map=new Map(),inside=d=>within(d,from,to),key={activite:x=>familyOf(ctx,x),commune:x=>townOf(data,x),agence:x=>agencyOf(ctx,x)}[by]

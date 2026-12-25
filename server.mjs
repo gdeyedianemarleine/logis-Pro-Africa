@@ -14,6 +14,9 @@ import {landEarth} from './land-earth.mjs'
 import {landWatches} from './land-watch.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
+import {landBranch} from './land-branch.mjs'
+import {landLedger} from './land-ledger.mjs'
+import {staging} from './stage.mjs'
 import {landPhotos} from './land-photos.mjs'
 import {landHealth} from './land-health.mjs'
 import {landAnchors} from './land-anchors.mjs'
@@ -92,6 +95,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { seed } from './seed.mjs'
 
 const production = process.env.NODE_ENV === 'production'
+staging() // Arrête le démarrage si APP_STAGE est mal écrit.
 const day=ms=>new Date(ms).toISOString().slice(0,10)
 const {DB_PATH = production ? 'agency.sqlite' : 'data.sqlite', HOST = '127.0.0.1', PORT = 5173} = process.env
 process.umask(0o077)
@@ -408,7 +412,7 @@ const selectById = db.prepare('SELECT data FROM records WHERE kind=? AND id=?')
 const save = db.prepare('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data')
 const list = kind => selectAll.all(kind).map(r => JSON.parse(r.data))
 const geo=register(db,list)
-const land=landSheets(db,list)
+const branch=landBranch({list,read:id=>get('landRows',id),on:()=>store.guard.on('branch')}),land=landSheets(db,list,{branch})
 function get(kind, id) {
   const result = selectById.get(kind,String(id))
   check(result, 'Enregistrement introuvable.', 404)
@@ -1520,12 +1524,14 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>{if(args[1]&&!args[2])store.guard.guardDelete(args[0],args[1]);return writeMutation(...args)}),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
+      // Une fiche d’une autre succursale n’existe pas pour ce compte : son nom ne sort pas dans un refus.
+      if(branch.strict(user)&&Array.isArray(ops))for(const op of ops)if(op&&['set','del'].includes(op.op)&&!branch.sees(user,op.id))check(false,'Cette ligne n’existe plus. Actualisez le registre.',404)
       store.guard.inspect(ops);const done=landApply(ops,key,user)
       // Une vérification terminée ne change plus : son contenu peut être daté.
       if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
       return done
     }),
-    landRows:land.visible, planNumbers:land.numbers,
+    landRows:land.visible, branch, planNumbers:land.numbers,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -1541,6 +1547,7 @@ function validateWorkflow(kind,r,old,data) {
     has:(kind,id)=>(kind==='officeVault'?store.vault:store.files).has(id),
     remove:(kind,id,user)=>{if(kind==='officeVault')return store.vault.remove(Number(id),user);if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
   }})
+  store.ledger = landLedger(db,{list,transaction})
   store.rgpd = createRgpd(db, {get,list,check})
   store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer})
   store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
@@ -1548,7 +1555,7 @@ function validateWorkflow(kind,r,old,data) {
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
   store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
-  store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
+  store.files = landFiles(db,{list,visible:(user,id)=>branch.sees(user,id),strict:branch.strict,jobs:store.jobs,agencyId,cloud})
   store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
   store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
@@ -1939,7 +1946,7 @@ async function respond(req,res,localTerminal=false){
     return json(storeFor({agencyId}).courier.unsubscribe(data.token,data.confirm===true))
   }
   if(method==='GET'&&pathname==='/api/health'){
-    return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
+    return json({ok:true,status:'healthy',mode:staging()?'preproduction':production?'production':'demo',timestamp:new Date().toISOString()})
   }
   // Mesures techniques pour Prometheus, protégées par un jeton propre. Aucune donnée d’agence.
   if(pathname==='/api/metrics'){
@@ -2760,7 +2767,7 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,'land-rows'):null,current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
-    if(!data)return json(store.guard.overview(current))
+    if(!data)return json({...store.guard.overview(current),...(['manager','superadmin'].includes(current.role)?{branches:store.branch.overview(auth.team(user.agencyId))}:{})})
     check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     const result=data.action==='ask'?store.guard.ask(data,current):data.action==='rule'?store.guard.rule(data,current):['approve','refuse','cancel'].includes(data.action)?store.guard.decide(data,current):check(false,'Action inconnue.',404)
     if(result.changed){broadcast(user.agencyId,{kind:result.changed,method});await store.work();await settle(store)}
@@ -2868,6 +2875,7 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
+    check(!store.branch.strict(current),'Accès réservé à la direction : ces listes couvrent toutes les succursales.',403)
     if(data&&actionModule(data.action))needs(actionModule(data.action))
     if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
@@ -2971,7 +2979,12 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
-    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current);return json({...store.trade.overview(current),recus:sees?store.open.receipts():[]})}
+    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current),strict=store.branch.strict(current),mine=id=>store.branch.sees(current,id),shown=store.trade.overview(current);return json({...shown,...(strict?{surveys:shown.surveys.filter(s=>s.dossier&&mine(s.dossier))}:{}),recus:sees?store.open.receipts().filter(r=>mine(r.ref)):[]})}
+    if(store.branch.strict(current)){
+      const known=data.action==='receipt'?data.id:data.action==='invite'?data.dossier:null
+      check(known===null||store.branch.sees(current,known),'Fiche introuvable.',404)
+      check(data.action!=='history','Messages réservés à la direction : ils couvrent toutes les succursales.',403)
+    }
     if(data.action==='receipt')return json(store.open.receipt(data.id,current))
     if(data.action==='receipt-revoke'){check(['manager','superadmin'].includes(current.role),'Annulation réservée à la direction.',403);check(store.open.receipts().some(r=>r.id===data.id&&!r.revoked),'Reçu introuvable ou déjà annulé.',404);return json(store.open.manage({action:'unseal',id:data.id,reason:data.reason},current))}
     check(['compare','history'].includes(data.action)||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
@@ -2998,9 +3011,14 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     const lead=['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports')
     check(can('payments','write',current)&&(lead||['comptable','caisse','agent'].includes(current.role)),'Encaissements non autorisés pour ce compte.',403)
-    if(!data)return json(store.pay.overview(lead))
+    const mine=l=>l.area==='loyer'||store.branch.sees(current,l.target),only=v=>v.liens?{...v,liens:v.liens.filter(mine)}:v
+    if(!data)return json(only(store.pay.overview(lead)))
     hitLimit(req,'pay-links',60)
-    const {changed,...out}=await store.pay.manage(data,current,lead,serviceOf(user))
+    if(store.branch.strict(current)){
+      const links=store.pay.overview(false).liens
+      check(data.action==='verify'?links.some(l=>mine(l)&&l.essais.some(e=>e.reference===data.reference)):data.action==='cancel'?links.some(l=>l.id===Number(data.id)&&mine(l)):mine({area:data.area,target:Number(data.target)}),'Dossier introuvable.',404)
+    }
+    const {changed,...out}=only(await store.pay.manage(data,current,lead,serviceOf(user)))
     if(changed)broadcast(user.agencyId,{kind:serviceOf(user)==='land'?'landRows':'payments',method})
     return json(out)
   }
@@ -3108,7 +3126,20 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     check(globalThis.landSheets.right('plans',current),'Accès aux plans non autorisé.',403)
-    return json(input?store.planNumbers.setPrefix(input.prefix,current):store.planNumbers.audit())
+    if(input)return json(store.planNumbers.setPrefix(input.prefix,current))
+    const report=store.planNumbers.audit()
+    return json(store.branch.strict(current)?{...report,problems:[],list:report.list.filter(r=>store.branch.sees(current,r.plan))}:report)
+  }
+  // Clôture mensuelle du journal comptable. Voir land-ledger.mjs.
+  if(pathname==='/api/land-ledger'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(!store.branch.strict(current),'Le journal clos couvre toutes les succursales : accès réservé au siège.',403)
+    if(!input)return json(url.searchParams.has('month')?store.ledger.read(url.searchParams.get('month'),current):store.ledger.overview(current))
+    check(input.action==='close','Action inconnue.',404)
+    const closed=store.ledger.close(input.month,current);await settle(store);return json(closed)
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)

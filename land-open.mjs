@@ -10,6 +10,7 @@ import {createHash,createHmac,randomBytes,randomInt} from 'node:crypto'
 import {request} from 'node:https'
 import {lookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
+import {HELD,staging} from './stage.mjs'
 
 const {sheets,context,clean,right,riskLabel,schedule}=globalThis.landSheets,office=globalThis.landOffice
 const sha=v=>createHash('sha256').update(v).digest('hex')
@@ -54,6 +55,7 @@ export function hookUrl(value){
   return u.href
 }
 async function deliver(url,body,headers){
+  if(staging())throw Error(HELD)
   const u=new URL(hookUrl(url)),host=u.hostname.replace(/^\[|\]$/g,'')
   const found=isIP(host)?[{address:host,family:isIP(host)}]:await lookup(host,{all:true})
   // L’adresse contrôlée est celle utilisée : un changement de DNS entre-temps n’a pas d’effet.

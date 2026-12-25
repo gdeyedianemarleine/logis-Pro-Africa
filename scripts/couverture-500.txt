@@ -293,7 +293,7 @@
 293 L commandes
 294 L r:foncier-tresorerie Coûts horaires à saisir.
 295 L r:foncier
-296 P r:foncier-tresorerie Import non essayé dans Sage ou Odoo. Journal recalculé, non figé.
+296 P r:foncier-tresorerie Mois clôturés, figés et chaînés par empreinte, régularisations au mois suivant. Import non essayé dans Sage ou Odoo.
 297 L r:foncier-tresorerie Numéros jamais réutilisés, vérifiables par QR.
 298 L garanties
 299 L missions
@@ -387,7 +387,7 @@
 387 L r:foncier-equipe
 388 L leves
 389 L seuils
-390 P personnel Colonne Agence, sans cloisonnement.
+390 L r:foncier-acces Cloisonnement au choix de la direction : registres, pièces, reçus, liens de paiement et assistant. Clients, lots et programmes partagés.
 391 L r:foncier-equipe Responsable à saisir sur chaque fiche.
 392 L evaluations
 393 L stock
@@ -468,7 +468,7 @@
 468 L temps
 469 L parcelles
 470 P r:foncier-rapports Cadre départ, cible et réalisé. Aucun modèle propre à un bailleur.
-471 P r:foncier-rapports Agences d’une même base, d’après la colonne Agence.
+471 L r:foncier-rapports Comparaison des agences d’une même base, d’après la colonne Agence, la personne ou le dossier.
 472 L r:foncier-rapports Contrôle quotidien en ligne, continu sur un serveur permanent.
 473 L r:foncier-calendrier
 474 L r:foncier-direction
@@ -487,7 +487,7 @@
 487 P - Compression Brotli. Pas de cache partagé.
 488 P - Interruption non mesurée.
 489 L - Mesures Prometheus protégées. Prometheus et Grafana à installer. Par instance sur Vercel.
-490 P - Développement et production, sans préproduction.
+490 L - Développement, préproduction et production. En préproduction, aucun message ni paiement réel.
 491 L tableur 5 000 lignes par fichier, CSV ou XLSX.
 492 L r:foncier-acces
 493 P r:foncier-acces Quota par clé tenu dans la base, sans passerelle dédiée.

@@ -355,6 +355,7 @@ async function boot(){
    return
  }
  if(identity.wipe&&!await eraseDevice())return
+ if(identity.stage)stageBar()
  if(identity.enrol)enrolPage(identity.user)
  else if(identity.user){watchIdle(identity.idle);await openApp(identity.user,identity.expiresAt);landNotice(identity)}
  else {
@@ -368,6 +369,12 @@ async function boot(){
 }
 el('veil')?.addEventListener('click',()=>typeof toggleMenu==='function'&&toggleMenu())
 el('dismiss')?.addEventListener('click',()=>typeof closeModal==='function'&&closeModal())
+// Base d’essai : le bandeau reste visible sur chaque écran.
+function stageBar(){
+ if(document.querySelector('.stageBar'))return
+ const bar=document.createElement('p');bar.className='stageBar';bar.setAttribute('role','note');bar.textContent='Préproduction · aucun message ni paiement réel'
+ document.documentElement.append(bar)
+}
 async function openApp(user,expiresAt,offline=false){
  sessionUser=user
  await start()

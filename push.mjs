@@ -1,6 +1,7 @@
 // Notifications Web Push · RFC 8030, 8188 (aes128gcm), 8291 et 8292 (VAPID), sans dépendance ni service tiers ajouté.
 import {createCipheriv,createECDH,createHmac,createPrivateKey,randomBytes,sign} from 'node:crypto'
 import {check,post,privateAllowed} from './outbound.mjs'
+import {HELD,staging} from './stage.mjs'
 
 const b64=b=>Buffer.from(b).toString('base64url'),raw=s=>Buffer.from(String(s),'base64url')
 const mac=(key,...parts)=>{const h=createHmac('sha256',key);for(const p of parts)h.update(p);return h.digest()}
@@ -45,6 +46,7 @@ export function createPush(db,{secrets,sheetVisible,kindVisible,crew=()=>null,ac
   }
   const mine=(user,endpoint)=>({key:keys()?.public||null,ready:!!contact(),devices:db.prepare('SELECT id,label,created,last,status,endpoint FROM push_subs WHERE user=? ORDER BY id').all(user.id).map(({endpoint:e,...d})=>({...d,here:e===endpoint}))})
   async function one(s,message){
+    if(staging())return {ok:false,status:HELD}
     const k=keys(),secret=raw(secrets.open('push',k.secret)),sub=contact()
     check(sub,'Renseignez le courriel de l’agence dans Paramètres.',409)
     let status
