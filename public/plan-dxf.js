@@ -12,7 +12,7 @@
 
   // --- Lecture ------------------------------------------------------------------------------------
   function pairs(text){
-    const l=text.split(/\r\n|\n|\r/),out=[];if(/^AutoCAD Binary DXF/.test(text))fail('DXF binaire non pris en charge. Enregistrez le dessin en DXF ASCII.')
+    const l=text.split(/\r\n|\n|\r/),out=[];if(/^AutoCAD Binary DXF/.test(text))fail('DXF binaire abîmé par une conversion en texte. Chargez le fichier d’origine.')
     for(let i=0;i+1<l.length;i+=2){const c=Number(l[i].trim());if(l[i].trim()===''&&i+2>=l.length)break;if(!Number.isInteger(c))fail('Fichier DXF illisible à la ligne '+(i+1)+'.');out.push([c,l[i+1]])}
     return out
   }

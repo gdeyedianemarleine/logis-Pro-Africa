@@ -211,6 +211,8 @@
       const none=!has(row.titre)||row.titre==='Aucun'
       add(none||row.controle==='Non conforme'?'danger':row.controle==='Conforme'&&has(row.numero)?'ok':'warn','Titre',none?'Aucun titre renseigné':[row.titre,row.numero||'numéro manquant',row.controle||'à contrôler'].join(' · '))
       add(row.approuve==='Oui'?'ok':row.approuve==='Non'?'danger':'warn','Approbation du lotissement',row.approuve==='Oui'?'Déclarée approuvée':row.approuve==='Non'?'Non approuvé ou suspendu':'À vérifier')
+      const kin=has(row.ensemble)?ctx.index('parcelles','ensemble').get(row.ensemble)||[row]:[row],whole=kin.reduce((n,r)=>n+(r.levee||r.surface||0),0)
+      if(kin.length>1)add('ok','Contour en plusieurs parties',many(kin.length,'partie(s)')+' · '+nf(whole,1)+' m² au total')
       if(row.surface&&row.levee)gapOf(row.levee,row.surface,'Surface levée et déclarée')
       else add('warn','Surface levée et déclarée','Une des deux surfaces manque')
       if(s?.closed&&(row.levee||row.surface))gapOf(s.surface,row.levee||row.surface,'Surface du contour')
@@ -232,7 +234,7 @@
       const open=(ctx.index('oppositions','parcelle').get(row.id)||[]).filter(o=>o.etat!=='Levée')
       add(row.litige==='Oui'||open.length?'danger':row.litige==='Non'?'ok':'warn','Litiges et oppositions',open.length?open.map(o=>o.objet).join(' · '):row.litige==='Oui'?'Litige signalé':row.litige==='Non'?'Aucun signalé':'À vérifier',open.length?{sheet:'oppositions',id:open[0].id}:{})
       if(twin){
-        if(row.levee||row.surface)gapOf(row.levee||row.surface,twin.area,'Surface dans le stock de lots')
+        if(whole)gapOf(whole,twin.area,'Surface dans le stock de lots')
         const other=twin.status==='Vendu'&&twin.clientId&&row.proprietaire&&twin.clientId!==row.proprietaire
         add(other?'danger':'ok','Lot du stock',other?'Vendu à un autre client que le propriétaire indiqué':'Statut · '+twin.status,{lot:twin.id})
       }
@@ -248,7 +250,7 @@
       if(row.freeze)add('danger','Lot gelé',row.freeze)
       {const [tone,text,link]=approved(ctx,project);add(tone,'Approbation du lotissement',text,link)}
       if(plot){
-        if(plot.levee||plot.surface)gapOf(row.area,plot.levee||plot.surface,'Surface dans le registre des parcelles')
+        const size=(has(plot.ensemble)?data.ctx.index('parcelles','ensemble').get(plot.ensemble)||[plot]:[plot]).reduce((n,r)=>n+(r.levee||r.surface||0),0);if(size)gapOf(row.area,size,'Surface dans le registre des parcelles')
         const bad=check(data,'parcelles',plot).filter(x=>x.tone==='danger')
         add(bad.length?'danger':'ok','Parcelle correspondante',bad.length?bad.map(b=>b.title).join(' · '):plot.designation,{sheet:'parcelles',id:plot.id})
       }else add('off','Position et zones','Aucune parcelle avec ce lotissement, cet îlot et ce lot')
@@ -280,21 +282,23 @@
   // --- Lecture de fichiers géographiques ----------------------------------------------
   function geojson(text,convert){
     let json;try{json=JSON.parse(text)}catch{fail('Fichier GeoJSON illisible.')}
-    const items=[];let holes=0
+    const items=[];let holes=0,rank=0
     const put=(g,name,p,part='')=>{
       if(!g)return
       const c=g.coordinates,label=name+part
       if(g.type==='Point')items.push({name:label,form:'Point',pts:[c],props:p})
       else if(g.type==='LineString')items.push({name:label,form:'Ligne',pts:c,props:p})
-      else if(g.type==='Polygon'){holes+=Math.max(0,c.length-1);items.push({name:label,form:'Surface',pts:c[0],props:p})}
+      else if(g.type==='Polygon'){const n=Math.max(0,c.length-1);holes+=n;items.push({name:label,form:'Surface',pts:c[0],props:p,...(n?{holes:n}:{})})}
       else if(/^Multi(Point|LineString|Polygon)$/.test(g.type))c.forEach((x,i)=>put({type:g.type.slice(5),coordinates:x},name,p,c.length>1?' ('+(i+1)+')':''))
       else if(g.type==='GeometryCollection')(g.geometries||[]).forEach((x,i)=>put(x,name,p,' ('+(i+1)+')'))
       else fail('Géométrie non prise en charge · '+String(g.type).slice(0,30))
     }
     const list=json?.type==='FeatureCollection'&&Array.isArray(json.features)?json.features:json?.type==='Feature'?[json]:[{geometry:json,properties:{}}]
-    list.forEach((f,i)=>{const p=f?.properties||{};put(f?.geometry,String(p.nom||p.name||p.NOM||p.NAME||p.designation||p.libelle||'Élément '+(i+1)).slice(0,200),p)})
+    list.forEach((f,i)=>{const p=f?.properties||{};rank=items.length;put(f?.geometry,String(p.nom||p.name||p.NOM||p.NAME||p.designation||p.libelle||'Élément '+(i+1)).slice(0,200),p);link(items.slice(rank),i)})
     return finish(items,holes,convert)
   }
+  // Les surfaces ou les lignes d’un même objet gardent un numéro commun : l’import les relie.
+  const link=(list,n)=>{for(const form of ['Surface','Ligne']){const own=list.filter(x=>x.form===form);if(own.length>1)for(const x of own)x.set=n+form[0]}}
   // Lecture par motifs : le XML n’est jamais monté dans la page.
   function kml(text){
     if(/<!DOCTYPE|<!ENTITY/i.test(text)||!/<(?:[\w.-]+:)?kml\b/i.test(text))fail('Fichier KML invalide.')
@@ -304,12 +308,13 @@
       n++
       const name=(plainText(/<(?:[\w.-]+:)?name\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?name>/i.exec(body)?.[1]||'')||'Élément '+n).slice(0,200)
       holes+=(body.match(/<(?:[\w.-]+:)?innerBoundaryIs\b/gi)||[]).length
-      const outer=body.replace(/<((?:[\w.-]+:)?innerBoundaryIs)\b[\s\S]*?<\/\1>/gi,'')
-      const parts=[...outer.matchAll(/<(?:[\w.-]+:)?(Point|LineString|Polygon)\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?\1>/gi)]
-      parts.forEach(([,type,inner],i)=>{
+      const from=items.length,parts=[...body.matchAll(/<(?:[\w.-]+:)?(Point|LineString|Polygon)\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?\1>/gi)]
+      parts.forEach(([,type,whole],i)=>{
+        const inner=whole.replace(/<((?:[\w.-]+:)?innerBoundaryIs)\b[\s\S]*?<\/\1>/gi,''),empty=(whole.match(/<(?:[\w.-]+:)?innerBoundaryIs\b/gi)||[]).length
         const pts=(/<(?:[\w.-]+:)?coordinates\b[^>]*>([\s\S]*?)<\//i.exec(inner)?.[1]||'').trim().split(/\s+/).filter(Boolean).map(c=>c.split(',').map(Number))
-        items.push({name:name+(parts.length>1?' ('+(i+1)+')':''),form:/point/i.test(type)?'Point':/line/i.test(type)?'Ligne':'Surface',pts,props:{}})
+        items.push({name:name+(parts.length>1?' ('+(i+1)+')':''),form:/point/i.test(type)?'Point':/line/i.test(type)?'Ligne':'Surface',pts,props:{},...(empty?{holes:empty}:{})})
       })
+      link(items.slice(from),n)
     }
     return finish(items,holes)
   }
