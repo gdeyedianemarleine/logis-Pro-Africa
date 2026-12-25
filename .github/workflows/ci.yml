@@ -115,6 +115,7 @@ jobs:
           node scripts/test-surete-browser.cjs
           node scripts/test-topo-browser.cjs
           node scripts/test-showcase-browser.cjs
+          node scripts/test-offline-reopen-browser.cjs
           node scripts/test-domain-dates-browser.cjs
           node scripts/test-property-history-browser.cjs
 

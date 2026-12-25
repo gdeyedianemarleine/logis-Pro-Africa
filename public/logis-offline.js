@@ -116,7 +116,7 @@
   function openDB() {
     if (!hasIndexedDB()) return Promise.resolve(null)
     if (dbPromise) return dbPromise
-    dbPromise = new Promise(resolve => {
+    dbPromise = new Promise((resolve, reject) => {
       try {
         const req = indexedDB.open(DB_NAME, DB_VERSION)
         req.onupgradeneeded = event => {
@@ -132,12 +132,18 @@
         }
         req.onsuccess = () => {
           const db = req.result
-          db.onversionchange = () => { db.close(); dbPromise = null }
+          reachable = true
+          db.onclose = () => dropDB(db)
+          // Suppression demandée (effacement de l’appareil) : ne pas réécrire ensuite une opération en cours.
+          db.onversionchange = () => { retired.add(db); db.close(); dropDB(db) }
+          current = db
           resolve(db)
         }
         req.onerror = () => {
-          idbUnavailable = true
           dbPromise = null
+          // Base déjà utilisée sur cet appareil : signaler la panne, sans présenter une file vide.
+          if (reachable) return reject(req.error || Error('Base locale momentanément indisponible.'))
+          idbUnavailable = true
           resolve(null)
         }
         req.onblocked = () => {
@@ -152,6 +158,30 @@
       }
     })
     return dbPromise
+  }
+
+  // Le navigateur ferme parfois la base de lui-même : veille du téléphone, manque de place, nettoyage.
+  // La connexion est alors abandonnée, avec la clé lue dans cette base.
+  let current = null
+  let reachable = false
+  const retired = new WeakSet()
+  function dropDB(db) {
+    if (current !== db) return
+    current = null
+    dbPromise = null
+    secret = null
+  }
+  // Exécute une opération locale, et la reprend sur une nouvelle connexion si l’ancienne était fermée.
+  // Rien n’a été écrit dans ce cas : chaque opération contient une seule transaction d’écriture.
+  async function withDB(work) {
+    for (let turn = 0; ; turn++) {
+      const db = await openDB()
+      try { return await work(db) }
+      catch (err) {
+        if (!db || turn >= 2 || retired.has(db) || !['InvalidStateError', 'AbortError'].includes(err?.name)) throw err
+        dropDB(db)
+      }
+    }
   }
 
   function idbRequest(req) {
@@ -176,8 +206,7 @@
   let secret = null
   function deviceKey() {
     if (typeof crypto === 'undefined' || !crypto.subtle) return Promise.resolve(null)
-    return secret ??= (async () => {
-      const db = await openDB()
+    return secret ??= withDB(async db => {
       if (!db) return null
       const read = async () => (await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(KEY_ID)))?.secret
       const known = await read()
@@ -187,7 +216,7 @@
       // Deux onglets ouverts ensemble : « add » refuse la seconde clé, la première sert aux deux.
       try { await committed(tx, tx.objectStore(STORE_SNAPSHOTS).add({ key: KEY_ID, secret: fresh })); return fresh }
       catch (err) { const other = await read(); if (other) return other; throw err }
-    })().catch(() => { secret = null; return null })
+    }).catch(() => { secret = null; return null })
   }
   // Sans chiffrement disponible, la valeur est rendue telle quelle : la saisie passe avant tout.
   async function seal(slot, value) {
@@ -359,23 +388,22 @@
       userId: typeof sessionUser !== 'undefined' && sessionUser ? sessionUser.id : null
     }
 
-    const db = await openDB()
-    if (!db) {
-      memoryStore.snapshot = record
-      return { savedAt, storage: 'memory' }
-    }
-
-    const locked = await lock(record)
-    const tx = writable(db,STORE_SNAPSHOTS)
-    await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(locked))
-    return { savedAt, storage: 'indexeddb' }
+    return withDB(async db => {
+      if (!db) {
+        memoryStore.snapshot = record
+        return { savedAt, storage: 'memory' }
+      }
+      const locked = await lock(record)
+      const tx = writable(db,STORE_SNAPSHOTS)
+      await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(locked))
+      return { savedAt, storage: 'indexeddb' }
+    })
   }
 
   async function readSnapshot(key) {
-    const db = await openDB()
-    const rec = db
-      ? await unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))).catch(()=>null)
-      : memoryStore.snapshot
+    const rec = await withDB(async db => db
+      ? unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))).catch(()=>null)
+      : memoryStore.snapshot)
     if (!rec || rec.key !== key) return { state: null, savedAt: null }
     return { state: safeClone(rec.state), savedAt: rec.savedAt, role: rec.role, restrictions: rec.restrictions }
   }
@@ -409,10 +437,9 @@
   }
   async function listOutbox() {
     const owner=scope()
-    const db = await openDB()
-    const rows = db
-      ? await openRows((await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())).filter(item=>item.scope===owner))
-      : memoryStore.outbox
+    const rows = await withDB(async db => db
+      ? openRows((await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())).filter(item=>item.scope===owner))
+      : memoryStore.outbox)
     if(!stillActive(owner))return []
     return rows.filter(item => item.scope === owner && permitted(item.kind,item.data)).map(safeClone).sort((a, b) => b.id - a.id)
   }
@@ -450,8 +477,8 @@
     return null
   }
 
-  async function putOutboxItem(item) {
-    const db = await openDB()
+  const putOutboxItem = item => withDB(db => putRow(db,item))
+  async function putRow(db,item) {
     const next={...item,localRevision:(item.localRevision||0)+1}
     if (!db) {
       if(typeof document!=='undefined')throw Error('Stockage persistant indisponible.')
@@ -486,10 +513,11 @@
     throw Error('File d’attente occupée. Réessayez.')
   }
 
-  async function deleteOutboxItem(id, revision) {
-    const numId = Number(id)
+  function deleteOutboxItem(id, revision) {
     const owner = scope()
-    const db = await openDB()
+    return withDB(db => deleteRow(db,Number(id),revision,owner))
+  }
+  async function deleteRow(db, numId, revision, owner) {
     // Un envoi peut déjà avoir été accepté sans que la réponse soit arrivée.
     // Garder sa clé de reprise et obliger à arbitrer les conflits.
     const removable = item => item && item.scope === owner && stillActive(owner) &&
@@ -531,30 +559,29 @@
     return {
       async load() {
         if(!allowed())return null
-        const db=await openDB()
-        const record=db ? await unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key)))
-          : JSON.parse(localStorage.getItem(key))
+        const record=await withDB(async db=>db ? unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key)))
+          : JSON.parse(localStorage.getItem(key)))
         return allowed() && record && samePermissions(record,currentUser()) ? record.draft : null
       },
       async store(draft) {
         if(!allowed())throw Error('Session du constat terminée.')
         const record={key,role:user.role,restrictions:user.restrictions||[],draft:safeClone(draft)}
-        const db=await openDB()
-        if(!allowed())throw Error('Session du constat terminée.')
-        if(!db)return draft ? localStorage.setItem(key,JSON.stringify(record)) : localStorage.removeItem(key)
-        const locked=draft&&await lock(record)
-        if(!allowed())throw Error('Session du constat terminée.')
-        const tx=writable(db,STORE_SNAPSHOTS)
-        const store=tx.objectStore(STORE_SNAPSHOTS)
-        await committed(tx,draft ? store.put(locked) : store.delete(key))
+        await withDB(async db=>{
+          if(!allowed())throw Error('Session du constat terminée.')
+          if(!db)return draft ? localStorage.setItem(key,JSON.stringify(record)) : localStorage.removeItem(key)
+          const locked=draft&&await lock(record)
+          if(!allowed())throw Error('Session du constat terminée.')
+          const tx=writable(db,STORE_SNAPSHOTS)
+          const store=tx.objectStore(STORE_SNAPSHOTS)
+          await committed(tx,draft ? store.put(locked) : store.delete(key))
+        })
       }
     }
   }
 
   async function listInspectionDrafts() {
     const owner=scope()
-    const db=await openDB()
-    const keys=db ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).getAllKeys()) : Object.keys(localStorage)
+    const keys=await withDB(db=>db ? idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).getAllKeys()) : Object.keys(localStorage))
     if(!stillActive(owner)||!currentUser()||!canWrite('inspections'))return []
     const drafts=[]
     for(const key of keys){

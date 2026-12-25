@@ -112,12 +112,19 @@
       developments:data.developments.map(({id,name,city})=>({id,name,city}))}
   }
   let opening
+  const retired=new WeakSet()
   function database(){
     if(!opening)opening=new Promise((resolve,reject)=>{
       const request=indexedDB.open('logis_releves_v1',1)
       request.onupgradeneeded=()=>request.result.createObjectStore('items')
       request.onerror=()=>reject(request.error)
-      request.onsuccess=()=>resolve(request.result)
+      request.onsuccess=()=>{
+        const db=request.result
+        // Fermée par le navigateur ou supprimée à la demande : la prochaine lecture rouvre la base.
+        db.onclose=()=>{opening=null}
+        db.onversionchange=()=>{retired.add(db);db.close();opening=null}
+        resolve(db)
+      }
     }).catch(e=>{opening=null;throw e})
     return opening
   }
@@ -126,7 +133,7 @@
     const owner=permissions(account)
     const check=()=>ensure(active(owner),'Session modifiée ou expirée. Reconnectez-vous avant de reprendre le relevé.')
     check()
-    const db=await database()
+    let db=await database()
     const prefix=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(owner))),v=>v.toString(16).padStart(2,'0')).join('')+':'
     const tx=(method,...args)=>new Promise((resolve,reject)=>{
       check()
@@ -139,12 +146,27 @@
       trans.onabort=()=>reject(trans.error||Error('Stockage local indisponible.'))
     })
     const keyId=prefix+'key'
-    let key=await tx('get',keyId)
-    if(!key){
+    let key
+    async function unlock(){
+      key=await tx('get',keyId)
+      if(key)return
       const fresh=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
       try{await tx('add',fresh,keyId);key=fresh}
       catch(err){key=await tx('get',keyId);if(!key)throw err}
     }
+    // Une connexion fermée n’a rien écrit : l’opération entière est reprise sur la base rouverte, avec sa clé.
+    const lasting=work=>async(...args)=>{
+      for(let turn=0;;turn++){
+        try{
+          if(turn){db=await database();await unlock()}
+          return await work(...args)
+        }catch(err){
+          if(turn>=2||retired.has(db)||err?.name!=='InvalidStateError')throw err
+          opening=null
+        }
+      }
+    }
+    await lasting(unlock)()
     async function put(id,data){
       const iv=crypto.getRandomValues(new Uint8Array(12))
       const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:bytes(prefix+id)},key,bytes(JSON.stringify(data)))
@@ -161,7 +183,7 @@
       const ids=await tx('getAllKeys',IDBKeyRange.bound(prefix+part,prefix+part+'\uffff'))
       return ids.map(id=>id.slice(prefix.length))
     }
-    return {owner,get,put,list,remove:id=>tx('delete',prefix+id),check}
+    return {owner,get:lasting(get),put:lasting(put),list:lasting(list),remove:lasting(id=>tx('delete',prefix+id)),check}
   }
   async function cache(account,data){
     try{
