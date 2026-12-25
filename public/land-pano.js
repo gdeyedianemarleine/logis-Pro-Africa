@@ -26,7 +26,8 @@
   globalThis.panoCore=Object.freeze({project,aim,parse,format,accept,turn})
   if(typeof document==='undefined')return
 
-  const {mount,none,register,can}=landPilot.kit
+  // Les pages externes chargent la visionneuse seule : aucun écran, aucun registre.
+  const say=text=>{if(typeof toast==='function')toast(text,'error')}
   const VERTEX='attribute vec2 a;varying vec2 p;void main(){p=a;gl_Position=vec4(a,0.,1.);}'
   const FRAGMENT=`precision highp float;varying vec2 p;uniform sampler2D s;uniform vec4 v;
 void main(){vec3 d=normalize(vec3(p.x*v.z*v.w,p.y*v.z,1.));float c=cos(v.y),n=sin(v.y);d=vec3(d.x,d.y*c+d.z*n,d.z*c-d.y*n);c=cos(v.x);n=sin(v.x);
@@ -68,7 +69,7 @@ d=vec3(d.x*c+d.z*n,d.y,d.z*c-d.x*n);gl_FragColor=texture2D(s,vec2(atan(d.x,d.z)/
     // La molette ne capture la page qu’une fois la vue choisie au clic ou au clavier.
     canvas.addEventListener('wheel',e=>{if(document.activeElement!==canvas)return;e.preventDefault();move(view.yaw,view.pitch,view.fov*(e.deltaY>0?1.08:.93))},{passive:false})
     canvas.onkeydown=e=>{const s=view.fov/12,k={ArrowLeft:[-s,0,1],ArrowRight:[s,0,1],ArrowUp:[0,s,1],ArrowDown:[0,-s,1],'+':[0,0,.88],'=':[0,0,.88],'-':[0,0,1.14]}[e.key];if(!k)return;e.preventDefault();move(view.yaw+k[0],view.pitch+k[1],view.fov*k[2])}
-    canvas.addEventListener('webglcontextlost',e=>{if(dead)return;e.preventDefault();dead=true;toast('L’affichage 3D a été interrompu par l’appareil. Rouvrez la vue.','error')})
+    canvas.addEventListener('webglcontextlost',e=>{if(dead)return;e.preventDefault();dead=true;say('L’affichage 3D a été interrompu par l’appareil. Rouvrez la vue.')})
     const size=new ResizeObserver(()=>{if(!frame)frame=requestAnimationFrame(draw)});size.observe(box)
     function stopGyro(){if(!gyro)return;removeEventListener('deviceorientation',gyro.on,true);clearTimeout(gyro.wait);gyro=null;onMove(null)}
     async function startGyro(){
@@ -76,12 +77,16 @@ d=vec3(d.x*c+d.z*n,d.y,d.z*c-d.x*n);gl_FragColor=texture2D(s,vec2(atan(d.x,d.z)/
       if(typeof DeviceOrientationEvent==='undefined')throw Error('Cet appareil n’a pas de capteur de mouvement.')
       if(DeviceOrientationEvent.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw Error('Autorisez l’accès aux capteurs de mouvement.')
       let from=null
-      gyro={on:e=>{if(e.alpha===null||e.beta===null)return;const d=aim(e.alpha,e.beta,e.gamma);if(!from){from=view.yaw-d.yaw;clearTimeout(gyro.wait)}move(from+d.yaw,d.pitch)},wait:setTimeout(()=>{stopGyro();toast('Aucun mouvement reçu : cet appareil n’a pas de gyroscope utilisable.','error')},2500)}
+      gyro={on:e=>{if(e.alpha===null||e.beta===null)return;const d=aim(e.alpha,e.beta,e.gamma);if(!from){from=view.yaw-d.yaw;clearTimeout(gyro.wait)}move(from+d.yaw,d.pitch)},wait:setTimeout(()=>{stopGyro();say('Aucun mouvement reçu : cet appareil n’a pas de gyroscope utilisable.')},2500)}
       addEventListener('deviceorientation',gyro.on,true);onMove(null)
     }
     draw()
     return {move,startGyro,moving:()=>!!gyro,close(){dead=true;stopGyro();size.disconnect();cancelAnimationFrame(frame);gl.getExtension('WEBGL_lose_context')?.loseContext()}}
   }
+
+  globalThis.panoView=viewer
+  if(typeof landPilot==='undefined')return
+  const {mount,none,register,can}=landPilot.kit
 
   // --- Images gardées sur l’appareil --------------------------------------------------------------
   const base=mode=>new Promise((ok,no)=>{const r=indexedDB.open('logis_visites',1);r.onupgradeneeded=()=>r.result.createObjectStore('images');r.onerror=()=>no(r.error);r.onsuccess=()=>{const t=r.result.transaction('images',mode);ok({db:r.result,t,box:t.objectStore('images')})}})
@@ -158,11 +163,11 @@ d=vec3(d.x*c+d.z*n,d.y,d.z*c-d.x*n);gl_FragColor=texture2D(s,vec2(atan(d.x,d.z)/
       ${list.length>1?`<div class="lpi-filters" role="group" aria-label="Vues disponibles">${list.map(x=>`<button type="button" class="btn" data-open="${x.id}" aria-pressed="${x.id===r?.id}">${esc(x.titre)}</button>`).join('')}</div>`:''}
       ${r?`<section class="ls-panel"><header><h2>${esc(r.titre)}</h2><small>${fmtDate(r.date)}</small></header><div class="pv-stage"><canvas tabindex="0" role="application" aria-label="Vue 360° ${esc(r.titre)}. Flèches pour tourner, plus et moins pour zoomer."></canvas><div data-pins></div><i class="pv-cross" aria-hidden="true"></i><b class="pv-info" data-info></b><p data-say role="status"></p></div>
         <div data-absent hidden><p class="ls-warn">${icon('alert',16)} Cette image n’est pas sur cet appareil.</p><p class="ls-note">Fichier d’origine : ${esc(r.fichier||'sans nom')}. Son empreinte sera vérifiée.</p><div class="ls-exports"><label class="btn primary lx-file">Choisir le fichier d’origine<input type="file" data-restore accept="image/jpeg,image/png,image/webp"></label></div></div>
-        <div class="ls-exports" data-view-only><button type="button" class="btn" data-ready disabled data-zoom=".85" aria-label="Zoomer">+</button><button type="button" class="btn" data-ready disabled data-zoom="1.18" aria-label="Dézoomer">−</button><button type="button" class="btn" data-ready disabled data-gyro aria-pressed="false">Suivre le téléphone</button><button type="button" class="btn" data-ready disabled data-full>Afficher en plein écran</button></div>
+        <div class="ls-exports" data-view-only><button type="button" class="btn" data-ready disabled data-zoom=".85" aria-label="Zoomer">+</button><button type="button" class="btn" data-ready disabled data-zoom="1.18" aria-label="Dézoomer">−</button><button type="button" class="btn" data-ready disabled data-gyro aria-pressed="false">Suivre le téléphone</button><button type="button" class="btn" data-ready disabled data-full>Afficher en plein écran</button>${landShowcase.lead()&&r.id>0?'<button type="button" class="btn" data-ready disabled data-publish>Publier cette vue</button>':''}</div>
         <div data-view-only><h3>Points d’intérêt</h3>${pts.length?`<ul class="lpi-lots">${pts.map((p,i)=>`<li><button type="button" class="ph-link" data-look="${i}">${esc(p.label)}</button>${write?`<button type="button" class="btn" data-drop="${i}" aria-label="Retirer ${esc(p.label)}">Retirer</button>`:''}</li>`).join('')}</ul>`:'<p class="ls-none">Aucun point pour cette vue.</p>'}
         ${write?`<form class="pv-add" data-point><label>Nom du point placé au centre de la vue<input name="label" maxlength="100" value="${esc(m.label)}" placeholder="Borne B12, accès, poteau…"></label><button class="btn primary" data-ready disabled>Ajouter le point</button></form>`:''}</div></section>`:none(m.bien?'Aucune vue 360° pour ce terrain.':'Choisissez un terrain pour voir ou ajouter une vue 360°.')}
-      ${write&&m.bien?`<section class="ls-panel"><header><h2>Ajouter une vue</h2></header><div class="ls-fields"><label>Titre<input name="titre" maxlength="120" value="${esc(m.titre)}" placeholder="Depuis l’entrée du lot"></label><label>Cap du centre de l’image (°), facultatif<input name="cap" inputmode="decimal" value="${esc(m.cap)}"></label></div><div class="ls-exports"><label class="btn primary lx-file">Choisir une photo 360°<input type="file" data-add accept="image/jpeg,image/png,image/webp"></label></div><p class="ls-note">Photo équirectangulaire complète d’un appareil 360° ou d’un drone, 40 Mo et 100 millions de pixels au maximum. Elle reste sur cet appareil : gardez l’original et remettez-le à vos collègues, qui l’ouvriront ici.</p></section>`:''}</div><div class="lpi-bar">${register('panoramas','Registre des vues 360°')}</div>`,{
-      open:id=>{select(list.find(x=>x.id===+id));render()},look:i=>look(+i),zoom:k=>live?.move(m.view.yaw,m.view.pitch,m.view.fov*k),gyro:()=>live?.startGyro().catch(e=>toast(e.message,'error')),
+      ${write&&m.bien?`<section class="ls-panel"><header><h2>Ajouter une vue</h2></header><div class="ls-fields"><label>Titre<input name="titre" maxlength="120" value="${esc(m.titre)}" placeholder="Depuis l’entrée du lot"></label><label>Cap du centre de l’image (°), facultatif<input name="cap" inputmode="decimal" value="${esc(m.cap)}"></label></div><div class="ls-exports"><label class="btn primary lx-file">Choisir une photo 360°<input type="file" data-add accept="image/jpeg,image/png,image/webp"></label></div><p class="ls-note">Photo équirectangulaire complète d’un appareil 360° ou d’un drone, 40 Mo et 100 millions de pixels au maximum. Elle reste sur cet appareil tant que la direction ne la publie pas : gardez l’original et remettez-le à vos collègues, qui l’ouvriront ici.</p></section>`:''}</div><div class="lpi-bar">${register('panoramas','Registre des vues 360°')}</div>`,{
+      open:id=>{select(list.find(x=>x.id===+id));render()},look:i=>look(+i),zoom:k=>live?.move(m.view.yaw,m.view.pitch,m.view.fov*k),publish:()=>landShowcase.publish(chosen(),async()=>{const blob=await images('readonly',b=>b.get(chosen().empreinte));if(!blob)throw Error('Cette image n’est pas sur cet appareil.');return bitmap(blob,4096)},parse(chosen().points)),gyro:()=>live?.startGyro().catch(e=>toast(e.message,'error')),
       full:()=>{const s=document.querySelector('.pv-stage');if(document.fullscreenElement)document.exitFullscreen();else if(s.requestFullscreen)s.requestFullscreen().catch(()=>toast('Plein écran refusé par le navigateur.','error'));else toast('Plein écran indisponible sur cet appareil.','error')},
       drop:i=>{const now=chosen();save(now,parse(now.points).filter((_,k)=>k!==+i))}})
     root.oninput=e=>{const n=e.target.name;if(['titre','cap','label'].includes(n))m[n]=e.target.value}

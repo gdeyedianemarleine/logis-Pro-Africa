@@ -1,0 +1,15 @@
+/* Confort de lecture, réglé dans « Mon compte ». */
+.aff{border:1px solid var(--logis-border);border-radius:12px;padding:6px 14px 10px;margin:0;display:grid;gap:4px;min-width:0}.aff legend{padding:0 6px;font-weight:600}
+.aff-row{display:flex!important;flex-direction:row!important;gap:12px;align-items:flex-start;min-height:44px;padding:8px 0;cursor:pointer}.aff-row input{width:22px!important;height:22px;min-height:0!important;flex:none;margin:1px 0 0}.aff-row span{display:grid;gap:2px;min-width:0}.aff-row small{color:var(--logis-muted)}
+html[data-contraste]{--logis-ink:#000;--ink:#000;--logis-muted:#23302c;--muted:#23302c;--logis-border:#55645f;--line:#55645f;--tb-line:#6b7a75;--tone-ok:#00452c;--tone-warn:#5a2c00;--tone-danger:#850000;--tone-info:#00267a;--tone-mute:#1d2825}
+html[data-contraste][data-theme=dark]{--logis-ink:#fff;--ink:#fff;--logis-muted:#dfe7f2;--muted:#dfe7f2;--logis-border:#93a5c2;--line:#93a5c2;--tb-line:#8093b3;--tone-ok:#a4f7d6;--tone-warn:#ffe59a;--tone-danger:#ffc4c4;--tone-info:#c3dcff;--tone-mute:#e6ecf5}
+html[data-contraste] :is(#content,dialog) :is(input,select,textarea,.btn,.ls-panel){border-color:var(--logis-border);border-width:1.5px}
+html[data-contraste] :is(#content,dialog) :is(small,dt,.ls-note,.ls-none,label,th){color:var(--logis-muted)}
+html[data-contraste] :is(#content,dialog) .btn.primary{border-color:transparent}
+html[data-contraste] :is(#content,dialog) ::placeholder{color:var(--logis-muted);opacity:1}
+html[data-contraste] :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid #d97706!important;outline-offset:2px}
+html[data-contraste] :is(.ph-link,#content a:not(.btn)){text-decoration:underline}
+@media print{html[data-contraste]{--logis-ink:#000}}
+html[data-contraste] #signOut{color:var(--tone-danger)!important}
+/* Un libellé agrandi passe à la ligne au lieu de sortir de son bouton. */
+html[data-texte] :is(#content,dialog) .btn{white-space:normal!important;min-width:0;height:auto!important;overflow-wrap:break-word}

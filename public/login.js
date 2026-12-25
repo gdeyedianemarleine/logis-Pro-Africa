@@ -149,6 +149,7 @@ function profile(){
  modal('Mon compte',`<div class="stack"><div class="myAccount"><b>${initial(sessionUser.name)}</b><div><h2>${esc(sessionUser.name)}</h2><small>${esc(sessionUser.login)} · ${roleTitle()}</small></div></div>
  <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId}</small></div>
  ${desktopWorkspace.panel()}
+ ${affichage.panel()}
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
  ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
  ${canDelete()?'<button class="btn" onclick="go(\'settings\')">'+icon('settings')+' Paramètres de l’agence</button>':''}

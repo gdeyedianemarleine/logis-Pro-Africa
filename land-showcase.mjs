@@ -14,6 +14,7 @@ const sha=v=>createHash('sha256').update(v).digest('hex'),day=/^\d{4}-\d\d-\d\d$
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const text=(v,max,label,need=true)=>{const s=typeof v==='string'?v.replace(/[\x00-\x09\x0b-\x1f\x7f]+/g,' ').trim():'';check(!need||s,label+' : à renseigner.');check(s.length<=max,label+' : '+max+' caractères au maximum.');return s}
 const date=(v,label)=>{check(typeof v==='string'&&day.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v,label+' : date invalide.');return v}
+const plain=d=>d.split('-').reverse().join('/')
 function pins(list){
   check(Array.isArray(list)&&list.length<=60,'60 points d’intérêt au maximum.')
   return JSON.stringify(list.map(p=>{check(p&&Number.isFinite(p.yaw)&&Math.abs(p.yaw)<=180&&Number.isFinite(p.pitch)&&Math.abs(p.pitch)<=90,'Point d’intérêt invalide.');return {yaw:p.yaw,pitch:p.pitch,label:text(p.label,100,'Nom du point')}}))
@@ -143,7 +144,7 @@ export function landShowcase(db,{list,batch,jobs,agencyId,cloud=false,open,names
       const file=data.fichier?db.prepare("SELECT id,sha FROM open_files WHERE id=? AND partner=? AND way='reçu'").get(data.fichier,p.id):db.prepare('SELECT id,sha FROM open_files WHERE id=?').get(open().keepFile(p.id,'reçu',data.file))
       check(file,'Fichier introuvable.',404)
       const done=batch([{op:'add',sheet:'pieces',cells:{nom:('Procuration · '+grantor+' à '+agent).slice(0,200),nature:'Procuration',titulaire:grantor,emission:from,expiration:to,original:false,controle:'À contrôler',note:'Reçue par le portail, accès n° '+p.id+'. Pouvoirs : '+purpose,...(p.contact?{client:p.contact}:{}),...cells}},
-        open().line(p,'Demande',{objet:'Procuration à viser · '+p.name,nature:'Procuration',texte:grantor+' désigne '+agent+' du '+from+' au '+to+'. '+purpose,...cells})],token,open().writer(p))
+        open().line(p,'Demande',{objet:'Procuration à viser · '+p.name,nature:'Procuration',texte:grantor+' désigne '+agent+' du '+plain(from)+' au '+plain(to)+'. '+purpose,...cells})],token,open().writer(p))
       db.prepare('INSERT INTO portal_powers(partner,piece,file,sha,grantor,agent,purpose,sent) VALUES(?,?,?,?,?,?,?,?)').run(p.id,done.rows[0].id,file.id,file.sha,grantor,agent,purpose,now())
     })
     open().note(p,'Procuration déposée',agent)
@@ -154,7 +155,7 @@ export function landShowcase(db,{list,batch,jobs,agencyId,cloud=false,open,names
     const c=pieces().get(w.piece)
     tx(()=>{
       db.prepare('UPDATE portal_powers SET withdrawn=? WHERE id=?').run(now(),w.id)
-      batch([...(c?[{op:'set',id:w.piece,cells:{controle:'Rejetée',note:((c.note||'')+'\nRévoquée par le client sur le portail le '+today()+'.').slice(-1900)}}]:[]),open().line(p,'Demande',{objet:'Procuration révoquée · '+p.name,nature:'Procuration révoquée',texte:'La procuration donnée à '+w.agent+' est révoquée le '+now()+' (UTC). N’acceptez plus aucune démarche de cette personne pour ce client.'})],token,open().writer(p))
+      batch([...(c?[{op:'set',id:w.piece,cells:{controle:'Rejetée',note:((c.note||'')+'\nRévoquée par le client sur le portail le '+today()+'.').slice(-1900)}}]:[]),open().line(p,'Demande',{objet:'Procuration révoquée · '+p.name,nature:'Procuration révoquée',texte:'La procuration donnée à '+w.agent+' est révoquée le '+plain(today())+' à '+now().slice(11,16)+' (UTC). N’acceptez plus aucune démarche de cette personne pour ce client.'})],token,open().writer(p))
     })
     open().note(p,'Procuration révoquée',w.agent)
   }
@@ -184,11 +185,12 @@ export function landShowcase(db,{list,batch,jobs,agencyId,cloud=false,open,names
   }
 
   // --- Direction ---------------------------------------------------------------------------------------------
-  function overview(){
-    const partners=db.prepare('SELECT id,name,scope FROM open_partners WHERE expires>?').all(Date.now()),all=db.prepare('SELECT '+LIGHT+' FROM portal_media ORDER BY day DESC,id DESC').all(),reached=all.length?partners.map(p=>[p.name,reach(JSON.parse(p.scope))]):[],maps=Object.fromEntries(Object.keys(TARGETS).map(k=>[k,new Map(all.length?records(k).map(r=>[r.id,r]):[])]))
+  // Le service foncier prépare des médias ; les accès, les noms et l’identité restent à la direction.
+  function overview(full=true){
+    const partners=db.prepare('SELECT id,name,scope FROM open_partners WHERE expires>?').all(Date.now()),all=db.prepare('SELECT '+LIGHT+' FROM portal_media ORDER BY day DESC,id DESC').all(),reached=full&&all.length?partners.map(p=>[p.name,reach(JSON.parse(p.scope))]):[],maps=Object.fromEntries(Object.keys(TARGETS).map(k=>[k,new Map(all.length?records(k).map(r=>[r.id,r]):[])]))
     const rows=pieces(),owners=new Map(db.prepare('SELECT id,name FROM open_partners').all().map(p=>[p.id,p.name]))
-    return {medias:all.map(m=>({...m,points:JSON.parse(m.points||'[]').length,label:labelOf(m.sheet,maps[m.sheet].get(m.ref)),who:reached.filter(([,r])=>r[m.sheet].has(m.ref)).map(x=>x[0])})),powers:db.prepare('SELECT * FROM portal_powers ORDER BY id DESC').all().map(w=>({...powerFace(w,rows.get(w.piece)),acces:owners.get(w.partner)||'',piece:w.piece,decideur:w.decider})),
-      look:look(),name:names()?.of()||null,storage:{ready:!!store,max},space}
+    return {medias:all.map(m=>({...m,points:JSON.parse(m.points||'[]').length,label:labelOf(m.sheet,maps[m.sheet].get(m.ref)),who:reached.filter(([,r])=>r[m.sheet].has(m.ref)).map(x=>x[0])})),powers:!full?[]:db.prepare('SELECT * FROM portal_powers ORDER BY id DESC').all().map(w=>({...powerFace(w,rows.get(w.piece)),acces:owners.get(w.partner)||'',piece:w.piece,decideur:w.decider})),
+      look:full?look():null,name:full?names()?.of()||null:null,storage:{ready:!!store,max},space}
   }
   function manage(data,user){
     switch(data.action){

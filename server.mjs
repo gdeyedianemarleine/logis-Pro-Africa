@@ -1846,7 +1846,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'avis',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Ce lien n’est plus valable.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),out=store.trade.page(data)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,undefined,'Ce lien n’est plus valable.'),out=store.trade.page(data)
     if(data.action)broadcast(agencyId,{kind:'landRows',method})
     return json(out)
   }
@@ -1878,7 +1878,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
     const agencyId=Number(id.split('.')[0]),known=auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&storeFor({agencyId})
-    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId);return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
+    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId,undefined,'Aucun document ne correspond à ce code.');return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
@@ -2900,7 +2900,7 @@ async function respond(req,res,localTerminal=false){
     check(!store.branch.strict(current),'Accès réservé à la direction : ces listes couvrent toutes les succursales.',403)
     if(data&&actionModule(data.action))needs(actionModule(data.action))
     if(data&&showcaseOpens(data))needs('portails')
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),showcase:store.showcase.overview(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),showcase:store.showcase.overview(lead),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
     if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
     if(data.action==='audit-export'){

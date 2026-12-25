@@ -46,7 +46,6 @@
   })
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return
-    if(b.id==='size'){const on=document.documentElement.classList.toggle('big');b.setAttribute('aria-pressed',on)}
     if(b.id==='quit'){sessionStorage.removeItem('espace-locatif');code='';data=null;location.replace('/espace-locatif.html')}
     if(b.dataset.file){
       const error=b.closest('section').querySelector('.error');error.textContent='';b.disabled=true
