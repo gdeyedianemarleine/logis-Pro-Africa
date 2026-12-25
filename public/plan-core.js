@@ -89,7 +89,7 @@
       }
       blocks.push(block)
     }
-    return {blocks,lots,area,count}
+    return {blocks,lots,area,count,u:b[0]-pu+offU*pu,v:b[1]-pv+offV*pv,pu,pv}
   }
   function layouts(ring,options){
     const o={width:20,depth:25,road:12,run:8,minimum:0,facility:0,...options}
@@ -105,7 +105,7 @@
     const best=angles.slice(0,12).map(g=>{
       const t=(100-g)*Math.PI/200,cos=Math.cos(t),sin=Math.sin(t),to=p=>[(p[0]-c[0])*cos+(p[1]-c[1])*sin,-(p[0]-c[0])*sin+(p[1]-c[1])*cos],back=p=>[c[0]+p[0]*cos-p[1]*sin,c[1]+p[0]*sin+p[1]*cos],local=ring.map(to);let top=null
       for(let i=0;i<10;i++)for(let j=0;j<4;j++){tested++;const r=grid(local,o,j/4,i/10);if(!top||r.lots>top.lots+1e-6)top=r}
-      return {...top,bearing:((g%200)+200)%200,back}
+      return {...top,bearing:((g%200)+200)%200,back,cos,sin}
     }).filter(r=>r.count).sort((a,b)=>b.lots-a.lots).slice(0,4)
     if(!best.length)fail('Aucun lot de cette taille ne tient dans le terrain avec une voie de desserte.')
     return {total,tested,plans:best.map((r,n)=>{
@@ -115,7 +115,7 @@
       let need=total*o.facility/100
       for(const l of [...lots].sort((a,b)=>core.distance(core.centroid(a.ring),c)-core.distance(core.centroid(b.ring),c))){if(need<=1e-6)break;l.use='Équipement';need-=l.area}
       const sale=sum(lots.filter(l=>l.use==='Cessible'),l=>l.area),facility=r.lots-sale,road=total-r.area,rest=r.area-r.lots
-      return {name:'Variante '+'ABCD'[n],bearing:r.bearing,lots,blocks:r.blocks.map(b=>b.ring.map(r.back)),sale,facility,road,rest,share:sale/total*100,count:lots.filter(l=>l.use==='Cessible').length,corners:lots.filter(l=>l.corner).length,mean:sale/(lots.filter(l=>l.use==='Cessible').length||1)}
+      return {name:'Variante '+'ABCD'[n],bearing:r.bearing,grid:{u:r.u,v:r.v,pu:r.pu,pv:r.pv,width:o.width,depth:o.depth,road:o.road,origin:c,cos:r.cos,sin:r.sin},lots,blocks:r.blocks.map(b=>b.ring.map(r.back)),sale,facility,road,rest,share:sale/total*100,count:lots.filter(l=>l.use==='Cessible').length,corners:lots.filter(l=>l.corner).length,mean:sale/(lots.filter(l=>l.use==='Cessible').length||1)}
     }).sort((a,b)=>b.sale-a.sale).map((p,i)=>({...p,name:'Variante '+'ABCD'[i]}))}
   }
 

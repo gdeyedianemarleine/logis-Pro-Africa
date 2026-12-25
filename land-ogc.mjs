@@ -96,9 +96,9 @@ function readGeometry(g,type,crs){
   if(g===null||g===undefined)return null
   check(typeof g==='object','Géométrie illisible.',422)
   let {type:kind,coordinates:c}=g
-  if(kind==='Multi'+type){check(Array.isArray(c)&&c.length===1,'Une seule partie par objet : séparez les morceaux.',422);kind=type;c=c[0]}
+  if(kind==='Multi'+type){check(Array.isArray(c)&&c.length===1,'Une seule partie par fiche existante : ajoutez les autres morceaux comme un nouvel objet.',422);kind=type;c=c[0]}
   check(kind===type&&Array.isArray(c),'Géométrie « '+type+' » attendue.',422)
-  if(type==='Polygon'){check(c.length===1,'Un contour avec trou n’est pas pris en charge.',422);c=c[0]}
+  if(type==='Polygon'){check(c.length===1,'Un contour avec trou n’est pas pris en charge : la surface serait fausse. Coupez-le en deux parties qui entourent le vide.',422);c=c[0]}
   if(type==='Point')c=[c]
   check(Array.isArray(c)&&c.length<=5001&&c.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])),'Coordonnées illisibles.',422)
   let pts=c.map(p=>[p[0],p[1]])
@@ -109,6 +109,19 @@ function readGeometry(g,type,crs){
   if(type==='LineString')check(pts.length>1,'Deux sommets au moins.',422)
   if(type==='Polygon'){const bad=core.defects(flat);check(!bad.length,'Contour refusé · '+bad.slice(0,3).join(' · '),422)}
   return pts
+}
+
+// Contour multiple à la création : une fiche par partie, reliées par « ensemble ». Le registre garde un seul contour par fiche.
+const PARTS=50
+function readParts(g,type,crs){
+  if(!['Polygon','LineString'].includes(type)||g?.type!=='Multi'+type||!Array.isArray(g.coordinates)||g.coordinates.length<2)return [readGeometry(g,type,crs)]
+  check(g.coordinates.length<=PARTS,PARTS+' parties au maximum par objet.',422)
+  const parts=g.coordinates.map(coordinates=>readGeometry({type,coordinates},type,crs))
+  if(type==='Polygon'){
+    const flat=parts.map(p=>p.map(q=>core.toUtm(q[0],q[1],30)))
+    flat.forEach((a,i)=>{for(let j=i+1;j<flat.length;j++)check(geo.overlap(a,flat[j])<=Math.max(1,Math.min(core.area(a),core.area(flat[j]))*.005),'Les parties '+(i+1)+' et '+(j+1)+' se recouvrent.',422)})
+  }
+  return parts
 }
 
 export function landOgc(db,{list,batch,robot}){
@@ -195,7 +208,7 @@ export function landOgc(db,{list,batch,robot}){
   }
   const find=(def,fid)=>{const {c,items}=rows(def),hit=/^\d{1,15}$/.test(fid)&&items.find(i=>i.record.id===+fid);check(hit,'Objet introuvable.',404);return {c,hit}}
   const same=(a,b)=>(a??null)===(b??null)
-  function input(def,data,headers){
+  function input(def,data,headers,read=readGeometry){
     check(data?.type==='Feature'&&data.properties!==undefined&&(data.properties===null||typeof data.properties==='object'&&!Array.isArray(data.properties)),'Un objet GeoJSON « Feature » est attendu.')
     const sent=headers['content-crs'],crs=crsOf(sent?String(sent).trim().replace(/^<(.*)>$/,'$1'):null,'Content-Crs')
     const cols=new Map(fields(def).map(f=>[f.key,f])),raw={},p=data.properties||{}
@@ -204,21 +217,29 @@ export function landOgc(db,{list,batch,robot}){
       check(cols.has(k),'Champ inconnu : '+k.slice(0,40)+'.',422);raw[k]=v
     }
     let cells;try{cells=clean(def.sheet,raw)}catch(e){check(false,e.message,422)}
-    return {cells,crs,version:has(p.version)?String(p.version):null,drawn:Object.hasOwn(data,'geometry'),pts:readGeometry(data.geometry,def.type,crs)}
+    return {cells,crs,version:has(p.version)?String(p.version):null,drawn:Object.hasOwn(data,'geometry'),pts:read(data.geometry,def.type,crs)}
   }
-  function push(k,op,token){
+  function push(k,ops,token){
     const key=token===undefined?randomBytes(16).toString('hex'):token
     check(typeof key==='string'&&/^[a-zA-Z0-9-]{8,60}$/.test(key),'En-tête Idempotency-Key invalide (8 à 60 caractères).')
-    return batch([op],'ogc-'+k.id+'-'+key,robot(k))
+    return batch([ops].flat(),'ogc-'+k.id+'-'+key,robot(k))
   }
   function create(k,def,data,headers){
-    const {cells,pts,drawn}=input(def,data,headers),c=context(list('landRows'),new Date().toISOString().slice(0,10))
+    const {cells,pts:parts,drawn}=input(def,data,headers,readParts),pts=parts[0],multi=parts.length>1,c=context(list('landRows'),new Date().toISOString().slice(0,10))
     check(pts||def.type==='Polygon'&&def.sheet==='parcelles'&&drawn,'Géométrie requise.',422)
-    const given=has(cells.levee),shape=pts?def.write(pts,cells,c):{}
-    if(given)delete shape.levee
-    const done=push(k,{op:'add',sheet:def.sheet,cells:{...def.base,...Object.fromEntries(Object.entries(cells).filter(([,v])=>v!==null)),...shape}},headers['idempotency-key'])
-    if(!done.replay)db.prepare('INSERT OR REPLACE INTO ogc_writes VALUES(?,?,?,?)').run(k.id,done.rows[0].id,'',version(done.rows[0]))
-    return {row:done.rows[0],changed:!done.replay}
+    const token=headers['idempotency-key'],given=Object.fromEntries(Object.entries(cells).filter(([,v])=>v!==null)),label=def.sheet==='zones'?'nom':'designation'
+    if(multi){
+      const whole=['surface','levee','prix'].filter(f=>has(given[f]));check(!whole.length,'Contour en '+parts.length+' parties : retirez « '+whole.map(f=>sheets[def.sheet].columns.find(x=>x.key===f).label).join(' », « ')+' », valable pour l’ensemble et non pour chaque partie.',422)
+      check(!has(given.ensemble),'« Contour en plusieurs parties » est rempli par le logiciel.',422)
+      given.ensemble=String(given[label]||'Sans nom').slice(0,200)+' · '+(token?sha(k.id+'/'+token):randomBytes(4).toString('hex')).slice(0,8)
+    }
+    const ops=parts.map((p,i)=>{
+      const shape=p?def.write(p,cells,c):{};if(has(cells.levee))delete shape.levee
+      return {op:'add',sheet:def.sheet,cells:{...def.base,...given,...(multi&&given[label]?{[label]:String(given[label]).slice(0,230)+' ('+(i+1)+')'}:{}),...shape}}
+    })
+    const done=push(k,ops,token)
+    if(!done.replay)for(const r of done.rows)db.prepare('INSERT OR REPLACE INTO ogc_writes VALUES(?,?,?,?)').run(k.id,r.id,'',version(r))
+    return {row:done.rows[0],parts:done.rows.map(r=>r.id),changed:!done.replay}
   }
   function replace(k,def,fid,data,headers){
     const {c,hit:{record,flat,pts:old}}=find(def,fid),now=version(record),next=input(def,data,headers),tag=headers['if-match']
@@ -278,9 +299,10 @@ export function landOgc(db,{list,batch,robot}){
       return geojson({...feature(def,c,hit,crs),links:[{href:url+'/'+fid,rel:'self',type:'application/geo+json'},{href:base+'/collections/'+id,rel:'collection',type:'application/json'}]},crs,{ETag:'"'+version(hit.record)+'"'})
     }
     if(method==='DELETE'){params(query,[]);remove(k,def,fid,headers);return {status:204,headers:{},changed:true}}
-    const {row,changed}=method==='POST'?create(k,def,data,headers):replace(k,def,fid,data,headers),tag={ETag:'"'+version(row)+'"'}
+    const {row,parts,changed}=method==='POST'?create(k,def,data,headers):replace(k,def,fid,data,headers),tag={ETag:'"'+version(row)+'"'}
     const {c,items:all}=rows(def),hit=all.find(i=>i.record.id===row.id)
-    return {...geojson(hit?feature(def,c,hit,CRS84):null,CRS84,{...tag,...(method==='POST'?{Location:url+'/'+row.id}:{})}),status:method==='POST'?201:200,changed}
+    // La réponse décrit la première partie et cite les autres fiches créées avec elle.
+    return {...geojson(hit?{...feature(def,c,hit,CRS84),...(parts?.length>1?{parties:parts}:{})}:null,CRS84,{...tag,...(method==='POST'?{Location:url+'/'+row.id}:{})}),status:method==='POST'?201:200,changed}
   }
   return {handle,version}
 }

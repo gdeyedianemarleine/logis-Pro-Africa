@@ -25,9 +25,11 @@
   function risk(r,ctx){
     const flags=[]
     const add=(points,text)=>flags.push([points,text])
+    // Les parties d’un même contour multiple portent la même référence, sans être des doublons. Sans contour, rien ne prouve qu’elles sont distinctes.
+    const others=list=>!!list?.some(x=>x.id!==r.id&&!(has(r.ensemble)&&x.ensemble===r.ensemble&&has(r.contour)&&has(x.contour)))
     const key=lotKey(r)
-    if(key&&(ctx.index('parcelles',lotKey).get(key)?.length||0)>1)add(45,'Même lot et îlot déjà enregistrés dans ce lotissement')
-    if(has(r.section)&&(ctx.index('parcelles',x=>has(x.section)?plain(x.section):null).get(plain(r.section))?.length||0)>1)add(35,'Identifiant cadastral en double')
+    if(key&&others(ctx.index('parcelles',lotKey).get(key)))add(45,'Même lot et îlot déjà enregistrés dans ce lotissement')
+    if(has(r.section)&&others(ctx.index('parcelles',x=>has(x.section)?plain(x.section):null).get(plain(r.section))))add(35,'Identifiant cadastral en double')
     if(has(r.lotissement)&&ctx.homonyms().has(plain(r.lotissement)))add(12,'Homonymie de lotissement entre plusieurs communes')
     const t=r.titre
     if(!has(t)||t==='Aucun')add(30,'Aucun titre renseigné')
@@ -185,7 +187,7 @@
         'proprietaire|Propriétaire|ref:contacts','titre|Nature du titre|pick:'+TITRES,'numero|N° du titre|text',
         'controle|Contrôle du titre|pick:À faire,Demandé,Conforme,Non conforme','surface|Surface déclarée (m²)|num','levee|Surface levée (m²)|num','ecart|Écart|calc:pct',
         'approuve|Lotissement approuvé|pick:'+OUI,'mere|Parcelle mère|ref:parcelles','zone|Contrainte|pick:Aucune,Bas-fond ou marécage,Talus instable,Domaine maritime ou lagunaire,Réserve administrative,Forêt classée ou parc,Emprise de voie,Ligne haute tension',
-        'facade|Façade|pick:Nord,Nord-est,Est,Sud-est,Sud,Sud-ouest,Ouest,Nord-ouest','litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','reference|Réf. dossier|text','agence|Agence|text','note|Observations|long'],
+        'facade|Façade|pick:Nord,Nord-est,Est,Sud-est,Sud,Sud-ouest,Ouest,Nord-ouest','litige|Litige|pick:Non,Oui,À vérifier','piece|Date du certificat|date','prix|Valeur (FCFA)|money','prixm2|Prix au m²|calc:money','lat|Latitude|coord','lon|Longitude|coord','contour|Contour UTM (X Y par ligne)|long','ensemble|Contour en plusieurs parties|text','reference|Réf. dossier|text','agence|Agence|text','note|Observations|long'],
       group1:'niveau',geo:true,report:'diligence',
       calc:{indice:(r,c)=>c.risk(r).score,niveau:(r,c)=>riskLabel(c.risk(r)),ecart:r=>has(r.surface)&&has(r.levee)&&r.surface?(r.levee-r.surface)/r.surface*100:null,
         prixm2:r=>r.prix&&(r.levee||r.surface)?Math.round(r.prix/(r.levee||r.surface)):null}},
@@ -210,7 +212,7 @@
       calc:{suivi:(r,c)=>!r.resultat||r.resultat==='En attente'?'En attente':r.resultat!=='Conforme'?r.resultat:(r.valable||addMonths(r.date,6))<=c.today?'À refaire':'Conforme'}},
     {key:'zones',group:'parcellaire',title:'Zones & servitudes',one:'une zone',hint:'Emprises à respecter et limites de référence. Elles servent aux contrôles automatiques et à la carte. Contour en UTM 30 Nord.',
       cols:['nom*|Nom|text','nature*|Nature|pick:Domaine maritime ou lagunaire,Réserve administrative,Forêt classée ou parc,Bas-fond ou marécage,Talus instable,Emprise de voie,Ligne haute tension,Canalisation,Cours d’eau,Piste rurale,Site sacré ou cimetière,Zone de pâturage,Limite administrative,Titre mère,Lotissement approuvé,Autre servitude','forme|Forme|pick:Surface,Ligne','voie|Type de voie|pick:Autoroute,Route nationale ou voie express,Route principale,Route secondaire,Route de desserte,Rue,Piste rurale','recul|Recul à respecter (m)|num',
-        'source|Source|text','date|Date de la source|date','contour|Contour UTM (X Y par ligne)|long','note|Observations|long'],group1:'nature'},
+        'source|Source|text','date|Date de la source|date','contour|Contour UTM (X Y par ligne)|long','ensemble|Contour en plusieurs parties|text','note|Observations|long'],group1:'nature'},
     {key:'reculs',group:'parcellaire',title:'Reculs réglementaires',one:'une règle de recul',hint:'Distances appliquées par les contrôles. Aucune valeur n’est proposée : reprenez celles du texte ou de la décision qui s’applique, avec sa référence.',
       cols:['element*|Élément|pick:Mer,Lagune,Cours d’eau,Plan d’eau,Zone humide,Autoroute,Route nationale ou voie express,Route principale,Route secondaire,Route de desserte,Rue,Piste rurale,Ligne haute tension,Canalisation','distance*|Distance (m)|num','depuis|Mesurée depuis|pick:Axe,Bord','reference*|Texte ou décision|text','date|Date du texte|date','commune|Seulement à|pick+:'+COMMUNES,'note|Observations|long'],group1:'element'},
     {key:'surveillances',group:'parcellaire',title:'Surveillances satellite',one:'une surveillance',hint:'Parcelles comparées à intervalle régulier sur les images Sentinel-2. Le signal vient d’indices, sans intelligence artificielle, et se vérifie sur place.',
