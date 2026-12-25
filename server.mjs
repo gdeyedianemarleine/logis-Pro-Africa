@@ -2886,7 +2886,8 @@ async function respond(req,res,localTerminal=false){
       return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse()})
     }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
-    if(['tsa-give','tsa-check','tsa-inspect'].includes(data.action))return json(data.action==='tsa-give'?store.stamps.give(data.id):data.action==='tsa-check'?store.stamps.recheck(data.id):store.stamps.inspect(data))
+    if(data.action==='tsa-give')return json(store.stamps.give(data.id))
+    if(['tsa-check','tsa-inspect'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-check'?await store.stamps.recheck(data.id):await store.stamps.inspect(data))}
     if(data.action==='file-check')return json(store.open.fileCheck(data.digest))
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
