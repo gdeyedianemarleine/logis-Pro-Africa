@@ -136,7 +136,7 @@ Suivre ce qui change pendant la location.
 1. Révisions : saisissez l’indice, le préavis, le nouveau loyer et le texte de référence.
 2. Compteurs : relevez l’eau, l’électricité et le gaz.
 3. Assurances et sinistres : notez les échéances et les déclarations.
-4. Procédures : gardez la chronologie du dossier.
+4. Procédures : ajoutez les actes, les échéances et les pièces du dossier.
 5. Immeubles : regroupez les logements d’un même bâtiment.
 
 > **À savoir.** L’application ne fournit aucun indice ni délai légal. Demandez la référence à votre juriste.
@@ -672,7 +672,8 @@ Préparer un devis et lire un document.
 2. Cliquez sur Créer le devis.
 3. Utilisez Prix des lots, Partage et tirage ou Délais observés.
 4. Dans Analyse d’images, choisissez une photo nette.
-5. Relisez chaque valeur avant de l’enregistrer.
+5. Pour plusieurs documents à la fois, ouvrez Classer un lot.
+6. Relisez chaque valeur avant de l’enregistrer.
 
 > **À savoir.** Le montant est indicatif tant que le devis n’est pas validé.
 

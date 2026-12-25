@@ -54,7 +54,3 @@
 ### 4.1 Paquets Android, iOS et Windows
 - **Constat** : les paquets sont construits par `.github/workflows/build-android.yml`, `build-ios.yml` et `build-windows.yml`, puis joints aux versions publiées.
 - **Impact** : l’application iOS reste à valider sur un appareil réel.
-
-### 4.2 Fichiers de travail / artefacts locaux dans le répertoire racine
-- **Constat** : Le répertoire racine contient des fichiers temporaires ou d'exécution locale (`data.sqlite*`, `server.log`, `find_curly.js`, un fichier `nul` de 52 octets sous Windows).
-- **Impact** : Risque d'embarquer des artefacts inutiles ou des données locales lors d'un archivage manuel si le packaging ne filtre pas strictement les fichiers source.
