@@ -1,0 +1,10 @@
+/* Paie des journaliers, badges, carnet de bord et comptabilité de syndic. */
+.qrr{display:grid;gap:12px}.qrr video{width:100%;max-height:52vh;background:#000;border-radius:10px;object-fit:cover}.qrr [data-state]{margin:0;font-weight:600;min-height:1.5em}.qrr [data-state].bad{color:var(--tb-danger)}.qrr .ls-exports{margin:0}.qrr .btn{min-height:44px}.qrr .lx-file{display:inline-flex;align-items:center;gap:8px}
+.lt{display:grid;gap:14px;min-width:0}.lt>*{min-width:0;margin-block:0}.lt .ls-panel{min-width:0}.lt .ld-table{width:max-content;min-width:100%}.lt .ld-table td:first-child{white-space:normal;min-width:120px}
+.lt-qr{width:min(260px,80%);margin:12px auto 4px;background:#fff;padding:12px;border-radius:12px}.lt-qr svg{display:block;width:100%;height:auto}
+.lt .ls-scroll{position:relative}
+.lt .ls-fields .btn{align-self:end;min-height:44px}.lt .ls-tabs{margin:0}
+.lt-pick{display:inline-flex;align-items:center;gap:10px;min-height:44px}.lt-pick input{width:20px;height:20px;accent-color:#0f766e;flex:none}
+.lt-neg{color:var(--tb-danger)}
+.lf-rows{display:grid;gap:8px;grid-column:1/-1;max-height:46vh;overflow:auto;padding:2px}.lf-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:8px;align-items:end;border-bottom:1px solid var(--tb-line);padding-bottom:8px}.lf-row span{display:flex;gap:6px}.lf-row .btn{min-width:44px;min-height:44px;padding-inline:10px}
+@media(max-width:620px){.lf-row{grid-template-columns:minmax(0,1fr)}}

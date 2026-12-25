@@ -53,7 +53,7 @@
   async function readFile(file){
     if(/\.(la[sz]|obj)$/i.test(file.name)){const r=await planCloud.open(file,{classes:'auto',ground:true});return {format:r.format,shots:[],stations:[],points:r.points,text:r.format+' · '+nf(r.points.length,0)+' points retenus sur '+nf(r.total,0)+'. Réglez les filtres dans Relief, Nuage de points.'}}
     if(file.size>60*1024*1024)throw Error('Fichier de 60 Mo au maximum.')
-        const bytes=new Uint8Array(await file.arrayBuffer());let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{text=new TextDecoder('windows-1252').decode(bytes)}
+        const text=dxfBinary.text(new Uint8Array(await file.arrayBuffer()))
     const r=s.parse(file.name,text);return {...r,text:r.format+' · '+accord(r.points.length,'point(s)')+(r.shots.length?' · '+accord(r.shots.length,'mesure(s)'):'')}
   }
   const loader=(field,more)=>async(file,v)=>{
@@ -210,7 +210,7 @@
   // --- Nuage de points -----------------------------------------------------------------------------------
   const cloud={owner:null,file:null,key:'',result:null,error:'',done:null,ticket:0}
   extend('relief','nuage',['Nuage de points','layers'],{heavy:true,accept:'.las,.laz,.obj',
-    async load(file,v){if(!/\.(la[sz]|obj)$/i.test(file.name))throw Error('Choisissez un fichier LAS, LAZ ou OBJ.');Object.assign(cloud,{owner:sessionUser.id,file,key:'',result:null,error:''});v.file=file.name;return 'Lecture de '+file.name},
+    async load(file,v){if(!/\.(la[sz]|obj)$/i.test(file.name))throw Error('Choisissez un fichier LAS, LAZ ou OBJ.');Object.assign(cloud,{owner:sessionUser.id,file,key:'',result:null,error:'',view:null});v.file=file.name;return 'Lecture de '+file.name},
     form:v=>select(v,'classes','Points gardés',[['auto','Tous, sauf le bruit classé'],['sol','Sol classé'],['vegetation','Sans la végétation classée'],['batiment','Bâtiments classés']])+select(v,'last','Retours du laser',[['','Tous'],['1','Dernier retour seulement']])+select(v,'pick','Point gardé par maille',[['bas','Le plus bas'],['haut','Le plus haut']])+input(v,'cell','Maille (m)','inputmode="decimal" placeholder="Automatique"')+select(v,'noise','Points isolés en hauteur',[['1','Retirer'],['','Garder']])+select(v,'ground','Filtre de terrain',[['','Aucun'],['1','Garder le terrain calculé'],['2','Garder ce qui dépasse du terrain']])+input(v,'height','Hauteur minimale au-dessus du terrain (m)')+select(v,'up','Axe vertical d’un modèle OBJ',[['z','Z'],['y','Y']]),
     run(v){
       if(cloud.owner!==sessionUser?.id||!v.file)Object.assign(cloud,{file:null,result:null,error:'',key:''})
@@ -218,17 +218,29 @@
       const r=cloud.result;if(cloud.error&&cloud.key===signature(v))throw Error(cloud.error)
       if(!r||cloud.key!==signature(v))return {plots:[],exports:[],html:'<p class="ls-none" role="status">Lecture du nuage…</p>'}
       const zs=r.points.map(p=>p.z),low=Math.min(...zs),high=Math.max(...zs),tint=z=>'sv-z'+Math.min(5,Math.floor((z-low)/((high-low)||1)*6))
-      return {plots:[],exports:[...onward,'dxf','xml','csv'],csv:csvPoints(r.points),does:deliver(r.points),html:warnText([...(r.cut?['Fichier incomplet : la fin du nuage manque.']:[]),...(r.format==='OBJ'?['Les coordonnées d’un modèle OBJ sont souvent locales. Calez-les avec Calage de système avant usage.']:[]),...(r.size>(opt(v.cell)||Infinity)?['Maille élargie à '+nf(r.size,2)+' m pour ce fichier.']:[])])+
+      return {plots:[],exports:[...onward,'dxf','xml','csv'],csv:csvPoints(r.points),does:deliver(r.points),html:warnText([...(r.cut?['Fichier incomplet : la fin du nuage manque.']:[]),...(r.format==='OBJ'?['Les coordonnées d’un modèle OBJ sont souvent locales. Calez-les avec Calage de système avant usage.',...faces(r.model)]:[]),...(r.size>(opt(v.cell)||Infinity)?['Maille élargie à '+nf(r.size,2)+' m pour ce fichier.']:[])])+
+        (r.model?.pos?`<div class="pm" data-model><canvas tabindex="0" role="img" aria-label="Modèle 3D, ${nf(r.model.triangles,0)} triangles" aria-describedby="pmHelp"></canvas><div class="pt-bar" role="group" aria-label="Vue du modèle">${[['turn','Tourner'],['biais','De biais'],['dessus','De dessus'],['face','De face'],['cote','De côté'],['more','Agrandir'],['less','Réduire'],['tint','Couleur par altitude']].map(([k,n])=>`<button type="button" class="btn" data-view="${k}"${k==='tint'?` aria-pressed="${!!cloud.view?.tint}"`:''}>${n}</button>`).join('')}</div><p class="ls-note" id="pmHelp">Glissez pour tourner, écartez deux doigts ou utilisez la molette avec Ctrl pour agrandir. Au clavier : flèches, plus, moins et Début. Étendue : ${r.model.size.map(n=>nf(n,2)).join(' × ')} dans l’unité du fichier. Les textures ne sont pas affichées.</p></div>`:'')+
         scene({height:460,label:'Nuage vu de dessus, coloré par altitude',spots:r.points.map(p=>({x:p.x,y:p.y,cls:tint(p.z)}))})+`<div class="ls-legend"><span>${nf(low,2)} m</span>${[0,1,2,3,4,5].map(i=>`<i class="sv-z${i}"></i>`).join('')}<span>${nf(high,2)} m</span></div>`+
         facts([['Fichier',esc(cloud.file.name)],['Format',esc(r.format)],['Points lus',nf(r.total,0)],['Points gardés',nf(r.points.length,0)],['Maille',nf(r.size,2)+' m'],['Points isolés retirés',nf(r.noise,0)],['Hors terrain calculé',nf(r.above,0)]])+
         (r.format==='OBJ'?'':table(['Classe du fichier','Points','Part (%)'],r.classes.map(c=>[esc(c.name),nf(c.count,0),nf(c.count/r.total*100,1)])))+note('Les classes sont celles du fichier. Le filtre de terrain est un calcul géométrique : vérifiez-le sous les arbres, près des talus et des bâtiments. Au plus 4 500 points passent aux autres outils.')}
     },
     mount(out,v,{run}){
-      const key=signature(v);if(!cloud.file||cloud.key===key)return
-      const ticket=++cloud.ticket;let options;try{options={classes:v.classes,last:!!v.last,pick:v.pick,cell:opt(v.cell)||0,noise:!!v.noise,ground:!!v.ground,height:v.ground==='2'?opt(v.height)||.5:0,up:v.up}}catch(e){cloud.key=key;cloud.error=e.message;return run()}
+      const key=signature(v),host=out.querySelector('[data-model]');if(host&&cloud.result?.model?.pos)model3d(host,cloud.result.model)
+      if(!cloud.file||cloud.key===key)return
+      const ticket=++cloud.ticket;let options;try{options={classes:v.classes,last:!!v.last,pick:v.pick,cell:opt(v.cell)||0,noise:!!v.noise,ground:!!v.ground,height:v.ground==='2'?opt(v.height)||.5:0,up:v.up,model:true}}catch(e){cloud.key=key;cloud.error=e.message;return run()}
       planCloud.open(cloud.file,options,n=>{const p=ticket===cloud.ticket&&document.querySelector('[data-out] [role=status]');if(p&&page==='atelier-topo')p.textContent='Lecture du nuage… '+n+' %'}).then(r=>[r,''],e=>[null,e.message]).then(([result,error])=>{if(ticket!==cloud.ticket)return;Object.assign(cloud,{key,result,error});if(out.isConnected)run()})
     }
   },{file:'',classes:'auto',last:'',pick:'bas',cell:'',noise:'1',ground:'',height:'0,5',up:'z'})
+  const faces=m=>!m?[]:m.over?['Modèle de '+nf(m.triangles,0)+' triangles : '+nf(m.max,0)+' au maximum à l’écran. Allégez-le pour voir ses faces. Les points restent lus.']:!m.triangles?['Ce modèle n’a aucune face lisible : seuls ses sommets sont affichés.']:m.bad?[accord(m.bad,'face(s) illisible(s)')+' non affichée(s).'.replace('(s)',m.bad>1?'s':'')]:[]
+  // La vue choisie survit à un nouveau calcul du nuage.
+  function model3d(host,m){
+    const canvas=host.querySelector('canvas');let view
+    try{view=planModel.show(canvas,m,cloud.view||{},x=>{cloud.view=x})}catch(e){host.innerHTML=warnText([e.message]);return}
+    host.onclick=e=>{
+      const b=e.target.closest('[data-view]'),k=b?.dataset.view;if(!k)return
+      if(planModel.VIEWS[k])view.set(planModel.VIEWS[k]);else if(k==='turn')view.set({turn:view.view.turn+30});else if(k==='tint'){view.set({tint:!view.view.tint});b.setAttribute('aria-pressed',String(!!view.view.tint))}else view.set({zoom:view.view.zoom*(k==='more'?1.3:1/1.3)})
+    }
+  }
   const signature=v=>['classes','last','pick','cell','noise','ground','height','up'].map(k=>v[k]).join('|')
 
   // --- Plan coté --------------------------------------------------------------------------------

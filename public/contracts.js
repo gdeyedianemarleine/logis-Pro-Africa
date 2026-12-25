@@ -56,31 +56,6 @@
   // =========================================================================
   // 2. Utilitaires de formatage, durée & vérification déterministe
   // =========================================================================
-  function localVerifyCode(docRef, dateStr, amount) {
-    const payload = `LOGIS-PRO-V3|${String(docRef || '').trim()}|${String(dateStr || '').trim()}|${Math.round(Number(amount) || 0)}`
-    let h1 = 0x811c9dc5
-    let h2 = 0x9e3779b9
-    for (let i = 0; i < payload.length; i++) {
-      const ch = payload.charCodeAt(i)
-      h1 ^= ch
-      h1 = Math.imul(h1, 0x01000193)
-      h2 ^= (ch + i * 31)
-      h2 = Math.imul(h2, 0x85ebca6b)
-      h2 ^= h2 >>> 13
-    }
-    h1 = (h1 ^ (h1 >>> 16)) >>> 0
-    h2 = (Math.imul(h2 ^ (h2 >>> 15), 0xc2b2ae35) ^ (h2 >>> 16)) >>> 0
-    const hex = h1.toString(16).toUpperCase().padStart(8, '0') + h2.toString(16).toUpperCase().padStart(8, '0')
-    return `LP-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`
-  }
-
-  function getVerifyCode(docRef, dateStr, amount) {
-    if (typeof window.generateLogisVerifyCode === 'function') {
-      return window.generateLogisVerifyCode(docRef, dateStr, amount)
-    }
-    return localVerifyCode(docRef, dateStr, amount)
-  }
-
   function fmtLongDate(iso) {
     if (!iso) return ''
     const d = new Date(String(iso).slice(0, 10) + 'T00:00:00Z')
@@ -502,10 +477,6 @@
     const isCommercial = isLease && property.type === 'Commerce'
     const year = String(record.start || today()).slice(0, 4)
     const ref = `${isLease ? 'BAIL' : 'MANDAT'}-${year}-${String(record.id).padStart(4, '0')}`
-    const verifyAmount = isLease
-      ? (Number(record.rent) || 0) + (Number(record.deposit) || 0) + (Number(record.advance) || 0)
-      : Math.round(((Number(property.rent) || 0) * (Number(record.commission) || 0)) / 100)
-    const verifyCode = getVerifyCode(ref, record.start || today(), verifyAmount)
 
     const city = property.city || 'Abidjan'
     const todayLong = fmtLongDate(today())
@@ -653,7 +624,6 @@
         </div>
         <div class="ct-banner-right">
           <span class="ct-ref-badge">${esc(ref)}</span>
-          ${doc.showQrCode ? `<span class="ct-verify-code">VÉRIF : ${esc(verifyCode)}</span>` : ''}
           <span class="ct-date-stamp">Édité le ${esc(todayLong)}</span>
         </div>
       </header>
@@ -688,7 +658,6 @@
       ${doc.footer}
       <footer class="ct-footer">
         <span><strong>${esc(agency.name)}</strong> · Réf. ${esc(ref)}</span>
-        ${doc.showQrCode ? `<span>Code de vérification : <strong>${esc(verifyCode)}</strong> · LOGIS PRO AFRICA</span>` : ''}
       </footer>
     </article>`
 
@@ -728,6 +697,13 @@
         node.removeAttribute('contenteditable')
         node.removeAttribute('data-edit')
       })
+      // QR signé par le serveur : la page publique confirme l’émission, les dates et la commune.
+      if (doc.showQrCode && globalThis.landShare) {
+        printBtn.disabled = true
+        const seal = await landShare.stampOf({ rental: resource, ref: record.id })
+        printBtn.disabled = false
+        clone.insertAdjacentHTML('beforeend', seal)
+      }
       frame.contentDocument.body.replaceChildren(clone)
       await Promise.all(Array.from(clone.querySelectorAll('img'), img => img.decode().catch(() => {})))
       frame.contentWindow.focus()

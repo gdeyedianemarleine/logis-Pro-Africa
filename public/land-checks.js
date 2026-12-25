@@ -60,6 +60,14 @@
     }
   }
 
+  // Voies ouvertes : contrôlées seulement si « Environnement du terrain » les a lues pour ce contour.
+  function ways(ctx,row,s,add){
+    if(!s||!globalThis.landSetback)return
+    const c=landSetback.read(ctx,row,s);if(!c)return void add('off','Recul sur les voies ouvertes','Voies non lues pour ce terrain. Lancez la recherche dans « Environnement du terrain ».')
+    for(const x of c.list)if(x.tone!=='off')add(x.tone,x.title,x.detail+' '+c.source+'. '+c.limits,x.id?{sheet:x.sheet,id:x.id}:{})
+    if(!c.list.some(x=>x.tone!=='off'))add('off','Recul sur les voies ouvertes','Aucune voie lue ne relève d’une règle saisie. '+c.source+'.')
+  }
+
   // Lot et îlot recherchés dans le lotissement enregistré ou importé par l’agence.
   function plan(data,row,twin,add){
     if(!row.lotissement)return
@@ -115,7 +123,7 @@
     const bad=part.map(l=>[l,sold(data.ctx,l.id)]).filter(x=>x[1]);if(bad.length)add('danger','Compensation mise en vente',bad.slice(0,5).map(([l,v])=>'Lot '+[l.blockCode,l.number].filter(Boolean).join(' / ')+' dans la vente '+v.reference).join(' · '))
   }
   function extra(data,kind,row,add,twin){
-    if(kind==='parcelles'){const s=landGeo.shape(row);nature(data.ctx,row,s,add);plan(data,row,twin,add);reserves(data,row,s,add);family(data.ctx,row,s,add)}
+    if(kind==='parcelles'){const s=landGeo.shape(row);nature(data.ctx,row,s,add);ways(data.ctx,row,s,add);plan(data,row,twin,add);reserves(data,row,s,add);family(data.ctx,row,s,add)}
     if(kind==='lots')lot(data,row,add)
     if(kind==='developments')compensation(data,row,add)
   }

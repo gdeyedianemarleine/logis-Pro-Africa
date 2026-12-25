@@ -136,7 +136,7 @@ Suivre ce qui change pendant la location.
 1. Révisions : saisissez l’indice, le préavis, le nouveau loyer et le texte de référence.
 2. Compteurs : relevez l’eau, l’électricité et le gaz.
 3. Assurances et sinistres : notez les échéances et les déclarations.
-4. Procédures : gardez la chronologie du dossier.
+4. Procédures : ajoutez les actes, les échéances et les pièces du dossier.
 5. Immeubles : regroupez les logements d’un même bâtiment.
 
 > **À savoir.** L’application ne fournit aucun indice ni délai légal. Demandez la référence à votre juriste.
@@ -521,6 +521,7 @@ Planifier le terrain et suivre la brigade.
 3. Sur place, ouvrez Journée terrain et cochez la liste.
 4. Pointez l’arrivée et le départ.
 5. Dans Équipe et matériel, cherchez qui envoyer.
+6. Pour les journaliers, saisissez d’abord les tarifs, puis arrêtez la feuille de paie.
 
 > **À savoir.** Alerter le cabinet n’appelle pas les secours.
 
@@ -622,6 +623,7 @@ Répartir les charges et tenir les assemblées.
 3. Préparez un appel de fonds.
 4. Ajoutez les résolutions et leur majorité.
 5. Ouvrez le vote en ligne, clôturez-le, puis imprimez le procès-verbal.
+6. Tenez les comptes du syndic avec le plan de comptes de votre expert-comptable.
 
 > **À savoir.** Vérifiez que votre règlement permet le vote à distance.
 
@@ -636,6 +638,7 @@ Rapprocher les relevés et tenir le journal.
 3. Contrôlez chaque proposition, puis confirmez.
 4. Gérez les avoirs et les pénalités.
 5. Consultez le journal, la fiscalité et les reçus.
+6. Clôturez chaque mois contrôlé dans Journal comptable.
 
 > **À savoir.** Les taux de taxe viennent de vos réglages. Faites-les confirmer.
 
@@ -672,7 +675,8 @@ Préparer un devis et lire un document.
 2. Cliquez sur Créer le devis.
 3. Utilisez Prix des lots, Partage et tirage ou Délais observés.
 4. Dans Analyse d’images, choisissez une photo nette.
-5. Relisez chaque valeur avant de l’enregistrer.
+5. Pour plusieurs documents à la fois, ouvrez Classer un lot.
+6. Relisez chaque valeur avant de l’enregistrer.
 
 > **À savoir.** Le montant est indicatif tant que le devis n’est pas validé.
 
@@ -699,7 +703,9 @@ Partager sans tout montrer.
 3. Choisissez la durée et transmettez le code séparément.
 4. Ajoutez un QR à vos documents.
 5. Activez Double visa pour les actions sensibles.
-6. En cas de perte, ouvrez Appareils et effacez la tablette.
+6. Cloisonnez les succursales si chaque bureau doit garder ses dossiers.
+7. Publiez une photo ou une vue 360° seulement après contrôle.
+8. En cas de perte, ouvrez Appareils et effacez la tablette.
 
 > **À savoir.** Les liens et les QR fonctionnent seulement depuis votre espace en ligne.
 

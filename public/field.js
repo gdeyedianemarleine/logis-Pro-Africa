@@ -8,7 +8,7 @@ function dossier(leaseId){
  return {lease,property,tenant:contact(lease.tenantId),owner:property?contact(property.ownerId):null,agency:state.agency[0],
  entry:item('inspections','Entrée'),exit:item('inspections','Sortie'),quote:item('quotes'),deposit:item('deposits'),settlement:item('settlements')}
 }
-// opts.sheet, opts.ref : fiche imprimée ; opts.kind : type de rapport ; opts.qr===false : jamais de QR ; opts.at : place fixe sur une feuille à l’échelle.
+// opts.sheet, opts.ref : fiche imprimée ; opts.rental, opts.ref : document locatif ; opts.kind : type de rapport ; opts.qr===false : jamais de QR ; opts.at : place fixe sur une feuille à l’échelle.
 function printSheet(title,html,opts={}){
  const frame=document.createElement('iframe')
  frame.className='printFrame'
@@ -31,6 +31,7 @@ function printSheet(title,html,opts={}){
  <style>@page{size:A4;margin:16mm}*{box-sizing:border-box}body{margin:0;color:#18273a;font:10pt/1.5 Arial,sans-serif;overflow-wrap:anywhere}h1,h2,h3{break-after:avoid;color:#00664e}h1{font-size:18pt;letter-spacing:-.5pt}h2{font-size:13pt}h3{font-size:11pt}p{margin:6pt 0}table{width:100%;border-collapse:collapse;font-size:9pt;margin:10pt 0 16pt}th,td{text-align:left;padding:6pt 4pt;border-bottom:1px solid #dce5e7;vertical-align:top;max-width:65mm}th{background:#edf7f3;color:#14523e}img{max-width:45mm;max-height:42mm;object-fit:contain}tr,footer,figure{break-inside:avoid}footer{margin-top:20pt;padding-top:12pt;border-top:1px solid #ccd9dc}small{color:#586977}.ins-report{line-height:1.22}.ins-report h2{font-size:11pt;margin:8pt 0 4pt}.ins-report table{margin:4pt 0}.ins-report :is(th,td){padding:3pt 4pt}.ins-report p{margin:4pt 0}*{print-color-adjust:exact}</style>${css}
  <body>${state?.agency?.[0]?.license==='DÉMO'?'<small>SPÉCIMEN · DONNÉES DE DÉMONSTRATION</small>':''}${/^<div data-seal/.test(seal)?seal+html:html+seal}${mark}</body></html>`}
  if(land&&opts.qr!==false&&globalThis.landShare)landShare.stampOf(opts).then(write)
+ else if(opts.rental&&globalThis.landShare)landShare.stampOf(opts).then(write)
  else write('')
 }
 const fieldPages={
@@ -48,5 +49,12 @@ function fieldAlerts(){
  const visits=agendaRows()
  const ready=state.leases.map(l=>dossier(l.id)).filter(d=>d.exit?.status==='Validé'&&!d.settlement)
  return `<h3>Visites planifiées · ${visits.length}</h3>${visits.slice(0,4).map(v=>`<button class="match" onclick="openVisit(${v.id})">${icon('visit')}${esc(state.properties.find(p=>p.id===v.propertyId)?.name)}<small>${fmtDate(v.date)} · ${esc(v.time)}</small></button>`).join('')||'Aucun rendez-vous.'}
- <h3>Départs à traiter · ${ready.length}</h3>${ready.slice(0,5).map(d=>`<button class="match" onclick="openDeposit(${d.lease.id})">${icon('shield')}${esc(d.tenant.name)}<small>${d.quote?.status==='Validé'?'Décompte à préparer':'Devis à préparer'}</small></button>`).join('')||'Aucun décompte en attente.'}`
+ <h3>Départs à traiter · ${ready.length}</h3>${ready.slice(0,5).map(d=>`<button class="match" onclick="openDeposit(${d.lease.id})">${icon('shield')}${esc(d.tenant.name)}<small>${d.quote?.status==='Validé'?'Décompte à préparer':'Devis à préparer'}</small></button>`).join('')||'Aucun décompte en attente.'}${lateActs()}`
+}
+// Échéances de procédure dépassées ou dues dans les sept jours.
+function lateActs(){
+ const soon=new Date(Date.parse(today())+7*864e5).toISOString().slice(0,10),last=new Map()
+ for(const s of [...(state.procedureSteps||[])].sort((a,b)=>a.stepOn.localeCompare(b.stepOn)||a.id-b.id))last.set(s.procedureId,s)
+ const list=(state.procedures||[]).filter(p=>p.procedureState==='En cours'&&last.get(p.id)?.nextOn<=soon)
+ return list.length?`<h3>Procédures à échéance · ${list.length}</h3>${list.slice(0,5).map(p=>`<button class="match" onclick="closeModal();go('vie-bail')">${icon('alert')}${esc(p.subject)}<small>${fmtDate(last.get(p.id).nextOn)}${last.get(p.id).nextOn<today()?' · en retard':''}</small></button>`).join('')}`:''
 }

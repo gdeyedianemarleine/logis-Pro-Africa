@@ -11,6 +11,7 @@ import { createRentCalls } from './rent-calls.mjs'
 import { attachAnchors, restoreAnchors } from './land-anchors.mjs'
 import { attachFiles, restoreFiles } from './land-files.mjs'
 import {attachPhotos,restorePhotos} from './land-photos.mjs'
+import {attachShowcase,restoreShowcase} from './land-showcase.mjs'
 import { sealText } from './land-open.mjs'
 import { checkSignature } from './doc-signer.mjs'
 import { attachStamps, restoreStamps } from './land-stamps.mjs'
@@ -18,6 +19,8 @@ import { attachVault, restoreVault as restoreOffice } from './office-vault.mjs'
 import { attachMoves, restoreMoves } from './fraud-watch.mjs'
 import { attachGuard, restoreGuard } from './land-guard.mjs'
 import { attachPlans, restorePlans } from './plan-numbers.mjs'
+import { attachLedger, restoreLedger } from './land-ledger.mjs'
+import { attachTeam, restoreTeam } from './land-team.mjs'
 
 export const BACKUP_FORMAT = 'immovia-backup-v1'
 export const ENCRYPTED_BACKUP_FORMAT = 'immovia-encrypted-backup-v1'
@@ -71,8 +74,11 @@ function attachGeo(db,data){
   attachStamps(db,data)
   attachVault(db,data)
   attachPlans(db,data)
+  attachLedger(db,data)
+  attachTeam(db,data)
   attachFiles(db,data)
   attachPhotos(db,data)
+  attachShowcase(db,data)
   attachGuard(db,data)
   attachMoves(db,data)
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_register'").get())return
@@ -120,7 +126,7 @@ export const DEFAULT_KINDS = [
   'reconciliations', 'payouts', 'expenses', 'visits', 'inspections',
   'quotes', 'deposits', 'settlements', 'returns',
   'tickets', 'cashboxes', 'recoveries', 'prospects', 'caseFiles', 'landRows', 'stays', 'stayRates', 'taxRules',
-  'buildings', 'unitPlaces', 'rentRevisions', 'meters', 'meterReadings', 'insurances', 'claims', 'procedures', 'procedureSteps'
+  'buildings', 'unitPlaces', 'rentRevisions', 'meters', 'meterReadings', 'insurances', 'claims', 'procedures', 'procedureSteps', 'procedurePapers'
 ]
 
 const SCRYPT_OPTS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
@@ -832,8 +838,11 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
       restoreStamps(db,envelope.data.openStamps)
       restoreOffice(db,envelope.data.officeVault)
       restorePlans(db,envelope.data.planNumbers)
+      restoreLedger(db,envelope.data.ledgerMonths)
+      restoreTeam(db,envelope.data)
       restoreFiles(db,envelope.data.landFiles,agencyId)
       restorePhotos(db,envelope.data.landPhotos)
+      restoreShowcase(db,envelope.data.showcase,agencyId)
       restoreGuard(db,envelope.data.guardRules)
       restoreMoves(db,envelope.data.valueMoves)
       restoreCourier(db,envelope.data.courier)

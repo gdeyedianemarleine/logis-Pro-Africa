@@ -11,7 +11,7 @@ export const ISSUE={plans:['Validé'],expertises:['Validée'],factures:['Envoyé
 const FREE=['etat','note']
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const sha=v=>createHash('sha256').update(v).digest('hex')
-const RULES={delete:'Suppression d’une fiche',issue:'Émission d’un plan, d’une évaluation, d’un devis ou d’une facture',trace:'Ouverture des fiches sensibles'}
+const RULES={delete:'Suppression d’une fiche',issue:'Émission d’un plan, d’une évaluation, d’un devis ou d’une facture',trace:'Ouverture des fiches sensibles',branch:'Cloisonnement par succursale'}
 
 // host fournit les écritures de l’agence : essai à blanc, droits, suppression, lot de cellules et transaction.
 // Éléments gardés hors des registres : pièces volumineuses et coffre du cabinet.
@@ -122,7 +122,7 @@ export function landGuard(db,{host,leads=()=>[],account=()=>null}){
     check(LEADS.includes(user.role)&&!(user.restrictions||[]).includes('readOnly'),'Réglage réservé à la direction.',403)
     check(Object.hasOwn(RULES,data.rule)&&typeof data.active==='boolean','Réglage inconnu.')
     if(on(data.rule)===data.active)return {ok:true}
-    if(data.rule==='trace')return tx(()=>setRule('trace',data.active,user))
+    if(['trace','branch'].includes(data.rule))return tx(()=>setRule(data.rule,data.active,user))
     const others=leads().filter(l=>l.id!==user.id)
     if(data.active){check(others.length,'Il faut deux comptes de direction actifs pour appliquer le double visa.',409);return tx(()=>setRule(data.rule,true,user))}
     // Retirer la règle est aussi une décision à deux, sauf si l’agence n’a plus de second responsable.

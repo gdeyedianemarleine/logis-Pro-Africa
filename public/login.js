@@ -1,9 +1,9 @@
 let sessionUser=null,sessionStream=null,selfUpdate=false,signingOut=false
 const WRITE_MATRIX={
-  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps'],
+  agent:['contacts','properties','leases','mandates','developments','lots','payments','visits','inspections','quotes','deposits','settlements','returns','expenses','tickets','recoveries','prospects','stays','stayRates','buildings','unitPlaces','rentRevisions','meters','meterReadings','insurances','claims','procedures','procedureSteps','procedurePapers'],
   comptable:['payments','reconciliations','payouts','cashboxes','recoveries','expenses','finance','stays','taxRules'],
   caisse:['payments','deposits','settlements','returns','expenses','cashboxes'],
-  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','insurances','claims'],
+  juriste:['mandates','properties','lots','developments','recoveries','procedures','procedureSteps','procedurePapers','insurances','claims'],
   foncier:['properties','lots','developments','mandates','contacts','leases'],
   inspecteur:['inspections','visits','tickets','meters','meterReadings']
 }
@@ -149,6 +149,7 @@ function profile(){
  modal('Mon compte',`<div class="stack"><div class="myAccount"><b>${initial(sessionUser.name)}</b><div><h2>${esc(sessionUser.name)}</h2><small>${esc(sessionUser.login)} · ${roleTitle()}</small></div></div>
  <div>${esc(state?.agency[0]?.name||'Agence principale')}<small>Agence n° ${sessionUser.agencyId}</small></div>
  ${desktopWorkspace.panel()}
+ ${affichage.panel()}
  ${isAdmin()?'<button class="btn primary" onclick="go(\'platform\')">'+icon('admin')+' Administration SaaS</button>':''}
  ${isAdmin()?'<button class="btn" onclick="go(\'audit\')">'+icon('history')+' Journal d’activité</button>':''}
  ${canDelete()?'<button class="btn" onclick="go(\'settings\')">'+icon('settings')+' Paramètres de l’agence</button>':''}
@@ -355,6 +356,7 @@ async function boot(){
    return
  }
  if(identity.wipe&&!await eraseDevice())return
+ if(identity.stage)stageBar()
  if(identity.enrol)enrolPage(identity.user)
  else if(identity.user){watchIdle(identity.idle);await openApp(identity.user,identity.expiresAt);landNotice(identity)}
  else {
@@ -368,6 +370,12 @@ async function boot(){
 }
 el('veil')?.addEventListener('click',()=>typeof toggleMenu==='function'&&toggleMenu())
 el('dismiss')?.addEventListener('click',()=>typeof closeModal==='function'&&closeModal())
+// Base d’essai : le bandeau reste visible sur chaque écran.
+function stageBar(){
+ if(document.querySelector('.stageBar'))return
+ const bar=document.createElement('p');bar.className='stageBar';bar.setAttribute('role','note');bar.textContent='Préproduction · aucun message ni paiement réel'
+ document.documentElement.append(bar)
+}
 async function openApp(user,expiresAt,offline=false){
  sessionUser=user
  await start()

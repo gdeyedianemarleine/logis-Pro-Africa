@@ -134,7 +134,7 @@
     try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
     catch{source=new TextDecoder('windows-1252').decode(bytes)}
     if(source.includes('\0'))fail('Réenregistrez le fichier au format CSV UTF-8.')
-    return csv(source,max)
+    return csv(source.replace(/\r?\n"?Export LOGIS PRO · [^\r\n]*\s*$/,''),max)
   }
 
   function preview(records,project,stock){

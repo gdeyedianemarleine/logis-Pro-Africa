@@ -48,7 +48,7 @@
     const c=landGrid.ctx(),s=c.rows('ventes').find(x=>x.id===+id),paid=c.get('ventes','encaisse',s)
     officeKit.ask('Transférer la vente',`<p class="wide"><b>${esc(s.reference)}</b> · ${esc(lotName(lotOf(s.lot)))}<br>Acquéreur actuel : ${esc(who(s.client)||'non renseigné')} · déjà versé : ${fcfa(paid)}</p><label class="wide">Nouvel acquéreur<select name="nouveau" required>${opts([['','Choisir'],...state.contacts.filter(x=>x.id!==s.client).map(x=>[x.id,x.name])])}</select></label><label>Référence de l’acte<input name="acte" required maxlength="120"></label><label>Date<input type="date" name="date" required max="${today()}" value="${today()}"></label><label>Frais de transfert (FCFA)<input name="frais" inputmode="numeric"></label><label>Motif<input name="motif" maxlength="200"></label><p class="ls-note wide">Les versements déjà reçus restent attachés à la vente et profitent au nouvel acquéreur.</p>`,'Transférer',async f=>{
       const fee=f.frais.value?landBank.amount(f.frais.value):0;if(!(fee>=0))throw Error('Frais de transfert : montant invalide.')
-      await commit('transfert-'+id,[{op:'add',sheet:'transferts',cells:{acte:f.acte.value.trim(),vente:s.id,...(s.client?{ancien:s.client}:{}),nouveau:+f.nouveau.value,date:f.date.value,encaisse:paid,...(fee?{frais:Math.round(fee)}:{}),...(f.motif.value.trim()?{motif:f.motif.value.trim()}:{})}},{op:'set',id:s.id,cells:{client:+f.nouveau.value}}]);closeModal();toast('Vente transférée');render()})
+      await commit('transfert-'+id,[{op:'add',sheet:'transferts',cells:{acte:f.acte.value.trim(),vente:s.id,...(s.client?{ancien:s.client}:{}),nouveau:+f.nouveau.value,date:f.date.value,encaisse:paid,...(fee?{frais:Math.round(fee)}:{}),...(f.motif.value.trim()?{motif:f.motif.value.trim()}:{})}},{op:'set',id:s.id,cells:{client:+f.nouveau.value}}]);const l=lotOf(s.lot),moved=s.client&&l?.clientId===s.client&&l.status!=='Disponible';if(moved)Object.assign(l,{clientId:+f.nouveau.value,revision:(l.revision||0)+1});closeModal();toast(moved?'Vente et fiche du lot transférées':'Vente transférée');render()})
   }
 
   // --- Apporteurs et commissions ------------------------------------------------------------------------------------------------------------
@@ -98,8 +98,8 @@
   }
   function list(id,kind){
     try{const f=landGrid.ctx().rows('formats').find(x=>x.id===+id),cols=layout(f),rows=people();if(!rows.length)throw Error('Aucun bénéficiaire.');const day=v=>v&&f.dates!=='AAAA-MM-JJ'?v.split('-').reverse().join('/'):v,cells=rows.map(r=>cols.map(([k])=>k==='date'?day(r[k]):r[k])),name=plain(f.nom).toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60)+'-'+today()
-      if(kind==='xlsx')R.save(name+'.xlsx',landXport.xlsx({title:f.nom,author:state.agency[0].name,sheets:[{name:'Bénéficiaires',title:f.nom,heads:cols.map(x=>x[1]),types:cols.map(([k])=>['surface','ordre'].includes(k)?'n':'t'),rows:cells,notes:[]}]}),landXport.XLSX)
-      else{landGrid.trace(name+'.csv');officeKit.download(name+'.csv',officeKit.csv([cols.map(x=>x[1]),...cells]))}
+      if(kind==='xlsx')R.save(name+'.xlsx',landXport.xlsx({title:f.nom,author:state.agency[0].name,mark:landGrid.who(),sheets:[{name:'Bénéficiaires',title:f.nom,heads:cols.map(x=>x[1]),types:cols.map(([k])=>['surface','ordre'].includes(k)?'n':'t'),rows:cells,notes:[]}]}),landXport.XLSX)
+      else{const text=officeKit.csv([cols.map(x=>x[1]),...cells,[landGrid.who()]]);landGrid.trace(name+'.csv','\ufeff'+text);officeKit.download(name+'.csv',text)}
     }catch(e){toast(e.message,'error')}
   }
 
@@ -116,7 +116,7 @@
 
   async function load(){const user=sessionUser;try{const r=await api('trade');if(user!==sessionUser)return;remote=r;if(page==='foncier-ventes'&&['options','publies'].includes(m.tab)&&!landPilot.typing?.())render(true)}catch(e){if(page==='foncier-ventes')toast(e.message,'error')}}
   function render(kept){
-    if(owner!==sessionUser){owner=sessionUser;m=first();remote=null}
+    if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab};remote=null}
     const ok=can('ventes'),V={tableau:board,options,commissions,operations,documents,publies:published},money=ok&&(m.tab!=='tableau'&&m.tab!=='operations'||R.money())
     const root=landPilot.kit.mount(ok?`<div class="lpi-bar rp-top">${R.tabs(TABS,m.tab,'Force de vente')}</div><div class="rp">${money?V[m.tab]():none('Ces chiffres sont réservés aux comptes qui voient les finances.')}</div>`:none('La force de vente est réservée aux comptes qui voient les ventes.'),{
       tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20,pub:null});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),option:optionForm,book,cancel,transfer,pay,draft,next:()=>{m.shown+=40;render()},goal:()=>create('objectifs',{annee:m.goal,periode:+today().slice(5,7),nom:'Objectif du mois'}),work:()=>create('decomptes',{date:today(),etat:'Reçu'}),keep:()=>create('reserves',{depuis:today(),etat:'Conservée'}),

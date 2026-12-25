@@ -9,6 +9,7 @@ import {rejectedChecks} from './finance.mjs'
 import {ledger,receiptPdf} from './rent-portal.mjs'
 import {check,loopback,privateAllowed} from './outbound.mjs'
 import {PORTS,address,smtp} from './smtp.mjs'
+import {HELD,staging} from './stage.mjs'
 
 const text=(v,max,label,empty=false)=>{const s=String(v??'').trim();check((empty||s)&&s.length<=max,label+(empty?' : ':' requis, ')+max+' caractères au maximum.');return s}
 const nf=n=>Math.round(n).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ')
@@ -225,6 +226,7 @@ export function createCourier(db,{list,agencyId=1,cloud=false,secrets,service=()
       for(const r of rows){
         if(Date.now()>end){again(r,'Durée de l’envoi atteinte');continue}
         if(down){r.tries>=5?(mark(r,'échec',down),result.failed++):again(r,down);continue}
+        if(staging()&&r.kind!=='essai'){mark(r,'annulé',HELD);continue}
         try{
           cfg||=connection();if(!line?.alive)line=await transport(cfg)
           const a=r.contact?accord(r.contact,KINDS[r.kind]||'annonces'):null

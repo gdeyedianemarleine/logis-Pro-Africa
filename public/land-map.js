@@ -6,8 +6,8 @@
   const first=()=>({view:null,sel:null,mode:'voir',pts:[],base:false,color:'risque',heat:{kind:'ventes',radius:500},open:null,hide:{limites:true,lieux:true,chaleur:true},filter:{q:'',area:'',price:'',nature:'',radius:'1000',side:''},me:null})
   let m=first(),watch=null,sizes=null,root=null,svg=null
   // --- Calques · groupes ordonnés, le premier est au-dessus ----------------------------
-  const GROUPS=[['terrains','Foncier',['parcelles','points']],['reperes','Repères et noms',['reperes','lieux']],['contraintes','Contraintes et limites de référence',['zones','titres','sensibles']],['voirie','Voirie et bâti',['voies','bati']],['reseaux','Réseaux et eau',['reseaux','eaux']],['limites','Limites administratives',['limites']],['analyse','Analyse',['chaleur']],['images','Images et fonds',[]]]
-  const NAMES={parcelles:'Terrains',points:'Bornes et points levés',reperes:'Repères',lieux:'Villes et villages',zones:'Zones et servitudes',titres:'Titres mères et lotissements approuvés',sensibles:'Zones sensibles (données ouvertes)',voies:'Voies et pistes',bati:'Bâtiments (données ouvertes)',reseaux:'Lignes et canalisations',eaux:'Eau et bas-fonds',limites:'Limites administratives',chaleur:'Carte de chaleur'}
+  const GROUPS=[['terrains','Foncier',['parcelles','points','blocs']],['reperes','Repères et noms',['reperes','lieux']],['contraintes','Contraintes et limites de référence',['zones','titres','sensibles']],['voirie','Voirie et bâti',['voies','bati']],['reseaux','Réseaux et eau',['reseaux','eaux']],['limites','Limites administratives',['limites']],['analyse','Analyse',['chaleur']],['images','Images et fonds',[]]]
+  const NAMES={parcelles:'Terrains',points:'Bornes et points levés',blocs:'Blocs agro-industriels',reperes:'Repères',lieux:'Villes et villages',zones:'Zones et servitudes',titres:'Titres mères et lotissements approuvés',sensibles:'Zones sensibles (données ouvertes)',voies:'Voies et pistes',bati:'Bâtiments (données ouvertes)',reseaux:'Lignes et canalisations',eaux:'Eau et bas-fonds',limites:'Limites administratives',chaleur:'Carte de chaleur'}
   const OF={'Emprise de voie':'voies','Piste rurale':'voies','Ligne haute tension':'reseaux','Canalisation':'reseaux','Cours d’eau':'eaux','Bas-fond ou marécage':'eaux','Domaine maritime ou lagunaire':'eaux'}
   const layerOf=r=>geo.HOLDS.includes(r.nature)?'titres':OF[r.nature]||'zones'
   let pref=null
@@ -173,6 +173,7 @@
     // Les noms de vos terrains sont placés d’abord, ceux du référentiel occupent la place restante.
     html.parcelles=on('parcelles')?list.filter(x=>seen(x.s)).map(({r,s})=>{const price=unit(r),fill=m.color==='prix'?price?steps[cut.filter(c=>price>c).length]:'#94a3b8':'',c=m.color==='prix'?'':tone(ctx,r),on=m.sel===r.id,at=s.closed?geo.lonlat(landCore.centroid(s.pts)):ring(s)[0],[x,y]=screen(at),tiny=s.closed&&(()=>{const b=geo.bbox(ring(s).map(screen));return Math.max(b[2]-b[0],b[3]-b[1])<14})()
         return `<g class="plot ${c} ${on?'on':''}" data-plot="${r.id}" tabindex="0" role="button" aria-label="${esc(r.designation)}" ${fill?`style="--fill:${fill}"`:''}><title>${esc(r.designation)}${price?' · '+nf(price)+' FCFA/m²':''}</title>${s.closed&&!tiny?`<path d="${path(ring(s),true)}"/>`:`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on?9:7}"/>`}${label(at,r.designation)}</g>`}).join(''):''
+    html.blocs=on('blocs')?ctx.rows('blocs').map(r=>[r,geo.shape(r)]).filter(x=>x[1]?.closed&&seen(x[1])).sort((a,b)=>b[1].surface-a[1].surface).map(([r,s])=>`<g class="bloc ${r.parent?'':'main'} ${r.etat==='Contesté'?'bad':''}" data-bloc="${r.id}" tabindex="0" role="button" aria-label="${esc('Bloc '+r.nom)}"><title>${esc([r.nom,r.culture,r.etat,nf(s.surface/1e4,2)+' ha'].filter(Boolean).join(' · '))}</title><path d="${path(ring(s),true)}"/>${label(geo.lonlat(landCore.centroid(s.pts)),r.nom)}</g>`).join(''):''
     html.reperes=on('reperes')?ctx.rows('reperes').map(r=>[r,geo.shape(r)]).filter(x=>x[1]&&seen(x[1])).map(([r,s])=>{const p=ring(s)[0],[x,y]=screen(p);return `<g class="spot"><title>${esc(r.nature+' · '+r.nom)}</title><rect x="${(x-5).toFixed(1)}" y="${(y-5).toFixed(1)}" width="10" height="10" transform="rotate(45 ${x.toFixed(1)} ${y.toFixed(1)})"/>${label(p,r.nom)}</g>`}).join(''):''
     html.points=on('points')&&m.view.z>=14?ctx.rows('points').filter(p=>p.x>1e5&&p.y>1e5).map(p=>[p,geo.lonlat([p.x,p.y])]).filter(x=>geo.near([...x[1],...x[1]],view)).slice(0,1500).map(([p,at])=>{const [x,y]=screen(at);return `<g class="stake"><title>${esc([p.code==='BD'?'Borne':'Point',p.nom,p.borne].filter(Boolean).join(' · '))}</title><path d="M${(x-5).toFixed(1)} ${y.toFixed(1)}h10M${x.toFixed(1)} ${(y-5).toFixed(1)}v10"/>${m.view.z>=17?label(at,p.nom):''}</g>`}).join(''):''
     Object.assign(html,reference(view,label))
@@ -230,7 +231,7 @@
       const x=measure()
       const w=m.walk,g=w&&landGis.walked(w.track)
       box.innerHTML=`<header><h2>${w?'Marche GPS':'Mesure'}</h2><small>${accord(m.pts.length,'point(s)')}</small></header>${w?`<p role="status" class="lma-walk">${esc(w.on?w.say:'Marche arrêtée.')}</p>${facts([['Points retenus',w.track.length],...(w.track.length?[['Précision moyenne','± '+nf(w.track.reduce((n,p)=>n+p.accuracy,0)/w.track.length)+' m']]:[]),...(g.area?[['Erreur probable','± '+nf(g.error)+' m²'],['Écart départ-arrivée',far(g.gap)]]:[])])}${g.area&&g.error>g.area*.2?`<p class="ls-warn">${icon('alert',16)} Terrain trop petit pour cette précision. L’estimation peut être fausse de plus de 20 %.</p>`:''}`:''}${x?facts([['Dernier côté',far(x.last)],['Gisement',nf(x.bearing,1)+' gr'],['Longueur',far(x.open)],...(x.area?[['Périmètre',far(x.closed)],['Surface',nf(x.area,1)+' m²'],['Contenance',landCore.contenance(x.area)]]:[])]):'<p class="ls-none">Touchez la carte pour poser des points, ou faites le tour du terrain à pied.</p>'}${x?.bad.length?`<p class="ls-warn">${icon('alert',16)} Le tracé se coupe ou se répète.</p>`:''}
-        <div class="lma-acts"><button type="button" class="btn ${w?.on?'':'primary'}" data-walk>${w?.on?'Arrêter la marche':w?'Reprendre la marche':'Mesurer en marchant'}</button><button type="button" class="btn" data-undo ${m.pts.length?'':'disabled'}>Retirer le dernier</button><button type="button" class="btn" data-clear ${m.pts.length?'':'disabled'}>Effacer</button>${x?.area&&can('parcelles','write')?'<button type="button" class="btn primary" data-save="parcelles">Créer une parcelle</button>':''}${x&&!x.bad.length&&can('zones','write')?'<button type="button" class="btn" data-save="zones">Créer une zone</button>':''}</div><p class="ls-note">${w?'Gardez l’écran allumé et le téléphone dégagé. Les points à plus de 25 m d’erreur sont écartés. ':''}Mesure indicative. Elle ne remplace pas un levé.</p>`
+        <div class="lma-acts"><button type="button" class="btn ${w?.on?'':'primary'}" data-walk>${w?.on?'Arrêter la marche':w?'Reprendre la marche':'Mesurer en marchant'}</button><button type="button" class="btn" data-undo ${m.pts.length?'':'disabled'}>Retirer le dernier</button><button type="button" class="btn" data-clear ${m.pts.length?'':'disabled'}>Effacer</button>${x?.area&&can('parcelles','write')?'<button type="button" class="btn primary" data-save="parcelles">Créer une parcelle</button>':''}${x&&!x.bad.length&&can('zones','write')?'<button type="button" class="btn" data-save="zones">Créer une zone</button>':''}${x?.area&&!x.bad.length&&can('blocs','write')&&ctx.rows('ruraux').length?'<button type="button" class="btn" data-save="blocs">Créer un bloc de culture</button>':''}</div><p class="ls-note">${w?'Gardez l’écran allumé et le téléphone dégagé. Les points à plus de 25 m d’erreur sont écartés. ':''}Mesure indicative. Elle ne remplace pas un levé.</p>`
       return
     }
     const row=m.sel&&ctx.rows('parcelles').find(r=>r.id===m.sel),s=row&&geo.shape(row)
@@ -283,7 +284,7 @@
       ${stack()}
       <section class="ls-panel"><header><h2>Terrains</h2><small data-count></small></header><div class="lma-results" data-results></div></section></section>`
     root=el('content').firstElementChild;svg=root.querySelector('[data-map]')
-    const all=()=>fit([...plots(landGrid.ctx()).flatMap(x=>ring(x.s)),...ctx.rows('zones').filter(r=>!m.hide[layerOf(r)]).map(geo.shape).filter(Boolean).flatMap(ring)])
+    const all=()=>fit([...plots(landGrid.ctx()).flatMap(x=>ring(x.s)),...(m.hide.blocs?[]:ctx.rows('blocs').map(geo.shape).filter(Boolean).flatMap(ring)),...ctx.rows('zones').filter(r=>!m.hide[layerOf(r)]).map(geo.shape).filter(Boolean).flatMap(ring)])
     if(!m.view)all()
     if(m.jump){const s=geo.shape(ctx.rows('parcelles').find(r=>r.id===m.jump)||{});if(s){m.sel=m.jump;fit(ring(s))}m.jump=null}
     root.onclick=e=>{
@@ -377,6 +378,7 @@
       if(step){e.preventDefault();shift(...step);draw()}
       else if(['+','='].includes(e.key))zoom(1)
       else if(e.key==='-')zoom(-1)
+      else if(['Enter',' '].includes(e.key)&&e.target.closest('[data-bloc]')){e.preventDefault();landPilot.edit('blocs',+e.target.closest('[data-bloc]').dataset.bloc)}
       else if(g&&['Enter',' '].includes(e.key)){e.preventDefault();m.sel=+g.dataset.plot;m.goal=0;draw();svg.querySelector('[data-plot="'+m.sel+'"]')?.focus()}
     }
   }
@@ -388,16 +390,18 @@
       // Accrochage au sommet le plus proche, à 14 pixels.
       let best=14,hit=world(p)
       const ctx=landGrid.ctx()
-      for(const s of [...plots(ctx).map(x=>x.s),...ctx.rows('zones').filter(r=>!m.hide[layerOf(r)]).map(geo.shape).filter(Boolean)])for(const v of ring(s)){const q=screen(v),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<best){best=d;hit=v}}
+      for(const s of [...plots(ctx).map(x=>x.s),...(m.hide.blocs?[]:ctx.rows('blocs').map(geo.shape).filter(Boolean)),...ctx.rows('zones').filter(r=>!m.hide[layerOf(r)]).map(geo.shape).filter(Boolean)])for(const v of ring(s)){const q=screen(v),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<best){best=d;hit=v}}
       m.pts.push(hit);return draw()
     }
     const g=node.closest?.('[data-plot]'),z=node.closest?.('[data-zone]')
     if(g){m.sel=+g.dataset.plot;m.goal=0;return draw()}
+    const block=node.closest?.('[data-bloc]');if(block)return landPilot.edit('blocs',+block.dataset.bloc)
     if(z)return landPilot.edit('zones',+z.dataset.zone)
   }
   function save(sheet){
     const p=m.pts.map(utm),x=measure()
     if(sheet==='zones')return landPilot.create('zones',{forme:p.length>2&&x.area?'Surface':'Ligne',contour:geo.contour(m.pts),source:m.walk?'Marche GPS au téléphone, précision moyenne ± '+Math.round(m.walk.track.reduce((n,p)=>n+p.accuracy,0)/m.walk.track.length)+' m':'Tracé sur la carte',date:today()})
+    if(sheet==='blocs')return landPilot.create('blocs',{contour:geo.contour(m.pts),surface:Math.round(x.area)/1e4,etat:'Délimité'})
     const c=geo.lonlat(landCore.centroid(p)).map(n=>Math.round(n*1e7)/1e7)
     landPilot.create('parcelles',{contour:geo.contour(m.pts,landCore.zoneOf(c[0])),lon:c[0],lat:c[1],surface:Math.round(x.area*(m.walk?1:100))/(m.walk?1:100),...(m.walk?{note:'Estimation par marche GPS au téléphone le '+fmtDate(today())+' · '+nf(x.area)+' m² ± '+nf(landGis.walked(m.walk.track).error)+' m². À remplacer par un levé.'}:{})})
   }

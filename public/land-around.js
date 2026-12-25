@@ -46,6 +46,7 @@
     const seen=new Map()
     for(const x of items.filter(x=>x.real<=(x.groupe==='equipement'?NEAR:radius)).sort((a,b)=>a.real-b.real)){const k=x.source?x.groupe+x.nature+x.source:[x.nature,x.nom,x.pts[0]].join();if(!seen.has(k))seen.set(k,x)}
     m.busy=false
+    if(live.status==='fulfilled')landSetback.keep(r.id,s,items.filter(x=>x.groupe==='voies').map(x=>({classe:x.classe,nom:x.nom,d:x.real,source:x.source})),{version:live.value.version,span:radius-reach})
     m.out={key,at:[lon,lat],items:[...seen.values()],buildings,about,errors,when:new Date(),ms:live.value?.mesure}
     if(page==='foncier-environnement'&&!el('dialog').open)render()
   }
@@ -108,6 +109,13 @@
     }
     return {list:kept.slice(0,g==='equipement'?10:6),more:Math.max(0,Math.min(60,list.length)-Math.min(kept.length,g==='equipement'?10:6))}
   }
+  const hit=ctx=>ctx.rows('parcelles').find(r=>r.id===m.id)
+  function setbacks(ctx,r,s){
+    const c=landSetback.read(ctx,r,s);if(!c)return ''
+    const word={danger:'Insuffisant',warn:'À mesurer',ok:'Respecté',off:'Sans règle'}
+    return `<section class="ls-panel" data-group="reculs"><header><h2>Reculs par rapport aux voies</h2><small>Règles saisies par l’agence</small></header>${c.list.length?`<ul class="lpi-mini">${c.list.map(x=>`<li><span><b>${esc(x.title)}</b><small>${esc(x.detail)}</small></span><span class="lar-end">${tag(x.tone==='off'?'mute':x.tone,x.tone==='off'&&x.id?'Rien lu':word[x.tone])}${x.id?`<button type="button" class="btn" data-edit="reculs:${x.id}">Ouvrir la règle</button>`:''}</span></li>`).join('')}</ul>`:none('Aucune voie classée et aucune règle de recul saisie.')}
+      ${can('reculs','write')?`<button type="button" class="btn" data-rule>${icon('plus',16)} Saisir une règle de recul</button>`:''}<p class="ls-note">Source : ${esc(c.source)}. ${esc(c.limits)}</p></section>`
+  }
   function results(s,out,ctx){
     const b=out.buildings,why=out.errors.map(t=>`<p class="ls-warn" role="alert">${icon('alert',16)} ${esc(t)}</p>`).join('')
     const block=([g,title])=>{
@@ -120,6 +128,7 @@
     }
     return `${why}<div class="ls-cols"><section class="ls-panel"><header><h2>Plan indicatif</h2><small>Nord en haut</small></header>${plan(s,out)}</section>
       <div class="ls-stack">${b?`<section class="ls-panel" data-group="batiments"><header><h2>Bâtiments</h2><small>Jusqu’à ${far(b.rayon)}</small></header><dl class="ls-facts">${b.on===null?'':`<div><dt>Touchent le contour</dt><dd>${nf(b.on)}</dd></div>`}<div><dt>Le plus proche</dt><dd>${b.list.length?far(Math.min(...b.list.map(x=>x.real))):'Aucun relevé'}</dd></div>${b.paliers.map(([d,n])=>`<div><dt>À ${d} m du centre</dt><dd>${nf(n)}</dd></div>`).join('')}</dl><p class="ls-note">Contours tracés ou détectés sur image, dont Google Open Buildings et Microsoft. Une construction récente ou sous les arbres peut manquer.${b.complete?'':' Le plan montre les '+nf(b.list.length)+' plus proches.'}</p></section>`:''}</div></div>
+      ${b?setbacks(ctx,hit(ctx),s):''}
       <div class="lar-grid">${GROUPS.map(block).join('')}</div>
       <section class="ls-panel lar-source"><h2>Sources et limites</h2><p>${b?`Bâtiments et voies : Overture Maps ${esc(b.version)}, © contributeurs OpenStreetMap, Google Open Buildings, Microsoft, TomTom, licence ODbL 1.0. `:''}${out.about?esc('Eau, réseaux et équipements : '+out.about.source+', '+out.about.attribution+', '+out.about.licence+'. '+out.about.modifications):''}</p>
       <p>Données communautaires incomplètes, sans valeur officielle. L’absence d’un objet ne prouve rien. Les distances vont à vol d’oiseau ${s.closed?'du contour':'du point GPS'} du terrain au tracé de la source, avec un écart possible de plusieurs dizaines de mètres.</p>
@@ -146,7 +155,7 @@
         <section class="ls-panel" data-group="admin"><header><h2>Situation administrative</h2><small>${esc(hit.r.designation)}</small></header>${admin(hit.r,hit.s)}</section>
         ${out?results(hit.s,out,ctx):m.busy?'<p class="ls-none" role="status">Lecture des données ouvertes en cours…</p>':none('Lancez la recherche pour voir les voies, l’eau, les réseaux, les bâtiments et les équipements proches. Elle demande une connexion.')}${mismatches(ctx)}`
       :none('Aucun terrain localisé. Ajoutez une position ou un contour dans Parcelles et vérification.'),
-      {search,map:()=>landMap.focus(m.id),plan:n=>{m.view=Math.max(0,Math.min(VIEWS.length-1,m.view+ +n));render()},more:g=>{m.all[g]=!m.all[g];render()},keep:save})
+      {search,rule:()=>create('reculs',{}),map:()=>landMap.focus(m.id),plan:n=>{m.view=Math.max(0,Math.min(VIEWS.length-1,m.view+ +n));render()},more:g=>{m.all[g]=!m.all[g];render()},keep:save})
     root.onchange=e=>{const d=e.target.dataset;if(d.plot!==undefined){m.id=+e.target.value;m.all={}}else if(d.radius!==undefined)m.radius=+e.target.value;else return;render();el('content').querySelector(d.plot!==undefined?'[data-plot]':'[data-radius]').focus()}
   }
   landPilot.add({'foncier-environnement':render})

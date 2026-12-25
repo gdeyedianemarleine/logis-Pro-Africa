@@ -1,4 +1,5 @@
 import {platformStore} from './platform-store.mjs'
+import {publicNames} from './public-names.mjs'
 import {accessPolicy} from './access-policy.mjs'
 import {planModules} from './plan-modules.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -6,6 +7,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 import { BlockList, isIP } from 'node:net'
+import {staging} from './stage.mjs'
 
 const derive=promisify(scrypt)
 const day=ms=>new Date(ms).toISOString().slice(0,10)
@@ -534,7 +536,7 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
     if (pathname==='/api/auth/me' && method==='GET') {
       const user=signed(req)
       const expiresAt=user ? db.prepare('SELECT expires FROM sessions WHERE token=?').get(token(req)).expires : null
-      return {user,demo:!production,expiresAt,...(user?{...access.notice(user),idle:access.idle(user.agencyId),...(leads.includes(user.role)&&!access.held(user)?{alerts:access.open(user.agencyId)}:{})}:{}),...(device(deviceOf(req))?.state==='wipe'?{wipe:true}:{})}
+      return {user,demo:!production,...(staging()?{stage:'preproduction'}:{}),expiresAt,...(user?{...access.notice(user),idle:access.idle(user.agencyId),...(leads.includes(user.role)&&!access.held(user)?{alerts:access.open(user.agencyId)}:{})}:{}),...(device(deviceOf(req))?.state==='wipe'?{wipe:true}:{})}
     }
     // Geste réel signalé par l’écran. Une session déjà fermée ne se rouvre pas.
     if (pathname==='/api/auth/active' && method==='POST') {
@@ -639,7 +641,8 @@ export async function createAuth({path,production,agencyName,cloud=false}) {
   const teamLeads=agencyId=>db.prepare("SELECT id,restrictions FROM users WHERE agencyId=? AND active=1 AND role IN ('manager','superadmin')").all(agencyId).filter(u=>!JSON.parse(u.restrictions||'[]').includes('readOnly'))
   // Copie cohérente de la base des comptes, sans arrêter le service.
   const dump=file=>{rmSync(file,{force:true});try{db.prepare('VACUUM INTO ?').run(file);return readFileSync(file)}finally{rmSync(file,{force:true})}}
-  return {dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
+  const team=agencyId=>db.prepare('SELECT name,login,role FROM users WHERE agencyId=? AND active=1 ORDER BY name').all(agencyId)
+  return {names:publicNames(db),team,dump,modulesOff:modules.off,place,leads:teamLeads,account,devices,handle,session,held,alerts:access.drain,demoSpace,agency,canScan,close:()=>db.close(),initializedAgencies,unbound,unused,key:platform.key,mark:platform.mark,recordWebhookPayment:platform.recordWebhookPayment,workstations,service:platform.service,chooseService:platform.chooseService,subscriptionReceipt:platform.getSubscriptionReceipt}
 }
 
 // Cette fonction ne fait partie d’aucune route HTTP.

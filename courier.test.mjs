@@ -142,3 +142,13 @@ test('Synthèse programmée, passage en ligne en deux temps, sauvegarde et retra
   assert.equal(c.overview().audiences.find(a=>a.key==='tous').count,0);now+=1000;await c.manage({action:'allow',contacts:[7],purposes:['annonces'],source:'Nouvelle fiche'},me);assert.equal(c.overview().audiences.find(a=>a.key==='tous').count,1);assert.equal(c.unsubscribe(token,false).fait,false)
   people[0].email='autre@exemple.ci';assert.equal(c.overview().audiences.find(a=>a.key==='tous').count,0);c.forget(7);assert.equal(c.overview().accords.length,0)
 })
+
+test('Préproduction : le message attend puis s’annule, seul l’essai part',()=>open(async({login})=>{
+  const m=await mailbox(),call=await login({space:'land',login:'agence',code:'AGENCE-DEMO-2026',password:'EssaiAgence!2026'}),act=async d=>{const r=await call('courier',d);assert.equal(r.status,200,JSON.stringify(r.body));return r.body}
+  process.env.APP_STAGE='preproduction'
+  try{
+    await act({action:'server',host:'localhost',port:m.port,user:'agence',password:'secret é',from:'info@cabinet.ci',fromName:'Cabinet'});assert.equal((await act({action:'test',to:'moi@cabinet.ci'})).essai.ok,true);assert.equal(m.seen.length,1)
+    const c=(await call('contacts',{name:'Essai préprod',role:'Prospect',phone:'0700000099',email:'preprod@exemple.ci'})).body;await act({action:'options',site:'https://gestion.exemple.ci/x'});await act({action:'allow',contacts:[c.id],purposes:['annonces'],source:'Fiche signée'})
+    await act({action:'campaign',title:'Essai',subject:'Essai',body:'Bonjour {nom}',audience:'prospects',confirmed:1});const lot=await act({action:'claim'});assert.equal(lot.count,1);assert.equal((await act({action:'deliver',batch:lot.batch})).sent,0);assert.equal(m.seen.length,1,'rien ne sort')
+  }finally{delete process.env.APP_STAGE}
+}))

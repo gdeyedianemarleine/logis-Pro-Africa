@@ -204,7 +204,13 @@
   }
   globalThis.surveyTools={readFile,validateRing,model,analyse,project,tasks,renderSvg,blank}
 
-  function storage(key,value){
+  // Campagne chiffrée avec la clé de l’appareil ; seul le numéro de version reste lisible pour comparer deux onglets.
+  async function storage(key,value){
+    const box=globalThis.window?.logisOffline,slot='campagne:'+key
+    if(value===undefined||!box?.sealText){const found=await stored(key,value);return found?.sealed?{...await box.openText(slot,found.sealed),revision:found.revision}:found}
+    return stored(key,{revision:value.revision,sealed:await box.sealText(slot,value)})
+  }
+  function stored(key,value){
     return new Promise((resolve,reject)=>{
       const db=indexedDB.open('logisLocalSurvey',1)
       db.onupgradeneeded=()=>db.result.createObjectStore('campaigns')

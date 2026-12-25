@@ -67,8 +67,8 @@
   const raw=(col,v)=>v===null||v===undefined?'':col.type==='ref'?text(col,v):col.type==='date'?fdate(v):col.type==='bool'?(v?'Oui':'Non'):typeof v==='number'?String(v).replace('.',','):String(v)
   const right_=col=>['num','money','coord'].includes(col.type)
   const good=['Sécurisé','Conforme','Valide','Validé','Validée','Obtenu','Délivré','Soldé','Soldée','À jour','Dans les temps','Disponible','Terminé','Terminée','Levée','Libre','Résolue','Suffisant','Répondu','Confirmée','Gagné','Réceptionné','Signée','Livré','En stock','Remis','Accepté','Immatriculation','Concordant','Complète','Complet','Atteint','Adoptée','Rendu','Présent','Libérée','Reconduit','Affichée','Engagé','Transmis'],
-    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée','Discordance','Dépassée','Non atteint','Délai trop court','Incomplet','À réclamer','Voix à corriger','Confirmé'],
-    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée','Non comparé','À compléter','À envoyer','Sorti','Absente','Prise en charge']
+    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée','Discordance','Dépassée','Non atteint','Délai trop court','Incomplet','À réclamer','Voix à corriger','Confirmé','Convention manquante'],
+    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée','Non comparé','À compléter','À envoyer','Sorti','Absente','Prise en charge','Retard probable','Budget sous tension','À évaluer','Attestation à remettre']
   const tone=v=>good.includes(v)?'ok':bad.includes(v)?'danger':warn.includes(v)?'warn':'muted'
   const isTag=col=>col.type==='pick'&&!col.open||col.format==='tag'
   function cellHtml(col,v){
@@ -140,18 +140,31 @@
   navigator.locks?.request(shelf+tab,()=>new Promise(()=>{})).catch(()=>{})
   function keep(){
     if(!sessionUser||!window.logisNavigation?.scope)return
-    try{
-      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}))
-      else localStorage.removeItem(mark())
-      kept=true
-    }catch{kept=false}
+    if(!pending()){unstash(mark());kept=true;return}
+    const before=kept
+    return stash(mark(),{temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}).then(ok=>{kept=ok;if(ok!==before)show();return ok})
   }
+  // Écriture chiffrée sur l’appareil. Si la page se ferme avant la fin du chiffrement, la saisie est écrite telle quelle :
+  // elle sera chiffrée à la prochaine reprise.
+  const waiting=new Map()
+  async function stash(name,value){
+    const body=JSON.stringify(value);waiting.set(name,body)
+    try{
+      const text=window.logisOffline?.sealText?await logisOffline.sealText(name,JSON.parse(body)):body
+      if(waiting.get(name)!==body)return true
+      localStorage.setItem(name,text);waiting.delete(name);return true
+    }catch{if(waiting.get(name)===body)waiting.delete(name);return false}
+  }
+  const unstash=name=>{waiting.delete(name);localStorage.removeItem(name)}
+  const unwrap=(name,text)=>window.logisOffline?.openText?logisOffline.openText(name,text):Promise.resolve(JSON.parse(text||'null'))
+  addEventListener('pagehide',()=>{for(const [name,body] of waiting)try{localStorage.setItem(name,body)}catch{}})
   let adopting=null
   function adopt(){
     if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks)return
     return adopting??=recover().catch(()=>{}).finally(()=>{adopting=null})
   }
   async function recover(){
+    aside()
     const user=sessionUser,owner=logisNavigation.scope(user,false)
     const names=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(shelf))
     for(const name of names){
@@ -160,16 +173,15 @@
       if(from!==owner||id===tab)continue
       await navigator.locks.request(shelf+id,{ifAvailable:true},async lock=>{
         if(!lock||user!==sessionUser||pending())return
-        const saved=JSON.parse(localStorage.getItem(name)||'null')
-        if(!saved)return
+        const saved=await unwrap(name,localStorage.getItem(name))
+        if(!saved||user!==sessionUser||pending())return
         // Même clé pour le lot déjà parti : le serveur ne l’enregistre qu’une fois.
         temp=Math.min(temp,saved.temp||0,...state.landRows.map(r=>r.id))
         sending=saved.sending?{...saved.sending,user}:null
         if(sending)own.add(sending.key)
         queue.push(...saved.queue||[])
         ;[...(sending?.ops||[]),...queue].forEach(applyLocal)
-        keep()
-        if(!kept)return
+        if(await keep()===false)return
         localStorage.removeItem(name)
         stamp++
         const n=pending()
@@ -181,15 +193,15 @@
       if(pending())return
     }
   }
-  function sync(){
-    keep()
+  function sync(){keep();show()}
+  function show(){
     const node=$('[data-sync]')
     if(!node)return
     const n=pending()
     node.dataset.state=trouble?'off':n?'busy':'ok'
     node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} ${kept?'en attente · conservée':'non enregistrée'}${n>1?'s':''}${kept?' sur cet appareil':' · gardez cette page ouverte'}</span><button type="button" data-act="retry">Réessayer</button>`
       :n?'<i class="tb-spin"></i><span>Enregistrement…</span>':icon('check',15)+'<span>Enregistré</span>'
-    const waiting=aside();if(waiting.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(waiting.length,'saisie(s)')} à vérifier</button>`)
+    const refusals=aside();if(refusals.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(refusals.length,'saisie(s)')} à vérifier</button>`)
   }
   const local=id=>state.landRows.find(r=>r.id===id)
   function patch(id,cells){
@@ -291,12 +303,34 @@
     for(const form of document.querySelectorAll('form[data-land-row]')){const id=ids.get(Number(form.dataset.landRow));if(id)form.dataset.landRow=id}
   }
   // Saisies refusées par le serveur, conservées jusqu’à la décision de l’utilisateur.
-  const asideKey=()=>'logis.tableur.conflits.v1.'+logisNavigation.scope(sessionUser,false)
-  function aside(){try{const l=JSON.parse(localStorage.getItem(asideKey())||'[]');return Array.isArray(l)?l:[]}catch{return []}}
-  function setAside(list){
-    try{if(list.length)localStorage.setItem(asideKey(),JSON.stringify(list));else localStorage.removeItem(asideKey());return true}
-    catch{toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return false}
+  // Une clé par saisie : deux onglets n’effacent jamais les saisies l’un de l’autre.
+  const box2='logis.tableur.conflits.v2.',slotOf=id=>box2+JSON.stringify([logisNavigation.scope(sessionUser,false),id])
+  let stored=null
+  function aside(){
+    const owner=logisNavigation.scope(sessionUser,false);if(stored?.owner!==owner){stored={owner,list:[]};loadAside()}
+    return JSON.parse(JSON.stringify(stored.list))
   }
+  async function loadAside(){
+    const mine=stored,names=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)),list=[]
+    for(const name of names){
+      let from,id;if(!name?.startsWith(box2))continue
+      try{[from,id]=JSON.parse(name.slice(box2.length))}catch{continue}
+      if(from===mine.owner)try{const x=await unwrap(name,localStorage.getItem(name));if(x?.id===id)list.push(x)}catch{}
+    }
+    if(mine!==stored||!sessionUser)return
+    const known=new Set(list.map(x=>x.id));mine.list=[...list.filter(x=>localStorage.getItem(slotOf(x.id))!==null),...mine.list.filter(x=>!known.has(x.id)&&waiting.has(slotOf(x.id)))].sort((a,b)=>a.at.localeCompare(b.at))
+    // Saisies refusées gardées par une version précédente.
+    const old='logis.tableur.conflits.v1.'+mine.owner;try{const l=JSON.parse(localStorage.getItem(old)||'[]');if(l.length&&await setAside([...aside(),...l.filter(x=>!known.has(x.id))]))localStorage.removeItem(old)}catch{}
+    show()
+  }
+  function setAside(list){
+    aside();const before=new Map(stored.list.map(x=>[x.id,JSON.stringify(x)])),work=[]
+    for(const id of before.keys())if(!list.some(x=>x.id===id))unstash(slotOf(id))
+    for(const x of list)if(before.get(x.id)!==JSON.stringify(x))work.push(stash(slotOf(x.id),x))
+    stored.list=JSON.parse(JSON.stringify(list))
+    return Promise.all(work).then(done=>{const ok=done.every(Boolean);if(!ok)toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return ok})
+  }
+  addEventListener('storage',e=>{if(stored&&sessionUser&&(!e.key||e.key.startsWith(box2)))loadAside()})
   const tag=(op,why)=>{
     const sheet=op.sheet||local(op.id)?.sheet,d=all[sheet],r=local(op.id)?.cells||op.cells||{}
     return {id:token(),at:new Date().toISOString(),sheet,row:op.id,op:op.op,cells:op.cells||{},was:op.was||{},name:String(r[d?.name]??'').slice(0,120),why}
@@ -448,12 +482,19 @@
 
   // --- Page -------------------------------------------------------------------
   const modes=[['grille','Tableur','lots'],['kanban','Kanban','panel'],['fiches','Fiches','file'],['carte','Carte','map'],['synthese','Synthèse','pie']]
+  // Trace de consultation, si la direction l’a choisie : une ligne par registre ouvert, pas une par affichage.
+  let look=''
+  function looked(key){
+    const sign=sessionUser.id+':'+key;if(look===sign||all[key].native||!state.landGuard?.trace)return
+    look=sign;landTrace.list(key)
+  }
   function renderTableur(){
     const list=readable(),p=prefs()
     if(!root)current=p.sheet||current
     if(!list.some(d=>d.key===current))current=list[0].key
     def=all[current]
     view=viewOf(current)
+    looked(current)
     if((view.mode==='kanban'&&!def.stage)||(view.mode==='carte'&&!def.geo))view.mode='grille'
     const focus=root?.isConnected?null:document.activeElement===document.body&&view.focused
     closeEditor()
@@ -1199,7 +1240,7 @@
     const locked=c=>id!==null&&!!editable(row,c)
     const flags=d.key==='parcelles'&&id!==null?ctx().risk(row):null
     const links=id===null?[]:linked(d,id)
-    if(id>0&&state.landGuard?.trace&&navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({view:id})}).catch(()=>{})
+    if(id>0&&state.landGuard?.trace)landTrace.view(id)
     const box=modal(id===null?'Ajouter · '+d.title:text(d.columns[0],row[d.name])||d.title,`<form class="tb-form" data-land-row="${id??''}" novalidate>
       ${flags?`<div class="tb-risk" data-level="${flags.score>=50?'danger':flags.score>=20?'warn':'ok'}"><strong>${flags.score}<small>/100</small></strong><div><b>${riskLabel(flags)}</b>${flags.flags.length?`<ul>${flags.flags.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`:'<p>Aucun signal dans les données saisies.</p>'}<small>Aide à la revue. Seul le service compétent confirme un droit.</small></div></div>`:''}
       ${d.key==='parcelles'&&id!==null&&Number.isFinite(row.lat)&&Number.isFinite(row.lon)?`<div class="tb-go"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${row.lat},${row.lon}">${icon('route',16)} Itinéraire</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Position du terrain · https://www.google.com/maps?q='+row.lat+','+row.lon)}">${icon('phone',16)} Partager par WhatsApp</a></div>`:''}
@@ -1268,13 +1309,14 @@
 
   // --- Fichiers et impression --------------------------------------------------
   const safe=v=>{v=String(v);return '"'+(/^[=+\-@\t\r]/.test(v)&&!/^-?\d+(,\d+)?$/.test(v)?"'":'')+v.replace(/"/g,'""')+'"'}
-  // Chaque fichier sorti porte le nom de la personne, et la sortie est inscrite au journal quand le serveur répond.
-  function trace(name){
-    try{if(navigator.onLine)api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:String(name).slice(0,160)})}).catch(()=>{})}catch{}
-  }
+  // Chaque fichier sorti porte le nom de la personne, et la sortie est inscrite au journal, plus tard si le serveur est absent.
+  const trace=(name,content)=>{landTrace.file(name,content)}
+  const who_=()=>'Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
+  // Dernière ligne d’un tableau destiné à être lu. L’import la reconnaît et l’ignore.
+  const csvMark=()=>'\r\n'+safe(who_())
   function signed(name,content){
     if(typeof content!=='string')return content
-    const who='Export LOGIS PRO · '+sessionUser.name+' · compte '+sessionUser.id+' · '+new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
+    const who=who_()
     if(/\.dxf$/i.test(name))return '999\r\n'+who.normalize('NFD').replace(/[^\x20-\x7e]/g,c=>c==='·'?'-':'')+'\r\n'+content
     if(/\.(kml|xml)$/i.test(name))return content.replace(/^(<\?xml[^>]*\?>)?/,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
     if(/\.(svg|html?)$/i.test(name))return content.replace(/^(\s*<(?:\?xml|!doctype)[^>]*>)?/i,h=>h+'<!-- '+who.replace(/--+/g,'-').replace(/[<>&]/g,'')+' -->')
@@ -1282,8 +1324,10 @@
     if(/\.geojson$/i.test(name))try{return JSON.stringify({...JSON.parse(content),export:who})}catch{}
     return content
   }
-  function download(name,content,type='text/csv;charset=utf-8'){
-    content=signed(name,content);trace(name)
+  async function download(name,content,type='text/csv;charset=utf-8'){
+    content=signed(name,content)
+    if(content instanceof Blob&&/\.(png|jpe?g)$/i.test(name))content=landXport.markImage(new Uint8Array(await content.arrayBuffer()),who_())
+    trace(name,content)
     const a=document.createElement('a')
     a.href=URL.createObjectURL(new Blob([content],{type}))
     a.download=name
@@ -1294,7 +1338,7 @@
     if(!canExport())return toast('Export non autorisé pour ce compte.','error')
     const list=cols(),map=new Map(rowsOf(def).map(r=>[r.id,r]))
     const out=[list.map(c=>safe(c.label)),...order().map(id=>list.map(c=>{const v=get(def,c,map.get(id));return typeof v==='number'&&c.type!=='ref'?String(Math.round(v*1e8)/1e8).replace('.',','):safe(raw(c,v))}))]
-    download(def.key+'-'+today()+'.csv','\ufeff'+out.map(l=>l.join(';')).join('\r\n'))
+    download(def.key+'-'+today()+'.csv','\ufeff'+out.map(l=>l.join(';')).join('\r\n')+csvMark())
     toast(order().length+' lignes exportées')
   }
   function importFile(){
@@ -1376,7 +1420,7 @@
     resolve,
     set(key,id,cells){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'write'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:Object.fromEntries(Object.keys(cells).map(k=>[k,row[k]??null])),after:cells}])},
     remove(key,id){id=resolve(id);const row=byId(all[key],id);if(!row||!right(key,sessionUser,'del'))return toast('Droits insuffisants pour cette opération.','error');focusOn(key);commit([{id,sheet:key,before:{...local(id).cells},after:null}])},
-    current:()=>current,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
+    current:()=>current,who:who_,csvMark,adopt,add(sheet,list){commit(list.map(after=>({id:--temp,sheet,before:null,after})))},busy:()=>!!editor||!!pop?.isConnected||pending()>0,pending,review,aside:()=>sessionUser?aside().length:0,sent:k=>own.has(k),own:k=>own.add(k),all,readable,ctx,text,refName:(sheet,id)=>refMap(sheet).get(id)?.label||'',download,safe,importTable,
     reset(){moved.clear();queue.length=history.length=future.length=0;sending=null;trouble='';views.clear();cached=null},
     refreshed(){stamp++;if(state?.landRows)[...(sending?.ops||[]),...queue].forEach(applyLocal);for(const v of views.values())v.order=null}}
 })()

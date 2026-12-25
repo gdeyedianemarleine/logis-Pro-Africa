@@ -169,6 +169,65 @@
     })
   }
 
+  // Chiffrement des copies locales · AES-GCM 256 bits. La clé est créée sur l’appareil, reste dans cette base et ne peut pas en être extraite.
+  // Elle protège les fichiers copiés du disque, pas un appareil laissé ouvert avec la session active.
+  const KEY_ID = 'cle:v1'
+  const utf8 = text => new TextEncoder().encode(text)
+  let secret = null
+  function deviceKey() {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return Promise.resolve(null)
+    return secret ??= (async () => {
+      const db = await openDB()
+      if (!db) return null
+      const read = async () => (await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(KEY_ID)))?.secret
+      const known = await read()
+      if (known) return known
+      const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+      const tx = writable(db, STORE_SNAPSHOTS)
+      // Deux onglets ouverts ensemble : « add » refuse la seconde clé, la première sert aux deux.
+      try { await committed(tx, tx.objectStore(STORE_SNAPSHOTS).add({ key: KEY_ID, secret: fresh })); return fresh }
+      catch (err) { const other = await read(); if (other) return other; throw err }
+    })().catch(() => { secret = null; return null })
+  }
+  // Sans chiffrement disponible, la valeur est rendue telle quelle : la saisie passe avant tout.
+  async function seal(slot, value) {
+    const key = await deviceKey()
+    if (!key) return { value }
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    return { iv, box: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(slot) }, key, utf8(JSON.stringify(value)))) }
+  }
+  async function unseal(slot, sealed) {
+    if (!sealed?.box) return sealed?.value
+    const key = await deviceKey()
+    if (!key) throw Error('Copie locale illisible sur cet appareil.')
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.iv, additionalData: utf8(slot) }, key, sealed.box)))
+  }
+  // Même protection pour une valeur rangée en texte.
+  const TEXT = 'scelle:1:'
+  const pack = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s) }
+  const unpack = text => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+  async function sealText(slot, value) {
+    const s = await seal(slot, value)
+    return s.box ? TEXT + pack(s.iv) + ':' + pack(s.box) : JSON.stringify(value)
+  }
+  async function openText(slot, text) {
+    if (!text?.startsWith(TEXT)) return JSON.parse(text || 'null')
+    const [iv, box] = text.slice(TEXT.length).split(':').map(unpack)
+    return unseal(slot, { iv, box })
+  }
+  // Fiches de la base : seuls restent lisibles les champs utiles au tri et à la reprise.
+  const CLEAR = ['id', 'key', 'scope', 'kind', 'status', 'createdAt', 'localRevision', 'savedAt']
+  async function lock(record) {
+    const open = Object.fromEntries(CLEAR.filter(k => record[k] !== undefined).map(k => [k, record[k]]))
+    const s = await seal(record.key || record.scope, Object.fromEntries(Object.entries(record).filter(([k]) => !CLEAR.includes(k))))
+    return s.box ? { ...open, sealed: s } : record
+  }
+  async function unlock(record) {
+    if (!record?.sealed) return record
+    const { sealed, ...open } = record
+    return { ...await unseal(record.key || record.scope, sealed), ...open }
+  }
+
   function safeClone(obj) {
     try {
       return JSON.parse(JSON.stringify(obj))
@@ -306,15 +365,16 @@
       return { savedAt, storage: 'memory' }
     }
 
+    const locked = await lock(record)
     const tx = writable(db,STORE_SNAPSHOTS)
-    await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(record))
+    await committed(tx, tx.objectStore(STORE_SNAPSHOTS).put(locked))
     return { savedAt, storage: 'indexeddb' }
   }
 
   async function readSnapshot(key) {
     const db = await openDB()
     const rec = db
-      ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))
+      ? await unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))).catch(()=>null)
       : memoryStore.snapshot
     if (!rec || rec.key !== key) return { state: null, savedAt: null }
     return { state: safeClone(rec.state), savedAt: rec.savedAt, role: rec.role, restrictions: rec.restrictions }
@@ -338,11 +398,20 @@
     return true
   }
 
+  // Une fiche illisible reste en place et n’est jamais effacée d’office.
+  let unreadable = 0
+  async function openRows(rows) {
+    const list = await Promise.all(rows.map(r=>unlock(r).catch(()=>null)))
+    const lost = list.filter(r=>!r).length
+    if(lost && lost!==unreadable)notify(lost+' saisie'+(lost>1?'s':'')+' de cet appareil illisible'+(lost>1?'s':'')+'. Prévenez l’administrateur.','error')
+    unreadable = lost
+    return list.filter(Boolean)
+  }
   async function listOutbox() {
     const owner=scope()
     const db = await openDB()
     const rows = db
-      ? await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())
+      ? await openRows((await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).getAll())).filter(item=>item.scope===owner))
       : memoryStore.outbox
     if(!stillActive(owner))return []
     return rows.filter(item => item.scope === owner && permitted(item.kind,item.data)).map(safeClone).sort((a, b) => b.id - a.id)
@@ -394,20 +463,27 @@
       else memoryStore.outbox.push(safeClone(next))
       return next
     }
-    const tx = writable(db,STORE_OUTBOX)
-    const store=tx.objectStore(STORE_OUTBOX)
-    const read=item.id==null?store.getAll():store.get(item.id)
-    return new Promise((resolve,reject)=>{
-      let existing,write,reason
-      read.onsuccess=()=>{
-        try {
-          existing=prepareWrite(item,item.id==null?read.result:read.result?[read.result]:[])
-          if(!existing)write=store.put(next)
-        }catch(err){reason=err;tx.abort()}
-      }
-      tx.onabort=()=>reject(reason||tx.error||Error('Écriture locale annulée.'))
-      tx.oncomplete=()=>resolve(existing||{...next,id:write.result})
-    })
+    // Le déchiffrement ne peut pas se faire dans une transaction. La file est donc lue avant, puis comparée
+    // au moment d’écrire : si un autre onglet l’a changée entre-temps, tout le contrôle recommence.
+    const sign=rows=>JSON.stringify(rows.map(r=>[r.id,r.localRevision||0]))
+    for(let turn=0;turn<8;turn++){
+      const before=await idbRequest(((s)=>item.id==null?s.getAll():s.getAll(item.id))(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX)))
+      const previous=prepareWrite(item,await openRows(before.filter(r=>r.scope===item.scope)))
+      if(previous)return previous
+      const locked=await lock(next),seen=sign(before)
+      if(!stillActive(item.scope))throw Error('Session modifiée.')
+      const id=await new Promise((resolve,reject)=>{
+        const tx=writable(db,STORE_OUTBOX)
+        const store=tx.objectStore(STORE_OUTBOX)
+        const read=item.id==null?store.getAll():store.getAll(item.id)
+        let write
+        read.onsuccess=()=>{if(sign(read.result)===seen)write=store.put(locked)}
+        tx.onabort=()=>reject(tx.error||Error('Écriture locale annulée.'))
+        tx.oncomplete=()=>resolve(write?.result??null)
+      })
+      if(id!==null)return {...next,id}
+    }
+    throw Error('File d’attente occupée. Réessayez.')
   }
 
   async function deleteOutboxItem(id, revision) {
@@ -426,14 +502,18 @@
       memoryStore.outbox.splice(index,1)
       return true
     }
-    // Lire la version et la supprimer dans la même transaction.
+    // Le contenu est contrôlé avant ; la transaction vérifie que la version n’a pas changé.
+    const known = await idbRequest(db.transaction(STORE_OUTBOX).objectStore(STORE_OUTBOX).get(numId))
+    if (!known || known.scope !== owner) return false
+    const [plain] = await openRows([known])
+    if (!removable(plain)) return false
     const tx = writable(db,STORE_OUTBOX)
     const store = tx.objectStore(STORE_OUTBOX)
     const read = store.get(numId)
     let removed = false
     const done = committed(tx, read)
     read.onsuccess = () => {
-      if (removable(read.result)) {
+      if (read.result && (read.result.localRevision || 0) === (known.localRevision || 0) && stillActive(owner)) {
         store.delete(numId)
         removed = true
       }
@@ -452,7 +532,7 @@
       async load() {
         if(!allowed())return null
         const db=await openDB()
-        const record=db ? await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key))
+        const record=db ? await unlock(await idbRequest(db.transaction(STORE_SNAPSHOTS).objectStore(STORE_SNAPSHOTS).get(key)))
           : JSON.parse(localStorage.getItem(key))
         return allowed() && record && samePermissions(record,currentUser()) ? record.draft : null
       },
@@ -462,9 +542,11 @@
         const db=await openDB()
         if(!allowed())throw Error('Session du constat terminée.')
         if(!db)return draft ? localStorage.setItem(key,JSON.stringify(record)) : localStorage.removeItem(key)
+        const locked=draft&&await lock(record)
+        if(!allowed())throw Error('Session du constat terminée.')
         const tx=writable(db,STORE_SNAPSHOTS)
         const store=tx.objectStore(STORE_SNAPSHOTS)
-        await committed(tx,draft ? store.put(record) : store.delete(key))
+        await committed(tx,draft ? store.put(locked) : store.delete(key))
       }
     }
   }
@@ -1485,6 +1567,8 @@
       removeItem: deleteOutboxItem,
       clearSynced,
       exportSnapshot,
+      sealText,
+      openText,
       isAvailable: hasIndexedDB
     }
   }

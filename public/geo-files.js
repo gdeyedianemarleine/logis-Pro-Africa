@@ -652,7 +652,7 @@
           `<tr><td>${r.rank}</td><td>${esc(r.label)}</td><td>${r.x}</td><td>${r.y}</td></tr>`).join('')}</tbody></table>`
     }else if(ext==='dxf'){
       let source
-      try{source=dxfSource(new TextDecoder('utf-8',{fatal:true}).decode(await main.arrayBuffer()))}
+      try{const raw=new Uint8Array(await main.arrayBuffer());source=dxfSource(globalThis.dxfBinary?.is(raw)?dxfBinary.convert(raw):new TextDecoder('utf-8',{fatal:true}).decode(raw))}
       catch(err){if(err instanceof TypeError)throw Error('Demandez un DXF texte au format UTF-8.');throw err}
       check(source.layers.length&&source.layers.length<=500,'Aucun calque ou plus de 500 calques.')
       dxfPanel(out,source,ctx)
@@ -715,7 +715,7 @@
       <button type="button" data-action="verify">Contrôler les empreintes</button>
       <p data-result aria-live="polite"></p></details>
       <details><summary>Simuler une source cartographique</summary>
-      <p>Shapefile en ZIP ou décompressé avec ses annexes, GeoPackage, CSV, KML ou DXF texte. Conversion DXF uniquement après qualification du tracé. DWG natif non pris en charge. Aucun visa automatique.</p>
+      <p>Shapefile en ZIP ou décompressé avec ses annexes, GeoPackage, CSV, KML ou DXF. Conversion DXF uniquement après qualification du tracé. DWG natif non pris en charge. Aucun visa automatique.</p>
       <label>Colonnes CSV dans l’ordre rang, nom de borne, X, Y
         <input data-fields value="rang;borne;x;y"></label>
       <button type="button" data-action="simulate">Simuler localement</button>

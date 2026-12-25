@@ -31,6 +31,10 @@ const CLEAR=real['what=clear&lat=5.370201&lon=-3.940185&size=320&year=2026&near=
     await browser.route('**/api/**',r=>r.abort('internetdisconnected'));await browser.setOffline(true)
     await p.evaluate(ids=>{landGrid.open('comparables');landGrid.add('comparables',[{reference:'Terrain hors ligne',commune:'Cocody'}]);landGrid.set('comparables',ids[0],{quartier:'Saisi hors ligne'});landGrid.set('comparables',ids[1],{quartier:'Correction simple'})},ids)
     await p.waitForSelector('[data-sync][data-state=off]')
+    // Rien de lisible dans les fichiers de l’appareil : ni registre, ni saisie en attente, ni clé extractible.
+    await p.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('logis.tableur.v1.')&&localStorage[k].startsWith('scelle:1:')))
+    const raw=await p.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('logis_pro_offline_v1');r.onerror=()=>no(r.error);r.onsuccess=()=>{const q=r.result.transaction('snapshots').objectStore('snapshots').getAll();q.onsuccess=()=>{const keys=q.result.filter(x=>x.secret);r.result.close();ok({locked:q.result.filter(x=>x.sealed?.box).length,keys:keys.map(x=>x.secret.extractable),text:JSON.stringify([q.result.map(x=>({...x,sealed:x.sealed&&new TextDecoder().decode(x.sealed.box)})),localStorage])})}}}))
+    assert.ok(raw.locked>=1);assert.deepEqual(raw.keys,[false]);for(const word of ['Saisi hors ligne','Terrain hors ligne','Akouédo','landRows'])assert.ok(!raw.text.includes(word),word+' lisible sur l’appareil')
     await p.reload();await ready();await p.waitForFunction(()=>landGrid.pending()===3)
     assert.equal(await p.evaluate(()=>state.landRows.length),total+1);assert.equal(await p.evaluate(id=>state.landRows.find(r=>r.id===id).cells.quartier,ids[1]),'Correction simple')
     await p.reload();await ready();await p.waitForFunction(()=>landGrid.pending()===3);assert.equal(await p.evaluate(()=>state.landRows.length),total+1)

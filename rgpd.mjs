@@ -1,4 +1,5 @@
 // Gestion de la conformité ARTCI (Loi n° 2013-450) et RGPD par agence.
+import {forgetPowers} from './land-showcase.mjs'
 import {forgetTrade} from './land-trade.mjs'
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -201,6 +202,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       quotes,
       ...(safeList('stays').some(s => s.clientId === id) ? { stays: safeList('stays').filter(s => s.clientId === id) } : {}),
       ...Object.fromEntries(['rentRevisions','procedures'].map(k => [k, safeList(k).filter(x => leases.some(l => l.id === x.leaseId && l.tenantId === id))]).filter(([, v]) => v.length)),
+      ...(papers=>papers.length?{procedurePapers:papers}:{})(safeList('procedurePapers').filter(x=>{const p=safeList('procedures').find(p=>p.id===x.procedureId);return p&&leases.some(l=>l.id===p.leaseId&&l.tenantId===id)})),
       deposits,
       settlements,
       returns,
@@ -261,6 +263,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_links'").get())
         db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_partners'").get()){
+        forgetPowers(db,id)
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
       }
@@ -274,6 +277,8 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       const own=new Set(safeList('leases').filter(l=>l.tenantId===id).map(l=>l.id)),cases=new Set(safeList('procedures').filter(p=>own.has(p.leaseId)).map(p=>p.id))
       for(const [kind,rows] of [['rentRevisions',safeList('rentRevisions').filter(x=>own.has(x.leaseId))],['procedures',safeList('procedures').filter(x=>own.has(x.leaseId))],['procedureSteps',safeList('procedureSteps').filter(x=>cases.has(x.procedureId))]])
         for(const {notes,...kept} of rows)if(notes)db.prepare('UPDATE records SET data=? WHERE kind=? AND id=?').run(JSON.stringify(kept),kind,String(kept.id))
+      // Les pièces d’un dossier contentieux portent son identité : elles sont effacées.
+      for(const x of safeList('procedurePapers'))if(cases.has(x.procedureId))db.prepare("DELETE FROM records WHERE kind='procedurePapers' AND id=?").run(String(x.id))
       for(const s of safeList('stays'))if(s.clientId===id){
         const {phone,email,notes,...kept}=s
         db.prepare("UPDATE records SET data=? WHERE kind='stays' AND id=?").run(JSON.stringify({...kept,guest:'Voyageur anonymisé'}),String(s.id))

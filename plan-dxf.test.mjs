@@ -25,3 +25,20 @@ test('lecture · blocs tournés, courbes, texte multiligne et éléments non rep
 test('relit aussi les DXF R12 déjà exportés par le logiciel',()=>{
   const r=dxf.parse(landCore.dxf([{name:'Lot 1',ring:[[0,0],[10,0],[10,20]]}]));assert.deepEqual(r.skipped,{});assert.equal(r.items.filter(e=>e.type==='line'&&e.closed).length,1);assert.equal(r.items.filter(e=>e.type==='circle').length,3)
 })
+const flat=a=>a.flat().map(String),ring=q=>Math.abs(q.reduce((s,a,i)=>{const b=q[(i+1)%q.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2)
+test('lecture · courbes, ellipses et hachures restituées à leur vraie place',()=>{
+  // Quart de cercle exact par une courbe pondérée, puis demi-ellipse et deux hachures.
+  const r=dxf.parse(file(flat([[0,'SPLINE',8,'S',70,4,71,2,72,6,73,3],...[0,0,0,1,1,1].map(k=>[40,k]),[41,1,41,Math.SQRT1_2,41,1],[10,1,20,0,30,0,10,1,20,1,30,0,10,0,20,1,30,0],
+    [0,'ELLIPSE',8,'E',10,5,20,5,30,0,11,0,21,4,31,0,40,.5,41,0,42,Math.PI],
+    [0,'HATCH',8,'H',10,0,20,0,30,0,2,'ANSI31',70,0,71,0,91,2,92,2,72,1,73,1,93,2,10,0,20,0,42,1,10,2,20,0,42,1,97,0,92,1,93,4,72,1,10,0,20,0,11,4,21,0,72,1,10,4,20,0,11,4,21,3,72,1,10,4,20,3,11,0,21,3,72,1,10,0,20,3,11,0,21,0,97,0,75,0,76,1]])))
+  const [s,e,round,box]=r.items;for(const p of s.pts)near(Math.hypot(p[0],p[1]),1,1e-9);assert.deepEqual(s.pts.at(-1).slice(0,2),[0,1])
+  for(const p of e.pts)near(((p[0]-5)/2)**2+((p[1]-5)/4)**2,1,1e-9);assert.ok(e.pts.every(p=>p[0]<=5+1e-9));assert.equal(e.closed,false)
+  assert.ok(Math.abs(ring(round.pts)-Math.PI)<.05);near(ring(box.pts),12);assert.ok(round.closed&&box.closed);assert.deepEqual([r.skipped,r.simplified,r.curved],[{},{HATCH:1},true])
+})
+test('lecture · blocs étirés, retournés, répétés et cotes, sans déformer leur position',()=>{
+  const blocks=flat([[0,'BLOCK',8,'0',2,'ROND',10,1,20,0,0,'CIRCLE',8,'0',10,1,20,0,40,1,0,'ENDBLK'],[0,'BLOCK',8,'0',2,'*D1',10,0,20,0,0,'LINE',8,'0',10,7,20,8,11,9,21,8,0,'TEXT',8,'0',10,8,20,8.2,40,.2,1,'2.00',0,'ENDBLK']])
+  const r=dxf.parse(file(flat([[0,'INSERT',8,'A',2,'ROND',10,10,20,10,41,3,42,1],[0,'INSERT',8,'B',2,'ROND',10,0,20,0,41,-1,42,1],[0,'INSERT',8,'C',2,'ROND',10,0,20,0,70,2,71,3,44,5,45,4],[0,'DIMENSION',8,'D',2,'*D1',10,7,20,8,70,0]]),blocks)),by=l=>r.items.filter(e=>e.layer===l)
+  for(const p of by('A')[0].pts)near(((p[0]-10)/3)**2+(p[1]-10)**2,1,1e-9);for(const p of by('B')[0].pts)near(Math.hypot(p[0],p[1]),1,1e-9)
+  assert.deepEqual(by('C').map(e=>e.pts[0].slice(0,2).join()),['0,0','0,4','0,8','5,0','5,4','5,8']);assert.deepEqual(by('D').map(e=>e.type),['line','text']);assert.deepEqual(by('D')[0].pts[1],[9,8,0])
+  assert.deepEqual(r.skipped,{});assert.equal(dxf.parse(dxf.write(r)).items.length,r.items.length)
+})

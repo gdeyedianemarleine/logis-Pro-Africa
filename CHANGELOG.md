@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Paie des journaliers, badges de pointage signés, carnet de bord des véhicules et lecture QR par caméra ou photo
+- Comptabilité de syndic en partie double, avec régularisation aux tantièmes et exercices figés
+- Cadres de résultats réglables par bailleur de fonds, exportés en Excel
+- Portails : procurations, photos, vidéos et vues 360° publiées au choix, fichiers lourds, logo et couleur, pages en anglais
+- Adresse courte de la page publique (`/c/nom`) et réglages « texte agrandi » et « contraste renforcé »
+- Coffre : chiffrement de bout en bout au choix, avec une phrase secrète connue du seul cabinet
+- Trace des consultations hors ligne, contrôle OCSP et CRL des certificats d’horodatage, recherche d’un export par son empreinte
+- Lecture OData 4.0 des registres (`/api/v1/odata`) et essai de reprise (`scripts/essai-continuite.mjs`)
+- DXF binaire, contours en plusieurs parties, modèles OBJ en 3D, raccordement des voies d’un lotissement
+- Cloisonnement par succursale : chaque compte voit sa succursale et les fiches communes (`land-branch.mjs`)
+- Clôture mensuelle du journal comptable foncier, avec régularisation des pièces modifiées après coup (`land-ledger.mjs`)
+- Préproduction (`APP_STAGE=preproduction`, `docker-compose.preprod.yml`) : bandeau, aucun message ni paiement réel
+- Carte foncière : ouverture d’un bloc au clavier
+- Copies locales chiffrées (AES-GCM) : consultation hors ligne, saisies en attente, constats et campagnes
+- QR signé et vérifiable sur les baux, mandats, états des lieux validés, devis validés, décomptes et avis de révision
+- Procédures locatives : pièces jointes, échéances à venir et export vers l’agenda
+- Analyse d’images : classement d’un lot de documents, articles de facture, lecture du texte quand aucun QR n’est trouvé
+- Rapports fonciers : rentabilité des appareils et état des indemnités ; registre des stages ; blocs agro-industriels sur la carte
+- Import DXF : splines, ellipses, contours de hachures, cotes et blocs déformés ; plan d’intérieur avec murs obliques et courbes
+- Nom de l’exportateur dans les CSV, Excel, PowerPoint et images du service foncier
 - Mode d’emploi interactif (`/guide.html`) : 31 fiches locatives et 27 foncières, recherche, étapes à cocher, vidéos, test, impression
 - Deux vidéos de prise en main commentées et sous-titrées, une par métier, à la place de la vidéo unique
 - Assistant « Nouvelle location » : propriétaire, bien, locataire, bail et avance en une opération (`POST /api/rentals`)

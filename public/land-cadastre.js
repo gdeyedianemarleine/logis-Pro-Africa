@@ -68,7 +68,7 @@
     const link=c=>c.sheet?`<button type="button" class="ls-link" data-edit="${c.sheet}:${c.id}">Ouvrir</button>`:c.lot?`<button type="button" class="ls-link" data-stock="lots:${c.lot}">Ouvrir</button>`:''
     mount(`<div class="lpi-bar"><button type="button" class="btn" data-back>${icon('right',16)} Tous les ${kinds[k][0].toLowerCase()}</button>
         ${k==='parcelles'?`<button type="button" class="btn" data-edit="parcelles:${row.id}">${icon('edit',16)} Modifier la parcelle</button>`:`<button type="button" class="btn" data-stock="${k}:${row.id}">${icon('file',16)} Ouvrir la fiche</button>`}
-        ${mapped&&geo.shape(mapped)?`<button type="button" class="btn" data-map="${mapped.id}">${icon('map',16)} Voir sur la carte</button>`:''}${canExport()?`<button type="button" class="btn" data-print>${icon('print',16)} Imprimer le rapport</button>`:''}</div>
+        ${mapped&&geo.shape(mapped)?`<button type="button" class="btn" data-map="${mapped.id}">${icon('map',16)} Voir sur la carte</button>`:''}${mapped&&geo.shape(mapped)?`<button type="button" class="btn" data-around="${mapped.id}">${icon('search',16)} Environnement et reculs</button>`:''}${canExport()?`<button type="button" class="btn" data-print>${icon('print',16)} Imprimer le rapport</button>`:''}</div>
       <section class="ls-panel lpi-who"><header><h2>${esc(name(d,k,row))}</h2>${tag(level,tones[level][0])}</header><p>${esc(where(d,k,row))}</p></section>
       <div class="ls-cols"><section class="ls-panel"><header><h2>Contrôles automatiques</h2><small>${accord(checks.length,'contrôle(s)')}</small></header><ul class="lca-checks">${checks.map(c=>`<li><i class="${c.tone}">${icon(tones[c.tone][1],15)}</i><div><b>${esc(c.title)}</b><small>${esc(c.detail)}</small></div><span class="lca-word">${tones[c.tone][0]}</span>${link(c)}</li>`).join('')}</ul></section>
       <section class="ls-panel"><header><h2>Consultations officielles</h2><small>Portail ou guichet</small></header><ul class="lca-services">${list.map((s,i)=>`<li><div><b>${esc(s.name)}</b><small>${esc(s.ask)}</small>${s.reference?`<small>À rechercher · <strong>${esc(s.reference)}</strong></small>`:''}${s.last?`<small>Dernière · ${fmtDate(s.last.date)}${s.last.preuve?' · reçu '+esc(s.last.preuve):''}</small>`:''}</div>${tag(stateTone(s.state)==='mute'?'off':stateTone(s.state),s.state)}
@@ -76,7 +76,7 @@
         <p class="ls-note">Ces services n’offrent pas d’interface ouverte aux logiciels tiers. Consultez-les, puis consignez le résultat ici. Vous pouvez changer l’adresse d’un portail dans le registre Services externes.</p></section></div>
       ${seen.length?`<section class="ls-panel"><header><h2>Historique des vérifications</h2><small>${seen.length}</small></header><div class="ls-scroll" tabindex="0"><table><thead><tr><th>Date</th><th>Service</th><th>Résultat</th><th>Référence</th><th></th></tr></thead><tbody>${seen.slice(0,50).map(v=>`<tr><td>${fmtDate(v.date)}</td><td>${esc(v.plateforme)}</td><td>${tag(stateTone(v.resultat||'En attente')==='mute'?'off':stateTone(v.resultat||'En attente'),v.resultat||'En attente')}</td><td>${esc(v.recherche||'')}</td><td><button type="button" class="ls-link" data-edit="verifications:${v.id}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div></section>`:''}
       <p class="ls-note">Aide à la vérification, établie sur les données saisies. Seul le service compétent confirme un droit, un titre ou une limite.</p>`,
-      {back:()=>{memory.id=null;render()},map:id=>landMap.focus(+id),
+      {back:()=>{memory.id=null;render()},map:id=>landMap.focus(+id),around:id=>landAround.show(+id),
         copy:async t=>{try{await navigator.clipboard.writeText(t);toast('Référence copiée')}catch{toast('Copie impossible. Sélectionnez la référence.','error')}},
         log:i=>{const s=list[+i];landPilot.create('verifications',{objet:(s.name+' · '+name(d,k,row)).slice(0,240),plateforme:s.name,[{parcelles:'parcelle',lots:'lot',developments:'lotissement'}[k]]:row.id,...(s.reference?{recherche:s.reference.slice(0,240)}:{}),date:today()})},
         print:()=>{
@@ -152,9 +152,11 @@
   function importer(){
     const f=memory.file,natures=k=>landSheets.sheets[k].columns.find(c=>c.key==='nature').options,targets=[['zones','Zones et servitudes'],['reperes','Repères et équipements'],['parcelles','Parcelles']].filter(([k])=>can(k,'write'))
     if(!targets.length)return void mount('<p class="ls-none">Votre rôle ne permet pas d’importer une couche.</p>',{})
-    const target=targets.some(t=>t[0]===f?.target)?f.target:targets[0][0],fits=f?f.rows.filter(r=>target==='zones'?r.form!=='Point':target==='reperes'?r.form==='Point':r.form!=='Ligne'):[]
+    // Un contour multiple dont une partie est creuse est refusé en entier : le reste serait incomplet.
+    const open=new Set((f?.rows||[]).filter(r=>r.holes&&r.set!==undefined).map(r=>r.set)),creux=r=>!!r.holes||r.set!==undefined&&open.has(r.set)
+    const target=targets.some(t=>t[0]===f?.target)?f.target:targets[0][0],fits=f?f.rows.filter(r=>target==='zones'?r.form!=='Point':target==='reperes'?r.form==='Point':r.form!=='Ligne'&&!creux(r)):[],hollow=f&&target==='parcelles'?f.rows.filter(r=>r.form==='Surface'&&creux(r)).length:0,sets=new Map();for(const r of fits)if(r.set!==undefined)sets.set(r.set,(sets.get(r.set)||0)+1);const many=[...sets.values()].filter(n=>n>1).length
     const root=mount(`<section class="ls-panel lca-import"><header><h2>Importer une couche géographique</h2></header>
-      <p class="ls-note">GeoJSON, KML, KMZ, Shapefile (ZIP, ou .shp avec .dbf et .prj) ou DXF texte, 20 Mo au maximum. La projection du fichier est lue et convertie : WGS 84, UTM 29 ou 30 Nord, Abidjan 1987 ou Locodjo 1965. Rien n’est enregistré avant votre validation.</p>
+      <p class="ls-note">GeoJSON, KML, KMZ, Shapefile (ZIP, ou .shp avec .dbf et .prj) ou DXF, 20 Mo au maximum. La projection du fichier est lue et convertie : WGS 84, UTM 29 ou 30 Nord, Abidjan 1987 ou Locodjo 1965. Rien n’est enregistré avant votre validation.</p>
       <label class="btn primary lca-file">${icon('up',16)} Choisir un fichier<input type="file" multiple accept=".geojson,.json,.kml,.kmz,.zip,.shp,.dbf,.prj,.cpg,.dxf"></label><p class="g-error" role="alert"></p>
       ${memory.raw?`<div class="ls-fields" data-crs><p class="wide"><b>${esc(memory.raw.name)}</b> · ${accord(memory.raw.count,'élément(s) lu(s)')}. Ce fichier n’indique pas sa projection.${memory.raw.skipped||memory.raw.arcs?' '+lost(memory.raw):''}</p><label>Projection du fichier<select data-epsg><option value="">Choisir…</option>${Object.entries(landFiles.CRS).sort((a,b)=>a[1][0].localeCompare(b[1][0],'fr')).map(([k,c])=>`<option value="${k}">${c[0]} · EPSG ${k}</option>`).join('')}</select></label></div>`:''}
       ${f?`<form class="ls-fields"><p class="wide"><b>${esc(f.name)}</b> · ${accord(f.rows.length,'élément(s) lu(s)')} · ${landFiles.CRS[f.epsg][0]}${f.declared?', projection lue dans le fichier':f.asked?', projection choisie par vous':''}.${f.skipped||f.arcs?' '+lost(f):''}</p>
@@ -163,7 +165,7 @@
         ${target==='zones'?`<label>Recul à respecter (m)<input name="recul" inputmode="decimal" value="${esc(f.recul||'')}"></label>`:''}
         <label>${target==='parcelles'?'Référence du fichier':'Source'}<input name="source" required maxlength="200" value="${esc(f.source||'')}" placeholder="Service, date ou numéro"></label>
         <div class="wide"><p>${accord(fits.length,'élément(s) convient(nent)')
-          .replace('convient(nent)',fits.length>1?'conviennent':'convient')} à ce registre${f.rows.length-fits.length?' · '+accord(f.rows.length-fits.length,'autre(s) ignoré(s)'):''}.${f.holes?' '+accord(f.holes,'vide(s) intérieur(s)')+' non pris en compte : contrôlez les alertes à ces endroits.':''}${f.reduced?' '+accord(f.reduced,'tracé(s) allégé(s)')+' pour tenir dans le registre.':''}</p>
+          .replace('convient(nent)',fits.length>1?'conviennent':'convient')} à ce registre${f.rows.length-fits.length?' · '+accord(f.rows.length-fits.length,'autre(s) ignoré(s)'):''}.${hollow?' '+accord(hollow,'parcelle(s)')+' à vide intérieur '+(hollow>1?'refusées, avec les autres parties du même contour':'refusée')+' : le registre garde un seul contour sans vide, et la surface serait fausse. Coupez '+(hollow>1?'ces surfaces':'cette surface')+' en deux parties dans votre logiciel.':f.holes?' '+accord(f.holes,'vide(s) intérieur(s)')+' non pris en compte : contrôlez les alertes à ces endroits.':''}${many?' '+accord(many,'contour(s) multiple(s)')+' : une fiche par partie, reliées par « Contour en plusieurs parties ».':''}${f.reduced?' '+accord(f.reduced,'tracé(s) allégé(s)')+' pour tenir dans le registre.':''}</p>
         <ul class="lpi-mini">${fits.slice(0,6).map(r=>`<li><span><b>${esc(r.name)}</b><small>${r.form}${r.area?' · '+nf(r.area)+' m²':''}</small></span></li>`).join('')}</ul>${fits.length>6?`<p class="ls-none">et ${nf(fits.length-6)} de plus</p>`:''}</div>
         <div class="g-actions wide"><button class="btn primary" ${fits.length?'':'disabled'}>Importer ${accord(fits.length,'élément(s)')}</button></div></form>`:''}</section>${extract()}`,{})
     wire(root)
@@ -188,8 +190,9 @@
     form.onsubmit=e=>{
       e.preventDefault();keep()
       try{
-        const list=fits.map(r=>landSheets.clean(target,target==='zones'?{nom:r.name,nature:f.nature,forme:r.form,contour:r.contour,source:f.source,date:today(),...(f.recul?{recul:f.recul}:{})}:
-          target==='reperes'?{nom:r.name,nature:f.nature,lon:r.at[0],lat:r.at[1],source:f.source}:{designation:r.name,lon:r.at[0],lat:r.at[1],reference:f.source,...(r.form==='Surface'?{contour:r.own,levee:Math.round(r.area*100)/100}:{})}))
+        const token=crypto.randomUUID().slice(0,6),tie=r=>sets.get(r.set)>1?{ensemble:r.name.replace(/ \(\d+\)$/,'').slice(0,200)+' · '+token+'-'+r.set}:{}
+        const list=fits.map(r=>landSheets.clean(target,target==='zones'?{...tie(r),nom:r.name,nature:f.nature,forme:r.form,contour:r.contour,source:f.source,date:today(),...(f.recul?{recul:f.recul}:{})}:
+          target==='reperes'?{nom:r.name,nature:f.nature,lon:r.at[0],lat:r.at[1],source:f.source}:{...tie(r),designation:r.name,lon:r.at[0],lat:r.at[1],reference:f.source,...(r.form==='Surface'?{contour:r.own,levee:Math.round(r.area*100)/100}:{})}))
         for(const c of list)landSheets.complete(target,c)
         landGrid.add(target,list)
         memory.file=null;toast(accord(list.length,'élément(s) importé(s)'));landMap.reset();go('foncier-carte')

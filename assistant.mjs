@@ -115,8 +115,8 @@ export function createAssistant(db,{list,secrets,can,service,rows,cloud=false,se
 
   // --- Fiches choisies ---
   const open=(kind,user)=>KINDS[kind]&&!globalThis.servicePlans?.foreign(service(),kind)&&can(kind,'read',user)
-  function naming(){
-    const maps=new Map(),land=new Map(list('landRows').map(r=>[r.id,r])),get=(k,id)=>{if(!maps.has(k))maps.set(k,new Map(list(k).map(r=>[r.id,r])));return maps.get(k).get(Number(id))}
+  function naming(user){
+    const maps=new Map(),land=new Map(service()==='rental'?[]:rows(user).map(r=>[r.id,r])),get=(k,id)=>{if(!maps.has(k))maps.set(k,new Map(list(k).map(r=>[r.id,r])));return maps.get(k).get(Number(id))}
     const name=(kind,id)=>{
       if(landSheets.sheets[kind]){const r=land.get(Number(id)),c=r&&landSheets.sheets[r.sheet].columns.find(c=>c.type==='text'&&r.cells[c.key]);return c?String(r.cells[c.key]):''}
       const r=get(kind,id);if(!r)return ''
@@ -125,14 +125,14 @@ export function createAssistant(db,{list,secrets,can,service,rows,cloud=false,se
     return {name,get,land}
   }
   function visible(user){
-    const {name}=naming(),out=[]
+    const {name}=naming(user),out=[]
     if(service()!=='rental')for(const r of rows(user))if(SHEETS.includes(r.sheet))out.push({key:'l:'+r.id,type:landSheets.sheets[r.sheet].title,label:name(r.sheet,r.id)||'Ligne '+r.id})
     for(const k of Object.keys(KINDS))if(open(k,user))for(const r of list(k))if(!r.anonymizedAt)out.push({key:k+':'+r.id,type:KINDS[k][0],label:name(k,r.id)})
     return out
   }
   function facts(keys,user){
     check(Array.isArray(keys)&&keys.length>=1&&keys.length<=8,'Choisissez de une à huit fiches.')
-    const {name,get}=naming(),mine=new Map(rows(user).map(r=>[r.id,r])),fmt=(v,type)=>typeof v==='boolean'?v?'Oui':'Non':type==='date'&&/^\d{4}-\d\d-\d\d$/.test(v)?v.split('-').reverse().join('/'):typeof v==='number'?v.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' '):String(v)
+    const {name,get}=naming(user),mine=new Map(rows(user).map(r=>[r.id,r])),fmt=(v,type)=>typeof v==='boolean'?v?'Oui':'Non':type==='date'&&/^\d{4}-\d\d-\d\d$/.test(v)?v.split('-').reverse().join('/'):typeof v==='number'?v.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' '):String(v)
     return [...new Set(keys)].map(key=>{
       const [kind,id]=String(key).split(':'),values=[]
       if(kind==='l'){

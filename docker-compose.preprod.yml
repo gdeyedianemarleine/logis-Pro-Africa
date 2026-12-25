@@ -1,0 +1,9 @@
+# Préproduction : à lancer à côté de la production, avec sa base, son port et ses secrets.
+# docker compose -p logis-preprod --env-file .env.preprod -f docker-compose.yml -f docker-compose.preprod.yml up -d --build
+# Le nom de projet donne un volume séparé. Utilisez des clés MFA_KEY et VAULT_KEY différentes de la production.
+services:
+  logis-pro-africa:
+    image: logis-pro-africa:preprod
+    container_name: logis-pro-africa-preprod
+    environment:
+      APP_STAGE: preproduction

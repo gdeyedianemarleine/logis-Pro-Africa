@@ -22,6 +22,12 @@ Utiliser le bouton d’installation dans le navigateur HTTPS ou dans le compte. 
 
 Sur le web, le service worker vérifie les fichiers publics de la nouvelle interface avant de l’activer. Une actualisation reprend la version téléchargée. En cas de saisie, terminer l’opération puis actualiser. Hors connexion, conserver le profil du navigateur. Ne pas effacer le stockage tant que des opérations restent à synchroniser. Les APK et exécutables Windows nécessitent leurs propres mises à jour.
 
+## Préproduction
+
+Pour essayer une nouvelle version sans toucher aux vraies données, lancer un second service avec `docker-compose.preprod.yml`. Copier `.env` vers `.env.preprod`, puis changer `PORT`, `MFA_KEY`, `VAULT_KEY` et les accès. La commande complète figure en tête du fichier.
+
+Un bandeau brun signale la préproduction sur chaque écran. Les courriels des clients, les avis sur téléphone et les appels vers d’autres logiciels ne partent pas. Seul le courriel d’essai part. Paystack n’accepte que sa clé de test.
+
 ## Exploitation
 
 - Sur une fiche Studio, la pièce principale, la douche et la cuisine sont uniques. Pour un logement de plusieurs pièces, préciser les salons et les chambres. Les cours, garages, jardins et piscines sont des équipements.

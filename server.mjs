@@ -14,7 +14,12 @@ import {landEarth} from './land-earth.mjs'
 import {landWatches} from './land-watch.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
+import {landBranch} from './land-branch.mjs'
+import {landLedger} from './land-ledger.mjs'
+import {landTeam,TEAM} from './land-team.mjs'
+import {staging} from './stage.mjs'
 import {landPhotos} from './land-photos.mjs'
+import {landShowcase,showcaseActions,showcaseOpens} from './land-showcase.mjs'
 import {landHealth} from './land-health.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
@@ -24,17 +29,19 @@ import {officeVault} from './office-vault.mjs'
 import {objectStore} from './object-store.mjs'
 import {backupCopies,copyConfig} from './backup-copies.mjs'
 import {graphql,schemaText} from './land-graphql.mjs'
+import {odata,odataError} from './land-odata.mjs'
 import {fraudWatch,noteMove,openMoves} from './fraud-watch.mjs'
 import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
 import {landGuard} from './land-guard.mjs'
+import {receiveOffline,exporters} from './land-trace.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
 import overtureIndex from './land-around-index.mjs'
 import {secretBox} from './outbound.mjs'
-import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife} from './lease-life.mjs'
+import {lifeSchema,lifeRefs,lifeNumbers,lifeDecimals,lifeDates,lifeChoices,validateLife,guardLife,PAPER_MAX} from './lease-life.mjs'
 import {staySchema,stayNumbers,stayDecimals,stayDates,stayChoices,validateStay,guardStay} from './stays.mjs'
 import {createCourier} from './courier.mjs'
 import {createPush} from './push.mjs'
@@ -92,6 +99,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { seed } from './seed.mjs'
 
 const production = process.env.NODE_ENV === 'production'
+staging() // Arrête le démarrage si APP_STAGE est mal écrit.
 const day=ms=>new Date(ms).toISOString().slice(0,10)
 const {DB_PATH = production ? 'agency.sqlite' : 'data.sqlite', HOST = '127.0.0.1', PORT = 5173} = process.env
 process.umask(0o077)
@@ -101,7 +109,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = ['land-files','portal-file','portal-media'].includes(kind)?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise'||kind==='procedurePapers') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -176,7 +184,8 @@ async function serveFile(req,res,path) {
     stream.on('error',err=>res.destroy(err)).pipe(res)
     return
   }
-  const file = path === '/' ? '/index.html' : path
+  // Adresse lisible d’une page publique : /c/nom-du-cabinet. La page demande elle-même son contenu.
+  const file = path === '/' ? '/index.html' : /^\/c\/[a-z0-9-]{3,40}$/.test(path) ? '/demarches.html' : path
   check(/^\/[\w./-]+$/.test(file) && !file.includes('..') && Object.hasOwn(types, extname(file)), 'Page introuvable.',404)
   const data = file==='/sw.js' ? await versionedWorker() : await readFile(new URL('./public' + file, import.meta.url))
   res.setHeader('Content-Type', types[extname(file)])
@@ -283,7 +292,7 @@ const rolePermissions = {
       Object.fromEntries(adminKinds.map(k => [k, N])),
       Object.fromEntries(kinds.map(k => [k, R]))
     )
-    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'insurances', 'claims']) base[k] = W
+    for (const k of ['mandates', 'properties', 'lots', 'developments', 'recoveries', 'procedures', 'procedureSteps', 'procedurePapers', 'insurances', 'claims']) base[k] = W
     base['reconciliations'] = N
     base['payouts'] = N
     return base
@@ -408,7 +417,7 @@ const selectById = db.prepare('SELECT data FROM records WHERE kind=? AND id=?')
 const save = db.prepare('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data')
 const list = kind => selectAll.all(kind).map(r => JSON.parse(r.data))
 const geo=register(db,list)
-const land=landSheets(db,list)
+const branch=landBranch({list,read:id=>get('landRows',id),on:()=>store.guard.on('branch')}),land=landSheets(db,list,{branch})
 function get(kind, id) {
   const result = selectById.get(kind,String(id))
   check(result, 'Enregistrement introuvable.', 404)
@@ -488,7 +497,7 @@ function fields(kind,id,source) {
       if (refs[field]) get(refs[field],v)
       if (['rent','rooms','area','unitCount'].includes(field) || (kind==='payments' && field==='amount')) check(v>0, 'Valeur positive requise.')
     } else {
-      const maxLen = (field === 'idFrontImage' || field === 'idBackImage') ? 500000 : (field === 'notes' ? 8000 : 500)
+      const maxLen = (field === 'idFrontImage' || field === 'idBackImage') ? 500000 : field==='paperFile' ? PAPER_MAX*4/3+100 : (field === 'notes' ? 8000 : 500)
       check(typeof v === 'string' && v.length <= maxLen, 'Texte invalide ou trop long.')
       if (field === 'idFrontImage' || field === 'idBackImage') {
         check(/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v), 'Format d’image de pièce d’identité non supporté.')
@@ -839,7 +848,7 @@ function openRental(data,key,user) {
 // Nommer ce qui empêche une suppression, sans exposer le contenu des dossiers.
 const usageNames={properties:['bien','biens'],leases:['bail','baux'],mandates:['mandat','mandats'],payments:['reçu de loyer','reçus de loyer'],
   deposits:['caution','cautions'],visits:['visite','visites'],inspections:['état des lieux','états des lieux'],tickets:['ticket de maintenance','tickets de maintenance'],
-  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],buildings:['immeuble','immeubles']}
+  expenses:['dépense','dépenses'],lots:['lot','lots'],developments:['lotissement','lotissements'],recoveries:['relance','relances'],quotes:['devis','devis'],stays:['séjour meublé','séjours meublés'],stayRates:['tarif de nuit','tarifs de nuit'],unitPlaces:['emplacement dans un immeuble','emplacements dans un immeuble'],rentRevisions:['révision de loyer','révisions de loyer'],meters:['compteur','compteurs'],meterReadings:['relevé','relevés'],insurances:['assurance','assurances'],claims:['sinistre','sinistres'],procedures:['procédure','procédures'],procedureSteps:['acte','actes'],procedurePapers:['pièce','pièces'],buildings:['immeuble','immeubles']}
 // Deux sérialisations JSON d’un même constat peuvent ordonner différemment
 // les propriétés d'un équipement. L’ordre des éléments du constat reste strict.
 function sortedFields(_,v){
@@ -1487,11 +1496,19 @@ function validateWorkflow(kind,r,old,data) {
     check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
     store.vote.guard(ops)
   }
+  // Un transfert de vente change aussi l’acquéreur inscrit sur la fiche du lot, s’il s’agit bien du même client.
+  const moveLots=rows=>rows.filter(r=>r.sheet==='transferts'&&!r.deleted&&r.cells.ancien).flatMap(r=>{
+    const id=get('landRows',r.cells.vente).cells.lot,lot=id&&list('lots').find(l=>l.id===id)
+    if(!lot||lot.status==='Disponible'||lot.clientId!==r.cells.ancien)return []
+    const next={...lot,clientId:r.cells.nouveau,revision:(lot.revision??0)+1}
+    save.run('lots',String(id),JSON.stringify(next));recordLot(next);db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run('update','lots',String(id),r.editor)
+    return [next]
+  })
   const landApply=(ops,key,user)=>{
     landProtect(ops)
     const steps=store.courier.before(ops)
     const result=land.batch(ops,key,user)
-    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
+    if(!result.replay){const lots=moveLots(ops.flatMap((op,i)=>op.op==='add'?[result.rows[i]]:[]));if(lots.length)result.lots=lots;store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
     return result
   }
   const store = {db, chain, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
@@ -1512,12 +1529,15 @@ function validateWorkflow(kind,r,old,data) {
     write:(...args)=>transaction(()=>{if(args[1]&&!args[2])store.guard.guardDelete(args[0],args[1]);return writeMutation(...args)}),
     importLots:(...args)=>transaction(()=>importLots(...args)),
     landBatch:(ops,key,user)=>transaction(()=>{
-      store.guard.inspect(ops);const done=landApply(ops,key,user)
+      // Une fiche d’une autre succursale n’existe pas pour ce compte : son nom ne sort pas dans un refus.
+      if(branch.strict(user)&&Array.isArray(ops))for(const op of ops)if(op&&['set','del'].includes(op.op)&&!branch.sees(user,op.id))check(false,'Cette ligne n’existe plus. Actualisez le registre.',404)
+      store.guard.inspect(ops);store.team.keep(ops);const done=landApply(ops,key,user)
       // Une vérification terminée ne change plus : son contenu peut être daté.
       if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
+      if(!done.replay)store.team.removed(done.rows)
       return done
     }),
-    landRows:land.visible, planNumbers:land.numbers,
+    landRows:land.visible, branch, planNumbers:land.numbers,
     arrears:(...args)=>transaction(()=>arrears(...args)),
     selectedMonths:(...args)=>transaction(()=>selectedMonths(...args)),
     openRental:(...args)=>transaction(()=>openRental(...args)),
@@ -1533,20 +1553,24 @@ function validateWorkflow(kind,r,old,data) {
     has:(kind,id)=>(kind==='officeVault'?store.vault:store.files).has(id),
     remove:(kind,id,user)=>{if(kind==='officeVault')return store.vault.remove(Number(id),user);if(kind==='landFiles')return store.files.remove(Number(id),user);check(can(kind,'del',user),'Suppression non autorisée pour ce compte.',403);return writeMutation(kind,String(id),null,null,user.login,false,user.role,user.id)}
   }})
+  store.ledger = landLedger(db,{list,transaction})
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer,showcase:()=>store.showcase})
   store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
   store.anchors = landAnchors(db,{jobs:store.jobs})
   store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
-  store.files = landFiles(db,{list,jobs:store.jobs,agencyId,cloud})
+  store.files = landFiles(db,{list,visible:(user,id)=>branch.sees(user,id),strict:branch.strict,jobs:store.jobs,agencyId,cloud})
   store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
-  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase}:{})})
+  store.names = null
+  store.showcase = landShowcase(db,{list,batch:(...args)=>db.isTransaction?landApply(...args):store.landBatch(...args),jobs:store.jobs,agencyId,cloud,open:()=>store.open,names:()=>store.names})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase,portail:store.showcase.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
   store.signer = docSigner(db,{secrets:store.secrets})
+  store.team = landTeam(db,{list,transaction,apply:landApply,secrets:store.secrets,agencyId,sees:(user,id)=>branch.sees(user,id),strict:branch.strict})
   store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
   openMoves(db)
   store.fraud = fraudWatch(db)
@@ -1596,6 +1620,7 @@ function storeFor(user){
     // Les images datent de plusieurs jours : seul un serveur permanent programme leur lecture.
     if(!cloud)store.watches=landWatches({list:store.list,jobs:store.jobs,agencyId:id,earth:{read:(...a)=>earth.read(...a)},batch:(ops,key,user)=>{store.landBatch(ops,key,user);broadcast(id,{kind:'landRows',method:'POST'});settle(store)}})
     store.service=()=>auth.service(id)
+    store.names={of:()=>auth.names.of(id),take:name=>auth.names.take(id,name),release:()=>auth.names.release(id)}
     store.leads=()=>auth.leads(id);store.modulesOff=()=>auth.modulesOff(id)
     store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
@@ -1770,16 +1795,36 @@ async function respond(req,res,localTerminal=false){
   }
   // --- Accès extérieurs au service foncier · voir land-open.mjs
   // Un module fermé par la formule ferme aussi ses adresses publiques.
-  const outside=(agencyId,module)=>{
-    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),'Accès indisponible.',404)
+  const outside=(agencyId,module,refusal='Accès indisponible.')=>{
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),refusal,404)
     return storeFor({agencyId})
+  }
+  // Page publique, par son lien ou par son nom court. Une seule réponse, que l’agence existe ou non.
+  const published=input=>{
+    const none='Cette page n’est pas publiée.',agencyId=input.nomPage!==undefined?auth.names.find(input.nomPage):typeof input.token==='string'&&/^\d{1,15}\./.test(input.token)?Number(input.token.split('.')[0]):null
+    check(agencyId,none,404);const store=outside(agencyId,'portails',none),token=store.open.pageToken()
+    check(token&&(input.nomPage!==undefined||input.token===token),none,404);return {agencyId,store,data:{...input,token}}
+  }
+  // Fichiers et médias des portails, en octets : jamais ouverts par le navigateur, toujours remis comme pièce jointe.
+  const attach=f=>{res.setHeader('Content-Type','application/octet-stream');res.setHeader('X-Fichier-Type',f.type);res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name));return res.end(f.bytes)}
+  if(pathname==='/api/portal-file'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const sending=req.headers['content-type']==='application/octet-stream',refusal='Accès indisponible ou code incorrect.'
+    hitLimit(req,sending?'portal-send':'portal-file',sending?20:120)
+    const data=sending?{token:String(req.headers['x-portail-lien']||''),code:String(req.headers['x-portail-code']||'')}:await body(req,'portal')
+    if(data.vue!==undefined)return attach(await published(data).store.showcase.publicView(data.vue))
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),refusal,404)
+    const store=outside(Number(data.token.split('.')[0]),'portails',refusal),who=store.open.enter(data)
+    if(!sending)return attach(await store.showcase.download(who,data))
+    let name='';try{name=decodeURIComponent(String(req.headers['x-portail-nom']||''))}catch{}
+    return json(await store.showcase.deposit(who,name,await rawBody(req,kind)))
   }
   if(pathname==='/api/portal'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'portal',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Accès indisponible ou code incorrect.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails')
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails','Accès indisponible ou code incorrect.')
     const {changed,...result}=store.open.portal(data)
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
@@ -1806,7 +1851,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'avis',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Ce lien n’est plus valable.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),out=store.trade.page(data)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,undefined,'Ce lien n’est plus valable.'),out=store.trade.page(data)
     if(data.action)broadcast(agencyId,{kind:'landRows',method})
     return json(out)
   }
@@ -1823,24 +1868,22 @@ async function respond(req,res,localTerminal=false){
   if(pathname==='/api/public-page'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'public-page',60)
-    const data=await body(req,kind)
-    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const store=outside(Number(data.token.split('.')[0]),'portails'),page=store.open.publicPage(data)
-    return json(data.tarif===undefined?{...page,formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
+    const {data,store}=published(await body(req,kind)),page=store.open.publicPage(data)
+    return json(data.tarif===undefined?{...page,...store.showcase.page(),formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
   }
   if(pathname==='/api/public-contact'){
     check(method==='POST','Méthode non autorisée.',405)
-    const data=await body(req,kind)
-    hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
-    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails'),result=store.contact.receive(data)
+    const ask=await body(req,kind)
+    hitLimit(req,ask.action==='ticket'?'contact-ticket':'contact',ask.action==='ticket'?30:6)
+    const {data,agencyId,store}=published(ask),result=store.contact.receive(data)
     if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
   if(kind==='verify-document'&&method==='GET'&&id&&!rest.length){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
-    const store=outside(Number(id.split('.')[0]));return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
+    const agencyId=Number(id.split('.')[0]),known=auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&storeFor({agencyId})
+    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId,undefined,'Aucun document ne correspond à ce code.');return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
@@ -1865,6 +1908,27 @@ async function respond(req,res,localTerminal=false){
       for(const [k,v] of Object.entries(e.headers||{}))res.setHeader(k,v)
       res.statusCode=status
       return json({code:String(status),description:e.message,error:e.message})
+    }
+  }
+  // OData en lecture seule pour les outils d’analyse · clé en mot de passe ou en jeton. Voir land-odata.mjs.
+  if(kind==='v1'&&id==='odata'){
+    hitLimit(req,'api',240)
+    try{
+      const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
+      const secret=/^lp[at]_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
+      check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401);check(method==='GET','Lecture seule.',405)
+      const store=outside(Number(secret[1]),'api'),key=store.open.access(secret[0]),used=store.open.api.used(key)
+      if(used>=QUOTA)res.setHeader('Retry-After','60')
+      check(used<QUOTA,'Quota de '+QUOTA+' appels par minute atteint.',429)
+      const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
+      const out=odata({key,path:rest.map(decodeURIComponent).filter((p,i,a)=>p||i<a.length-1),query:url.searchParams,base:(secure?'https://':'http://')+req.headers.host,all:store.open.reader().all})
+      store.open.api.note(key,{route:'OData',sheet:out.sheet,lines:out.lines,ip:clientIp(req)})
+      for(const [k,v] of Object.entries(out.headers))res.setHeader(k,v)
+      return res.end(out.body)
+    }catch(e){
+      const status=e instanceof URIError?400:e.status;if(!status)throw e
+      if(status===401)res.setHeader('WWW-Authenticate','Basic realm="LOGIS PRO AFRICA", charset="UTF-8"')
+      res.statusCode=status;res.setHeader('OData-Version','4.0');res.setHeader('Content-Type','application/json;charset=utf-8');return res.end(odataError({status,message:e.message}))
     }
   }
   if(kind==='v1'){
@@ -1930,7 +1994,7 @@ async function respond(req,res,localTerminal=false){
     return json(storeFor({agencyId}).courier.unsubscribe(data.token,data.confirm===true))
   }
   if(method==='GET'&&pathname==='/api/health'){
-    return json({ok:true,status:'healthy',mode:production?'production':'demo',timestamp:new Date().toISOString()})
+    return json({ok:true,status:'healthy',mode:staging()?'preproduction':production?'production':'demo',timestamp:new Date().toISOString()})
   }
   // Mesures techniques pour Prometheus, protégées par un jeton propre. Aucune donnée d’agence.
   if(pathname==='/api/metrics'){
@@ -2027,7 +2091,7 @@ async function respond(req,res,localTerminal=false){
     check(!origin || (origin!=='null' && (req.headers['sec-fetch-site']==='same-origin' || isAllowedOrigin(origin, req))), 'Origine non autorisée.',403)
     check(!['cross-site','same-site'].includes(req.headers['sec-fetch-site']),'Origine non autorisée.',403)
     if(['POST','PUT','PATCH'].includes(method)){
-      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||pathname==='/api/land-files'&&req.headers['content-type']==='application/octet-stream','Format JSON requis.',415)
+      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||['/api/land-files','/api/portal-media'].includes(pathname)&&req.headers['content-type']==='application/octet-stream','Format JSON requis.',415)
     }
   }
   if(kind==='admin'&&req.headers['x-user-id'])check(String(auth.session(req)?.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
@@ -2751,7 +2815,7 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,'land-rows'):null,current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
-    if(!data)return json(store.guard.overview(current))
+    if(!data)return json({...store.guard.overview(current),...(['manager','superadmin'].includes(current.role)?{branches:store.branch.overview(auth.team(user.agencyId))}:{})})
     check(!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
     const result=data.action==='ask'?store.guard.ask(data,current):data.action==='rule'?store.guard.rule(data,current):['approve','refuse','cancel'].includes(data.action)?store.guard.decide(data,current):check(false,'Action inconnue.',404)
     if(result.changed){broadcast(user.agencyId,{kind:result.changed,method});await store.work();await settle(store)}
@@ -2793,6 +2857,8 @@ async function respond(req,res,localTerminal=false){
     if(shutModules.length)records.modulesOff=shutModules
     if(records.service!=='rental')records.landGuard={trace:store.guard.on('trace'),waiting:store.guard.waiting(user)}
     for(const name of Object.keys(records))if(Array.isArray(records[name])&&globalThis.servicePlans.foreign(records.service,name))records[name]=[]
+    // Le contenu d’une pièce se lit à l’ouverture, jamais avec tout le dossier.
+    for(const paper of records.procedurePapers||[])delete paper.paperFile
     records.caseFiles=records.caseFiles.filter(f=>!foreignFile(f))
     records.webInstallRequired=production&&cloud&&user.role!=='superadmin'
     records.serviceRequired=records.service==='both'||!records.service&&(production||user.agencyId!==1)
@@ -2857,8 +2923,10 @@ async function respond(req,res,localTerminal=false){
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports')
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
+    check(!store.branch.strict(current),'Accès réservé à la direction : ces listes couvrent toutes les succursales.',403)
     if(data&&actionModule(data.action))needs(actionModule(data.action))
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(data&&showcaseOpens(data))needs('portails')
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),showcase:store.showcase.overview(lead),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
     if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
     if(data.action==='audit-export'){
@@ -2867,8 +2935,9 @@ async function respond(req,res,localTerminal=false){
       return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse()})
     }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
-    if(['tsa-give','tsa-check','tsa-inspect'].includes(data.action))return json(data.action==='tsa-give'?store.stamps.give(data.id):data.action==='tsa-check'?store.stamps.recheck(data.id):store.stamps.inspect(data))
-    if(data.action==='file-check')return json(store.open.fileCheck(data.digest))
+    if(data.action==='tsa-give')return json(store.stamps.give(data.id))
+    if(['tsa-check','tsa-inspect'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-check'?await store.stamps.recheck(data.id):await store.stamps.inspect(data))}
+    if(data.action==='file-check'){const {found}=store.open.fileCheck(data.digest);return json({found:lead?[...found,...exporters(store.db,data.digest)]:found})}
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
@@ -2880,7 +2949,14 @@ async function respond(req,res,localTerminal=false){
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
     if(data.action==='form-set')return json(store.contact.manage(data,current))
+    if(showcaseActions.includes(data.action)){
+      if(data.action==='name-set')hitLimit(req,'public-name',10)
+      const done=store.showcase.manage(data,current);if(data.action==='power-visa')broadcast(user.agencyId,{kind:'landRows',method})
+      if(data.action==='media-remove')await store.work()
+      return json(done)
+    }
     const outcome=store.open.manage(data,current)
+    if(['unfile','uninvite'].includes(data.action))await store.work()
     if(data.action==='seal'){store.stamps.queue('open_seals',outcome.id);await settle(store)}
     return json(outcome)
   }
@@ -2901,6 +2977,19 @@ async function respond(req,res,localTerminal=false){
     const f=await store.files.read(Number(id),current)
     res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
     return res.end(f.bytes)
+  }
+  // Médias publiables et fichiers lourds des portails, côté cabinet. Voir land-showcase.mjs.
+  if(kind==='portal-media'){
+    check(['GET','POST'].includes(method)&&(method==='GET'?/^\d+$/.test(id||'')&&(!rest.length||rest.join()==='fichier'):!id),'Méthode non autorisée.',405)
+    const raw=method==='POST'?await rawBody(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports');check((lead||current.role==='foncier')&&!store.branch.strict(current),'Accès réservé à la direction et au service foncier.',403)
+    if(!raw){check(lead||!rest.length,'Fichiers réservés à la direction habilitée.',403);const f=rest.length?await store.showcase.readFile(Number(id)):await store.showcase.content(Number(id));store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run('read',rest.length?'open_files':'portal_media',id,current.login);return attach(f)}
+    check(!limits.includes('readOnly'),'Compte en lecture seule.',403);needs('portails');check(req.headers['content-type']==='application/octet-stream','Contenu du fichier requis.',415);hitLimit(req,'portal-media',60)
+    const q=Object.fromEntries(url.searchParams)
+    if(q.partner===undefined)return json(await store.showcase.add(q,raw,current))
+    check(lead,'Envoi réservé à la direction habilitée.',403);const sent=await store.showcase.keepBig(Number(q.partner),q.accord==='1'?'accord':'envoyé',q.name,raw);store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('create','open_files',?,?)").run(String(sent),current.login);return json({id:sent})
   }
   // Photos réduites des messages, preuves et archives. Voir land-photos.mjs.
   if(kind==='land-photos'){
@@ -2960,7 +3049,12 @@ async function respond(req,res,localTerminal=false){
     const data=method==='POST'?await body(req,kind):null,current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
-    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current);return json({...store.trade.overview(current),recus:sees?store.open.receipts():[]})}
+    if(!data){check(globalThis.landSheets.right('ventes',current),'Accès non autorisé.',403);const sees=globalThis.landSheets.right('reglements',current),strict=store.branch.strict(current),mine=id=>store.branch.sees(current,id),shown=store.trade.overview(current);return json({...shown,...(strict?{surveys:shown.surveys.filter(s=>s.dossier&&mine(s.dossier))}:{}),recus:sees?store.open.receipts().filter(r=>mine(r.ref)):[]})}
+    if(store.branch.strict(current)){
+      const known=data.action==='receipt'?data.id:data.action==='invite'?data.dossier:null
+      check(known===null||store.branch.sees(current,known),'Fiche introuvable.',404)
+      check(data.action!=='history','Messages réservés à la direction : ils couvrent toutes les succursales.',403)
+    }
     if(data.action==='receipt')return json(store.open.receipt(data.id,current))
     if(data.action==='receipt-revoke'){check(['manager','superadmin'].includes(current.role),'Annulation réservée à la direction.',403);check(store.open.receipts().some(r=>r.id===data.id&&!r.revoked),'Reçu introuvable ou déjà annulé.',404);return json(store.open.manage({action:'unseal',id:data.id,reason:data.reason},current))}
     check(['compare','history'].includes(data.action)||!(current.restrictions||[]).includes('readOnly'),'Compte en lecture seule.',403)
@@ -2987,9 +3081,14 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     const lead=['manager','superadmin'].includes(current.role)&&!(current.restrictions||[]).includes('exports')
     check(can('payments','write',current)&&(lead||['comptable','caisse','agent'].includes(current.role)),'Encaissements non autorisés pour ce compte.',403)
-    if(!data)return json(store.pay.overview(lead))
+    const mine=l=>l.area==='loyer'||store.branch.sees(current,l.target),only=v=>v.liens?{...v,liens:v.liens.filter(mine)}:v
+    if(!data)return json(only(store.pay.overview(lead)))
     hitLimit(req,'pay-links',60)
-    const {changed,...out}=await store.pay.manage(data,current,lead,serviceOf(user))
+    if(store.branch.strict(current)){
+      const links=store.pay.overview(false).liens
+      check(data.action==='verify'?links.some(l=>mine(l)&&l.essais.some(e=>e.reference===data.reference)):data.action==='cancel'?links.some(l=>l.id===Number(data.id)&&mine(l)):mine({area:data.area,target:Number(data.target)}),'Dossier introuvable.',404)
+    }
+    const {changed,...out}=only(await store.pay.manage(data,current,lead,serviceOf(user)))
     if(changed)broadcast(user.agencyId,{kind:serviceOf(user)==='land'?'landRows':'payments',method})
     return json(out)
   }
@@ -3042,15 +3141,36 @@ async function respond(req,res,localTerminal=false){
     const sealed=store.open.printed(data,current);if(sealed.id){store.stamps.queue('open_seals',sealed.id);await settle(store)}
     return json(sealed)
   }
+  // Même preuve pour un bail, un état des lieux, un devis, un décompte ou un avis de révision.
+  if(pathname==='/api/rental-seal'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(typeof data.kind==='string'&&Object.hasOwn(schema,data.kind)&&!globalThis.servicePlans.foreign(serviceOf(user),data.kind)&&can(data.kind,'read',current),'Document non accessible.',403)
+    check(!(current.restrictions||[]).includes('exports'),'Export non autorisé pour ce compte.',403)
+    hitLimit(req,'rental-seal',60)
+    const sealed=store.open.rental(data.kind,data.ref,current);if(sealed.id)await settle(store)
+    return json(sealed)
+  }
   if(pathname==='/api/land-exports'){
     check(method==='POST','Méthode non autorisée.',405)
     const data=await body(req,kind),current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(data.offline!==undefined){
+      hitLimit(req,'land-offline',60);const seen=new Set(store.landRows(current).map(r=>r.id)),out=receiveOffline(store.db,data.offline,current,{on:store.guard.on('trace'),visible:id=>seen.has(id),may:k=>globalThis.landSheets.right(k,current),warn:n=>store.open.warn('Téléchargement massif hors ligne · '+current.name,n+' fichiers sortis sans connexion, transmis ensemble. Vérifiez avec la personne.')})
+      if(out.alert)broadcast(user.agencyId,{kind:'landRows',method});await settle(store);return json(out)
+    }
     // Ouverture d’une fiche sensible, signalée par l’écran quand la direction a choisi cette trace.
     if(data.view!==undefined){
       const row=store.landRows(current).find(r=>r.id===data.view);check(row,'Fiche introuvable.',404)
       if(store.guard.on('trace'))store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','landRows',?,?)").run(String(row.id),current.login)
+      return json({ok:true})
+    }
+    // Consultation d’un registre entier, notée une fois par ouverture.
+    if(data.list!==undefined){
+      check(typeof data.list==='string'&&globalThis.landSheets.right(data.list,current),'Registre non autorisé.',403)
+      if(store.guard.on('trace'))store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','landSheet',?,?)").run(data.list,current.login)
       return json({ok:true})
     }
     const saved=store.open.exported(data,current)
@@ -3080,7 +3200,30 @@ async function respond(req,res,localTerminal=false){
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
     check(globalThis.landSheets.right('plans',current),'Accès aux plans non autorisé.',403)
-    return json(input?store.planNumbers.setPrefix(input.prefix,current):store.planNumbers.audit())
+    if(input)return json(store.planNumbers.setPrefix(input.prefix,current))
+    const report=store.planNumbers.audit()
+    return json(store.branch.strict(current)?{...report,problems:[],list:report.list.filter(r=>store.branch.sees(current,r.plan))}:report)
+  }
+  // Clôture mensuelle du journal comptable. Voir land-ledger.mjs.
+  if(pathname==='/api/land-ledger'){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    check(!store.branch.strict(current),'Le journal clos couvre toutes les succursales : accès réservé au siège.',403)
+    if(!input)return json(url.searchParams.has('month')?store.ledger.read(url.searchParams.get('month'),current):store.ledger.overview(current))
+    check(input.action==='close','Action inconnue.',404)
+    const closed=store.ledger.close(input.month,current);await settle(store);return json(closed)
+  }
+  // Paie des journaliers, badges de pointage et comptabilité de syndic. Voir land-team.mjs.
+  if(TEAM.includes(pathname)){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,'land-team'):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const {out,changed}=store.team.answer(pathname,input,url.searchParams,current)
+    if(input){if(changed)broadcast(user.agencyId,{kind:'landRows',method});await settle(store)}
+    return json(out)
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)
@@ -3093,7 +3236,7 @@ async function respond(req,res,localTerminal=false){
     const key=req.headers['idempotency-key']
     const result=store.landBatch(input.ops,key,current)
     // L’onglet à l’origine de l’écriture reconnaît sa clé et ne recharge pas tout.
-    if(!result.replay){broadcast(user.agencyId,{kind:'landRows',method,origin:key});await settle(store)}
+    if(!result.replay){broadcast(user.agencyId,{kind:'landRows',method,origin:key});if(result.lots)broadcast(user.agencyId,{kind:'lots',method,origin:key});await settle(store)}
     return json(result)
   }
   if(pathname==='/api/lots/import' && method==='POST'){

@@ -19,8 +19,8 @@
 19 X contacts Référence saisie, sans interrogation du RCCM.
 20 X - Dépend des connecteurs officiels.
 21 X t:contour Exports DXF et CSV. Format OGE-CI non communiqué.
-22 P r:foncier-acces Coffre AES-256-GCM, sans module matériel. L’hébergeur qui détient la clé peut lire.
-23 P r:foncier-procedures Repli guidé, sans enchaînement automatique avec la lecture de texte.
+22 P r:foncier-acces Coffre AES-256-GCM, avec chiffrement de bout en bout au choix. Sans module matériel.
+23 L r:foncier-procedures Sans QR ni texte, le lecteur de texte local prend le relais. Relecture nécessaire.
 24 P r:foncier-cadastre Ouverture du portail notée, pas la requête faite dessus.
 25 P r:foncier-procedures Sources ouvertes mesurées, pas les services de l’État.
 26 L parcelles
@@ -43,7 +43,7 @@
 43 X r:foncier-cadastre Litiges saisis à la main. Aucune source judiciaire ouverte.
 44 L t:implantation
 45 P r:foncier-cadastre Données ouvertes partielles, sans données SODEFOR ni OIPR.
-46 P reculs Reculs saisis avec leur référence. Seules les voies enregistrées en zones sont contrôlées.
+46 P reculs Reculs saisis avec leur référence, contrôlés sur les zones et, après recherche, sur les voies ouvertes. Tracé proche de l’axe, à mesurer sur place.
 47 L pieces
 48 L parcelles
 49 P signalements Liste interne à l’agence, sans partage entre cabinets.
@@ -65,19 +65,19 @@
 65 P r:foncier-carte Réseaux CIE et SODECI officiels absents. Couches importées seulement.
 66 L r:foncier-carte
 67 L r:foncier-carte UTM WGS 84, 4 096 pixels au plus, sans fond OpenStreetMap.
-68 P r:foncier-carte DWG et DXF binaire non lus. 5 000 éléments et 20 Mo au plus.
+68 P r:foncier-carte DXF texte et binaire lus. DWG non lu. 5 000 éléments et 20 Mo au plus.
 69 L r:foncier-carte
 70 L r:foncier-environnement Base ouverte jusqu’à 5 km, communautaire et incomplète.
 71 L r:foncier-environnement Distance à vol d’oiseau. Revêtement et lignes selon la source.
 72 L r:foncier-imagerie Images de 10 m par pixel depuis 2017. Une petite maison ne se voit pas.
 73 L r:foncier-carte Fiche avec QR Google Maps et image à 10 m.
-74 P r:foncier-acces Lecture, ajout, modification et suppression avec un droit distinct. Ni contour multiple ni PostGIS.
+74 P r:foncier-acces Lecture, ajout, modification et suppression avec un droit distinct. Contour multiple en une fiche par partie. Ni trou ni PostGIS.
 75 L r:foncier-preuves Plusieurs mètres d’erreur avec un téléphone. À essayer sur votre appareil.
 76 P t:carnet CSV, TXT, RW5, JobXML et Nikon RAW dans le carnet, RINEX dans Récepteur GNSS. JOB et DC non lus.
 77 P t:carnet Leica GSI, Sokkia SDR, Topcon GTS et Nikon RAW. Formats binaires et autres variantes Topcon absents.
 78 P r:foncier-gnss Récepteurs NMEA 0183 dans Chrome ou Edge, non essayé avec un matériel réel. Ni réglage ni NTRIP.
 79 L r:foncier-gnss Fichiers RINEX 2 et 3 à fournir. Aucun téléchargement de stations.
-80 P t:nuage LAS, LAZ et sommets OBJ lus. Orthomosaïques et faces OBJ non affichées.
+80 P t:nuage LAS, LAZ et OBJ lus, faces OBJ affichées en 3D sans texture. Orthomosaïques non affichées.
 81 L points
 82 L t:reseau
 83 L t:intersection
@@ -91,7 +91,7 @@
 91 L t:implantation
 92 L points
 93 L leves
-94 P t:interieur Plan d’intérieur et façade en rectangles, sans murs obliques ni courbes.
+94 L t:interieur Rectangles, murs obliques et murs en arc.
 95 P t:nuage LAS jusqu’à 1 Go et LAZ jusqu’à 200 Mo, réduits à 4 500 points. Très gros fichier non essayé.
 96 L t:mnt
 97 L leves
@@ -109,7 +109,7 @@
 109 L t:dossier Texte du procès-verbal à faire valider par le cabinet.
 110 L t:dessin Repose sur les codes saisis sur le terrain.
 111 P t:dao DXF 2000 avec calques, couleurs et épaisseurs. Pas de DWG.
-112 P t:dao DXF modifiable. Hachures, splines, cotes et blocs déformés signalés mais non repris. Pas de DWG.
+112 P t:dao DXF texte et binaire. Splines, ellipses et cotes en lignes, hachures par leur contour. Pas de DWG.
 113 L t:dossier Mémoire rédigé par le géomètre. Photos à recharger à chaque session.
 114 P plans Numéro chaîné, attribué par le serveur et jamais réutilisé. Un accès direct à la base permettrait de refaire la chaîne.
 115 L plans
@@ -142,7 +142,7 @@
 142 L pieces
 143 L r:foncier-pv Convocations imprimées, pas envoyées.
 144 L r:foncier-procedures Courrier imprimé et consigné, pas transmis.
-145 P pointages Position relevée à l’arrivée seulement, avec accord.
+145 L pointages Position relevée à l’arrivée et au départ, avec accord.
 146 L r:foncier-procedures Rattachement fait à la main.
 147 L r:foncier-procedures Peu fiable sous cinq dossiers terminés, ce que l’écran signale.
 148 L dossiers
@@ -162,7 +162,7 @@
 162 L cultures
 163 L agraires Clauses à faire valider.
 164 P r:foncier-environnement Cimetières et bois de la source enregistrables. Forêts sacrées et pâturages à tracer.
-165 P blocs Blocs saisis, non dessinés sur la carte.
+165 L blocs Blocs dessinés et cliquables sur la carte, créés depuis une mesure.
 166 L baremes Barème saisi par l’agence.
 167 P r:foncier-preuves Voix locales à enregistrer par le cabinet.
 168 L ayants
@@ -185,11 +185,11 @@
 185 L travaux
 186 L operations
 187 L r:foncier-ventes Un versement ne dépasse jamais la commission due.
-188 P r:foncier-ventes Le transfert change l’acquéreur de la vente, pas celui de la fiche du lot.
+188 L r:foncier-ventes Le transfert change l’acquéreur de la vente et celui du lot.
 189 L r:foncier-pv PV de remise signé, sans suivi séparé des clés.
 190 L points
 191 L r:foncier-ventes
-192 P r:foncier-ventes Catalogue public dans la page du cabinet, sans adresse propre.
+192 L r:foncier-ventes Page publique et catalogue avec une adresse courte choisie, réservée et révocable.
 193 L campagnes La campagne se rattache à la vente, le serveur en contrôle les conditions.
 194 L groupements
 195 L r:foncier-ventes Dépend des dépenses rattachées.
@@ -197,7 +197,7 @@
 197 L r:foncier-ventes Un lot en réserve ne peut pas être vendu.
 198 L r:foncier-relances
 199 P r:foncier-ventes Format du Ministère non fourni.
-200 P r:foncier-visites Photo 360° avec points d’intérêt. Elle reste sur l’appareil et n’apparaît pas au portail.
+200 L r:foncier-visites Vue 360° et points d’intérêt publiés au choix sur le portail ou la page publique, sans position GPS.
 201 E r:properties
 202 L r:vie-bail Immeuble, bâtiment, étage et porte saisis à la main.
 203 E r:inspections
@@ -210,7 +210,7 @@
 210 E r:statements
 211 E r:maintenance
 212 L coprolots
-213 P r:foncier-coproprietes Appels, budget et fonds de travaux. Comptabilité de syndic complète absente.
+213 L r:foncier-coproprietes Appels, budget, fonds de travaux et comptabilité en partie double, avec régularisation et clôture. À faire valider par un expert-comptable.
 214 L r:foncier-coproprietes Clôture manuelle. Le directeur confirme que la loi et le règlement permettent ce vote.
 215 L contrats
 216 L r:vie-bail Relevés saisis à la main.
@@ -221,7 +221,7 @@
 221 E r:bilans
 222 L r:meubles En espace locatif. Paiements des séjours non repris en caisse ni en comptabilité.
 223 E r:mandates
-224 P r:vie-bail Procédure suivie, sans pièces jointes ni délais légaux fournis.
+224 P r:vie-bail Pièces jointes de 900 Ko, échéances et agenda. Aucun délai légal fourni.
 225 E r:properties
 226 P expertises Calculs indicatifs, conformité IVS non certifiée.
 227 L comparables
@@ -231,7 +231,7 @@
 231 L r:foncier-expertise Valeurs figées à la validation. Les photos n’y sont pas comprises.
 232 L r:foncier-preuves
 233 P r:foncier-expertise Parts et référence saisies, aucune part légale calculée.
-234 P amenagements Calcul par ligne, sans état global imprimable.
+234 L r:foncier-rapports État des indemnités par opération, imprimable et exportable.
 235 L r:foncier-calculs
 236 L r:foncier-expertise Coûts et vétusté fixés par l’expert.
 237 L r:foncier-expertise Décotes fixées par l’expert.
@@ -246,23 +246,23 @@
 246 L r:foncier-expertise Calcul hors impôts.
 247 L expertises
 248 L r:foncier-expertise Un bien sans valeur compte pour zéro.
-249 P r:foncier-acces QR signé. Date certifiée si une autorité d’horodatage est réglée.
+249 P r:foncier-acces QR signé. Date certifiée si une autorité d’horodatage est réglée, révocation contrôlée.
 250 P expertises Suppression bloquée après validation. Conservation externe à organiser.
-251 P r:foncier-acces QR signé sur les impressions foncières, pas sur les documents locatifs.
+251 L r:foncier-acces QR signé sur les impressions foncières, baux, mandats, états des lieux, devis, décomptes et avis de révision.
 252 L r:foncier-acces Aperçu choisi et fourni par le cabinet.
 253 X - Prestataire de signature qualifiée requis.
-254 P r:foncier-acces Autorité à choisir par la direction. Révocation du certificat non contrôlée.
+254 P r:foncier-acces Autorité à choisir par la direction. Révocation contrôlée par OCSP et CRL, « inconnu » sans réponse.
 255 P r:foncier-acces Preuve OpenTimestamps codée, envoi et contrôle Bitcoin non vérifiés en conditions réelles.
-256 N - HTTPS et chiffrement au repos, sans chiffrement de bout en bout.
+256 P r:foncier-acces Bout en bout au choix, par élément du coffre. Autres documents : HTTPS et chiffrement au repos.
 257 L r:foncier-acces Application d’authentification seulement, ni SMS ni courriel.
 258 E r:admin
 259 L r:foncier-acces
-260 P r:foncier-acces Ouvertures de fiches tracées si la règle est active. Listes et consultations hors ligne non tracées.
-261 P r:foncier-acces Pas de marque dans les CSV, XLSX, images et photos.
+260 P r:foncier-acces Registres et fiches tracés si la règle est active, hors ligne compris, avec l’heure de l’appareil. Journal non remis en base après restauration.
+261 P r:foncier-acces Marque dans les plans, CSV, XLSX, PPTX, PNG et TIFF. Fichiers Sage et Odoo retrouvés par leur empreinte s’ils n’ont pas changé.
 262 P r:foncier-acces Alertes par règles fixes.
 263 L r:foncier-acces Deux comptes tenus par une même personne ne sont pas détectables.
 264 P r:backup Copie horaire sur serveur permanent, quotidienne sur Vercel. Aucun hébergeur réel essayé.
-265 P r:backup Essai de restauration avec rapport. Pas de bascule automatique.
+265 P r:backup Reprise dans une base neuve essayée et mesurée par script. Pas de bascule automatique.
 266 P r:conformite Outils RGPD et ARTCI, démarches à la charge de l’agence.
 267 E r:conformite
 268 L r:foncier-calculs
@@ -293,12 +293,12 @@
 293 L commandes
 294 L r:foncier-tresorerie Coûts horaires à saisir.
 295 L r:foncier
-296 P r:foncier-tresorerie Import non essayé dans Sage ou Odoo. Journal recalculé, non figé.
+296 P r:foncier-tresorerie Mois clôturés, figés et chaînés par empreinte, régularisations au mois suivant. Import non essayé dans Sage ou Odoo.
 297 L r:foncier-tresorerie Numéros jamais réutilisés, vérifiables par QR.
 298 L garanties
 299 L missions
 300 P r:foncier-tresorerie TVA et AIRSI d’après vos taux. Ni formulaire DGI ni télédéclaration.
-301 P r:tableur Tableur et carte préparée, après une première ouverture en ligne. Stockage local non chiffré.
+301 L r:tableur Tableur et carte préparée, après une première ouverture en ligne. Copies chiffrées sur l’appareil, hors fond de carte.
 302 L r:tableur
 303 P r:foncier-carte 20 zones au plus, sans copie des tuiles OpenStreetMap.
 304 P r:foncier-terrain Avis limité aux appareils abonnés. Réception réelle non essayée.
@@ -310,7 +310,7 @@
 310 L r:foncier-pv Signature interne, non qualifiée.
 311 E r:scanner
 312 L controles
-313 P vehicules Kilométrage saisi à la main.
+313 L trajets Compteur au départ et au retour, carburant et écart avec la distance estimée. Recul refusé sans motif.
 314 L missions
 315 P alertes Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours.
 316 L r:foncier-terrain Lisibilité non essayée dehors.
@@ -326,14 +326,14 @@
 326 L r:foncier-acces
 327 L r:foncier-acces
 328 L r:foncier-acces Images et PDF, 700 Ko par fichier.
-329 P r:foncier-acces Le cabinet dépose chaque fichier sur le portail, 700 Ko au maximum.
+329 P r:foncier-acces Fichiers lourds déposés et repris par le portail, chiffrés et contrôlés. Stockage réel non essayé.
 330 X r:foncier-acces Code prêt. Contrat et clé Paystack requis, aucun paiement réel essayé.
 331 L r:foncier-acces
 332 L r:foncier-acces
 333 L r:foncier-acces Alertes issues des registres du cabinet.
 334 L r:foncier-acces
 335 L r:foncier-acces
-336 P r:foncier-acces Suivi en français ou anglais. Paiement international, procuration électronique et vidéos non inclus.
+336 P r:foncier-acces Procuration déposée, visée et révocable, photos et vidéos datées. Acte légalisé nécessaire, paiement international non essayé.
 337 L echanges
 338 L r:foncier-acces
 339 L reclamations Note saisie par l’agence.
@@ -341,20 +341,20 @@
 341 L r:foncier-acces
 342 L r:foncier-acces
 343 L r:foncier-acces
-344 P r:enterprise-setup Identité de l’entreprise, sans domaine par portail.
+344 P r:foncier-acces Logo, couleur à contraste vérifié et adresse courte par cabinet. Pas de nom de domaine propre.
 345 P r:foncier-acces Accord daté sur PDF, sans signature qualifiée.
 346 L r:foncier-acces
 347 P r:foncier-relation Courriels suivis. SMS et WhatsApp non automatiques.
-348 P r:foncier-acces Texte agrandi et page unique sur le portail.
-349 P r:foncier-acces Portail en français et anglais, application en français.
+348 L r:foncier-acces Page unique sur le portail, texte agrandi et contraste renforcé par appareil.
+349 L r:foncier-acces Pages externes en français et anglais. Application interne en français.
 350 L r:foncier-acces
 351 L materiel
 352 L materiel
-353 P r:foncier-equipe Étiquettes QR et saisie du code. La photo du QR dépend du navigateur.
+353 L r:foncier-equipe Étiquettes QR lues par caméra ou photo. Pas de code-barres.
 354 L materiel
 355 L mouvements
 356 L materiel
-357 P materiel Date et emplacement consignés.
+357 L materiel Date, laboratoire, certificat et emplacement.
 358 L vols
 359 L entretiens
 360 L stock
@@ -362,7 +362,7 @@
 362 L vehicules
 363 L missions
 364 P vols N° et date d’autorisation contrôlés, sans lien avec l’ANAC.
-365 P materiel Amortissement linéaire, sans rentabilité.
+365 L r:foncier-rapports Amortissement, entretien, jours d’emploi et résultat par appareil.
 366 L missions
 367 L entretiens
 368 L materiel
@@ -370,24 +370,24 @@
 370 L mouvements
 371 L r:foncier-equipe
 372 L materiel
-373 P materiel Emplacement noté en observations.
+373 P materiel Certificat et notice PDF joints à l’appareil. Demande un stockage externe.
 374 L r:foncier-calendrier
 375 L mouvements
 376 L r:foncier-calendrier Cinq postes par mission, les autres personnes en texte.
 377 L personnel
 378 L missions
 379 L r:foncier-equipe Distance à vol d’oiseau, si le départ et le terrain ont des coordonnées.
-380 P pointages Pointage et position facultative, sans badge ni Wi-Fi.
+380 P pointages Badge QR signé du jour et position avec accord. Pas de pointage par Wi-Fi.
 381 L temps
 382 L r:foncier-equipe Trois remplaçants proposés. L’affectation reste une décision humaine.
-383 P variables Journées payées transmises à la paie, sans bulletin.
-384 P variables Montants calculés à partir des quantités saisies.
+383 L r:foncier-equipe Feuille de paie des journaliers, émargement, bulletin et protection contre le double paiement. À faire valider par un expert-comptable.
+384 L r:foncier-equipe Heures supplémentaires et primes calculées depuis les pointages et les tarifs saisis.
 385 N - Données sensibles volontairement exclues du tableur.
 386 L absences
 387 L r:foncier-equipe
 388 L leves
 389 L seuils
-390 P personnel Colonne Agence, sans cloisonnement.
+390 L r:foncier-acces Cloisonnement au choix de la direction : registres, pièces, reçus, liens de paiement et assistant. Clients, lots et programmes partagés.
 391 L r:foncier-equipe Responsable à saisir sur chaque fiche.
 392 L evaluations
 393 L stock
@@ -395,7 +395,7 @@
 395 P r:foncier-equipe Export CSV, format CNPS non fourni.
 396 L annonces
 397 L annonces
-398 P personnel Fonction Stagiaire.
+398 L stages Registre des stages, tuteur, convention et évaluation.
 399 L commandes
 400 P r:messagerie Totaux de l’équipe dans la synthèse par courriel. Envoi réel non essayé.
 401 E r:contacts
@@ -433,20 +433,20 @@
 433 P r:foncier-acces Page publique et formulaire permanents, sans robot WhatsApp.
 434 P r:foncier-calculs 20 dossiers obtenus au moins.
 435 P r:assistant-ia Recherche dans vos textes importés. Réponse rédigée selon le modèle installé.
-436 P r:foncier-images Nature et nom proposés par règles, document par document.
+436 L r:foncier-images Lot de 30 fichiers, nature et nom proposés par règles, à relire.
 437 P r:foncier-images Limite par teinte homogène à partir d’un point touché, à confirmer au levé.
-438 P t:lotir Variantes comparées sur trame, sans IA ni raccordement aux voies existantes.
+438 P t:lotir Variantes comparées sur trame et raccordées aux voies enregistrées ou ouvertes, avec avertissement. Sans IA.
 439 P r:foncier-calculs 60 échéances, 15 payeurs et 10 retards au moins.
 440 P r:foncier-calculs Texte à coller. Ne juge pas la validité du contrat.
 441 P g:map Tournée par distance.
 442 L r:foncier-ventes Médiane d’au moins trois ventes, sinon aucun prix.
 443 L r:foncier-calculs
 444 P r:assistant-ia 12 000 caractères et relecture exigée. Un modèle doit être installé.
-445 P r:foncier-calculs Budget des travaux et délai des dossiers. Retard des travaux non prévu.
+445 P r:foncier-calculs Fin probable des travaux d’après l’avancement, budget et délai des dossiers. Règles fixes.
 446 P r:tableur Nouvelle fiche foncière, à partir de cinq fiches semblables.
 447 P r:foncier-calculs Un registre à la fois. Les mots non compris sont affichés.
 448 P r:foncier-equipe 20 exemples au moins, foncier seulement.
-449 P r:foncier-images HT, TVA, total et doublon contrôlés, sans lignes d’articles.
+449 L r:foncier-images Articles, HT, TVA, total et doublon contrôlés. À relire sur le papier.
 450 L r:foncier-calculs
 451 L r:foncier
 452 L r:foncier
@@ -467,12 +467,12 @@
 467 L oppositions
 468 L temps
 469 L parcelles
-470 P r:foncier-rapports Cadre départ, cible et réalisé. Aucun modèle propre à un bailleur.
-471 P r:foncier-rapports Agences d’une même base, d’après la colonne Agence.
+470 P r:foncier-rapports Cadre de résultats réglable par bailleur, exporté en Excel. Aucun format officiel fourni.
+471 L r:foncier-rapports Comparaison des agences d’une même base, d’après la colonne Agence, la personne ou le dossier.
 472 L r:foncier-rapports Contrôle quotidien en ligne, continu sur un serveur permanent.
 473 L r:foncier-calendrier
 474 L r:foncier-direction
-475 P r:foncier-acces Données en JSON, CSV et GraphQL avec une clé. Non essayé dans Power BI, Looker ou Metabase.
+475 P r:foncier-acces JSON, CSV, GraphQL et OData 4.0 avec une clé. Non essayé dans Power BI, Looker ou Metabase.
 476 E r:agencies
 477 N - SQLite est conservé. Aucune migration vers PostGIS.
 478 L r:foncier-acces GraphQL en lecture seule : 4 niveaux et 20 000 valeurs au plus.
@@ -485,13 +485,13 @@
 485 E -
 486 P - Hébergement à choisir par l’agence.
 487 P - Compression Brotli. Pas de cache partagé.
-488 P - Interruption non mesurée.
+488 P - Coupure au redémarrage de 0,3 seconde mesurée sur une machine. Production non mesurée.
 489 L - Mesures Prometheus protégées. Prometheus et Grafana à installer. Par instance sur Vercel.
-490 P - Développement et production, sans préproduction.
+490 L - Développement, préproduction et production. En préproduction, aucun message ni paiement réel.
 491 L tableur 5 000 lignes par fichier, CSV ou XLSX.
 492 L r:foncier-acces
 493 P r:foncier-acces Quota par clé tenu dans la base, sans passerelle dédiée.
-494 P - Essais unitaires, navigateur et charge sur une machine. Production non mesurée.
+494 P - Essais unitaires, navigateur, charge, reprise et redémarrage sur une machine. Production non mesurée.
 495 L tableur
 496 L tableur
 497 E r:settings

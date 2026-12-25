@@ -28,8 +28,8 @@
     return `<section class="ls-panel"><header><h2>Journal protégé</h2><small>${j?j.ok?'Aucune altération trouvée':accord(j.problems,'anomalie(s)'):'Non contrôlé'}</small></header>
       ${j?`<p>${j.count.toLocaleString('fr-FR')} lignes contrôlées, depuis le ${k.when(j.since)}. Dernière empreinte :</p><p class="lx-small">${esc(j.head)}</p>${j.ok?'':`<ul>${j.faults.slice(0,10).map(f=>`<li>${esc(f.text)}${f.seq?' · ligne n° '+f.seq:''}</li>`).join('')}</ul>`}`:'<p>Chaque ligne contient l’empreinte de la précédente. Une ligne modifiée, retirée ou ajoutée après coup se voit au contrôle.</p>'}${j?.stamped?.count?`<p>${accord(j.stamped.count,'empreinte(s) datée(s)')} par l’autorité d’horodatage. ${j.stamped.missing.length?`<strong>Journal réécrit ou restauré depuis le ${j.stamped.missing.map(d=>fmtDate(d)).slice(0,5).join(', ')}.</strong>`:'Toutes se retrouvent dans le journal.'}</p>`:''}
       <div class="ls-exports"><button type="button" class="btn primary" data-journalcheck>Contrôler le journal</button><button type="button" class="btn" data-journalexport>Exporter le journal</button></div>
-      <label class="lx-check"><input type="checkbox" data-trace ${on?'checked':''} ${lock(k)}> Noter aussi qui ouvre chaque fiche foncière, et depuis quel appareil</label>
-      <p class="ls-note">Gardez un export hors de l’application, et horodatez-le : une personne qui aurait accès à toute la base pourrait refaire la chaîne entière. L’ouverture d’une fiche hors connexion, et l’affichage des listes, ne sont pas notés.</p></section>`
+      <label class="lx-check"><input type="checkbox" data-trace ${on?'checked':''} ${lock(k)}> Noter aussi qui ouvre chaque registre et chaque fiche foncière, et depuis quel appareil</label>
+      <p class="ls-note">Gardez un export hors de l’application, et horodatez-le : une personne qui aurait accès à toute la base pourrait refaire la chaîne entière. Hors connexion, les ouvertures sont gardées chiffrées sur l’appareil et transmises au retour, avec l’heure de l’appareil, signalée comme telle. Elles sont perdues si l’appareil est effacé ou jamais reconnecté. L’affichage des listes de choix n’est pas noté.</p></section>`
   }
   // --- Double visa ------------------------------------------------------------------------------------
   const STATES={attente:['warn','En attente'],'accordée':['ok','Accordée'],'refusée':['danger','Refusée'],'retirée':['','Retirée'],'périmée':['','Périmée']}
@@ -43,6 +43,9 @@
     const wait=v.visas.filter(x=>x.state==='attente'),past=v.visas.filter(x=>x.state!=='attente')
     return `<section class="ls-panel"><header><h2>Demandes en attente</h2><small>${wait.length}</small></header>${rows(wait,true)||none('Aucune demande en attente.')}</section>
       ${v.lead?`<section class="ls-panel"><header><h2>Actions à deux personnes</h2><small>${accord(v.approvers,'responsable(s) actif(s)')}</small></header>${['delete','issue'].map(r=>`<label class="lx-check"><input type="checkbox" data-rule="${r}" ${v.rules[r]?'checked':''} ${lock(k)}> ${esc(v.names[r])}</label>`).join('')}<p class="ls-note">La personne qui demande ne peut pas accorder. L’accord porte sur le contenu exact de la fiche : si elle change, il faut refaire la demande. Les logiciels reliés par clé suivent la même règle. Retirer une règle demande aussi deux personnes.</p></section>`:''}
+      ${v.branches?`<section class="ls-panel"><header><h2>Succursales</h2><small>${v.rules.branch?'Cloisonnées':'Partagées'}</small></header><label class="lx-check"><input type="checkbox" data-rule="branch" ${v.rules.branch?'checked':''} ${lock(k)}> Chaque compte ne voit que sa succursale et les fiches communes</label>
+        ${v.branches.map(b=>`<div class="ld-row"><span>${esc(b.name)}</span><small>${esc(b.login)}</small>${b.lead||b.branch==='Toutes'?tag('','Voit tout'):b.twice?tag('danger','Deux fiches Équipe'):b.branch?tag('ok',b.branch):tag('warn','Fiches communes seulement')}</div>`).join('')}
+        <p class="ls-note">La succursale vient du registre Équipe : colonnes Agence et Identifiant de connexion. Écrivez « Toutes » pour un compte du siège. Une fiche suit sa colonne Agence, sinon la personne ou le dossier auquel elle est liée ; sans aucun lien, elle est commune. Les clients, les lots et les programmes restent partagés. Les clés données aux logiciels voient toutes les succursales.</p><p><button type="button" class="btn" data-teamsheet>Ouvrir le registre Équipe</button></p></section>`:''}
       ${past.length?`<section class="ls-panel"><header><h2>Décisions</h2><small>${past.length}</small></header>${rows(past.slice(0,50),false)}</section>`:''}`
   }
   // Appelé quand le serveur répond « double visa requis ».
@@ -58,6 +61,7 @@
   const quiet=(k,...a)=>decide(k,...a).catch(e=>{toast(e.message,'error');load(k)})
   const view=k=>{if(m.owner!==sessionUser)m={...fresh(),owner:sessionUser};return access(k)+alerts(k)+journal(k)}
   const actions=k=>({
+    teamsheet:()=>landGrid.open('personnel'),
     journalcheck:async()=>{try{m.journal=await k.post({action:'audit-verify'});k.draw()}catch(e){toast(e.message,'error')}},
     journalexport:async()=>{try{const r=await k.post({action:'audit-export'});landGrid.download('journal-'+today()+'.json',JSON.stringify(r,null,1),'application/json')}catch(e){toast(e.message,'error')}},
     visaok:id=>quiet(k,{action:'approve',id:+id},'Demande accordée et exécutée'),visacancel:id=>quiet(k,{action:'cancel',id:+id},'Demande retirée'),

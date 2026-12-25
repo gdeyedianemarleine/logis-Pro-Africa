@@ -90,7 +90,7 @@ function review(d){
   if(canWrite('quotes'))box.querySelector('#qt-visit').onclick=()=>editVisit(null,d.lease.id,{
     type:'Travaux',notes:(quoteNumber(d.quote)+'\n'+d.quote.items.map(i=>itemName(d.exit.items[i.index])+' · '+i.work+' × '+i.quantity).join('\n')).slice(0,8000)
   })
-  box.querySelector('#qt-print').onclick=()=>printSheet(quoteNumber(d.quote),html)
+  box.querySelector('#qt-print').onclick=()=>printSheet(quoteNumber(d.quote),html,{rental:'quotes',ref:d.quote.id})
 }
 window.editQuote=function(leaseId=null){
   if(!leaseId){

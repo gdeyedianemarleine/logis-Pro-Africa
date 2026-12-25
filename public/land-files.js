@@ -1,4 +1,4 @@
-// Lecture de fichiers SIG et DAO dans leur projection d’origine · GeoJSON, KML, KMZ, Shapefile et DXF texte. Ni écran, ni réseau.
+// Lecture de fichiers SIG et DAO dans leur projection d’origine · GeoJSON, KML, KMZ, Shapefile et DXF, texte ou binaire. Ni écran, ni réseau.
 ;(()=>{
   const fail=m=>{throw Error(m)}
   const CRS={4326:['WGS 84, longitude et latitude'],32630:['WGS 84, UTM 30 Nord',30,'wgs84'],32629:['WGS 84, UTM 29 Nord',29,'wgs84'],2041:['Abidjan 1987, UTM 30 Nord',30,'abidjan87'],2043:['Abidjan 1987, UTM 29 Nord',29,'abidjan87'],2040:['Locodjo 1965, UTM 30 Nord',30,'locodjo65'],2042:['Locodjo 1965, UTM 29 Nord',29,'locodjo65']}
@@ -44,16 +44,18 @@
           const lines=Array.from({length:parts},(_,i)=>{const a=v.getInt32(p+40+4*i,true),b=i+1<parts?v.getInt32(p+44+4*i,true):n;return Array.from({length:b-a},(_,k)=>pt(start+16*(a+k)))}).filter(l=>l.length>1)
           // Sens horaire : contour extérieur. Sens inverse : vide intérieur, compté mais non enregistré.
           const outer=type===3?lines:lines.filter(l=>turn(l)<=0),kept=outer.length?outer:lines;holes+=lines.length-kept.length
-          kept.forEach((l,i)=>items.push({name:name+(kept.length>1?' ('+(i+1)+')':''),form:type===3?'Ligne':'Surface',pts:l}))
+          const at=items.length;kept.forEach((l,i)=>items.push({name:name+(kept.length>1?' ('+(i+1)+')':''),form:type===3?'Ligne':'Surface',pts:l,...(kept.length>1?{set:String(index)}:{})}))
+          // Un vide appartient à la partie qui le contient.
+          if(type===5)for(const h of lines.filter(l=>!kept.includes(l))){const x=items.slice(at).find(x=>landGeo.inside(h[0],x.pts))||items[at];x.holes=(x.holes||0)+1}
         }else if(type!==0)fail('Géométrie Shapefile non prise en charge.')
       }catch(e){if(e instanceof RangeError)fail(bad);throw e}
       o=end
     }
     return {items,holes}
   }
-  // DXF texte · polylignes, lignes et points. Les blocs et les courbes sont comptés, jamais devinés.
+  // DXF · polylignes, lignes et points. Les blocs et les courbes sont comptés, jamais devinés.
   function dxf(text){
-    if(/^AutoCAD Binary DXF/.test(text))fail('DXF binaire non pris en charge. Enregistrez-le en DXF texte.')
+    if(/^AutoCAD Binary DXF/.test(text))fail('DXF binaire abîmé par une conversion en texte. Chargez le fichier d’origine.')
     const l=text.split(/\r?\n/),items=[];let on=false,poly=null,skipped=0,arcs=0;const counts=new Map()
     if(!/^\s*EOF\s*$/m.test(text)||!/ENTITIES/.test(text))fail('Fichier DXF incomplet. Enregistrez-le en DXF texte.')
     const add=(layer,form,pts)=>{const n=(counts.get(layer)||0)+1;counts.set(layer,n);items.push({name:(layer+' '+n).slice(0,200),form,pts})}
@@ -80,7 +82,7 @@
   }
   // files : [{name, bytes}]. epsg choisi par la personne, utilisé seulement si le fichier ne dit rien.
   function read(files,epsg=null){
-    const main=files.find(f=>/\.(shp|zip|kmz|kml|geojson|json|dxf)$/i.test(f.name));if(!main)fail('Format attendu : GeoJSON, KML, KMZ, Shapefile ou DXF texte. Un DWG s’enregistre d’abord en DXF.')
+    const main=files.find(f=>/\.(shp|zip|kmz|kml|geojson|json|dxf)$/i.test(f.name));if(!main)fail('Format attendu : GeoJSON, KML, KMZ, Shapefile ou DXF. Un DWG s’enregistre d’abord en DXF.')
     const ext=main.name.split('.').pop().toLowerCase();let got,own=null
     if(ext==='kmz'){const z=unzip(main.bytes,/\.kml$/i),k=Object.keys(z).sort((a,b)=>a.split('/').length-b.split('/').length)[0];if(!k)fail('Aucun fichier KML dans cette archive KMZ.');return {...landGeo.kml(utf(z[k])),epsg:4326,declared:true}}
     if(ext==='kml')return {...landGeo.kml(utf(main.bytes)),epsg:4326,declared:true}
@@ -89,7 +91,7 @@
       own=!name||/CRS84$/i.test(name)?4326:+(/(\d{4,5})$/.exec(name)?.[1]||0);if(!CRS[own])fail('Projection « '+name.slice(0,60)+' » non prise en charge. Exportez le fichier en WGS 84.')
       return {...landGeo.geojson(text,own===4326?undefined:convert(own)),epsg:own,declared:!!name}
     }
-    if(ext==='dxf')got=dxf(utf(main.bytes))
+    if(ext==='dxf')got=dxf(globalThis.dxfBinary?dxfBinary.text(main.bytes):utf(main.bytes))
     else{
       const set=ext==='zip'?Object.entries(unzip(main.bytes,/\.(shp|dbf|prj|cpg)$/i)).map(([name,bytes])=>({name,bytes})):files,list=set.filter(f=>/\.shp$/i.test(f.name))
       if(list.length!==1)fail(list.length?'Une seule couche Shapefile par import.':'Aucun fichier .shp dans cette archive.')

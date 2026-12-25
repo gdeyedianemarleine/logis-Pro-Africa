@@ -9,7 +9,7 @@
   "outputDirectory":"public",
   "regions":["cdg1"],
   "functions":{"api/index.mjs":{"maxDuration":30}},
-  "rewrites":[{"source":"/api/:path*","destination":"/api/index?route=:path*"}],
+  "rewrites":[{"source":"/c/:nom","destination":"/demarches.html"},{"source":"/api/:path*","destination":"/api/index?route=:path*"}],
   "headers":[{"source":"/(.*)","headers":[
     {"key":"X-Content-Type-Options","value":"nosniff"},
     {"key":"Referrer-Policy","value":"same-origin"},

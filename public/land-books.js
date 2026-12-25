@@ -3,7 +3,7 @@
   const {none,register,tag,can,person,label}=landPilot.kit,R=landReports.kit,F=landFigures,B=landBank,{fcfa,nf,opts,table,exports,output,periodBar,bindPeriod,period,said,commit}=R,{addDays,amounts,days}=landSheets
   const TABS=[['rapprocher','Rapprochement'],['penalites','Avoirs et pénalités'],['journal','Journal comptable'],['fiscal','Fiscalité'],['recus','Reçus'],['reperes','Mentions et devises']]
   const first=()=>({tab:'rapprocher',account:'',open:null,view:'todo',find:'',shown:20,skip:new Set()})
-  let m=first(),owner=null,remote=null
+  let m=first(),owner=null,remote=null,closed=null
   const names=()=>new Map(state.contacts.map(c=>[c.id,c.name])),ctx=()=>landGrid.ctx(),write=s=>can(s,'write'),qr=text=>{const q=qrcode(0,'M');q.addData(text,'Byte');q.make();return q.createSvgTag({scalable:true})}
 
   // --- Rapprochement ----------------------------------------------------------------------------------------------------------------
@@ -80,18 +80,35 @@
 
   // --- Journal et fiscalité --------------------------------------------------------------------------------------------------------------
   const CODES={VE:'Ventes',AC:'Achats',BQ:'Banque',MM:'Mobile Money',CA:'Caisse',OD:'Opérations diverses'}
+  // Mois clos : écritures figées sur le serveur, chaînées par empreinte.
+  const month=v=>fmtDate(v+'-01').slice(3)
+  async function loadClosed(){const user=sessionUser;try{const r=await api('land-ledger');if(user!==sessionUser)return;closed=r}catch(e){if(user!==sessionUser)return;closed={error:e.message}}if(page==='foncier-tresorerie'&&m.tab==='journal')render(true)}
+  function closings(){
+    if(!closed){loadClosed();return '<section class="ls-panel" data-closings><p class="ls-none" role="status">Chargement des clôtures…</p></section>'}
+    const c=closed;if(c.error)return `<section class="ls-panel" data-closings><header><h2>Mois clos</h2></header><p class="ls-none">${esc(c.error)}</p></section>`
+    return `<section class="ls-panel" data-closings><header><h2>Mois clos</h2><small>${c.months.length}</small></header>${c.faults.length?`<p class="ls-warn">Clôtures altérées : ${c.faults.map(month).join(', ')}. Restaurez une sauvegarde.</p>`:''}${c.drift?`<p class="ls-warn">${c.drift} pièce(s) modifiée(s) après clôture. L’écart sera régularisé à la prochaine clôture.</p>`:''}
+      ${c.months.map(x=>`<div class="ld-row"><span>${month(x.month)}</span><small>${nf(x.count)} écriture(s) · ${fcfa(x.debit)} · ${esc(x.author)}, ${fmtDate(x.closed.slice(0,10))}<br>Empreinte ${esc(x.hash.slice(0,16))}</small>${canExport()?`<button type="button" class="btn" data-frozen="odoo:${x.month}">Odoo</button><button type="button" class="btn" data-frozen="sage:${x.month}">Sage</button>`:''}</div>`).join('')||'<p class="ls-none">Aucun mois clos.</p>'}
+      ${c.writable?`<p><button type="button" class="btn primary" data-closemonth ${c.ready?'':'disabled'}>${c.next?'Clôturer '+month(c.next):'Clôturer un premier mois'}</button></p>`:''}<p class="ls-note">Un mois clos ne se rouvre pas. Une pièce corrigée ensuite donne une écriture de régularisation dans le mois suivant. Faites valider la méthode par votre expert-comptable.</p></section>`
+  }
+  function closeMonth(){
+    const past=[];for(let d=new Date(today().slice(0,7)+'-01T00:00:00Z'),i=0;i<36;i++){d.setUTCMonth(d.getUTCMonth()-1);past.push(d.toISOString().slice(0,7))}
+    officeKit.ask('Clôturer un mois',`${closed.next?`<p class="wide">Mois à clôturer : <strong>${month(closed.next)}</strong></p>`:`<label class="wide">Premier mois à clôturer<select name="month">${opts(past.map(v=>[v,month(v)]))}</select></label>`}<label class="lx-check wide"><input type="checkbox" name="sure" required> J’ai contrôlé les pièces de ce mois. La clôture est définitive.</label>`,'Clôturer',async e=>{const r=await api('land-ledger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'close',month:closed.next||e.month.value})});closed=null;closeModal();toast(month(r.month)+' clos · '+r.count+' écriture(s)'+(r.fixes?', dont '+r.fixes+' régularisation(s)':''));render()})
+  }
+  async function frozenFile(v){const [kind,at]=v.split(':');try{journalFile(kind,(await api('land-ledger?month='+at)),at)}catch(e){toast(e.message,'error')}}
   function journal(){
     const [a,b]=period(),j=F.journal(R.data(),a,b),who=names(),side=v=>typeof v==='number'?who.get(v)||'':v||'',rows=j.entries.flatMap(e=>e.lines.map(l=>[e.code,e.date,e.piece,l.compte,l.intitule,e.libelle,side(e.tiers),l.debit,l.credit]))
     const T={title:'Journal comptable',heads:['Journal','Date','Pièce','Compte','Intitulé','Libellé','Tiers','Débit','Crédit'],types:['t','d','t','t','t','t','t','m','m'],rows,total:['Total','','','','','','',j.debit,j.credit],formula:'Écritures recalculées à partir des pièces émises, des règlements, des frais validés, des commandes, des décomptes et des commissions. Journaux : '+Object.entries(CODES).map(([k,n])=>k+' '+n).join(', ')+'.',empty:'Aucune écriture sur cette période.'}
     const notes=[j.missing.length&&'Postes sans numéro de compte : '+j.missing.join(', ')+'.',j.unpaid&&j.unpaid+' paiement(s) sans compte de trésorerie : leur sortie d’argent n’est pas dans le journal.',j.undated&&j.undated+' pièce(s) sans date : elles sont absentes du journal.',j.wrong.length&&j.wrong.length+' écriture(s) en déséquilibre. Ne les exportez pas.'].filter(Boolean),ready=j.entries.length&&!j.missing.length&&!j.wrong.length
-    return periodBar()+(notes.length?`<div class="ls-warn"><ul>${notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>`:'')+`<div class="lpi-bar">${register('postes','Comptes comptables')}${canExport()?`<button type="button" class="btn" data-journal="odoo" ${ready?'':'disabled'}>Fichier pour Odoo</button><button type="button" class="btn" data-journal="sage" ${ready?'':'disabled'}>Fichier pour Sage</button>`:''}</div>`+exports({title:T.title,subtitle:said([a,b]),tables:[T]})+table(T)+`<p class="ls-note">Les numéros viennent de votre plan SYSCOHADA, saisi avec votre expert-comptable. Sage et Odoo demandent d’associer les colonnes au premier import. Le journal suit les pièces : exportez-le après la clôture de la période.</p>`
+    return closings()+periodBar()+(notes.length?`<div class="ls-warn"><ul>${notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>`:'')+`<div class="lpi-bar">${register('postes','Comptes comptables')}${canExport()?`<button type="button" class="btn" data-journal="odoo" ${ready?'':'disabled'}>Fichier pour Odoo</button><button type="button" class="btn" data-journal="sage" ${ready?'':'disabled'}>Fichier pour Sage</button>`:''}</div>`+exports({title:T.title,subtitle:said([a,b]),tables:[T]})+table(T)+`<p class="ls-note">Les numéros viennent de votre plan SYSCOHADA, saisi avec votre expert-comptable. Sage et Odoo demandent d’associer les colonnes au premier import. Le journal suit les pièces : exportez-le après la clôture de la période. L’empreinte de chaque fichier est inscrite au journal : la direction retrouve qui l’a sorti dans Accès externes, Documents vérifiables.</p>`
   }
-  function journalFile(kind){
-    const [a,b]=period(),j=F.journal(R.data(),a,b),who=names(),side=v=>typeof v==='number'?who.get(v)||'':v||'',num=v=>v?String(Math.round(v)):'0',d=s=>s.split('-').reverse().join('/')
-    if(kind==='odoo'){let last;output_('odoo',[['date','journal_id','ref','line_ids/account_id','line_ids/partner_id','line_ids/name','line_ids/debit','line_ids/credit'],...j.entries.flatMap(e=>e.lines.map((l,i)=>[i?'':e.date,i?'':e.code,i?'':e.piece,l.compte,side(e.tiers),e.libelle,num(l.debit),num(l.credit)]))],',')}
-    else output_('sage',[['Code journal','Date de pièce','N° pièce','Compte général','Libellé écriture','Débit','Crédit'],...j.entries.flatMap(e=>e.lines.map(l=>[e.code,d(e.date),e.piece,l.compte,(e.libelle+' '+side(e.tiers)).trim(),num(l.debit),num(l.credit)]))],';')
+  function journalFile(kind,frozen,at){
+    const [a,b]=period(),j=frozen||F.journal(R.data(),a,b),label=at?['clos',at]:[a,b],who=names(),side=v=>typeof v==='number'?who.get(v)||'':v||'',num=v=>v?String(Math.round(v)):'0',d=s=>s.split('-').reverse().join('/')
+    if(kind==='odoo'){let last;output_('odoo',[['date','journal_id','ref','line_ids/account_id','line_ids/partner_id','line_ids/name','line_ids/debit','line_ids/credit'],...j.entries.flatMap(e=>e.lines.map((l,i)=>[i?'':e.date,i?'':e.code,i?'':e.piece,l.compte,side(e.tiers),e.libelle,num(l.debit),num(l.credit)]))],',',label)}
+    else output_('sage',[['Code journal','Date de pièce','N° pièce','Compte général','Libellé écriture','Débit','Crédit'],...j.entries.flatMap(e=>e.lines.map(l=>[e.code,d(e.date),e.piece,l.compte,(e.libelle+' '+side(e.tiers)).trim(),num(l.debit),num(l.credit)]))],';',label)
   }
-  const output_=(name,rows,sep)=>{landGrid.trace('journal-'+name);officeKit.download('journal-'+name+'-'+period().join('_')+'.csv',rows.map(r=>r.map(v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /["\n;,]/.test(v)?'"'+v.replaceAll('"','""')+'"':v}).join(sep)).join('\r\n'))}
+  const output_=(name,rows,sep,label)=>{const file='journal-'+name+'-'+label.join('_')+'.csv',text=rows.map(r=>r.map(v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /["\n;,]/.test(v)?'"'+v.replaceAll('"','""')+'"':v}).join(sep)).join('\r\n')
+    // Aucune marque dans le fichier : Sage et Odoo la refuseraient. Son empreinte est inscrite au journal, avec le compte.
+    landGrid.trace(file,'\ufeff'+text);officeKit.download(file,text)}
   function fiscal(){
     const [a,b]=period(),d=R.data(),t=F.tax(d,a,b),T={title:'TVA collectée par taux',heads:['Taux (%)','Pièces','Base HT','TVA'],types:['t','n','m','m'],rows:t.rates.map(r=>[nf(r.taux,2)+' %',r.pieces,r.base,r.taxe]),total:['Total',t.rates.reduce((n,r)=>n+r.pieces,0),t.rates.reduce((n,r)=>n+r.base,0),t.collected],formula:'Factures émises moins les avoirs, à la date de la pièce.'},A={title:'AIRSI sur les factures',heads:['Taux (%)','Base','Pièces','Montant de base','AIRSI'],types:['t','t','n','m','m'],rows:t.airsi.map(r=>[nf(r.taux,2)+' %',r.sur,r.pieces,r.base,r.taxe]),empty:'Aucune facture avec AIRSI.'}
     const M={title:'Synthèse par mois',heads:['Mois','TVA collectée','TVA déductible','Solde','TVA sur encaissements','AIRSI'],types:['t','m','m','m','m','m'],rows:F.months(a,b).map(ym=>{const from=ym+'-01'<a?a:ym+'-01',end=addDays(landSheets.addMonths(ym+'-01',1),-1),x=F.tax(d,from,end>b?b:end);return [ym.split('-').reverse().join('/'),x.collected,x.deductible,x.balance,x.encaissee,x.retenue]}),total:['Total',t.collected,t.deductible,t.balance,t.encaissee,t.retenue],formula:'Solde = TVA collectée − TVA récupérable des frais et commandes. TVA sur encaissements = part de TVA contenue dans les règlements reçus.'}
@@ -142,10 +159,10 @@
 
   async function load(){const user=sessionUser;try{const r=await api('trade');if(user!==sessionUser)return;remote=r;if(page==='foncier-tresorerie'&&m.tab==='recus'&&!landPilot.typing?.())render(true)}catch(e){if(page==='foncier-tresorerie')toast(e.message,'error')}}
   function render(kept){
-    if(owner!==sessionUser){owner=sessionUser;m=first();remote=null}
+    if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab};remote=null;closed=null}
     const ok=can('reglements')&&can('factures'),V={rapprocher:bank,penalites:penalties,journal,fiscal,recus:receipts,reperes:marks}
     const root=landPilot.kit.mount(ok?`<div class="lpi-bar rp-top">${R.tabs(TABS,m.tab,'Trésorerie')}</div><div class="rp">${write('depenses')?`<div class="lpi-bar"><button type="button" class="btn" data-expense>${icon('plus',16)} Ajouter une note de frais</button></div>`:''}${V[m.tab]()}</div>`:none('La trésorerie est réservée aux comptes qui voient les finances.'),{
-      tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),account:()=>landPilot.create('comptes',{actif:true}),more:id=>{m.open=+id;render()},next:()=>{m.shown+=40;render()},cost:costForm,class:classForm,bill:billPenalty,credit:creditForm,journal:journalFile,receipt,revoke,expense,
+      tabs:k=>{Object.assign(m,{tab:k,find:'',shown:20});render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),account:()=>landPilot.create('comptes',{actif:true}),more:id=>{m.open=+id;render()},next:()=>{m.shown+=40;render()},cost:costForm,class:classForm,bill:billPenalty,credit:creditForm,journal:k=>journalFile(k),closemonth:closeMonth,frozen:frozenFile,receipt,revoke,expense,
       undo:async id=>{try{await commit('annuler-'+id,[{op:'del',id:+id}]);toast('Lien annulé. Le règlement reste enregistré.');render()}catch(e){toast(e.message,'error')}}})
     if(!ok)return
     bindPeriod(root,render)
@@ -157,5 +174,5 @@
     if(m.tab==='recus'&&!kept)load()
   }
   landPilot.add({'foncier-tresorerie':render})
-  globalThis.landBooks={tab(k){m.tab=k;go('foncier-tresorerie')},invoice,expense,receipt,reset(){m=first();owner=null}}
+  globalThis.landBooks={tab(k){m.tab=k;go('foncier-tresorerie')},invoice,expense,receipt,reset(){m=first();owner=null;closed=null}}
 })()
