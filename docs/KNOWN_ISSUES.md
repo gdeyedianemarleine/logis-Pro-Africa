@@ -61,5 +61,5 @@
 ## 4. Packaging & Distribution
 
 ### 4.1 Paquets Android, iOS et Windows
-- **Constat** : les paquets sont construits par `.github/workflows/build-android.yml`, `build-ios.yml` et `build-windows.yml`, puis joints aux versions publiées.
+- **Constat** : les paquets sont construits par `.github/workflows/build-android.yml`, `build-ios.yml` et `build-windows.yml`. Windows et Android sont joints aux versions publiées. iOS se construit seulement à la demande.
 - **Impact** : l’application iOS reste à valider sur un appareil réel.

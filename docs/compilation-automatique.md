@@ -1,6 +1,6 @@
 # Compilation et mises à jour
 
-GitHub Actions lance les compilations Windows, Android et iOS à chaque push de branche. Les artefacts des branches sont réservés aux tests. Les applications mobiles embarquent la copie de `public/` produite par Capacitor. Elles accèdent aux données via le serveur de l’agence, à déployer séparément.
+GitHub Actions lance les compilations Windows et Android à chaque push de branche. La compilation iOS se lance à la main, depuis l’onglet Actions, « Build iOS ». Les artefacts des branches sont réservés aux tests. Les applications mobiles embarquent la copie de `public/` produite par Capacitor. Elles accèdent aux données via le serveur de l’agence, à déployer séparément.
 
 ## Configuration dans GitHub
 
