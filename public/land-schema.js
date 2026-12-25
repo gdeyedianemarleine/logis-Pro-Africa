@@ -28,6 +28,8 @@
     // Les parties d’un même contour multiple portent la même référence, sans être des doublons. Sans contour, rien ne prouve qu’elles sont distinctes.
     const others=list=>!!list?.some(x=>x.id!==r.id&&!(has(r.ensemble)&&x.ensemble===r.ensemble&&has(r.contour)&&has(x.contour)))
     const key=lotKey(r)
+    // La colonne se saisit aussi à la main : le lien ne fait jamais taire le contrôle, il le ramène à une vérification.
+    if(has(r.ensemble)&&[key&&ctx.index('parcelles',lotKey).get(key),has(r.section)&&ctx.index('parcelles',x=>has(x.section)?plain(x.section):null).get(plain(r.section))].some(l=>l&&l.some(x=>x.id!==r.id&&x.ensemble===r.ensemble)))add(12,'Lot déclaré en plusieurs parties, à vérifier sur le plan')
     if(key&&others(ctx.index('parcelles',lotKey).get(key)))add(45,'Même lot et îlot déjà enregistrés dans ce lotissement')
     if(has(r.section)&&others(ctx.index('parcelles',x=>has(x.section)?plain(x.section):null).get(plain(r.section))))add(35,'Identifiant cadastral en double')
     if(has(r.lotissement)&&ctx.homonyms().has(plain(r.lotissement)))add(12,'Homonymie de lotissement entre plusieurs communes')

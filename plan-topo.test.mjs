@@ -97,5 +97,7 @@ test('contours multiples · GeoJSON et KML reliés, vides signalés sur leur par
 test('contours multiples · un vrai doublon reste signalé malgré la même référence',()=>{
   const lot={designation:'A',commune:'Cocody',lotissement:'Les Rosiers',ilot:'1',lot:'2',ensemble:'A · 1'},c1=row.contour,c2=box(396100,593700,30,20).map(p=>p.join(' ')).join('\n')
   const flags=(...l)=>{const ctx=landSheets.context(l.map((x,i)=>({id:i+1,sheet:'parcelles',cells:{...lot,...x}})),'2026-01-01');return ctx.risk(ctx.rows('parcelles')[0]).flags.some(f=>/déjà enregistrés/.test(f))}
+  // Le lien saisi à la main laisse toujours une trace dans l’indice de risque.
+  assert.ok(JSON.stringify(landSheets.context([{id:1,sheet:'parcelles',cells:{...lot,contour:c1}},{id:2,sheet:'parcelles',cells:{...lot,contour:c2}}],'2026-01-01').risk({...lot,contour:c1,id:1})).includes('plusieurs parties'))
   assert.equal(flags({contour:c1},{contour:c2}),false);assert.equal(flags({contour:c1},{contour:c2,ensemble:'B'}),true);assert.equal(flags({contour:c1},{}),true);assert.equal(flags({contour:c1},{contour:c2},{contour:c2,ensemble:''}),true)
 })
