@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Paie des journaliers, badges de pointage signés, carnet de bord des véhicules et lecture QR par caméra ou photo
+- Comptabilité de syndic en partie double, avec régularisation aux tantièmes et exercices figés
+- Cadres de résultats réglables par bailleur de fonds, exportés en Excel
+- Portails : procurations, photos, vidéos et vues 360° publiées au choix, fichiers lourds, logo et couleur, pages en anglais
+- Adresse courte de la page publique (`/c/nom`) et réglages « texte agrandi » et « contraste renforcé »
+- Coffre : chiffrement de bout en bout au choix, avec une phrase secrète connue du seul cabinet
+- Trace des consultations hors ligne, contrôle OCSP et CRL des certificats d’horodatage, recherche d’un export par son empreinte
+- Lecture OData 4.0 des registres (`/api/v1/odata`) et essai de reprise (`scripts/essai-continuite.mjs`)
+- DXF binaire, contours en plusieurs parties, modèles OBJ en 3D, raccordement des voies d’un lotissement
 - Cloisonnement par succursale : chaque compte voit sa succursale et les fiches communes (`land-branch.mjs`)
 - Clôture mensuelle du journal comptable foncier, avec régularisation des pièces modifiées après coup (`land-ledger.mjs`)
 - Préproduction (`APP_STAGE=preproduction`, `docker-compose.preprod.yml`) : bandeau, aucun message ni paiement réel

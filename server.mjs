@@ -19,6 +19,7 @@ import {landLedger} from './land-ledger.mjs'
 import {landTeam,TEAM} from './land-team.mjs'
 import {staging} from './stage.mjs'
 import {landPhotos} from './land-photos.mjs'
+import {landShowcase,showcaseActions,showcaseOpens} from './land-showcase.mjs'
 import {landHealth} from './land-health.mjs'
 import {landAnchors} from './land-anchors.mjs'
 import {auditChain,place} from './audit-chain.mjs'
@@ -108,7 +109,7 @@ function check(ok, message, status = 422) {
 async function rawBody(req,kind) {
   const chunks = []
   let size = 0
-  const maxKb = kind==='land-files'?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise'||kind==='procedurePapers') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
+  const maxKb = ['land-files','portal-file','portal-media'].includes(kind)?40*1024:kind==='land-photos'?900:kind==='courier'?256:['geo560','geo-vault','land-vault'].includes(kind)?4096:kind==='backup' ? 64*1024 : (kind==='inspections'||kind==='scanner') ? 6*1024 : kind==='rentals' ? 4*1024 : kind==='land-rows' ? 2*1024 : (kind==='contacts'||kind==='properties'||kind==='enterprise'||kind==='procedurePapers') ? 2*1024 : ['portal','open','v1','assistant'].includes(kind) ? 1024 : 128
   for await (const chunk of req) {
     size += chunk.length
     check(size <= maxKb * 1024, 'Requête trop volumineuse.', 413)
@@ -183,7 +184,8 @@ async function serveFile(req,res,path) {
     stream.on('error',err=>res.destroy(err)).pipe(res)
     return
   }
-  const file = path === '/' ? '/index.html' : path
+  // Adresse lisible d’une page publique : /c/nom-du-cabinet. La page demande elle-même son contenu.
+  const file = path === '/' ? '/index.html' : /^\/c\/[a-z0-9-]{3,40}$/.test(path) ? '/demarches.html' : path
   check(/^\/[\w./-]+$/.test(file) && !file.includes('..') && Object.hasOwn(types, extname(file)), 'Page introuvable.',404)
   const data = file==='/sw.js' ? await versionedWorker() : await readFile(new URL('./public' + file, import.meta.url))
   res.setHeader('Content-Type', types[extname(file)])
@@ -1553,7 +1555,7 @@ function validateWorkflow(kind,r,old,data) {
   }})
   store.ledger = landLedger(db,{list,transaction})
   store.rgpd = createRgpd(db, {get,list,check})
-  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer})
+  store.open = landOpen(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,pay:()=>store.pay,signer:()=>store.signer,showcase:()=>store.showcase})
   store.vote = landVote(db,{list,batch:(...args)=>store.landBatch(...args),agencyId,siteUrl:()=>store.courier.siteUrl(),agency:()=>get('agency',1)})
   store.ogc = landOgc(db,{list,batch:(...args)=>store.landBatch(...args),robot:store.open.robot})
   store.jobs = createJobs(db)
@@ -1561,7 +1563,9 @@ function validateWorkflow(kind,r,old,data) {
   store.stamps = landStamps(db,{jobs:store.jobs,list,head:()=>store.chain.head()})
   store.files = landFiles(db,{list,visible:(user,id)=>branch.sees(user,id),strict:branch.strict,jobs:store.jobs,agencyId,cloud})
   store.photos = landPhotos(db,{visible:u=>land.visible(u),cloud})
-  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase}:{})})
+  store.names = null
+  store.showcase = landShowcase(db,{list,batch:(...args)=>db.isTransaction?landApply(...args):store.landBatch(...args),jobs:store.jobs,agencyId,cloud,open:()=>store.open,names:()=>store.names})
+  store.work = () => store.jobs.run({preuve:store.anchors.follow,horodatage:store.stamps.follow,...(store.watches?{veille:store.watches.follow}:{}),...(store.files.ready?{objet:store.files.erase,portail:store.showcase.erase}:{})})
   store.contact = createContactForm(db,{list,batch:(...args)=>store.landBatch(...args)})
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
@@ -1616,6 +1620,7 @@ function storeFor(user){
     // Les images datent de plusieurs jours : seul un serveur permanent programme leur lecture.
     if(!cloud)store.watches=landWatches({list:store.list,jobs:store.jobs,agencyId:id,earth:{read:(...a)=>earth.read(...a)},batch:(ops,key,user)=>{store.landBatch(ops,key,user);broadcast(id,{kind:'landRows',method:'POST'});settle(store)}})
     store.service=()=>auth.service(id)
+    store.names={of:()=>auth.names.of(id),take:name=>auth.names.take(id,name),release:()=>auth.names.release(id)}
     store.leads=()=>auth.leads(id);store.modulesOff=()=>auth.modulesOff(id)
     store.account=userId=>{const u=auth.account(userId);return u?.agencyId===id?u:null}
     agencies.set(id,store)
@@ -1790,16 +1795,36 @@ async function respond(req,res,localTerminal=false){
   }
   // --- Accès extérieurs au service foncier · voir land-open.mjs
   // Un module fermé par la formule ferme aussi ses adresses publiques.
-  const outside=(agencyId,module)=>{
-    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),'Accès indisponible.',404)
+  const outside=(agencyId,module,refusal='Accès indisponible.')=>{
+    check(auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&auth.service(agencyId)!=='rental'&&!(module&&auth.modulesOff(agencyId).includes(module)),refusal,404)
     return storeFor({agencyId})
+  }
+  // Page publique, par son lien ou par son nom court. Une seule réponse, que l’agence existe ou non.
+  const published=input=>{
+    const none='Cette page n’est pas publiée.',agencyId=input.nomPage!==undefined?auth.names.find(input.nomPage):typeof input.token==='string'&&/^\d{1,15}\./.test(input.token)?Number(input.token.split('.')[0]):null
+    check(agencyId,none,404);const store=outside(agencyId,'portails',none),token=store.open.pageToken()
+    check(token&&(input.nomPage!==undefined||input.token===token),none,404);return {agencyId,store,data:{...input,token}}
+  }
+  // Fichiers et médias des portails, en octets : jamais ouverts par le navigateur, toujours remis comme pièce jointe.
+  const attach=f=>{res.setHeader('Content-Type','application/octet-stream');res.setHeader('X-Fichier-Type',f.type);res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name));return res.end(f.bytes)}
+  if(pathname==='/api/portal-file'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const sending=req.headers['content-type']==='application/octet-stream',refusal='Accès indisponible ou code incorrect.'
+    hitLimit(req,sending?'portal-send':'portal-file',sending?20:120)
+    const data=sending?{token:String(req.headers['x-portail-lien']||''),code:String(req.headers['x-portail-code']||'')}:await body(req,'portal')
+    if(data.vue!==undefined)return attach(await published(data).store.showcase.publicView(data.vue))
+    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),refusal,404)
+    const store=outside(Number(data.token.split('.')[0]),'portails',refusal),who=store.open.enter(data)
+    if(!sending)return attach(await store.showcase.download(who,data))
+    let name='';try{name=decodeURIComponent(String(req.headers['x-portail-nom']||''))}catch{}
+    return json(await store.showcase.deposit(who,name,await rawBody(req,kind)))
   }
   if(pathname==='/api/portal'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'portal',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Accès indisponible ou code incorrect.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails')
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails','Accès indisponible ou code incorrect.')
     const {changed,...result}=store.open.portal(data)
     if(changed){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
@@ -1826,7 +1851,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'avis',60)
     const data=await body(req,kind)
     check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Ce lien n’est plus valable.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId),out=store.trade.page(data)
+    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,undefined,'Ce lien n’est plus valable.'),out=store.trade.page(data)
     if(data.action)broadcast(agencyId,{kind:'landRows',method})
     return json(out)
   }
@@ -1843,17 +1868,14 @@ async function respond(req,res,localTerminal=false){
   if(pathname==='/api/public-page'){
     check(method==='POST','Méthode non autorisée.',405)
     hitLimit(req,'public-page',60)
-    const data=await body(req,kind)
-    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const store=outside(Number(data.token.split('.')[0]),'portails'),page=store.open.publicPage(data)
-    return json(data.tarif===undefined?{...page,formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
+    const {data,store}=published(await body(req,kind)),page=store.open.publicPage(data)
+    return json(data.tarif===undefined?{...page,...store.showcase.page(),formulaire:store.contact.active(),terrains:store.trade.catalog()}:page)
   }
   if(pathname==='/api/public-contact'){
     check(method==='POST','Méthode non autorisée.',405)
-    const data=await body(req,kind)
-    hitLimit(req,data.action==='ticket'?'contact-ticket':'contact',data.action==='ticket'?30:6)
-    check(typeof data.token==='string'&&/^\d{1,15}\./.test(data.token),'Cette page n’est pas publiée.',404)
-    const agencyId=Number(data.token.split('.')[0]),store=outside(agencyId,'portails'),result=store.contact.receive(data)
+    const ask=await body(req,kind)
+    hitLimit(req,ask.action==='ticket'?'contact-ticket':'contact',ask.action==='ticket'?30:6)
+    const {data,agencyId,store}=published(ask),result=store.contact.receive(data)
     if(result.ok){broadcast(agencyId,{kind:'landRows',method});await settle(store)}
     return json(result)
   }
@@ -1861,7 +1883,7 @@ async function respond(req,res,localTerminal=false){
     hitLimit(req,'verify-document',60)
     check(/^\d{1,15}\.[a-f0-9]{32}$/.test(id),'Aucun document ne correspond à ce code.',404)
     const agencyId=Number(id.split('.')[0]),known=auth.initializedAgencies().some(a=>a.agencyId===agencyId)&&auth.agency(agencyId)?.active&&storeFor({agencyId})
-    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId);return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
+    const store=known&&known.open.rentalSeal(id)?known:outside(agencyId,undefined,'Aucun document ne correspond à ce code.');return json({...store.open.verify(id),horodatage:store.stamps.ofSeal(id)})
   }
   if(kind==='v1'&&layers){
     hitLimit(req,'ogc',600)
@@ -2069,7 +2091,7 @@ async function respond(req,res,localTerminal=false){
     check(!origin || (origin!=='null' && (req.headers['sec-fetch-site']==='same-origin' || isAllowedOrigin(origin, req))), 'Origine non autorisée.',403)
     check(!['cross-site','same-site'].includes(req.headers['sec-fetch-site']),'Origine non autorisée.',403)
     if(['POST','PUT','PATCH'].includes(method)){
-      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||pathname==='/api/land-files'&&req.headers['content-type']==='application/octet-stream','Format JSON requis.',415)
+      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||['/api/land-files','/api/portal-media'].includes(pathname)&&req.headers['content-type']==='application/octet-stream','Format JSON requis.',415)
     }
   }
   if(kind==='admin'&&req.headers['x-user-id'])check(String(auth.session(req)?.id)===req.headers['x-user-id'],'Compte de session modifié.',401)
@@ -2903,7 +2925,8 @@ async function respond(req,res,localTerminal=false){
     check(lead||current.role==='foncier','Accès réservé à la direction et au service foncier.',403)
     check(!store.branch.strict(current),'Accès réservé à la direction : ces listes couvrent toutes les succursales.',403)
     if(data&&actionModule(data.action))needs(actionModule(data.action))
-    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
+    if(data&&showcaseOpens(data))needs('portails')
+    if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),showcase:store.showcase.overview(lead),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
     if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
     if(data.action==='audit-export'){
@@ -2926,7 +2949,14 @@ async function respond(req,res,localTerminal=false){
     if(data.action==='anchor-remove')return json(store.anchors.remove(data.id,current))
     if(data.action==='job-retry'){check(store.jobs.retry(data.id),'Travail introuvable.',404);return json({ok:true})}
     if(data.action==='form-set')return json(store.contact.manage(data,current))
+    if(showcaseActions.includes(data.action)){
+      if(data.action==='name-set')hitLimit(req,'public-name',10)
+      const done=store.showcase.manage(data,current);if(data.action==='power-visa')broadcast(user.agencyId,{kind:'landRows',method})
+      if(data.action==='media-remove')await store.work()
+      return json(done)
+    }
     const outcome=store.open.manage(data,current)
+    if(['unfile','uninvite'].includes(data.action))await store.work()
     if(data.action==='seal'){store.stamps.queue('open_seals',outcome.id);await settle(store)}
     return json(outcome)
   }
@@ -2947,6 +2977,19 @@ async function respond(req,res,localTerminal=false){
     const f=await store.files.read(Number(id),current)
     res.setHeader('Content-Type','application/octet-stream');res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(f.name))
     return res.end(f.bytes)
+  }
+  // Médias publiables et fichiers lourds des portails, côté cabinet. Voir land-showcase.mjs.
+  if(kind==='portal-media'){
+    check(['GET','POST'].includes(method)&&(method==='GET'?/^\d+$/.test(id||'')&&(!rest.length||rest.join()==='fichier'):!id),'Méthode non autorisée.',405)
+    const raw=method==='POST'?await rawBody(req,kind):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const limits=current.restrictions||[],lead=['manager','superadmin'].includes(current.role)&&!limits.includes('exports');check((lead||current.role==='foncier')&&!store.branch.strict(current),'Accès réservé à la direction et au service foncier.',403)
+    if(!raw){check(lead||!rest.length,'Fichiers réservés à la direction habilitée.',403);const f=rest.length?await store.showcase.readFile(Number(id)):await store.showcase.content(Number(id));store.db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run('read',rest.length?'open_files':'portal_media',id,current.login);return attach(f)}
+    check(!limits.includes('readOnly'),'Compte en lecture seule.',403);needs('portails');check(req.headers['content-type']==='application/octet-stream','Contenu du fichier requis.',415);hitLimit(req,'portal-media',60)
+    const q=Object.fromEntries(url.searchParams)
+    if(q.partner===undefined)return json(await store.showcase.add(q,raw,current))
+    check(lead,'Envoi réservé à la direction habilitée.',403);const sent=await store.showcase.keepBig(Number(q.partner),q.accord==='1'?'accord':'envoyé',q.name,raw);store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('create','open_files',?,?)").run(String(sent),current.login);return json({id:sent})
   }
   // Photos réduites des messages, preuves et archives. Voir land-photos.mjs.
   if(kind==='land-photos'){

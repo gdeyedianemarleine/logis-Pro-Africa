@@ -1,4 +1,5 @@
 // Gestion de la conformité ARTCI (Loi n° 2013-450) et RGPD par agence.
+import {forgetPowers} from './land-showcase.mjs'
 import {forgetTrade} from './land-trade.mjs'
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -262,6 +263,7 @@ export function createRgpd(db, { get, list, check = defaultCheck, audit } = {}) 
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='client_links'").get())
         db.prepare('DELETE FROM client_links WHERE contact=?').run(id)
       if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_partners'").get()){
+        forgetPowers(db,id)
         for(const t of ['open_files','open_log'])db.prepare('DELETE FROM '+t+' WHERE partner IN (SELECT id FROM open_partners WHERE contact=?)').run(id)
         db.prepare('DELETE FROM open_partners WHERE contact=?').run(id)
       }

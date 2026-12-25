@@ -9,7 +9,7 @@ const {right,sheets}=globalThis.landSheets
 export const LINKS=['parcelles','dossiers','leves','plans','pieces','materiel'],MAX=40*1024*1024,CLOUD=4*1024*1024
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const starts=hex=>b=>b.subarray(0,hex.length/2).toString('hex')===hex
-const TYPES=[
+export const TYPES=[
   [/\.pdf$/i,starts('255044462d'),'application/pdf'],[/\.jpe?g$/i,starts('ffd8ff'),'image/jpeg'],[/\.png$/i,starts('89504e470d0a1a0a'),'image/png'],
   [/\.webp$/i,b=>b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP','image/webp'],
   [/\.tiff?$/i,b=>['49492a00','4d4d002a','49492b00','4d4d002b'].includes(b.subarray(0,4).toString('hex')),'image/tiff'],

@@ -34,6 +34,5 @@
       draw();scrollTo(0,0)
     }catch(err){error.textContent=err.message;b.disabled=false}
   })
-  $('size').onclick=()=>$('size').setAttribute('aria-pressed',document.documentElement.classList.toggle('big'))
   $('quit').onclick=()=>{sessionStorage.removeItem('vote');location.replace('/vote.html')}
 })()

@@ -47,7 +47,12 @@
 - **Constat** : la règle porte sur les registres fonciers et leurs pièces. Les clients, les lots et les programmes restent communs à toute l’agence.
 - **Impact** : les clés d’accès des logiciels et la direction voient toutes les succursales. Un appareil garde ses copies hors ligne jusqu’à sa prochaine connexion.
 
-### 3.4 CSP autorisant `'unsafe-inline'`
+### 3.4 Coffre, portails et restauration
+- **Coffre de bout en bout** : phrase perdue, document perdu. Le nom donné, le type, la note et la date restent lisibles.
+- **Journal d’activité** : une restauration dans une base neuve ne le remet pas. Il reste dans le fichier de sauvegarde.
+- **Portails** : vidéos et fichiers de plus de 700 Ko demandent un stockage externe. Les noms courts sont dans la base des comptes, pas dans la sauvegarde d’une agence. Une position codée dans l’image d’une vidéo n’est pas retirée.
+
+### 3.5 CSP autorisant `'unsafe-inline'`
 - **Constat** : La politique CSP (`server.mjs` et `vercel.json`) inclut `script-src 'self' 'unsafe-inline'` et `style-src 'self' 'unsafe-inline'` en raison des gestionnaires d'événements inline (`onclick="..."`) présents dans le HTML généré par les vues Vanilla JS.
 - **Impact** : Réduit la défense en profondeur contre une éventuelle faille XSS stockée (malgré l'échappement `esc()`).
 

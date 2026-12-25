@@ -521,6 +521,7 @@ Planifier le terrain et suivre la brigade.
 3. Sur place, ouvrez Journée terrain et cochez la liste.
 4. Pointez l’arrivée et le départ.
 5. Dans Équipe et matériel, cherchez qui envoyer.
+6. Pour les journaliers, saisissez d’abord les tarifs, puis arrêtez la feuille de paie.
 
 > **À savoir.** Alerter le cabinet n’appelle pas les secours.
 
@@ -622,6 +623,7 @@ Répartir les charges et tenir les assemblées.
 3. Préparez un appel de fonds.
 4. Ajoutez les résolutions et leur majorité.
 5. Ouvrez le vote en ligne, clôturez-le, puis imprimez le procès-verbal.
+6. Tenez les comptes du syndic avec le plan de comptes de votre expert-comptable.
 
 > **À savoir.** Vérifiez que votre règlement permet le vote à distance.
 
@@ -702,7 +704,8 @@ Partager sans tout montrer.
 4. Ajoutez un QR à vos documents.
 5. Activez Double visa pour les actions sensibles.
 6. Cloisonnez les succursales si chaque bureau doit garder ses dossiers.
-7. En cas de perte, ouvrez Appareils et effacez la tablette.
+7. Publiez une photo ou une vue 360° seulement après contrôle.
+8. En cas de perte, ouvrez Appareils et effacez la tablette.
 
 > **À savoir.** Les liens et les QR fonctionnent seulement depuis votre espace en ligne.
 

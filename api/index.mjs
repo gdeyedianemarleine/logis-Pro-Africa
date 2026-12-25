@@ -73,7 +73,7 @@ export async function dispatch(req,res,storage={get,put,head}){
  const caseRequest=req.method==='POST'&&/^\/api\/case-applications\/[^/]+$/.test(pathname)
  // Lectures qui laissent une trace : pièce, fichier remis, sauvegarde et appels d’un logiciel tiers (journal et quota).
  const apiRead=req.method==='GET'&&/^\/api\/v1\/[a-z-]+$/i.test(pathname)
- const scanRead=req.method==='GET'&&(apiRead||/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)||/^\/api\/land-files\/\d+$/.test(pathname)||pathname==='/api/backup/export')
+ const scanRead=req.method==='GET'&&(apiRead||/^\/api\/scanner\/scans\/[^/]+$/.test(pathname)||/^\/api\/land-files\/\d+$/.test(pathname)||/^\/api\/portal-media\/\d+(?:\/fichier)?$/.test(pathname)||pathname==='/api/backup/export')
  const persist=!['GET','HEAD','OPTIONS'].includes(req.method)&&pathname!=='/api/assistant-query'||['/api/cron/backup','/api/cron/messages','/api/cron/messages/envoi'].includes(pathname)
  const key=Buffer.from(process.env.VAULT_KEY,'hex')
  // Seule la connexion peut être recalculée sur une archive plus récente.
