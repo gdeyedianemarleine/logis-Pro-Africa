@@ -95,3 +95,24 @@ test('fichiers Excel et PowerPoint · structure, texte protégé et suite d’un
   assert.match(s,/inlineStr"><is><t xml:space="preserve">=1\+1 &amp; &lt;x&gt;/);assert.match(s,/<v>46024<\/v>/);assert.ok(!s.includes('<f>'));assert.match(fflate.strFromU8(files['xl/workbook.xml']),/name="A B 2"/)
   const p=fflate.unzipSync(X.pptx({title:'T',slides:[{title:'L',table:{heads:['a'],rows:Array.from({length:23},(_,i)=>[i])}}]}));assert.equal(Object.keys(p).filter(k=>/slides\/slide\d+\.xml$/.test(k)).length,4)
 })
+test('appareils · jours d’emploi distincts, coût depuis l’achat et résultat',()=>{
+  const {ctx}=book([[1,'materiel',{nom:'GNSS',valeur:3652500,duree:10,achat:'2025-06-30',tarif:20000}],[2,'materiel',{nom:'Sans prix',tarif:1000}],
+    [3,'missions',{objet:'M1',materiel:1,debut:'2026-06-01',fin:'2026-06-03',etat:'Terminée'}],[4,'missions',{objet:'M2',materiel:1,debut:'2026-06-10',etat:'Planifiée'}],[5,'missions',{objet:'M3',materiel:1,debut:'2026-06-29',fin:'2026-07-05',etat:'En cours'}],
+    [6,'leves',{chantier:'L',materiel:1,date:'2026-06-03',etat:'Validé'}],[7,'leves',{chantier:'L2',materiel:1,date:'2026-06-15',etat:'Livré'}],[8,'entretiens',{objet:'Révision',materiel:1,cout:35000}],[9,'entretiens',{objet:'Écran',materiel:1,cout:90000,garantie:true}]])
+  const [g,none]=F.gear(ctx);assert.deepEqual([g.jours,g.amorti,g.entretien,g.cout,g.parJour,g.resultat],[6,365000,35000,400000,66667,-280000]);assert.deepEqual([none.cout,none.parJour,none.resultat],[null,null,null])
+})
+test('expropriation · total par nature et par personne, redevance à part, lignes à justifier',()=>{
+  const {ctx}=book([[1,'baremes',{libelle:'Cacao',nature:'Cultures',unite:'pied',montant:2000,source:'Texte essai'}],[2,'indemnites',{objet:'Sol',operation:'Route',beneficiaire:'Koffi',nature:'Sol',quantite:500,unitaire:3000,justification:'Avis',accord:'2026-06-01',paye:'2026-06-10'}],
+    [3,'indemnites',{objet:'Cacaoyers',operation:'Route',beneficiaire:'Koffi',nature:'Cultures',bareme:1,quantite:100,etat:50,accord:'2026-06-01'}],[4,'indemnites',{objet:'Trouble',operation:'Route',beneficiaire:'Awa',nature:'Préjudice moral',unitaire:50000}],[5,'indemnites',{objet:'Loyer',operation:'Route',beneficiaire:'Awa',nature:'Redevance annuelle',unitaire:10000,justification:'Bail'}],[6,'indemnites',{objet:'Autre',nature:'Sol',unitaire:1}],[7,'indemnites',{objet:'Bâti',operation:'Route',beneficiaire:'Awa',nature:'Bâti'}]])
+  const c=F.compensation(ctx,'Route');assert.deepEqual([c.total,c.paid,c.yearly,c.unknown,c.weak],[1650000,1500000,10000,1,2]);assert.deepEqual(c.natures.map(n=>n.nom),['Sol','Bâti','Cultures','Préjudice moral'])
+  const koffi=c.people[0];assert.deepEqual([koffi.nom,koffi.Sol,koffi.Cultures,koffi.montant,koffi.accord],['Koffi',1500000,100000,1600000,true]);assert.equal(c.people[1].accord,false)
+  assert.equal(F.compensation(ctx,'').total,1);assert.equal(F.compensation(ctx).total,1650001)
+})
+test('travaux et stages · retard prévu au rythme constaté, suivi du stage et droits',()=>{
+  const {ctx}=book([[1,'travaux',{poste:'Bornage',debut:'2026-06-01',constat:'2026-06-21',avancement:25,fin:'2026-07-31',etat:'En cours'}],[2,'travaux',{poste:'Clôture',debut:'2026-06-01',constat:'2026-06-21',avancement:5,fin:'2026-07-31',etat:'En cours'}],[3,'travaux',{poste:'Décapage',debut:'2026-06-01',constat:'2026-06-21',avancement:50,fin:'2026-07-31',etat:'En cours',budget:1000,engage:700}],
+    [4,'personnel',{nom:'Stagiaire'}],[5,'personnel',{nom:'Encadreur'}],[6,'missions',{objet:'M',portemire:4,debut:'2026-05-02',etat:'Terminée'}],[7,'stages',{sujet:'Bornage',personne:4,encadreur:5,ecole:'INP-HB',debut:'2026-05-01',fin:'2026-06-15',convention:'C1',signee:'2026-04-20'}],[8,'stages',{sujet:'Dessin',personne:4,ecole:'INP-HB',debut:'2026-05-01',fin:'2026-06-15'}]])
+  const w=k=>ctx.rows('travaux').map(r=>ctx.get('travaux',k,r));assert.deepEqual(w('estimee'),['2026-08-20',null,'2026-07-11']);assert.deepEqual(w('derive'),[20,null,0]);assert.deepEqual(w('alerte'),['Retard probable','','Budget sous tension'])
+  assert.deepEqual(ctx.rows('stages').map(r=>[ctx.get('stages','suivi',r),ctx.get('stages','missions',r)]),[['À évaluer',1],['Convention manquante',1]])
+  assert.throws(()=>S.complete('stages',{sujet:'x',personne:4,encadreur:4,ecole:'e',debut:'2026-01-01',fin:'2026-02-01'}),/encadreur/);assert.throws(()=>S.complete('stages',{sujet:'x',personne:4,ecole:'e',debut:'2026-01-01',fin:'2026-02-01',note20:21}),/20/)
+  assert.equal(S.right('stages',{role:'foncier'}),false);assert.equal(S.right('stages',{role:'manager'}),true)
+})

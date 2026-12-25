@@ -93,3 +93,10 @@ test('Historique des messages : client connu et droit sur les ventes',()=>lab(as
   await land('POST','trade',{action:'history',contact:999999},404);await land('POST','trade',{action:'history'},404)
   const {db,list}=book(),t=landTrade(db,{list,batch(){},uses:()=>[],courier:()=>({}),push:()=>({})});for(const u of [{role:'viewer'},{role:'inspecteur'},{role:'comptable'},{role:'agent',restrictions:['readOnly']}])assert.throws(()=>t.manage({action:'history',contact:1},u),e=>e.status===403)
 }))
+test('Transfert : la fiche du lot suit la vente, sans toucher à un lot tenu par un autre client',()=>lab(async({login})=>{
+  const {land,add,person}=await tools(login),b=await person('Repreneur'),other=await person('Autre acheteur'),lots=async()=>(await land('GET','state?photos=0')).lots
+  const [one,two]=(await lots()).filter(l=>l.status==='Réservé')
+  const go=async(lot,client)=>{const sale=await add('ventes',{reference:'T-'+lot.id,client,lot:lot.id,date:day(0),prix:5e6,etat:'Réservation'}),ops=[{op:'add',sheet:'transferts',cells:{acte:'Acte '+lot.id,vente:sale,ancien:client,nouveau:b,date:day(0)}},{op:'set',id:sale,cells:{client:b}}],r=await land('POST','land-rows',{ops});return {r,after:(await lots()).find(l=>l.id===lot.id)}}
+  const x=await go(one,one.clientId);assert.equal(x.after.clientId,b);assert.equal(x.after.status,'Réservé');assert.equal(x.after.revision,(one.revision||0)+1);assert.equal(x.r.lots.length,1)
+  const y=await go(two,other);assert.deepEqual(y.after,two);assert.equal(y.r.lots,undefined)
+}))

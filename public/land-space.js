@@ -22,6 +22,8 @@
     each('courriers',(r,g)=>{if(g('suivi')==='À relancer')add(1,'courriers',r,'Réponse attendue')})
     each('missions',(r,g)=>{const c=g('conflit');if(c==='Conflit'||c==='Budget dépassé')add(c==='Conflit'?2:1,'missions',r,c==='Conflit'?'Équipe, véhicule ou instrument déjà pris':c)})
     each('materiel',(r,g)=>{const c=g('controle');if(c==='Expiré'||c==='À renouveler')add(c==='Expiré'?2:1,'materiel',r,'Étalonnage '+c.toLowerCase())})
+    each('travaux',(r,g)=>{const a=g('alerte');if(['En retard','Budget dépassé'].includes(a))add(2,'travaux',r,a);else if(a==='Retard probable')add(1,'travaux',r,'Au rythme constaté, fin vers le '+landGrid.text({type:'date'},g('estimee'))+', soit '+accord(g('derive'),'jour(s)')+' de retard');else if(a)add(1,'travaux',r,'Au rythme constaté, le budget serait dépassé')})
+    each('stages',(r,g)=>{const a=g('suivi');if(['Convention manquante','À évaluer','Attestation à remettre'].includes(a))add(1,'stages',r,a)})
     each('vehicules',(r,g)=>{for(const [k,n] of [['couverture','Assurance'],['technique','Visite technique']]){const c=g(k);if(c==='Expiré'||c==='À renouveler')add(c==='Expiré'?2:1,'vehicules',r,n+' '+c.toLowerCase())}})
     each('stock',(r,g)=>{if(g('alerte')==='À commander')add(1,'stock',r,nf(r.quantite||0)+' en stock')})
     each('attentes',r=>{const hit=asked.find(x=>x.row.id===r.id);if(hit?.lots.length&&(r.etat||'En attente')==='En attente')add(1,'attentes',r,accord(hit.lots.length,'lot(s) compatible(s)'))})

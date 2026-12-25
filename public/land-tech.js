@@ -2,7 +2,7 @@
 ;(()=>{
   const {none,tag}=landPilot.kit,{sheets}=landSheets
   const CAL=['a.pool.opentimestamps.org','b.pool.opentimestamps.org','a.pool.eternitywall.com','ots.btc.catallaxy.com']
-  const LINKS=['parcelles','dossiers','leves','plans','pieces']
+  const LINKS=['parcelles','dossiers','leves','plans','pieces','materiel']
   const fresh=()=>({label:'',accord:false,digest:'',name:'',proof:null,check:null,store:null,link:'',busy:'',owner:null})
   let m=fresh()
   const hex=async file=>{

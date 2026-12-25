@@ -67,8 +67,8 @@
   const raw=(col,v)=>v===null||v===undefined?'':col.type==='ref'?text(col,v):col.type==='date'?fdate(v):col.type==='bool'?(v?'Oui':'Non'):typeof v==='number'?String(v).replace('.',','):String(v)
   const right_=col=>['num','money','coord'].includes(col.type)
   const good=['Sécurisé','Conforme','Valide','Validé','Validée','Obtenu','Délivré','Soldé','Soldée','À jour','Dans les temps','Disponible','Terminé','Terminée','Levée','Libre','Résolue','Suffisant','Répondu','Confirmée','Gagné','Réceptionné','Signée','Livré','En stock','Remis','Accepté','Immatriculation','Concordant','Complète','Complet','Atteint','Adoptée','Rendu','Présent','Libérée','Reconduit','Affichée','Engagé','Transmis'],
-    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée','Discordance','Dépassée','Non atteint','Délai trop court','Incomplet','À réclamer','Voix à corriger','Confirmé'],
-    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée','Non comparé','À compléter','À envoyer','Sorti','Absente','Prise en charge']
+    bad=['Litigieux','Risque élevé','Non conforme','Expiré','En retard','Rejeté','Rejetée','Ouverte','Conflit','Budget dépassé','À commander','À relancer','Plus de 90 j','61 à 90 j','En panne','Perdu','Tribunal','Hors service','À faire','Double vente','Refusé','Refusée','Discordance','Dépassée','Non atteint','Délai trop court','Incomplet','À réclamer','Voix à corriger','Confirmé','Convention manquante'],
+    warn=['À vérifier','À renouveler','Proche','À échoir','1 à 30 j','31 à 60 j','Complément demandé','En maintenance','Réservé','Médiation','À valider','À relire','Demandé','En attente','Suspendu','À contrôler','Demandée','Non comparé','À compléter','À envoyer','Sorti','Absente','Prise en charge','Retard probable','Budget sous tension','À évaluer','Attestation à remettre']
   const tone=v=>good.includes(v)?'ok':bad.includes(v)?'danger':warn.includes(v)?'warn':'muted'
   const isTag=col=>col.type==='pick'&&!col.open||col.format==='tag'
   function cellHtml(col,v){
@@ -140,18 +140,31 @@
   navigator.locks?.request(shelf+tab,()=>new Promise(()=>{})).catch(()=>{})
   function keep(){
     if(!sessionUser||!window.logisNavigation?.scope)return
-    try{
-      if(pending())localStorage.setItem(mark(),JSON.stringify({temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}))
-      else localStorage.removeItem(mark())
-      kept=true
-    }catch{kept=false}
+    if(!pending()){unstash(mark());kept=true;return}
+    const before=kept
+    return stash(mark(),{temp,sending:sending?.ops.length?{key:sending.key,ops:sending.ops}:null,queue}).then(ok=>{kept=ok;if(ok!==before)show();return ok})
   }
+  // Écriture chiffrée sur l’appareil. Si la page se ferme avant la fin du chiffrement, la saisie est écrite telle quelle :
+  // elle sera chiffrée à la prochaine reprise.
+  const waiting=new Map()
+  async function stash(name,value){
+    const body=JSON.stringify(value);waiting.set(name,body)
+    try{
+      const text=window.logisOffline?.sealText?await logisOffline.sealText(name,JSON.parse(body)):body
+      if(waiting.get(name)!==body)return true
+      localStorage.setItem(name,text);waiting.delete(name);return true
+    }catch{if(waiting.get(name)===body)waiting.delete(name);return false}
+  }
+  const unstash=name=>{waiting.delete(name);localStorage.removeItem(name)}
+  const unwrap=(name,text)=>window.logisOffline?.openText?logisOffline.openText(name,text):Promise.resolve(JSON.parse(text||'null'))
+  addEventListener('pagehide',()=>{for(const [name,body] of waiting)try{localStorage.setItem(name,body)}catch{}})
   let adopting=null
   function adopt(){
     if(!sessionUser||!state?.landRows||!window.logisNavigation?.scope||!navigator.locks)return
     return adopting??=recover().catch(()=>{}).finally(()=>{adopting=null})
   }
   async function recover(){
+    aside()
     const user=sessionUser,owner=logisNavigation.scope(user,false)
     const names=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k?.startsWith(shelf))
     for(const name of names){
@@ -160,16 +173,15 @@
       if(from!==owner||id===tab)continue
       await navigator.locks.request(shelf+id,{ifAvailable:true},async lock=>{
         if(!lock||user!==sessionUser||pending())return
-        const saved=JSON.parse(localStorage.getItem(name)||'null')
-        if(!saved)return
+        const saved=await unwrap(name,localStorage.getItem(name))
+        if(!saved||user!==sessionUser||pending())return
         // Même clé pour le lot déjà parti : le serveur ne l’enregistre qu’une fois.
         temp=Math.min(temp,saved.temp||0,...state.landRows.map(r=>r.id))
         sending=saved.sending?{...saved.sending,user}:null
         if(sending)own.add(sending.key)
         queue.push(...saved.queue||[])
         ;[...(sending?.ops||[]),...queue].forEach(applyLocal)
-        keep()
-        if(!kept)return
+        if(await keep()===false)return
         localStorage.removeItem(name)
         stamp++
         const n=pending()
@@ -181,15 +193,15 @@
       if(pending())return
     }
   }
-  function sync(){
-    keep()
+  function sync(){keep();show()}
+  function show(){
     const node=$('[data-sync]')
     if(!node)return
     const n=pending()
     node.dataset.state=trouble?'off':n?'busy':'ok'
     node.innerHTML=trouble?icon('alert',15)+`<span>${n} modification${n>1?'s':''} ${kept?'en attente · conservée':'non enregistrée'}${n>1?'s':''}${kept?' sur cet appareil':' · gardez cette page ouverte'}</span><button type="button" data-act="retry">Réessayer</button>`
       :n?'<i class="tb-spin"></i><span>Enregistrement…</span>':icon('check',15)+'<span>Enregistré</span>'
-    const waiting=aside();if(waiting.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(waiting.length,'saisie(s)')} à vérifier</button>`)
+    const refusals=aside();if(refusals.length)node.insertAdjacentHTML('beforeend',`<button type="button" class="tb-aside" data-act="conflicts">${accord(refusals.length,'saisie(s)')} à vérifier</button>`)
   }
   const local=id=>state.landRows.find(r=>r.id===id)
   function patch(id,cells){
@@ -291,12 +303,34 @@
     for(const form of document.querySelectorAll('form[data-land-row]')){const id=ids.get(Number(form.dataset.landRow));if(id)form.dataset.landRow=id}
   }
   // Saisies refusées par le serveur, conservées jusqu’à la décision de l’utilisateur.
-  const asideKey=()=>'logis.tableur.conflits.v1.'+logisNavigation.scope(sessionUser,false)
-  function aside(){try{const l=JSON.parse(localStorage.getItem(asideKey())||'[]');return Array.isArray(l)?l:[]}catch{return []}}
-  function setAside(list){
-    try{if(list.length)localStorage.setItem(asideKey(),JSON.stringify(list));else localStorage.removeItem(asideKey());return true}
-    catch{toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return false}
+  // Une clé par saisie : deux onglets n’effacent jamais les saisies l’un de l’autre.
+  const box2='logis.tableur.conflits.v2.',slotOf=id=>box2+JSON.stringify([logisNavigation.scope(sessionUser,false),id])
+  let stored=null
+  function aside(){
+    const owner=logisNavigation.scope(sessionUser,false);if(stored?.owner!==owner){stored={owner,list:[]};loadAside()}
+    return JSON.parse(JSON.stringify(stored.list))
   }
+  async function loadAside(){
+    const mine=stored,names=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)),list=[]
+    for(const name of names){
+      let from,id;if(!name?.startsWith(box2))continue
+      try{[from,id]=JSON.parse(name.slice(box2.length))}catch{continue}
+      if(from===mine.owner)try{const x=await unwrap(name,localStorage.getItem(name));if(x?.id===id)list.push(x)}catch{}
+    }
+    if(mine!==stored||!sessionUser)return
+    const known=new Set(list.map(x=>x.id));mine.list=[...list.filter(x=>localStorage.getItem(slotOf(x.id))!==null),...mine.list.filter(x=>!known.has(x.id)&&waiting.has(slotOf(x.id)))].sort((a,b)=>a.at.localeCompare(b.at))
+    // Saisies refusées gardées par une version précédente.
+    const old='logis.tableur.conflits.v1.'+mine.owner;try{const l=JSON.parse(localStorage.getItem(old)||'[]');if(l.length&&await setAside([...aside(),...l.filter(x=>!known.has(x.id))]))localStorage.removeItem(old)}catch{}
+    show()
+  }
+  function setAside(list){
+    aside();const before=new Map(stored.list.map(x=>[x.id,JSON.stringify(x)])),work=[]
+    for(const id of before.keys())if(!list.some(x=>x.id===id))unstash(slotOf(id))
+    for(const x of list)if(before.get(x.id)!==JSON.stringify(x))work.push(stash(slotOf(x.id),x))
+    stored.list=JSON.parse(JSON.stringify(list))
+    return Promise.all(work).then(done=>{const ok=done.every(Boolean);if(!ok)toast('Stockage de l’appareil plein. Notez la saisie refusée avant de quitter.','error');return ok})
+  }
+  addEventListener('storage',e=>{if(stored&&sessionUser&&(!e.key||e.key.startsWith(box2)))loadAside()})
   const tag=(op,why)=>{
     const sheet=op.sheet||local(op.id)?.sheet,d=all[sheet],r=local(op.id)?.cells||op.cells||{}
     return {id:token(),at:new Date().toISOString(),sheet,row:op.id,op:op.op,cells:op.cells||{},was:op.was||{},name:String(r[d?.name]??'').slice(0,120),why}
@@ -448,12 +482,19 @@
 
   // --- Page -------------------------------------------------------------------
   const modes=[['grille','Tableur','lots'],['kanban','Kanban','panel'],['fiches','Fiches','file'],['carte','Carte','map'],['synthese','Synthèse','pie']]
+  // Trace de consultation, si la direction l’a choisie : une ligne par registre ouvert, pas une par affichage.
+  let look=''
+  function looked(key){
+    const sign=sessionUser.id+':'+key;if(look===sign||all[key].native||!state.landGuard?.trace||!navigator.onLine)return
+    look=sign;api('land-exports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({list:key})}).catch(()=>{look=''})
+  }
   function renderTableur(){
     const list=readable(),p=prefs()
     if(!root)current=p.sheet||current
     if(!list.some(d=>d.key===current))current=list[0].key
     def=all[current]
     view=viewOf(current)
+    looked(current)
     if((view.mode==='kanban'&&!def.stage)||(view.mode==='carte'&&!def.geo))view.mode='grille'
     const focus=root?.isConnected?null:document.activeElement===document.body&&view.focused
     closeEditor()

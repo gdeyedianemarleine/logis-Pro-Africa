@@ -16,7 +16,7 @@
     for(let i=0;i+1<l.length;i+=2){const c=Number(l[i].trim());if(l[i].trim()===''&&i+2>=l.length)break;if(!Number.isInteger(c))fail('Fichier DXF illisible à la ligne '+(i+1)+'.');out.push([c,l[i+1]])}
     return out
   }
-  const KEPT=new Set(['LINE','LWPOLYLINE','POLYLINE','POINT','CIRCLE','ARC','TEXT','MTEXT','INSERT','ATTRIB'])
+  const KEPT=new Set(['LINE','LWPOLYLINE','POLYLINE','POINT','CIRCLE','ARC','TEXT','MTEXT','INSERT','ATTRIB','SPLINE','ELLIPSE','HATCH','DIMENSION','SOLID','TRACE','3DFACE','LEADER'])
   // Entités d’une section, chacune sous forme de liste de couples code et valeur.
   function group(list){
     const out=[];for(const [c,v] of list){if(c===0)out.push({kind:v.trim(),d:[]});else out.at(-1)?.d.push([c,v])}
@@ -36,7 +36,7 @@
     }
     const blocks=new Map();let block=null
     for(const e of group(sections.BLOCKS||[])){if(e.kind==='BLOCK'){const g=c=>e.d.find(x=>x[0]===c)?.[1];block={base:[+g(10)||0,+g(20)||0],list:[]};blocks.set(g(2)?.trim(),block)}else if(e.kind==='ENDBLK')block=null;else block?.list.push(e)}
-    const items=[],skipped={};let warned=false
+    const items=[],skipped={},simplified={};let warned=false
     const same=p=>p
     function add(e,move,spin,size,layerOf,depth){
       const g=c=>e.d.find(x=>x[0]===c)?.[1],n=c=>+g(c)||0
@@ -46,6 +46,11 @@
       const own=decode((g(8)||'0').trim()),layer=own==='0'&&layerOf?layerOf:own,color=n(62)>0&&n(62)<256?n(62):null,weight=n(370)>0?n(370):null,base={layer,color,weight},z=c=>g(c)==null?0:+g(c)
       // Une extrusion inversée retourne l’axe des X : le cas courant des dessins « miroir ».
       const flip=n(230)<0?-1:1,at=(x,y)=>move([x*flip,y]),put=o=>{if(o.pts.some(p=>!Number.isFinite(p[0])||!Number.isFinite(p[1])))fail('Coordonnée illisible dans le dessin DXF.');items.push({id:items.length+1,...base,...o});if(!layers.has(layer))layers.set(layer,{name:layer,color:7,weight:null})}
+      // Un bloc étiré ou retourné transforme un cercle en ellipse : il est alors dessiné point par point.
+      const o=move([0,0]),ex=move([1,0]).map((v,i)=>v-o[i]),ey=move([0,1]).map((v,i)=>v-o[i]),lx=Math.hypot(...ex),ly=Math.hypot(...ey)
+      const warped=Math.abs(lx-ly)>1e-6*Math.max(lx,ly)||ex[0]*ey[1]-ex[1]*ey[0]<=0||Math.abs(ex[0]*ey[0]+ex[1]*ey[1])>1e-6*lx*ly
+      const curve=(pts,closed,h=0)=>{const l=pts.map(q=>[...q.slice(0,2),q[2]??h]);if(closed&&l.length>3&&Math.hypot(l[0][0]-l.at(-1)[0],l[0][1]-l.at(-1)[1])<1e-6*(1+Math.abs(l[0][0])+Math.abs(l[0][1])))l.pop();warned=true;if(l.length>1)put({type:'line',pts:l,closed:!!closed&&l.length>2})}
+      const many=c=>e.d.filter(x=>x[0]===c).map(x=>+x[1]),simple=k=>{simplified[k]=(simplified[k]||0)+1}
       if(e.kind==='LINE')put({type:'line',pts:[[...move([n(10),n(20)]),z(30)],[...move([n(11),n(21)]),z(31)]],closed:false})
       else if(e.kind==='LWPOLYLINE'||e.kind==='POLYLINE'){
         let v=[]
@@ -57,23 +62,90 @@
         if(pts.length>1)put({type:'line',pts,closed:closed&&pts.length>2})
       }
       else if(e.kind==='POINT')put({type:'point',pts:[[...move([n(10),n(20)]),z(30)]]})
+      else if(e.kind==='CIRCLE'&&warped)curve(sweep([n(10),n(20)],[n(40),0],[0,n(40)],0,2*Math.PI).map(q=>at(...q)),true,z(30))
       else if(e.kind==='CIRCLE')put({type:'circle',pts:[[...at(n(10),n(20)),z(30)]],r:n(40)*size})
+      else if(e.kind==='ARC'&&warped){const a=n(50)*Math.PI/180;let b=n(51)*Math.PI/180;while(b<=a)b+=2*Math.PI;curve(sweep([n(10),n(20)],[n(40),0],[0,n(40)],a,b).map(q=>at(...q)),false,z(30))}
       else if(e.kind==='ARC'){const [a,b]=flip<0?[180-n(51),180-n(50)]:[n(50),n(51)];put({type:'arc',pts:[[...at(n(10),n(20)),z(30)]],r:n(40)*size,from:a+spin,to:b+spin})}
       else if(['TEXT','MTEXT','ATTRIB'].includes(e.kind)){
+        const tilt=a=>{if(!warped)return a+spin;const c=Math.cos(a*Math.PI/180),d=Math.sin(a*Math.PI/180);return Math.atan2(ex[1]*c+ey[1]*d,ex[0]*c+ey[0]*d)*180/Math.PI}
         const m=e.kind==='MTEXT',raw=m?e.d.filter(x=>x[0]===3||x[0]===1).map(x=>x[1]).join(''):g(1)||'',aligned=!m&&(n(72)||n(73))&&g(11)!=null,dir=m&&g(11)!=null?Math.atan2(n(21),n(11))*180/Math.PI:n(50),t=m?plainText(raw):decode(raw).trim()
-        if(t&&!(e.kind==='ATTRIB'&&n(70)&1))put({type:'text',pts:[[...move(aligned?[n(11),n(21)]:[n(10),n(20)]),z(30)]],text:t,h:(n(40)||1)*size,rot:dir+spin,...(aligned?{align:n(72)===1||n(72)===4?'middle':n(72)===2?'end':'start'}:{})})
+        if(t&&!(e.kind==='ATTRIB'&&n(70)&1))put({type:'text',pts:[[...move(aligned?[n(11),n(21)]:[n(10),n(20)]),z(30)]],text:t,h:(n(40)||1)*size,rot:tilt(dir),...(aligned?{align:n(72)===1||n(72)===4?'middle':n(72)===2?'end':'start'}:{})})
       }
       else if(e.kind==='INSERT'){
-        const b=blocks.get((g(2)||'').trim());if(!b||depth>6||n(70)>1||n(71)>1){skipped.INSERT=(skipped.INSERT||0)+1;return}
-        const sx=(g(41)==null?1:n(41))*flip,sy=g(42)==null?1:n(42),a=n(50)*Math.PI/180
-        if(Math.abs(Math.abs(sx)-Math.abs(sy))>1e-6||sx<0||sy<0){skipped['INSERT déformé']=(skipped['INSERT déformé']||0)+1;return}
-        const inner=([x,y])=>{const u=(x-b.base[0])*sx,w=(y-b.base[1])*sy;return at(n(10)+u*Math.cos(a)-w*Math.sin(a),n(20)+u*Math.sin(a)+w*Math.cos(a))}
-        for(const x of b.list)add(x,inner,spin+n(50),size*sx,layer,depth+1)
+        const b=blocks.get((g(2)||'').trim()),cols=Math.max(1,n(70)),rows=Math.max(1,n(71));if(!b||depth>6||cols*rows>2000){skipped.INSERT=(skipped.INSERT||0)+1;return}
+        const sx=g(41)==null?1:n(41),sy=g(42)==null?1:n(42),a=n(50)*Math.PI/180;if(!sx||!sy){skipped.INSERT=(skipped.INSERT||0)+1;return}
+        // Un bloc peut être répété en lignes et en colonnes.
+        for(let i=0;i<cols;i++)for(let k=0;k<rows;k++){
+          const inner=([x,y])=>{const u=(x-b.base[0])*sx+i*n(44),w=(y-b.base[1])*sy+k*n(45);return at(n(10)+u*Math.cos(a)-w*Math.sin(a),n(20)+u*Math.sin(a)+w*Math.cos(a))}
+          for(const x of b.list)add(x,inner,spin+n(50),size*Math.abs(sy),layer,depth+1)
+        }
+      }
+      else if(e.kind==='SPLINE'){
+        const xs=many(10),ys=many(20),zs=many(30),fx=many(11),fy=many(21),fz=many(31),poles=xs.map((x,i)=>[x,ys[i],zs[i]||0]),pts=poles.length>1?spline(poles,many(40),n(71)||3,many(41)):fx.map((x,i)=>[x,fy[i],fz[i]||0])
+        if(pts.length<2){skipped.SPLINE=(skipped.SPLINE||0)+1;return}
+        curve(pts.map(q=>[...move(q),q[2]]),n(70)&1)
+      }
+      else if(e.kind==='ELLIPSE'){
+        const u=[n(11),n(21)],w=[-u[1]*n(40)*flip,u[0]*n(40)*flip],a=n(41);let b=g(42)==null?2*Math.PI:n(42);while(b<=a)b+=2*Math.PI
+        curve(sweep([n(10),n(20)],u,w,a,b).map(q=>move(q)),b-a>2*Math.PI-1e-6,z(30))
+      }
+      else if(e.kind==='HATCH'){
+        let rings;try{rings=borders(e.d)}catch{rings=[]}
+        if(!rings.length){skipped.HATCH=(skipped.HATCH||0)+1;return}
+        simple('HATCH');for(const q of rings)curve(q.map(v=>at(...v)),true,z(30))
+      }
+      else if(e.kind==='DIMENSION'){
+        // Le dessin d’une cote est rangé dans un bloc anonyme, déjà en coordonnées du plan.
+        const b=blocks.get((g(2)||'').trim());if(!b||depth>6){skipped.DIMENSION=(skipped.DIMENSION||0)+1;return}
+        simple('DIMENSION');for(const x of b.list)add(x,move,spin,size,layer,depth+1)
+      }
+      else if(e.kind==='LEADER'){const y=many(20);curve(many(10).map((x,i)=>move([x,y[i]])),false,z(30))}
+      else if(['SOLID','TRACE','3DFACE'].includes(e.kind)){
+        const order=e.kind==='3DFACE'?[10,11,12,13]:[10,11,13,12],turn=e.kind==='3DFACE'?(x,y)=>move([x,y]):at,q=order.filter(c=>g(c)!=null).map(c=>[...turn(n(c),n(c+10)),z(c+20)])
+        put({type:'line',pts:q.filter((v,i)=>!i||v.some((k,j)=>k!==q[i-1][j])),closed:q.length>2})
       }
     }
     for(const e of group(sections.ENTITIES))add(e,same,0,1,null,0)
     if(!items.length)fail('Aucun élément lisible dans ce fichier DXF.')
-    return {version:variable('$ACADVER')||'',units:+variable('$INSUNITS')||0,layers:[...layers.values()],items,skipped,curved:warned}
+    return {version:variable('$ACADVER')||'',units:+variable('$INSUNITS')||0,layers:[...layers.values()],items,skipped,simplified,curved:warned}
+  }
+  // Arc d’ellipse porté par deux demi-axes, en cordes de trois degrés au plus.
+  function sweep(c,u,w,a,b){const n=Math.max(2,Math.ceil((b-a)/(Math.PI/60)));return Array.from({length:n+1},(_,i)=>{const t=a+(b-a)*i/n,x=Math.cos(t),y=Math.sin(t);return [c[0]+u[0]*x+w[0]*y,c[1]+u[1]*x+w[1]*y]})}
+  // Courbe B-spline, pondérée ou non · algorithme de De Boor, vingt-quatre cordes par intervalle de nœuds.
+  function spline(poles,knots,degree,weights){
+    const n=poles.length,p=Math.min(degree,n-1);if(knots.length!==n+degree+1||p!==degree)fail('Courbe incomplète dans le dessin DXF.')
+    const h=poles.map((q,i)=>{const w=weights.length===n?weights[i]:1;return [q[0]*w,q[1]*w,(q[2]||0)*w,w]}),out=[]
+    const point=(t,k)=>{const d=[];for(let j=0;j<=p;j++)d.push([...h[j+k-p]]);for(let r=1;r<=p;r++)for(let j=p;j>=r;j--){const lo=knots[j+k-p],hi=knots[j+1+k-r],a=hi>lo?(t-lo)/(hi-lo):0;for(let i=0;i<4;i++)d[j][i]=(1-a)*d[j-1][i]+a*d[j][i]}return d[p].slice(0,3).map(v=>v/d[p][3])}
+    for(let k=p;k<n;k++)if(knots[k+1]>knots[k]){const m=p===1?1:24;for(let i=out.length?1:0;i<=m;i++)out.push(point(knots[k]+(knots[k+1]-knots[k])*i/m,k))}
+    return out
+  }
+  // Contours d’une hachure, lus dans l’ordre du fichier. Le motif de remplissage n’est pas repris.
+  function borders(d){
+    let i=d.findIndex(x=>x[0]===91);if(i<0)return []
+    const take=c=>{if(d[i]?.[0]!==c)fail('Hachure illisible.');return +d[i++][1]},maybe=c=>d[i]?.[0]===c?+d[i++][1]:null,rad=Math.PI/180,rings=[]
+    for(let left=take(91);left>0;left--){
+      const flag=take(92),ring=[]
+      if(flag&2){
+        maybe(72);maybe(73);const v=[];for(let n=take(93);n>0;n--){const q=[take(10),take(20)];v.push([q,maybe(42)||0])}
+        v.forEach(([q,b],k)=>{ring.push(q);if(b)ring.push(...bulge(q,v[(k+1)%v.length][0],b))})
+      }else for(let n=take(93);n>0;n--){
+        const kind=take(72);let part
+        if(kind===1)part=[[take(10),take(20)],[take(11),take(21)]]
+        else if(kind===2||kind===3){
+          const c=[take(10),take(20)],u=kind===3?[take(11),take(21)]:null,k=take(40),a=take(50)*rad;let b=take(51)*rad;const turn=maybe(73)!==0?1:-1;while(b<=a)b+=2*Math.PI
+          part=sweep(c,u||[k,0],(u?[-u[1]*k,u[0]*k]:[0,k]).map(v=>v*turn),a,b)
+        }else if(kind===4){
+          const degree=take(94),rational=take(73);take(74);const nk=take(95),np=take(96),knots=[],poles=[],weights=[]
+          for(let k=0;k<nk;k++)knots.push(take(40));for(let k=0;k<np;k++){poles.push([take(10),take(20)]);const w=maybe(42);if(rational&&w!==null)weights.push(w)}
+          const fits=d[i]?.[0]===97&&d[i+1]?.[0]===11?take(97):0;for(let k=0;k<fits;k++){take(11);take(21)}
+          maybe(12);maybe(22);maybe(13);maybe(23);part=spline(poles,knots,degree,weights).map(q=>q.slice(0,2))
+        }else fail('Hachure illisible.')
+        const far=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);if(ring.length&&far(ring.at(-1),part[0])>far(ring.at(-1),part.at(-1)))part.reverse();ring.push(...(ring.length?part.slice(1):part))
+      }
+      if(ring.length>2)rings.push(ring)
+      for(let n=maybe(97)||0;n>0;n--)maybe(330)
+    }
+    return rings
   }
   function bulge(a,b,k){
     const dx=b[0]-a[0],dy=b[1]-a[1],c=Math.hypot(dx,dy);if(!c)return []

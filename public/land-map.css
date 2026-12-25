@@ -91,3 +91,4 @@
 .lma-acts a.btn,.lca-act a.btn{display:inline-flex;align-items:center;gap:7px}
 .lma-zones{border-top:1px solid var(--tb-line)}.lma-zones .lma-acts label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}.lma-zones select{min-height:44px;border:1px solid var(--tb-line);border-radius:9px;background:var(--logis-surface);color:var(--logis-ink);font:inherit;padding:0 10px}
 .lma-zones li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--tb-line)}.lma-zones li>div{flex:1 1 200px;min-width:0}.lma-zones small{display:block;color:var(--logis-muted);overflow-wrap:anywhere}.lma-zones .lma-lack{color:var(--tb-danger)}
+.lma-map .bloc{cursor:pointer}.lma-map .bloc path{fill:#4d7c0f;fill-opacity:.14;stroke:#3f6212;stroke-width:1.4}.lma-map .bloc.main path{fill-opacity:.05;stroke-width:2.6}.lma-map .bloc.bad path{fill:#d64545;stroke:#a32020}.lma-map .bloc:focus-visible path{stroke-width:4}

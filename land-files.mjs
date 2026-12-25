@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto'
 import {objectStore,storageConfig} from './object-store.mjs'
 
 const {right,sheets}=globalThis.landSheets
-export const LINKS=['parcelles','dossiers','leves','plans','pieces'],MAX=40*1024*1024,CLOUD=4*1024*1024
+export const LINKS=['parcelles','dossiers','leves','plans','pieces','materiel'],MAX=40*1024*1024,CLOUD=4*1024*1024
 function check(ok,message,status=422){if(!ok)throw Object.assign(Error(message),{status})}
 const starts=hex=>b=>b.subarray(0,hex.length/2).toString('hex')===hex
 const TYPES=[

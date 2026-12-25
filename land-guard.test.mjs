@@ -71,6 +71,8 @@ test('journal : consultations, appareil, export vérifiable et altérations dét
   const lines=async()=>(await boss('open',{action:'audit-export'})).data
   await staff('land-exports',{view:plot});assert.ok(!(await lines()).lignes.some(l=>l.action==='read'&&l.id===String(plot)),'trace choisie par la direction')
   assert.equal((await visa(boss,{action:'rule',rule:'trace',active:true})).status,200);assert.equal((await staff('land-exports',{view:plot})).status,200);assert.equal((await staff('land-exports',{view:999999})).status,404)
+  assert.equal((await staff('land-exports',{list:'parcelles'})).status,200);for(const list of ['couts','inconnu',{}])assert.equal((await staff('land-exports',{list})).status,403)
+  assert.ok((await lines()).lignes.some(l=>l.action==='read'&&l.kind==='landSheet'&&l.id==='parcelles'))
   const out=await lines(),read=out.lignes.find(l=>l.action==='read'&&l.id===String(plot));assert.equal(read.actor,'terrain');assert.match(read.device,/Windows · Chrome/)
   assert.equal(out.controle.ok,true);assert.equal(verifyExport(out.lignes),true);out.lignes[3].actor='autre';assert.equal(verifyExport(out.lignes),false)
   assert.equal((await staff('open',{action:'audit-verify'})).status,403)

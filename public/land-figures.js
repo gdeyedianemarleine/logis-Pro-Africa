@@ -365,5 +365,17 @@
     return profiles(data).filter(p=>!p.contact.anonymizedAt&&(!k.role||p.contact.role===k.role)&&(!k.lien||({proprietaire:p.parcelles+p.lots,acquereur:p.ventes,dossier:p.dossiers,facture:p.factures,demande:p.demandes,promoteur:p.promoteur?1:0}[k.lien]>0))&&(!k.etranger||abroad(p.contact.phone))&&(!num(+k.achats)||p.achats>=+k.achats)&&(!town||[...p.communes].some(c=>c.includes(town)))&&(!old||p.last&&p.last<old))
   }
 
-  globalThis.landFigures=Object.freeze({result,monthly,months,cash,moves,receivables,payables,AGES,caseMargin,cases,split,teams,agencies,channels,quotes,sellers,targets,brokers,commission,commissionLeft,receiver,operation,price,satisfaction,penalty,journal,tax,rateAt,course,mentions,MEASURES,measure,crossed,watch,FN,OPS,numeric,report,checkSpec,profiles,segment,abroad,signed,issued,middle,within,familyOf,townOf,agencyOf})
+  // --- Appareils et indemnités ------------------------------------------------------------------------------------------------------
+  // Depuis l’achat. Sans prix, date d’achat ou durée d’amortissement, le coût reste inconnu : il n’est pas supposé nul.
+  const gear=ctx=>ctx.rows('materiel').filter(r=>r.etat!=='Perdu').map(r=>{const {jours,amorti,entretien,cout}=landSheets.gearUse(r,ctx);return {row:r,jours,amorti,entretien,cout,parJour:ctx.get('materiel','coutjour',r),tarif:r.tarif??null,resultat:ctx.get('materiel','resultat',r)}})
+  // Une redevance annuelle se paie chaque année : elle n’entre pas dans le total de l’indemnité.
+  function compensation(ctx,operation=null){
+    const rows=ctx.rows('indemnites').filter(r=>operation===null||(r.operation||'')===operation).map(r=>({row:r,nom:String(r.beneficiaire||'').trim()||'Bénéficiaire à préciser',nature:r.nature,montant:ctx.get('indemnites','total',r),controle:ctx.get('indemnites','controle',r)}))
+    const once=rows.filter(r=>r.nature!=='Redevance annuelle'),total=list=>list.reduce((n,r)=>n+(r.montant||0),0),group=key=>{const map=new Map();for(const r of once){if(!map.has(r[key]))map.set(r[key],[]);map.get(r[key]).push(r)}return [...map]}
+    const order=landSheets.sheets.indemnites.columns.find(c=>c.key==='nature').options,paid=list=>total(list.filter(r=>r.row.paye))
+    return {rows,natures:group('nature').map(([nom,list])=>({nom,lignes:list.length,montant:total(list),paye:paid(list)})).sort((a,b)=>order.indexOf(a.nom)-order.indexOf(b.nom)),
+      people:group('nom').map(([nom,list])=>({nom,...Object.fromEntries(['Sol','Bâti','Cultures','Préjudice moral'].map(k=>[k,total(list.filter(r=>r.nature===k))])),autres:total(list.filter(r=>!['Sol','Bâti','Cultures','Préjudice moral'].includes(r.nature))),montant:total(list),accord:list.every(r=>r.row.accord),paye:paid(list)})).sort((a,b)=>b.montant-a.montant),
+      total:total(once),paid:paid(once),yearly:total(rows.filter(r=>r.nature==='Redevance annuelle')),unknown:rows.filter(r=>r.montant===null).length,weak:rows.filter(r=>r.controle!=='Documenté').length}
+  }
+  globalThis.landFigures=Object.freeze({gear,compensation,result,monthly,months,cash,moves,receivables,payables,AGES,caseMargin,cases,split,teams,agencies,channels,quotes,sellers,targets,brokers,commission,commissionLeft,receiver,operation,price,satisfaction,penalty,journal,tax,rateAt,course,mentions,MEASURES,measure,crossed,watch,FN,OPS,numeric,report,checkSpec,profiles,segment,abroad,signed,issued,middle,within,familyOf,townOf,agencyOf})
 })()

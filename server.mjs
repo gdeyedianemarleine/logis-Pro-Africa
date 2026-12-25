@@ -1487,11 +1487,19 @@ function validateWorkflow(kind,r,old,data) {
     check(!Array.isArray(ops)||ops.every(o=>o?.cells?.mode!==MODE_ONLINE),'Ce mode est réservé aux paiements confirmés par le prestataire.')
     store.vote.guard(ops)
   }
+  // Un transfert de vente change aussi l’acquéreur inscrit sur la fiche du lot, s’il s’agit bien du même client.
+  const moveLots=rows=>rows.filter(r=>r.sheet==='transferts'&&!r.deleted&&r.cells.ancien).flatMap(r=>{
+    const id=get('landRows',r.cells.vente).cells.lot,lot=id&&list('lots').find(l=>l.id===id)
+    if(!lot||lot.status==='Disponible'||lot.clientId!==r.cells.ancien)return []
+    const next={...lot,clientId:r.cells.nouveau,revision:(lot.revision??0)+1}
+    save.run('lots',String(id),JSON.stringify(next));recordLot(next);db.prepare('INSERT INTO audit(action,kind,id,actor) VALUES(?,?,?,?)').run('update','lots',String(id),r.editor)
+    return [next]
+  })
   const landApply=(ops,key,user)=>{
     landProtect(ops)
     const steps=store.courier.before(ops)
     const result=land.batch(ops,key,user)
-    if(!result.replay){store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
+    if(!result.replay){const lots=moveLots(ops.flatMap((op,i)=>op.op==='add'?[result.rows[i]]:[]));if(lots.length)result.lots=lots;store.open.notify(ops,result.rows);store.courier.after(steps,result.rows);store.push.rows(ops,result.rows,user?.id);result.rows=store.trade.after(ops,result.rows)}
     return result
   }
   const store = {db, chain, geo, geoWrite:(input,user)=>transaction(()=>geo.append(input,user)), syncRentCalls,state,list,get,kinds,close:()=>db.close(),conformite:createConformite(db),
@@ -3053,6 +3061,12 @@ async function respond(req,res,localTerminal=false){
       if(store.guard.on('trace'))store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','landRows',?,?)").run(String(row.id),current.login)
       return json({ok:true})
     }
+    // Consultation d’un registre entier, notée une fois par ouverture.
+    if(data.list!==undefined){
+      check(typeof data.list==='string'&&globalThis.landSheets.right(data.list,current),'Registre non autorisé.',403)
+      if(store.guard.on('trace'))store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('read','landSheet',?,?)").run(data.list,current.login)
+      return json({ok:true})
+    }
     const saved=store.open.exported(data,current)
     if(saved.alert)broadcast(user.agencyId,{kind:'landRows',method})
     await settle(store)
@@ -3093,7 +3107,7 @@ async function respond(req,res,localTerminal=false){
     const key=req.headers['idempotency-key']
     const result=store.landBatch(input.ops,key,current)
     // L’onglet à l’origine de l’écriture reconnaît sa clé et ne recharge pas tout.
-    if(!result.replay){broadcast(user.agencyId,{kind:'landRows',method,origin:key});await settle(store)}
+    if(!result.replay){broadcast(user.agencyId,{kind:'landRows',method,origin:key});if(result.lots)broadcast(user.agencyId,{kind:'lots',method,origin:key});await settle(store)}
     return json(result)
   }
   if(pathname==='/api/lots/import' && method==='POST'){
