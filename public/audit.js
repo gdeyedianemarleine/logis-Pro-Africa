@@ -1,6 +1,6 @@
 ;(() => {
   const kinds = {
-    landFiles:'Fichier foncier ou impression',open_page:'Page publique',
+    landFiles:'Fichier foncier ou impression',landTrace:'Trace hors ligne',open_page:'Page publique',
     enquete:'Enquête de satisfaction',fusion:'Fusion de doublons',terrains:'Terrains publiés',vente_reglages:'Réglages des ventes',client_links:'Partage privé',open_partners:'Accès partenaire',open_files:'Fichier partagé',open_seals:'Document vérifiable',open_keys:'Clé pour logiciel tiers',open_hooks:'Notification sortante',scanner_scans:'Pièce numérisée',caseFiles:'Contrôle métier',conformite:'Obligation',reconciliations:'Rapprochement',payouts:'Reversement',agency:'Agence', contacts:'Contact', properties:'Bien immobilier', leases:'Bail',
     mandates:'Mandat', payments:'Paiement', expenses:'Dépense', tickets:'Maintenance', cashboxes:'Caisse', recoveries:'Recouvrement', prospects:'Prospect CRM',
     rgpd_policy:'Politique RGPD', rgpd_consents:'Consentement RGPD',

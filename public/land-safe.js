@@ -18,7 +18,7 @@
   }
   async function work(k,fn,done){if(m.busy)return;const mine=m;m.busy=true;let bad='';try{await fn()}catch(e){bad=e.message}if(mine!==m)return;m.busy=false;await load(k);if(bad){const at=document.querySelector('[data-vaultadd] .g-error');at?at.textContent=bad:toast(bad,'error')}else if(done)toast(done)}
   const give=(name,bytes,mime)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:mime||'application/octet-stream'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
-  // La phrase reste dans cette fenêtre. Le nom réel du fichier n’est pas envoyé au journal.
+  // La phrase reste dans cette fenêtre. Ni le nom réel du fichier ni l’empreinte du contenu clair ne sont envoyés au journal.
   function unlock(k,id,r){
     const item=m.data?.items?.find(x=>x.id===id),form=officeKit.ask('Ouvrir « '+(item?.label||'élément')+' »','<label class="wide">Phrase secrète<input name="phrase" type="password" autocomplete="off" required maxlength="500"></label><p class="ls-note wide">Le déchiffrement se fait sur cet appareil. La phrase n’est pas envoyée.</p>','Déchiffrer',async f=>{
       const d=await landE2e.open(f.phrase.value,r);closeModal()
@@ -27,7 +27,7 @@
     });form.elements.phrase.focus()
   }
   const actions=k=>({
-    vaultopen:async id=>{try{const r=await send({action:'open',id:+id});if(r.e2e)return unlock(k,+id,r);if(r.secret!==undefined)return k.once('Valeur secrète',r.secret,'Fermez cette fenêtre après usage. L’ouverture est inscrite au journal.');give(r.name,Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)),r.mime);landGrid.trace(r.name)}catch(e){toast(e.message,'error')}},
+    vaultopen:async id=>{try{const r=await send({action:'open',id:+id});if(r.e2e)return unlock(k,+id,r);if(r.secret!==undefined)return k.once('Valeur secrète',r.secret,'Fermez cette fenêtre après usage. L’ouverture est inscrite au journal.');const bytes=Uint8Array.from(atob(r.file),c=>c.charCodeAt(0));give(r.name,bytes,r.mime);landGrid.trace(r.name,bytes)}catch(e){toast(e.message,'error')}},
     vaultdrop:id=>k.confirm_('Supprimer cet élément ?','Son contenu chiffré est effacé de la base. Gardez une copie si vous en avez encore besoin.','Supprimer',async()=>{await api('land-vault/'+id,{method:'DELETE'});m.data=null;toast('Élément supprimé');setTimeout(()=>page==='foncier-acces'&&k.draw())}),
     watchnow:()=>work(k,()=>send({action:'watch'}),'Contrôle terminé')})
   function ready(root,k){

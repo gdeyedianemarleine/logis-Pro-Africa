@@ -27,11 +27,13 @@ import {officeVault} from './office-vault.mjs'
 import {objectStore} from './object-store.mjs'
 import {backupCopies,copyConfig} from './backup-copies.mjs'
 import {graphql,schemaText} from './land-graphql.mjs'
+import {odata,odataError} from './land-odata.mjs'
 import {fraudWatch,noteMove,openMoves} from './fraud-watch.mjs'
 import {docWatch} from './doc-watch.mjs'
 import {docSigner} from './doc-signer.mjs'
 import {landStamps} from './land-stamps.mjs'
 import {landGuard} from './land-guard.mjs'
+import {receiveOffline,exporters} from './land-trace.mjs'
 import {createJobs} from './jobs.mjs'
 import {record,render,watchLoop} from './metrics.mjs'
 import {landAround} from './land-around.mjs'
@@ -1883,6 +1885,27 @@ async function respond(req,res,localTerminal=false){
       return json({code:String(status),description:e.message,error:e.message})
     }
   }
+  // OData en lecture seule pour les outils d’analyse · clé en mot de passe ou en jeton. Voir land-odata.mjs.
+  if(kind==='v1'&&id==='odata'){
+    hitLimit(req,'api',240)
+    try{
+      const given=String(req.headers.authorization||''),basic=/^Basic ([A-Za-z0-9+/=]{1,400})$/i.exec(given)
+      const secret=/^lp[at]_(\d{1,15})_[a-f0-9]{48}$/.exec(basic?Buffer.from(basic[1],'base64').toString().split(':').slice(1).join(':'):given.replace(/^Bearer /i,''))
+      check(secret,'Clé requise : saisissez la clé d’accès comme mot de passe.',401);check(method==='GET','Lecture seule.',405)
+      const store=outside(Number(secret[1]),'api'),key=store.open.access(secret[0]),used=store.open.api.used(key)
+      if(used>=QUOTA)res.setHeader('Retry-After','60')
+      check(used<QUOTA,'Quota de '+QUOTA+' appels par minute atteint.',429)
+      const secure=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim()==='https'||!!process.env.VERCEL
+      const out=odata({key,path:rest.map(decodeURIComponent).filter((p,i,a)=>p||i<a.length-1),query:url.searchParams,base:(secure?'https://':'http://')+req.headers.host,all:store.open.reader().all})
+      store.open.api.note(key,{route:'OData',sheet:out.sheet,lines:out.lines,ip:clientIp(req)})
+      for(const [k,v] of Object.entries(out.headers))res.setHeader(k,v)
+      return res.end(out.body)
+    }catch(e){
+      const status=e instanceof URIError?400:e.status;if(!status)throw e
+      if(status===401)res.setHeader('WWW-Authenticate','Basic realm="LOGIS PRO AFRICA", charset="UTF-8"')
+      res.statusCode=status;res.setHeader('OData-Version','4.0');res.setHeader('Content-Type','application/json;charset=utf-8');return res.end(odataError({status,message:e.message}))
+    }
+  }
   if(kind==='v1'){
     hitLimit(req,'api',240)
     // Jetons courts OAuth 2.0. Les erreurs suivent la RFC 6749.
@@ -2888,7 +2911,7 @@ async function respond(req,res,localTerminal=false){
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
     if(data.action==='tsa-give')return json(store.stamps.give(data.id))
     if(['tsa-check','tsa-inspect'].includes(data.action)){hitLimit(req,'anchor',20);return json(data.action==='tsa-check'?await store.stamps.recheck(data.id):await store.stamps.inspect(data))}
-    if(data.action==='file-check')return json(store.open.fileCheck(data.digest))
+    if(data.action==='file-check'){const {found}=store.open.fileCheck(data.digest);return json({found:lead?[...found,...exporters(store.db,data.digest)]:found})}
     if(['anchor-file','anchor-inspect'].includes(data.action)){
       if(data.action==='anchor-inspect')hitLimit(req,'anchor',20)
       return json(data.action==='anchor-file'?store.anchors.file(data.id):await store.anchors.inspect(data))
@@ -3088,6 +3111,10 @@ async function respond(req,res,localTerminal=false){
     const data=await body(req,kind),current=auth.session(req)
     check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    if(data.offline!==undefined){
+      hitLimit(req,'land-offline',60);const seen=new Set(store.landRows(current).map(r=>r.id)),out=receiveOffline(store.db,data.offline,current,{on:store.guard.on('trace'),visible:id=>seen.has(id),may:k=>globalThis.landSheets.right(k,current),warn:n=>store.open.warn('Téléchargement massif hors ligne · '+current.name,n+' fichiers sortis sans connexion, transmis ensemble. Vérifiez avec la personne.')})
+      if(out.alert)broadcast(user.agencyId,{kind:'landRows',method});await settle(store);return json(out)
+    }
     // Ouverture d’une fiche sensible, signalée par l’écran quand la direction a choisi cette trace.
     if(data.view!==undefined){
       const row=store.landRows(current).find(r=>r.id===data.view);check(row,'Fiche introuvable.',404)

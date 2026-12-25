@@ -99,7 +99,7 @@
   function list(id,kind){
     try{const f=landGrid.ctx().rows('formats').find(x=>x.id===+id),cols=layout(f),rows=people();if(!rows.length)throw Error('Aucun bénéficiaire.');const day=v=>v&&f.dates!=='AAAA-MM-JJ'?v.split('-').reverse().join('/'):v,cells=rows.map(r=>cols.map(([k])=>k==='date'?day(r[k]):r[k])),name=plain(f.nom).toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60)+'-'+today()
       if(kind==='xlsx')R.save(name+'.xlsx',landXport.xlsx({title:f.nom,author:state.agency[0].name,mark:landGrid.who(),sheets:[{name:'Bénéficiaires',title:f.nom,heads:cols.map(x=>x[1]),types:cols.map(([k])=>['surface','ordre'].includes(k)?'n':'t'),rows:cells,notes:[]}]}),landXport.XLSX)
-      else{landGrid.trace(name+'.csv');officeKit.download(name+'.csv',officeKit.csv([cols.map(x=>x[1]),...cells,[landGrid.who()]]))}
+      else{const text=officeKit.csv([cols.map(x=>x[1]),...cells,[landGrid.who()]]);landGrid.trace(name+'.csv','\ufeff'+text);officeKit.download(name+'.csv',text)}
     }catch(e){toast(e.message,'error')}
   }
 

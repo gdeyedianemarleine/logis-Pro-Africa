@@ -28,7 +28,7 @@
   }
   const reload=async k=>Object.assign(k.data(),await api('open'))
   const actions=k=>({
-    tsaget:async id=>{try{const p=await k.post({action:'tsa-give',id:+id});give(Uint8Array.from(atob(p.token),c=>c.charCodeAt(0)),p.name,'application/timestamp-token');if(p.json)give(p.json,p.jsonName,'application/json')}catch(e){toast(e.message,'error')}},
+    tsaget:async id=>{try{const p=await k.post({action:'tsa-give',id:+id}),out=(d,n,t)=>{give(d,n,t);landGrid.trace(n,d)};out(Uint8Array.from(atob(p.token),c=>c.charCodeAt(0)),p.name,'application/timestamp-token');if(p.json)out(p.json,p.jsonName,'application/json')}catch(e){toast(e.message,'error')}},
     tsacheck:id=>work(k,'check','[data-none]',async()=>{const v=await k.post({action:'tsa-check',id:+id});await reload(k);toast(!v.ok?'Certificat révoqué : ce jeton ne vaut plus preuve':v.revocation.etat==='inconnu'?'Jeton correct, révocation inconnue':'Jeton valable · '+utc(v.time),v.ok?undefined:'error')})})
   function ready(root,k){
     const err=(f,t)=>{f.querySelector('.g-error').textContent=t}
