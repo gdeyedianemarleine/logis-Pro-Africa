@@ -28,7 +28,7 @@ export const PROFILES={
 const DAYS=[7,30,90,180,365],FILE=700*1024,FILES=12,TOTAL=8*1024*1024
 const STEPS=['Constitution','Levé','Dessin','Déposé','En instruction','Signature','Obtenu','Remis']
 // Registres jamais ouverts à l’extérieur : paie, évaluations, échanges internes, réglages et données d’autres tiers.
-const CLOSED=new Set(['variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses','releves','rapprochements','comptes','rapports','veilles','familles','membres','segments','telephones'])
+const CLOSED=new Set(['trajets','variables','evaluations','personnel','absences','pointages','messages','alertes','annonces','seuils','connecteurs','echanges','ayants','creneaux','preuves','proces','signatures','observations','courses','releves','rapprochements','comptes','rapports','veilles','familles','membres','segments','telephones'])
 export const OPEN=Object.keys(sheets).filter(k=>!CLOSED.has(k)&&!sheets[k].readers)
 const SEALABLE={plans:'Plan',expertises:'Rapport d’expertise',factures:'Devis ou facture',leves:'Campagne de levé',dossiers:'Dossier foncier'}
 const PAPER={...SEALABLE,reglements:'Reçu de règlement'}

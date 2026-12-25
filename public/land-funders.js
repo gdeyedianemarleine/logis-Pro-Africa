@@ -1,0 +1,42 @@
+// Cadres de résultats · l’agence recopie les rubriques demandées par chaque bailleur, dans leur ordre et avec leurs titres.
+;(()=>{
+  const {none,can}=landPilot.kit,R=()=>landReports.kit
+  const NAMES={nom:'Indicateur',niveau:'Niveau de résultat',unite:'Unité',depart:'Valeur de départ',cible:'Cible',realise:'Réalisé',atteint:'Atteint (%)',debut:'Début',fin:'Fin',preuve:'Source de vérification',note:'Commentaire',programme:'Programme',libre:'Rubrique libre, à remplir'},TYPES={depart:'n',cible:'n',realise:'n',atteint:'p',debut:'d',fin:'d'}
+  const opts=(list,on)=>list.map(([v,n])=>`<option value="${esc(v)}" ${String(v)===String(on??'')?'selected':''}>${esc(n)}</option>`).join(''),parse=(s,or)=>{try{return JSON.parse(s)||or}catch{return or}}
+  let picked=null
+  const frames=()=>landGrid.ctx().rows('cadres'),frame=()=>frames().find(c=>c.id===picked)||frames()[0],members=c=>landGrid.ctx().rows('indicateurs').filter(x=>x.cadre===c.id).sort((a,b)=>a.projet.localeCompare(b.projet,'fr')||(a.rang??999)-(b.rang??999)||a.id-b.id)
+  function sheet(c){
+    const cols=parse(c.rubriques,[]),d=R().data(),levels=String(c.niveaux||'').split(/[;\n]/).map(x=>x.trim()).filter(Boolean),rank=x=>{const i=levels.indexOf(x.niveau);return i<0?999:i}
+    const list=members(c).sort((a,b)=>rank(a)-rank(b)),value=(x,r,done)=>({nom:x.nom,niveau:x.niveau,unite:x.unite||landReports.measures().find(k=>k.key===x.mesure)?.unite,depart:x.depart,cible:x.cible,realise:done,atteint:done===null||x.cible===(x.depart||0)?null:(done-(x.depart||0))/(x.cible-(x.depart||0))*100,debut:x.debut,fin:x.fin,preuve:x.preuve,note:x.note,programme:x.projet,libre:parse(x.libres,{})[r.cle]})[r.champ]??null
+    return {title:c.nom,heads:cols.map(r=>r.titre),types:cols.map(r=>TYPES[r.champ]||'t'),ids:list.map(x=>'indicateurs:'+x.id),rows:list.map(x=>{const done=landReports.achieved(d,x);return cols.map(r=>value(x,r,done))}),formula:'Rubriques saisies par l’agence d’après : '+c.source,empty:'Aucun indicateur rattaché à ce cadre.',more:can('indicateurs','write')?i=>`<button type="button" class="btn" data-fill="${list[i].id}" aria-label="Remplir ${esc(list[i].nom)}">Remplir</button>`:null}
+  }
+  function panel(){
+    if(!can('cadres'))return ''
+    const write=can('cadres','write'),all=frames(),c=frame();picked=c?.id||null
+    return `<section class="ls-panel"><header><h2>Cadre demandé par un bailleur</h2><small>${accord(all.length,'cadre(s)')}</small></header><div class="lpi-bar">${all.length?`<label>Cadre<select data-frame>${opts(all.map(x=>[x.id,x.bailleur+' · '+x.nom]),picked)}</select></label>`:''}${write?`<button type="button" class="btn" data-frameadd>Nouveau cadre</button>`:''}${write&&c?'<button type="button" class="btn" data-frameset>Régler les rubriques</button>':''}${c&&can('indicateurs','write')?'<button type="button" class="btn" data-attach>Choisir les indicateurs</button>':''}${c&&canExport()?'<button type="button" class="btn primary" data-framefile>Excel</button>':''}</div>${c?'':none('Créez un cadre, puis recopiez les rubriques du document de votre bailleur. Aucun modèle n’est fourni par l’application.')}</section>${c?R().table(sheet(c)):''}`
+  }
+  const actions=again=>({frameadd:()=>editor(null,again),frameset:()=>editor(frame(),again),attach:()=>attach(frame(),again),fill:id=>fill(+id,again),framefile:()=>{const c=frame();R().output('xlsx',{title:c.nom,subtitle:c.bailleur,tables:[{...sheet(c),title:'Cadre de résultats'}]})}})
+  function bind(root,again){const s=root.querySelector('[data-frame]');if(s)s.onchange=()=>{picked=+s.value;again()}}
+  function editor(c,again){
+    let list=c?parse(c.rubriques,[]):[{titre:'Indicateur',champ:'nom'},{titre:'Cible',champ:'cible'},{titre:'Réalisé',champ:'realise'}]
+    const form=officeKit.ask(c?'Régler le cadre':'Nouveau cadre',`<label class="wide">Nom du cadre<input name="nom" required maxlength="200" value="${esc(c?.nom||'')}"></label><label>Bailleur<input name="bailleur" required maxlength="200" value="${esc(c?.bailleur||'')}"></label><label>Document d’origine et date<input name="source" required maxlength="200" value="${esc(c?.source||'')}"></label><label class="wide">Niveaux de résultat, séparés par un point-virgule<input name="niveaux" maxlength="500" value="${esc(c?.niveaux||'')}"></label><div class="lf-rows" role="group" aria-label="Rubriques"></div><button type="button" class="btn wide" data-more>Ajouter une rubrique</button>`,'Enregistrer le cadre',async f=>{
+      read();const cells=landSheets.clean('cadres',{nom:f.nom.value,bailleur:f.bailleur.value,source:f.source.value,niveaux:f.niveaux.value,rubriques:JSON.stringify(list)});landSheets.complete('cadres',{...cells})
+      const [row]=await R().commit('cadre',[c?{op:'set',id:c.id,cells}:{op:'add',sheet:'cadres',cells}]);picked=row.id;closeModal();toast('Cadre enregistré');again()
+    },760),box=form.querySelector('.lf-rows')
+    const read=()=>{list=[...box.children].map((r,i)=>{const champ=r.querySelector('select').value;return {titre:r.querySelector('input').value.trim(),champ,...(champ==='libre'?{cle:list[i].cle||fresh()}:{})}})}
+    // La clé relie une rubrique libre aux valeurs déjà saisies : elle n’est jamais réemployée.
+    const fresh=()=>'r'+crypto.randomUUID().replaceAll('-','').slice(0,9)
+    const draw=focus=>{box.innerHTML=list.map((r,i)=>`<div class="lf-row"><label>Titre de la rubrique ${i+1}<input required maxlength="120" value="${esc(r.titre)}"></label><label>Contenu<select>${opts(landSheets.funder.map(k=>[k,NAMES[k]]),r.champ)}</select></label><span><button type="button" class="btn" data-move="${i}:-1" ${i?'':'disabled'} aria-label="Monter la rubrique ${i+1}">↑</button><button type="button" class="btn" data-move="${i}:1" ${i<list.length-1?'':'disabled'} aria-label="Descendre la rubrique ${i+1}">↓</button><button type="button" class="btn" data-drop="${i}" ${list.length>1?'':'disabled'} aria-label="Retirer la rubrique ${i+1}">×</button></span></div>`).join('');if(focus!==undefined)box.children[Math.min(focus,list.length-1)]?.querySelector('input').focus()}
+    box.onclick=e=>{const b=e.target.closest('button');if(!b)return;read();if(b.dataset.move){const [i,s]=b.dataset.move.split(':').map(Number);[list[i],list[i+s]]=[list[i+s],list[i]];draw(i+s)}else{list.splice(+b.dataset.drop,1);draw(+b.dataset.drop)}}
+    form.querySelector('[data-more]').onclick=()=>{read();if(list.length>=40)return toast('40 rubriques au maximum.','error');list.push({titre:'',champ:'libre',cle:fresh()});draw(list.length-1)};draw()
+  }
+  function attach(c,again){
+    const all=landGrid.ctx().rows('indicateurs');if(!all.length)return toast('Ajoutez d’abord un indicateur.','error')
+    officeKit.ask('Indicateurs du cadre',`<fieldset class="lx-picks wide"><legend>${esc(c.nom)}</legend>${all.map(x=>`<label><input type="checkbox" name="who" value="${x.id}" ${x.cadre===c.id?'checked':''}> ${esc(x.nom)} <small>${esc(x.projet)}${x.cadre&&x.cadre!==c.id?' · déjà dans un autre cadre':''}</small></label>`).join('')}</fieldset>`,'Enregistrer',async(f,form)=>{const on=new Set(officeKit.checked(form,'who').map(Number)),ops=all.filter(x=>on.has(x.id)!==(x.cadre===c.id)).map(x=>({op:'set',id:x.id,cells:{cadre:on.has(x.id)?c.id:null}}));if(ops.length)await R().commit('cadre-choix',ops);closeModal();toast('Indicateurs enregistrés');again()})
+  }
+  function fill(id,again){
+    const x=landGrid.ctx().rows('indicateurs').find(r=>r.id===id),c=frame(),free=parse(c.rubriques,[]).filter(r=>r.champ==='libre'),had=parse(x.libres,{}),levels=String(c.niveaux||'').split(/[;\n]/).map(s=>s.trim()).filter(Boolean)
+    officeKit.ask('Remplir · '+x.nom,`<label class="wide">Niveau de résultat${levels.length?`<select name="niveau">${opts([['','À préciser'],...[...new Set([...levels,...(x.niveau?[x.niveau]:[])])].map(n=>[n,n])],x.niveau)}</select>`:`<input name="niveau" maxlength="200" value="${esc(x.niveau||'')}">`}</label>${free.map(r=>`<label class="wide">${esc(r.titre)}<textarea name="x_${r.cle}" rows="2" maxlength="500">${esc(had[r.cle]||'')}</textarea></label>`).join('')}`,'Enregistrer',async f=>{const libres={...had};for(const r of free){const v=f['x_'+r.cle].value.trim();if(v)libres[r.cle]=v;else delete libres[r.cle]}await R().commit('cadre-valeurs',[{op:'set',id,cells:{niveau:f.niveau.value.trim()||null,libres:Object.keys(libres).length?JSON.stringify(libres):null}}]);closeModal();toast('Rubriques enregistrées');again()},640)
+  }
+  globalThis.landFunders={panel,actions,bind}
+})()

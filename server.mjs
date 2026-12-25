@@ -16,6 +16,7 @@ import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
 import {landBranch} from './land-branch.mjs'
 import {landLedger} from './land-ledger.mjs'
+import {landTeam,TEAM} from './land-team.mjs'
 import {staging} from './stage.mjs'
 import {landPhotos} from './land-photos.mjs'
 import {landHealth} from './land-health.mjs'
@@ -1528,9 +1529,10 @@ function validateWorkflow(kind,r,old,data) {
     landBatch:(ops,key,user)=>transaction(()=>{
       // Une fiche d’une autre succursale n’existe pas pour ce compte : son nom ne sort pas dans un refus.
       if(branch.strict(user)&&Array.isArray(ops))for(const op of ops)if(op&&['set','del'].includes(op.op)&&!branch.sees(user,op.id))check(false,'Cette ligne n’existe plus. Actualisez le registre.',404)
-      store.guard.inspect(ops);const done=landApply(ops,key,user)
+      store.guard.inspect(ops);store.team.keep(ops);const done=landApply(ops,key,user)
       // Une vérification terminée ne change plus : son contenu peut être daté.
       if(!done.replay)for(const r of done.rows)if(r.sheet==='verifications'&&r.cells?.resultat&&r.cells.resultat!=='En attente')store.stamps.queue('verifications',r.id)
+      if(!done.replay)store.team.removed(done.rows)
       return done
     }),
     landRows:land.visible, branch, planNumbers:land.numbers,
@@ -1564,6 +1566,7 @@ function validateWorkflow(kind,r,old,data) {
   store.service = () => null
   store.secrets = secretBox({path,cloud,agencyId})
   store.signer = docSigner(db,{secrets:store.secrets})
+  store.team = landTeam(db,{list,transaction,apply:landApply,secrets:store.secrets,agencyId,sees:(user,id)=>branch.sees(user,id),strict:branch.strict})
   store.vault = officeVault(db,{secrets:store.secrets,guard:()=>store.guard})
   openMoves(db)
   store.fraud = fraudWatch(db)
@@ -3168,6 +3171,16 @@ async function respond(req,res,localTerminal=false){
     if(!input)return json(url.searchParams.has('month')?store.ledger.read(url.searchParams.get('month'),current):store.ledger.overview(current))
     check(input.action==='close','Action inconnue.',404)
     const closed=store.ledger.close(input.month,current);await settle(store);return json(closed)
+  }
+  // Paie des journaliers, badges de pointage et comptabilité de syndic. Voir land-team.mjs.
+  if(TEAM.includes(pathname)){
+    check(['GET','POST'].includes(method),'Méthode non autorisée.',405)
+    const input=method==='POST'?await body(req,'land-team'):null,current=auth.session(req)
+    check(current?.id===user.id&&current.agencyId===user.agencyId,'Session modifiée.',401)
+    check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
+    const {out,changed}=store.team.answer(pathname,input,url.searchParams,current)
+    if(input){if(changed)broadcast(user.agencyId,{kind:'landRows',method});await settle(store)}
+    return json(out)
   }
   if(kind==='land-rows'||kind==='landRows'){
     check(pathname==='/api/land-rows','Ressource introuvable.',404)

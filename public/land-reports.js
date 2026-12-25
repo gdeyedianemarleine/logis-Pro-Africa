@@ -177,12 +177,14 @@
     return periodBar()+exports({title:T.title,subtitle:said([a,b]),bars:cash?{title:'Produits',list:list.map(x=>[x.nom,x.produits])}:{title:'Dossiers en cours',list:list.map(x=>[x.nom,x.ouverts]),unit:nf},tables:[T]})+(list.length>1?`<section class="ls-panel"><header><h2>${cash?'Produits':'Dossiers en cours'}</h2></header>${cash?bars(list.map(x=>[x.nom,x.produits])):bars(list.map(x=>[x.nom,x.ouverts]),nf)}</section>`:'')+table(T)+`<div class="lpi-bar">${register('personnel','Équipe')}</div>`
   }
   const allowed=x=>!x.finance||money()
+  // Réalisé d’un indicateur : mesure de l’application, ou valeur saisie.
+  const achieved=(d,x)=>{const k=F.MEASURES.find(z=>z.key===x.mesure);return k?allowed(k)?F.measure(d,k.key,x.debut||'1900-01-01',x.fin||today()):null:x.constate??null}
   function bailleurs(){
     const d=data(),all=d.ctx.rows('indicateurs'),projects=[...new Set(all.map(x=>x.projet))].sort((x,y)=>x.localeCompare(y,'fr'));if(!projects.includes(m.project))m.project=projects[0]||''
-    const list=all.filter(x=>x.projet===m.project).sort((x,y)=>(x.rang??999)-(y.rang??999)||x.id-y.id),val=x=>{const k=F.MEASURES.find(z=>z.key===x.mesure);if(k)return allowed(k)?F.measure(d,k.key,x.debut||'1900-01-01',x.fin||today()):null;return x.constate??null}
+    const list=all.filter(x=>x.projet===m.project).sort((x,y)=>(x.rang??999)-(y.rang??999)||x.id-y.id),val=x=>achieved(d,x)
     const T={title:'Cadre de suivi · '+m.project,heads:['Indicateur','Unité','Départ','Cible','Réalisé','Atteint (%)','Du','Au','Source de vérification'],types:['t','t','n','n','n','p','d','d','t'],ids:list.map(x=>'indicateurs:'+x.id),rows:list.map(x=>{const v=val(x),base=x.depart||0;return [x.nom,x.unite||F.MEASURES.find(k=>k.key===x.mesure)?.unite||'',x.depart??null,x.cible,v,v===null||x.cible===base?null:(v-base)/(x.cible-base)*100,x.debut||null,x.fin||null,x.preuve||(x.mesure?'Registres de l’application':'')]}),formula:'Atteint = (réalisé − départ) ÷ (cible − départ).',empty:'Aucun indicateur.'}
     const write=can('indicateurs','write')
-    return `<div class="lpi-bar">${projects.length?`<label>Programme<select data-project>${opts(projects.map(p=>[p,p]),m.project)}</select></label>`:''}${write?`<button type="button" class="btn primary" data-indicator>${icon('plus',16)} Ajouter un indicateur</button>`:''}${register('formats','Formats des bailleurs')}${register('indicateurs','Registre')}</div>${projects.length?exports({title:T.title,subtitle:'Au '+fmtDate(today()),tables:[T]})+table(T):none('Ajoutez les indicateurs du cadre logique de votre bailleur : départ, cible et source de vérification.')}<p class="ls-note">Départ, cible, réalisé et source de vérification forment le cadre habituel d’un projet. Pour des colonnes imposées, saisissez-les dans Formats des bailleurs, puis exportez depuis Procédures foncières.</p>`
+    return `<div class="lpi-bar">${projects.length?`<label>Programme<select data-project>${opts(projects.map(p=>[p,p]),m.project)}</select></label>`:''}${write?`<button type="button" class="btn primary" data-indicator>${icon('plus',16)} Ajouter un indicateur</button>`:''}${register('formats','Formats des bailleurs')}${register('indicateurs','Registre')}</div>${projects.length?exports({title:T.title,subtitle:'Au '+fmtDate(today()),tables:[T]})+table(T):none('Ajoutez les indicateurs du cadre logique de votre bailleur : départ, cible et source de vérification.')}<p class="ls-note">Départ, cible, réalisé et source de vérification forment le cadre habituel d’un projet. Pour des colonnes imposées, saisissez-les dans Formats des bailleurs, puis exportez depuis Procédures foncières.</p>${landFunders.panel()}`
   }
   function indicatorForm(){
     officeKit.ask('Ajouter un indicateur',`<label class="wide">Programme et bailleur<input name="projet" required maxlength="200" value="${esc(m.project)}"></label><label class="wide">Indicateur<input name="nom" required maxlength="200"></label><label class="wide">Réalisé<select name="mesure"><option value="">Je le saisis</option>${opts(F.MEASURES.filter(allowed).map(x=>[x.key,x.nom+' ('+x.unite+')']))}</select></label><label>Réalisé saisi<input name="constate" inputmode="decimal"></label><label>Unité<input name="unite" maxlength="40"></label><label>Valeur de départ<input name="depart" inputmode="decimal"></label><label>Cible<input name="cible" inputmode="decimal" required></label><label>Du<input type="date" name="debut"></label><label>Au<input type="date" name="fin"></label><label class="wide">Source de vérification<input name="preuve" maxlength="200"></label>`,'Ajouter',async f=>{const cells={};for(const k of ['projet','nom','mesure','constate','unite','depart','cible','debut','fin','preuve'])if(f[k].value.trim())cells[k]=f[k].value;await commit('indicateur',[{op:'add',sheet:'indicateurs',cells:landSheets.clean('indicateurs',cells)}]);m.project=cells.projet.trim();closeModal();toast('Indicateur ajouté');render()})
@@ -202,13 +204,13 @@
   const VIEWS={construire:build,resultat,rentabilite,equipes,satisfaction,agences,appareils,indemnites,bailleurs,alertes}
   function render(){
     if(owner!==sessionUser){owner=sessionUser;m={...first(),tab:m.tab}}
-    const y=document.querySelector('.rp-chips')?.scrollTop,root=mount(`${tabs(TABS,m.tab,'Rapports')}<div class="rp">${VIEWS[m.tab]()}</div>`,{
+    const y=document.querySelector('.rp-chips')?.scrollTop,root=mount(`${tabs(TABS,m.tab,'Rapports')}<div class="rp">${VIEWS[m.tab]()}</div>`,{...(m.tab==='bailleurs'?landFunders.actions(render):{}),
       tabs:k=>{m.tab=k;render();document.querySelector('.ls-tabs [aria-selected=true]')?.focus()},out:k=>output(k),by:k=>{m.by=k;render()},save:saveForm,indicator:indicatorForm,watch:watchForm,field:k=>{add(m.zone,k);document.querySelector(`[data-field="${k}"]`)?.focus()},
       drop:v=>{const [z,i]=v.split(':');m.spec[z].splice(+i,1);if(z==='measures'&&!m.spec.measures.length)m.spec.measures.push({fn:'nombre'});render();document.querySelector(`[data-zone="${z}"] button`)?.focus()},
       shift:v=>{const [z,i,n]=v.split(':').map((x,k)=>k?+x:x),list=m.spec[z];list.splice(i+n,0,...list.splice(i,1));render();(document.querySelector(`[data-shift="${z}:${i+n}:${n}"]:not(:disabled)`)||document.querySelector(`[data-shift="${z}:${i+n}:${-n}"]`))?.focus()}})
     bindPeriod(root,render)
     if(m.tab==='indemnites'){const p=root.querySelector('[data-operation]');if(p)p.onchange=()=>{m.operation=p.value;render()}}
-    if(m.tab==='bailleurs'){const p=root.querySelector('[data-project]');if(p)p.onchange=()=>{m.project=p.value;render()}}
+    if(m.tab==='bailleurs'){const p=root.querySelector('[data-project]');if(p)p.onchange=()=>{m.project=p.value;render()};landFunders.bind(root,render)}
     if(m.tab!=='construire')return
     if(y)root.querySelector('.rp-chips').scrollTop=y
     const redo=()=>{root.querySelector('[data-result]').innerHTML=results()}
@@ -232,5 +234,5 @@
   landPilot.add({'foncier-rapports':render})
   // Carte du tableau de bord : seules les limites franchies.
   const crossed=()=>{if(!can('veilles'))return [];const d=data();return d.ctx.rows('veilles').filter(x=>x.actif).map(x=>({x,w:F.watch(d,x,landGrid.all)})).filter(({x,w})=>F.crossed(x,w.value)).map(({x,w})=>[x.nom,w.nom+' : '+say(w.value,w.unite)])}
-  globalThis.landReports={kit,crossed,tab(k){m.tab=k;go('foncier-rapports')},reset(){m=first();owner=null;waiting.clear()}}
+  globalThis.landReports={achieved,measures:()=>F.MEASURES.filter(allowed),kit,crossed,tab(k){m.tab=k;go('foncier-rapports')},reset(){m=first();owner=null;waiting.clear()}}
 })()

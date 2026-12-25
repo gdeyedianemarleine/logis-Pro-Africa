@@ -170,7 +170,7 @@
     const k=Math.PI/180,h=Math.sin((c-a)*k/2)**2+Math.cos(a*k)*Math.cos(c*k)*Math.sin((d-b)*k/2)**2
     return 12742000*Math.asin(Math.sqrt(h))
   }
-  const RETURNS=['Retour']
+  const RETURNS=['Retour'],FUNDER=['nom','niveau','unite','depart','cible','realise','atteint','debut','fin','preuve','note','programme','libre']
   function gearState(r,c){
     const moves=(c.index('mouvements','materiel').get(r.materiel)||[]).filter(m=>m.nature!=='Inventaire')
     const last=moves.filter(m=>m.date).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).at(-1)
@@ -182,6 +182,15 @@
 
   const CHECKS=[['bornes','Bornes photographiées'],['points','Points contrôlés'],['voisins','Riverains vus'],['proces','PV signé'],['materiel','Matériel compté'],['croquis','Croquis fait'],['site','Site laissé propre']]
   const worked=r=>{const a=clock(r.arrivee),b=clock(r.depart);return a===null||b===null?null:Math.round(Math.max(0,b-a-num(r.pause))/6)/10}
+  // Écart entre une position relevée et le terrain de la mission.
+  const fromSite=(r,c,lat,lon)=>{const m=r.mission&&c.rows('missions').find(x=>x.id===r.mission),p=m?.parcelle&&c.rows('parcelles').find(x=>x.id===m.parcelle);return p&&has(p.lat)&&has(p.lon)&&has(lat)&&has(lon)?Math.round(metres([p.lat,p.lon],[lat,lon])):null}
+  // Dernier compteur relevé avant un trajet, dans l’ordre des dates puis des saisies. « before » absent : le tout dernier.
+  function lastReading(list,before){
+    const at=(a,b)=>a.date.localeCompare(b.date)||(a.id??Infinity)-(b.id??Infinity),past=list.filter(x=>!before||x.id!==before.id&&at(x,before)<0).sort(at),t=past.at(-1)
+    return t?{km:t.retour??t.depart,date:t.date,open:!has(t.retour),trip:t}:null
+  }
+  // Kilométrage d’un véhicule : le carnet de bord, ou la fiche si elle porte un chiffre plus élevé sans remplacement de compteur.
+  function odometer(r,c){const list=c.index('trajets','vehicule').get(r.id)||[],l=lastReading(list);return !l?r.km??null:list.some(x=>x.motif)||!has(r.km)?l.km:Math.max(l.km,r.km)}
   const promo=(r,c)=>(c.index('ventes','campagne').get(r.id)||[]).filter(v=>v.etat!=='Désistement')
   const defs=[
     {key:'parcelles',group:'parcellaire',title:'Parcelles & vérification',one:'une parcelle',hint:'Contrôle des lots, îlots et titres. L’indice de risque aide à la revue, il ne certifie aucun droit.',
@@ -383,8 +392,22 @@
       cols:['nom*|Appareil|text','type|Type|pick:GNSS RTK,Station totale,Niveau,Drone,Théodolite,Tablette,Licence logicielle,Autre','marque|Marque et modèle|text','serie|N° de série|text','etat|État|pick:En stock,Sur le terrain,En maintenance,En panne,Prêté,Perdu','etalonnage|Prochain étalonnage|date','controle|Étalonnage|calc:tag','certificat|N° du certificat d’étalonnage|text','laboratoire|Laboratoire|text','assurance|Assurance jusqu’au|date','couverture|Assurance|calc:tag','achat|Acheté le|date','valeur|Valeur (FCFA)|money','duree|Amortissement (ans)|num','net|Valeur nette|calc:money','emploi|Jours d’emploi|calc:num','coutjour|Coût par jour d’emploi|calc:money','tarif|Valeur d’un jour d’emploi (FCFA)|money','resultat|Résultat|calc:money','agence|Agence|text','note|Observations|text'],
       stage:'etat',calc:{controle:(r,c)=>expiry(r.etalonnage,c),couverture:(r,c)=>expiry(r.assurance,c),net:gearNet,emploi:(r,c)=>gearUse(r,c).jours,coutjour:(r,c)=>{const g=gearUse(r,c);return g.jours&&g.cout!==null?Math.round(g.cout/g.jours):null},resultat:(r,c)=>{const g=gearUse(r,c);return has(r.tarif)&&g.cout!==null?Math.round(g.jours*r.tarif-g.cout):null}}},
     {key:'vehicules',group:'moyens',title:'Véhicules',one:'un véhicule',hint:'Assurance, visite technique, vidange et kilométrage.',
-      cols:['immatriculation*|Immatriculation|text','modele|Modèle|text','km|Kilométrage|num','vidange|Prochaine vidange (km)|num','entretien|Entretien|calc:tag','assurance|Assurance jusqu’au|date','couverture|Assurance|calc:tag','visite|Visite technique|date','technique|Visite|calc:tag','etat|État|pick:Disponible,En mission,En réparation,Hors service','note|Observations|text'],
-      stage:'etat',calc:{entretien:r=>r.vidange&&r.km?r.km>=r.vidange?'À faire':r.vidange-r.km<=500?'Proche':'À jour':'',couverture:(r,c)=>expiry(r.assurance,c),technique:(r,c)=>expiry(r.visite,c)}},
+      cols:['immatriculation*|Immatriculation|text','modele|Modèle|text','km|Kilométrage|num','compteur|Dernier compteur relevé|calc:num','vidange|Prochaine vidange (km)|num','entretien|Entretien|calc:tag','assurance|Assurance jusqu’au|date','couverture|Assurance|calc:tag','visite|Visite technique|date','technique|Visite|calc:tag','etat|État|pick:Disponible,En mission,En réparation,Hors service','note|Observations|text'],
+      stage:'etat',calc:{compteur:odometer,entretien:(r,c)=>{const km=odometer(r,c);return r.vidange&&km?km>=r.vidange?'À faire':r.vidange-km<=500?'Proche':'À jour':''},couverture:(r,c)=>expiry(r.assurance,c),technique:(r,c)=>expiry(r.visite,c)}},
+    {key:'trajets',team:true,group:'moyens',title:'Carnet de bord',one:'un trajet',hint:'Compteur au départ et au retour de chaque mission. Un compteur qui recule est refusé, sauf motif écrit.',
+      cols:['objet*|Trajet|text','vehicule*|Véhicule|ref:vehicules','mission|Mission|ref:missions','conducteur|Conducteur|ref:personnel','date*|Date|date','depart*|Compteur au départ (km)|num','retour|Compteur au retour (km)|num','parcouru|Parcouru (km)|calc:num','estime|Distance estimée (km)|num','ecart|Écart avec l’estimation (km)|calc:num','carburant|Carburant (litres)|num','cout|Coût du carburant (FCFA)|money','suivi|Compteur|calc:tag','motif|Motif si le compteur recule|text'],
+      validate:r=>{if(has(r.retour)&&r.retour<r.depart)fail('Le compteur recule : '+r.retour.toLocaleString('fr-FR')+' km au retour pour '+r.depart.toLocaleString('fr-FR')+' km au départ.')},
+      guard(r,{rows,old}){
+        if(old&&['vehicule','date','depart','retour'].every(k=>(old[k]??null)===(r[k]??null)))return
+        const list=rows('trajets').filter(x=>x.vehicule===r.vehicule&&x.id!==r.id),last=lastReading(list,r),card=rows('vehicules').find(x=>x.id===r.vehicule),km=v=>v.toLocaleString('fr-FR')+' km'
+        if(!has(r.retour)&&list.some(x=>!has(x.retour)))fail('Ce véhicule a déjà un trajet sans compteur de retour. Terminez-le d’abord.')
+        if(r.motif)return
+        if(last&&r.depart<last.km)fail('Le compteur recule : '+km(last.km)+' relevés le '+last.date.split('-').reverse().join('/')+'. Vérifiez le chiffre, ou écrivez le motif, par exemple un compteur remplacé.')
+        if(!last&&!list.length&&has(card?.km)&&r.depart<card.km)fail('Le compteur recule : la fiche du véhicule porte '+km(card.km)+'. Vérifiez le chiffre, ou écrivez le motif.')
+        const next=list.filter(x=>!x.motif&&(x.date>r.date||x.date===r.date&&r.id&&x.id>r.id)).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id)[0]
+        if(next&&(r.retour??r.depart)>next.depart)fail('Ce chiffre dépasse le compteur du trajet suivant : '+km(next.depart)+' le '+next.date.split('-').reverse().join('/')+'.')
+      },
+      calc:{parcouru:r=>has(r.retour)?r.retour-r.depart:null,ecart:(r)=>has(r.retour)&&has(r.estime)?Math.round((r.retour-r.depart-r.estime)*10)/10:null,suivi:(r,c)=>{const l=lastReading(c.index('trajets','vehicule').get(r.vehicule)||[],r);return l&&r.depart<l.km?'Compteur en recul':!has(r.retour)?'En cours':l&&r.depart>l.km?'Kilomètres non notés':'Cohérent'}}},
     {key:'stock',group:'moyens',title:'Bornes & consommables',one:'un article',hint:'Alerte dès que le stock atteint le seuil.',
       cols:['article*|Article|pick+:Borne ciment,Fer à béton,Peinture,Piquet bois,Ruban,EPI','quantite|En stock|num','seuil|Seuil|num','alerte|Niveau|calc:tag','cout|Coût unitaire|money','valeur|Valeur du stock|calc:money','fournisseur|Fournisseur|text','agence|Agence|text'],calc:{alerte:r=>has(r.quantite)&&has(r.seuil)?r.quantite<=r.seuil?'À commander':'Suffisant':'',valeur:r=>r.cout?Math.round(num(r.quantite)*r.cout):null}},
     {key:'personnel',group:'moyens',title:'Équipe',one:'une personne',hint:'Compétences et habilitations. Ce registre ne contient pas de données de paie.',
@@ -410,9 +433,9 @@
       cols:['objet*|Contrôle|text','mission*|Mission|ref:missions','date|Date|date',...CHECKS.map(([k,l])=>k+'|'+l+'|bool'),'faits|Points vérifiés|calc:num','resultat|Résultat|calc:tag','note|Points restants|long'],
       calc:{faits:r=>CHECKS.filter(([k])=>r[k]).length,resultat:r=>CHECKS.every(([k])=>r[k])?'Complet':'À compléter'}},
     {key:'pointages',team:true,group:'moyens',title:'Présence & pointage',one:'un pointage',hint:'Arrivée et départ, au bureau ou sur site. La position n’est enregistrée que si la personne l’accepte.',
-      cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','date*|Date|date','lieu|Lieu|pick:Bureau,Terrain,Télétravail','mission|Mission|ref:missions','arrivee|Arrivée|text','depart|Départ|text','pause|Pause (minutes)|num','heures|Heures|calc:num','lat|Latitude|coord','lon|Longitude|coord','precision|Précision GPS (m)|num','distance|Distance du site (m)|calc:num','note|Observations|text'],
+      cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','date*|Date|date','lieu|Lieu|pick:Bureau,Terrain,Télétravail','mission|Mission|ref:missions','arrivee|Arrivée|text','depart|Départ|text','pause|Pause (minutes)|num','heures|Heures|calc:num','lat|Latitude|coord','lon|Longitude|coord','precision|Précision GPS (m)|num','distance|Distance du site (m)|calc:num','latfin|Latitude au départ|coord','lonfin|Longitude au départ|coord','precisionfin|Précision GPS au départ (m)|num','distancefin|Distance du site au départ (m)|calc:num','note|Observations|text'],
       dates:['date'],validate:r=>{times('arrivee','depart')(r);if(has(r.arrivee)&&has(r.depart)&&clock(r.depart)<clock(r.arrivee))fail('Le départ précède l’arrivée. Saisissez deux pointages si la mission passe minuit.')},
-      calc:{heures:r=>worked(r),distance:(r,c)=>{const m=r.mission&&c.rows('missions').find(x=>x.id===r.mission),p=m?.parcelle&&c.rows('parcelles').find(x=>x.id===m.parcelle);return p&&has(p.lat)&&has(p.lon)&&has(r.lat)&&has(r.lon)?Math.round(metres([p.lat,p.lon],[r.lat,r.lon])):null}}},
+      calc:{heures:r=>worked(r),distance:(r,c)=>fromSite(r,c,r.lat,r.lon),distancefin:(r,c)=>fromSite(r,c,r.latfin,r.lonfin)}},
     {key:'mouvements',group:'moyens',title:'Sorties & inventaires',one:'un mouvement',hint:'Sortie, retour, transfert, location et inventaire des appareils, avec leurs accessoires.',
       cols:['objet*|Libellé|text','materiel*|Appareil|ref:materiel','nature*|Mouvement|pick:Sortie,Retour,Transfert,Location,Inventaire','date*|Date|date','personne|Remis à ou par|ref:personnel','destination|Destination ou agence|text','retour|Retour prévu le|date','accessoires|Accessoires vérifiés|text','manquants|Accessoires manquants|text','etat|État constaté|pick:Bon,Usé,Endommagé','situation|Situation|calc:tag','cout|Coût ou loyer par jour (FCFA)|money','jours|Jours|num','total|Total|calc:money','note|Observations|text'],
       calc:{situation:gearState,total:r=>r.cout&&r.jours?Math.round(r.cout*r.jours):null}},
@@ -424,6 +447,12 @@
       cols:['objet*|Libellé|text','personne*|Personne|ref:personnel','nature*|Nature|pick:Prime de mission,Prime de terrain,Heures supplémentaires,Journée de journalier,Avance sur salaire,Retenue,Prêt au salarié','mois*|Mois de paie|date','quantite|Quantité|num','unitaire|Montant unitaire (FCFA)|money','montant|Montant|calc:money','pret|Prêt remboursé|ref:variables','restant|Prêt restant dû|calc:money','mission|Mission|ref:missions','etat|État|pick:À valider,Validé,Transmis,Refusé','note|Observations|text'],
       stage:'etat',validate:r=>{if(has(r.pret)&&r.nature!=='Retenue')fail('Seule une retenue rembourse un prêt.')},
       calc:{restant:(r,c)=>r.nature==='Prêt au salarié'&&has(r.unitaire)?Math.max(0,r.unitaire-(c.index('variables','pret').get(r.id)||[]).filter(x=>['Validé','Transmis'].includes(x.etat)).reduce((n,x)=>n+num(x.unitaire)*(has(x.quantite)?x.quantite:1),0)):null,montant:r=>has(r.unitaire)?Math.round((has(r.quantite)?r.quantite:1)*r.unitaire)*(['Avance sur salaire','Retenue'].includes(r.nature)?-1:1):null}},
+    {key:'journaliers',group:'moyens',title:'Tarifs des journaliers',one:'un tarif',hint:'Prix d’une journée convenu par personne ou par fonction, avec sa date d’effet. La feuille de paie applique le tarif du jour travaillé.',finance:true,readers:['manager','superadmin','comptable'],
+      cols:['libelle*|Tarif|text','personne|Personne|ref:personnel','fonction|Ou toute une fonction|pick:Journalier,Porte-mire,Chauffeur,Opérateur,Coursier','jour*|Prix d’une journée (FCFA)|money','duree*|Durée normale d’une journée (heures)|num','partielle*|Journée plus courte|pick:Payée entière,Au prorata des heures,Non payée','heuresup|Prix d’une heure supplémentaire (FCFA)|money','prime|Prime par journée de terrain (FCFA)|money','depuis*|Applicable depuis le|date','fin|Jusqu’au|date','source*|Accord ou texte de référence|text'],
+      validate:r=>{if(!r.personne===!r.fonction)fail('Choisissez une personne ou une fonction, pas les deux.');if(!(r.jour>0))fail('Prix de la journée positif requis.');if(!(r.duree>0&&r.duree<=24))fail('Durée normale de 24 heures au plus.');if(r.fin&&r.fin<r.depuis)fail('La fin précède la date d’effet.')}},
+    {key:'cotisations',group:'moyens',title:'Taux de cotisation',one:'un taux',hint:'Taux confirmés par votre expert-comptable, avec leur source et leur date d’effet. L’application n’en propose aucun.',finance:true,readers:['manager','superadmin','comptable'],
+      cols:['nom*|Cotisation|text','salarie|Part du salarié (%)|num','employeur|Part de l’employeur (%)|num','plafond|Base maximale par jour payé (FCFA)|money','depuis*|Applicable depuis le|date','fin|Jusqu’au|date','source*|Texte ou avis, avec sa date|text'],
+      validate:r=>{if(!has(r.salarie)&&!has(r.employeur))fail('Saisissez au moins une part.');if(r.fin&&r.fin<r.depuis)fail('La fin précède la date d’effet.')}},
     {key:'evaluations',group:'moyens',title:'Entretiens d’évaluation',one:'un entretien',hint:'Notes professionnelles sur 10. Accès limité à la direction. N’indiquez rien sur la santé ni la vie privée.',readers:['manager','superadmin'],
       cols:['objet*|Entretien|text','personne*|Personne|ref:personnel','date|Date|date','qualite10|Qualité du travail sur 10|num','delais10|Respect des délais sur 10|num','equipe10|Travail en équipe sur 10|num','moyenne|Moyenne|calc:num','objectifs|Objectifs fixés|long','formation|Formation souhaitée|text','prochain|Prochain entretien|date','etat|État|pick:Prévu,Réalisé,Partagé'],
       stage:'etat',calc:{moyenne:r=>{const v=[r.qualite10,r.delais10,r.equipe10].filter(has);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null}}},
@@ -692,8 +721,12 @@
     {key:'veilles',group:'suivi',title:'Alertes sur mesures',one:'une alerte',hint:'Un avis part quand une mesure franchit votre limite. L’écran Rapports en propose la liste.',writers:['manager','superadmin'],readers:['manager','superadmin','comptable'],
       cols:['nom*|Alerte|text','mesure*|Mesure|text','sens*|Alerter si la mesure est|pick:En dessous de,Au-dessus de','limite*|Valeur limite|num','canal|Avis|pick:À l’écran,Notification,Courriel,Notification et courriel','courriel|Adresse de l’équipe|text','actif|Active|bool'],
       validate:r=>{if(/ourriel/.test(r.canal||'')&&!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(r.courriel||''))fail('Indiquez l’adresse de courriel qui reçoit l’avis.')}},
+    {key:'cadres',common:true,group:'suivi',title:'Cadres de résultats',one:'un cadre',hint:'Rubriques demandées par un bailleur, recopiées depuis son document. L’écran Rapports, onglet Bailleurs de fonds, les règle et les exporte.',hide:['rubriques'],
+      cols:['nom*|Cadre|text','bailleur*|Bailleur|text','source*|Document du bailleur, avec sa date|text','niveaux|Niveaux de résultat, séparés par une virgule|text','rubriques*|Rubriques|long','note|Observations|text'],
+      validate:r=>{let list;try{list=JSON.parse(r.rubriques)}catch{};if(!Array.isArray(list)||!list.length||list.length>40||list.some(x=>!x||typeof x.titre!=='string'||!x.titre.trim()||x.titre.length>120||!FUNDER.includes(x.champ)||x.champ==='libre'&&!/^[a-z0-9]{1,12}$/.test(x.cle||'')))fail('Rubriques · de 1 à 40, chacune avec un titre et un contenu.');if(new Set(list.filter(x=>x.champ==='libre').map(x=>x.cle)).size!==list.filter(x=>x.champ==='libre').length)fail('Deux rubriques libres portent la même clé.')}},
     {key:'indicateurs',common:true,group:'suivi',title:'Indicateurs des programmes',one:'un indicateur',hint:'Cadre de suivi d’un bailleur : valeur de départ, cible et réalisé. Une mesure de l’application remplit le réalisé.',
-      cols:['nom*|Indicateur|text','projet*|Programme et bailleur|text','rang|Ordre|num','unite|Unité|text','mesure|Mesure de l’application|text','depart|Valeur de départ|num','cible*|Cible|num','constate|Réalisé saisi|num','debut|Du|date','fin|Au|date','preuve|Source de vérification|text','note|Commentaire|text']},
+      cols:['nom*|Indicateur|text','projet*|Programme et bailleur|text','cadre|Cadre du bailleur|ref:cadres','niveau|Niveau de résultat|text','rang|Ordre|num','unite|Unité|text','mesure|Mesure de l’application|text','depart|Valeur de départ|num','cible*|Cible|num','constate|Réalisé saisi|num','debut|Du|date','fin|Au|date','preuve|Source de vérification|text','libres|Rubriques propres au bailleur|long','note|Commentaire|text'],hide:['libres'],
+      validate:r=>{if(!r.libres)return;let v;try{v=JSON.parse(r.libres)}catch{};if(!v||typeof v!=='object'||Array.isArray(v)||Object.values(v).some(x=>typeof x!=='string'||x.length>500))fail('Rubriques propres au bailleur · contenu invalide.')}},
     {key:'segments',common:true,group:'suivi',title:'Segments de clients',one:'un segment',hint:'Sélections enregistrées dans l’écran Relation client. La liste se recalcule à chaque ouverture.',hide:['criteres'],
       cols:['nom*|Segment|text','criteres*|Critères|long','note|Usage|text']},
     {key:'telephones',common:true,group:'suivi',title:'Journal des appels',one:'un appel',hint:'Appels reçus et passés, avec leur compte rendu. L’application n’enregistre pas les conversations.',
@@ -736,7 +769,7 @@
       if(n<0&&!(col.type==='coord'||['ajustement','montant','initial','limite','cstanding','cvetuste','cemplacement','cvue','ctitre'].includes(col.key)))bad('valeur positive attendue.')
       if(/%/.test(col.label)&&n>100)bad('pourcentage de 0 à 100.')
       if(/%/.test(col.label)&&n<=-100)bad('baisse de moins de 100 %.')
-      if(col.key==='lat'&&Math.abs(n)>90||col.key==='lon'&&Math.abs(n)>180)bad('coordonnée invalide.')
+      if(/^lat/.test(col.key)&&Math.abs(n)>90||/^lon/.test(col.key)&&Math.abs(n)>180)bad('coordonnée invalide.')
       if(col.key==='mois'&&(!Number.isInteger(n)||n>240))bad('de 0 à 240 mensualités.')
       if(col.key==='objectif'&&(!Number.isInteger(n)||n>3650))bad('nombre entier de jours, 3 650 au maximum.')
       return col.type==='money'?Math.round(n):n
@@ -852,5 +885,5 @@
     }
     return ctx
   }
-  globalThis.landSheets=Object.freeze({branchOf,sameBranch,EVERYWHERE,gearUse,amounts,optionEnd,optionPaid,optionState,activeSale,valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
+  globalThis.landSheets=Object.freeze({odometer,lastReading,funder:FUNDER,branchOf,sameBranch,EVERYWHERE,gearUse,amounts,optionEnd,optionPaid,optionState,activeSale,valuationSnapshot,valuationDrift,snapshotText,required,partiesOf,partiesText,PRESENCE,pvText,signText,strokesOk,agreed,ruralGaps,ruleGaps,floors,criteria:COEFS,sheets,groups,clean,complete,right,context,schedule,saleDue,missing,split,sameName,metres,threshold,thresholds:SEUILS,checks:CHECKS,clock,worked,annuity,risk,riskLabel,plain,lotKey,addMonths,addDays,days,value})
 })()
