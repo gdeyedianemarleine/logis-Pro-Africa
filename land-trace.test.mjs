@@ -33,10 +33,13 @@ test('fichier comptable retrouvé par son empreinte, par la direction seulement'
   assert.deepEqual((await staff('open',{action:'file-check',digest})).data.found,[]);assert.deepEqual((await boss('open',{action:'file-check',digest:sha('autre')})).data.found,[])
 })
 test('coffre de bout en bout : rien de clair au serveur, contrôle, sauvegarde et anciens éléments',async t=>{
-  const dir=mkdtempSync(join(tmpdir(),'e2e-')),path=join(dir,'a.sqlite');t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const dir=mkdtempSync(join(tmpdir(),'e2e-')),path=join(dir,'a.sqlite');let db,next
   const phrase='Quatre mots choisis à Bouaké',bytes=new Uint8Array(Buffer.from('%PDF-1.4 acte très confidentiel')),name='acte-zyx-secret.pdf'
   const sealed=await landE2e.lock(phrase,{name,mime:'application/pdf',bytes});assert.equal(sealed.e2e.rounds,600000);assert.ok(!JSON.stringify(sealed).includes('zyx-secret'))
-  const {boss,root,stop}=await open(t,path),old=(await boss('land-vault',{action:'add',kind:'cle',label:'Ancien',secret:'valeur-ancienne'})).data.id
+  const {boss,root,stop}=await open(t,path)
+  // Après l’arrêt du serveur : Windows n’efface pas un fichier encore ouvert.
+  t.after(()=>{try{db.close()}catch{};try{next.stop()}catch{};rmSync(dir,{recursive:true,force:true})})
+  const old=(await boss('land-vault',{action:'add',kind:'cle',label:'Ancien',secret:'valeur-ancienne'})).data.id
   const add=more=>boss('land-vault',{action:'add',kind:'acte',label:'Acte scellé',...sealed,...more})
   for(const more of [{name},{secret:'abcd'},{mime:'application/pdf'},{e2e:{...sealed.e2e,rounds:1000}},{e2e:{...sealed.e2e,salt:'AA=='}},{e2e:null},{file:'AAAA'}])assert.equal((await add(more)).status,422,JSON.stringify(more).slice(0,60))
   const id=(await add({})).data.id,item=(await boss('land-vault')).data.items.find(x=>x.id===id);assert.equal(item.e2e,true);assert.equal(item.name,null)
@@ -46,12 +49,12 @@ test('coffre de bout en bout : rien de clair au serveur, contrôle, sauvegarde e
   await assert.rejects(landE2e.lock('court',{bytes}),/12 caractères/);await assert.rejects(landE2e.lock('aaaaaaaaaaaaaaaa',{bytes}),/simple/)
   assert.equal((await boss('land-vault',{action:'open',id:old})).data.secret,'valeur-ancienne')
   assert.equal((await boss('land-vault',{action:'watch'})).data.faults.length,0)
-  const db=new DatabaseSync(path);db.prepare('UPDATE office_vault SET sha=? WHERE id=?').run('0'.repeat(64),id);assert.equal((await boss('land-vault',{action:'watch'})).data.faults.length,1)
+  db=new DatabaseSync(path);db.prepare('UPDATE office_vault SET sha=? WHERE id=?').run('0'.repeat(64),id);assert.equal((await boss('land-vault',{action:'watch'})).data.faults.length,1)
   const good=createHash('sha256').update(Buffer.from(got.file,'base64')).digest('hex');db.prepare('UPDATE office_vault SET sha=? WHERE id=?').run(good,id)
   // Aller et retour par une sauvegarde : effacé, restauré, puis rouvert avec la phrase.
   const snapshot=(await root('backup/export')).data;assert.ok(!JSON.stringify(snapshot).includes('zyx-secret'));db.prepare('DELETE FROM office_vault WHERE id=?').run(id)
   const back=await root('backup/restore',{snapshot,mode:'replace'});assert.equal(back.status,200,JSON.stringify(back.data));const again=(await boss('land-vault')).data.items.find(x=>x.e2e)
   assert.equal((await landE2e.open(phrase,(await boss('land-vault',{action:'open',id:again.id})).data)).name,name)
   // Une base d’avant cette version reçoit la colonne au démarrage, sans toucher aux éléments.
-  stop();db.exec('DELETE FROM office_vault WHERE e2e IS NOT NULL;ALTER TABLE office_vault DROP COLUMN e2e');db.close();const next=await open(t,path);assert.equal((await next.boss('land-vault',{action:'open',id:old})).data.secret,'valeur-ancienne')
+  stop();db.exec('DELETE FROM office_vault WHERE e2e IS NOT NULL;ALTER TABLE office_vault DROP COLUMN e2e');db.close();next=await open(t,path);assert.equal((await next.boss('land-vault',{action:'open',id:old})).data.secret,'valeur-ancienne')
 })

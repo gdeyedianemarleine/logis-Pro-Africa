@@ -21,7 +21,9 @@ const freePort=async()=>{const p=createServer().listen(0,'127.0.0.1');await once
 // Seul l’environnement utile passe au serveur d’essai : ni accès au stockage, ni clés de paiement ou de messagerie.
 async function launch(dir,port){
   const child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(CUT),'server.mjs'],{cwd:root,env:{PATH:process.env.PATH,NODE_NO_WARNINGS:'1',APP_STAGE:'preproduction',HOST:'127.0.0.1',PORT:String(port),DB_PATH:join(dir,'base.sqlite'),...(process.env.VAULT_KEY?{VAULT_KEY:process.env.VAULT_KEY}:{}),...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})},stdio:['ignore','pipe','inherit']})
-  await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Le serveur d’essai ne démarre pas.')}),new Promise((_,no)=>setTimeout(()=>no(Error('Démarrage de plus de 60 secondes.')),60000).unref())]);child.stdout.resume();return child
+  // Un démarrage raté ne laisse aucun serveur derrière lui.
+  try{await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Le serveur d’essai ne démarre pas.')}),new Promise((_,no)=>setTimeout(()=>no(Error('Démarrage de plus de 60 secondes.')),60000).unref())])}catch(e){child.kill('SIGKILL');throw e}
+  child.stdout.resume();return child
 }
 const halt=async child=>{if(!child||child.exitCode!==null||child.signalCode)return;const gone=once(child,'exit');child.kill();await Promise.race([gone,wait(5000).then(()=>child.kill('SIGKILL'))])}
 function client(port){
