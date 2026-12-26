@@ -41,8 +41,11 @@ export function compare(source,after){
     const lost=[...a.keys()].filter(id=>!b.has(id)).length,extra=[...b.keys()].filter(id=>!a.has(id)).length,changed=[...a].filter(([id,r])=>b.has(id)&&!same(r,b.get(id))).length
     if(lost||extra||changed)gaps.push({partie:kind,absentes:lost,enTrop:extra,differentes:changed})
   }
-  const apart=new Set(['records','audit']);let parts=0
+  const apart=new Set(['records','audit','auditSeal','auditPast']);let parts=0
   for(const k of new Set([...Object.keys(source.data),...Object.keys(after.data)]))if(!apart.has(k)){parts++;if(!same(source.data[k]??null,after.data[k]??null))gaps.push({partie:k,attendu:size(source.data[k]??[]),trouve:size(after.data[k]??[])})}
+  // La base restaurée a son propre journal : chaque ligne d’origine doit s’y trouver, ou dans les lots repris.
+  const line=r=>JSON.stringify([r.seq,r.at,r.action,r.kind,r.id===null?null:String(r.id),r.actor]),trail=d=>[...d.audit||[],...d.auditPast||[]].map(line),found=new Set(trail(after.data)),missing=trail(source.data).filter(l=>!found.has(l)).length
+  if(missing)gaps.push({partie:'journal',absentes:missing})
   return {fiches:rows,parties:parts,ecarts:gaps,journal:source.data.audit?.length||0}
 }
 async function sample(dir){
