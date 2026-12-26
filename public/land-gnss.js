@@ -6,9 +6,9 @@
   const num=v=>String(v??'').trim()===''?NaN:Number(String(v).replace(/[\s\u00a0\u202f]/g,'').replace(',','.'))
   const TABS=[['recepteur','Récepteur connecté'],['fichier','Fichier NMEA'],['rinex','Post-traitement']]
   const KEY='logis_gnss',kept=(()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return {}}})()
-  const fresh=()=>({tab:'recepteur',form:{nom:'P1',code:'',leve:'',antenne:'2,000',hauteur:'mer',epoques:'10',debit:'115200',statut:'Fix',hrms:'0,03',vrms:'0,05',pdop:'4',sats:'5',age:'10',gst:true,...kept},
+  const fresh=()=>({tab:'recepteur',ntrip:{user:'',password:'',list:null,busy:false,error:''},form:{hote:'',porthote:'2101',montage:'',tls:false,nom:'P1',code:'',leve:'',antenne:'2,000',hauteur:'mer',epoques:'10',debit:'115200',statut:'Fix',hrms:'0,03',vrms:'0,05',pdop:'4',sats:'5',age:'10',gst:true,...kept},
     file:null,windows:'',rx:{mobile:null,base:null,nav:[],mode:'static',elevation:'15',systems:['G','E'],format:'llh',origine:'saisie',a:'',b:'',c:'',antenne:'',antenneBase:'',geoide:'',nom:'P1',source:'',windows:''},out:null})
-  let m=fresh(),owner=null,link=null,shot=null,job=null
+  let m=fresh(),owner=null,link=null,shot=null,job=null,fixes=null,tape=null
   const options=(list,on)=>list.map(([v,n])=>`<option value="${esc(v)}" ${String(v)===String(on??'')?'selected':''}>${esc(n)}</option>`).join('')
   const facts=list=>`<dl class="ls-facts">${list.map(([a,b,c=''])=>`<div class="${c}"><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`
   const shown=tab=>page==='foncier-gnss'&&m.tab===tab,part=k=>document.querySelector('.gn [data-'+k+']')
@@ -20,14 +20,14 @@
 
   // --- Liaison avec le récepteur ------------------------------------------------------------------
   // Services Bluetooth basse consommation qui transportent un flux série.
-  const UART=[['6e400001-b5a3-f393-e0a9-e50e24dcca9e','6e400003-b5a3-f393-e0a9-e50e24dcca9e'],[0xffe0,0xffe1],['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-1e4d-4bd9-ba61-23c647249616'],['2456e1b9-26e2-8f83-e744-f34f01e9d701','2456e1b9-26e2-8f83-e744-f34f01e9d703']]
+  const UART=[['6e400001-b5a3-f393-e0a9-e50e24dcca9e','6e400003-b5a3-f393-e0a9-e50e24dcca9e','6e400002-b5a3-f393-e0a9-e50e24dcca9e'],[0xffe0,0xffe1],['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-1e4d-4bd9-ba61-23c647249616','49535343-8841-43f4-a8d4-ecbe34729bb3'],['2456e1b9-26e2-8f83-e744-f34f01e9d701','2456e1b9-26e2-8f83-e744-f34f01e9d703']]
   const SPP='00001101-0000-1000-8000-00805f9b34fb'
   const support=()=>({secure:globalThis.isSecureContext!==false,serial:!!navigator.serial,ble:!!navigator.bluetooth})
   const latin=new TextDecoder('windows-1252'),wait=ms=>new Promise(ok=>setTimeout(ok,ms))
   function begin(kind,name){
     const l={kind,name,state:'ouverture',user:sessionUser,bytes:0,last:0,cuts:0,epoch:null,at:0,track:[]}
     l.read=G.reader(e=>epoch(l,e))
-    l.push=bytes=>{if(link!==l)return;l.bytes+=bytes.byteLength;l.last=Date.now();clearTimeout(l.idle);l.read.feed(latin.decode(bytes));l.idle=setTimeout(()=>l.read.flush(),500)}
+    l.push=bytes=>{if(link!==l)return;l.bytes+=bytes.byteLength;keepRaw(bytes);l.last=Date.now();clearTimeout(l.idle);l.read.feed(latin.decode(bytes));l.idle=setTimeout(()=>l.read.flush(),500)}
     // Une déconnexion de l’utilisateur ferme la liaison, même depuis un autre écran.
     l.timer=setInterval(()=>{if(l.user!==sessionUser)return close();signal()},1000)
     l.set=s=>{if(link!==l)return;const lost=l.state==='reçu'&&s==='reprise';l.state=s;if(lost){l.cuts++;l.epoch=null;l.read=G.reader(e=>epoch(l,e));if(shot&&!shot.done){shot=null;toast('Liaison coupée : la mesure en cours est abandonnée. Reprenez-la après le retour du signal.','error')}}controls();signal()}
@@ -35,7 +35,7 @@
   }
   async function close(){
     const l=link;if(!l)return
-    link=null;clearInterval(l.timer);clearTimeout(l.idle);if(shot&&!shot.done)shot=null
+    cutFixes();link=null;clearInterval(l.timer);clearTimeout(l.idle);if(shot&&!shot.done)shot=null
     controls();signal()
     try{await l.stop?.()}catch{}
   }
@@ -51,6 +51,7 @@
     for(let tries=0;link===l;){
       try{
         await port.open({baudRate:baud,bufferSize:16384});if(link!==l){await port.close().catch(()=>{});return}
+        l.send=async bytes=>{if(!port.writable)throw Error('Port fermé');const w=port.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}}
         l.set('attente');tries=0
         // Une erreur de parité laisse le port lisible ; un débranchement rend « readable » nul.
         while(port.readable&&link===l){
@@ -72,17 +73,114 @@
     const hear=e=>l.push(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength))
     for(let first=true;link===l;first=false){
       try{
-        const off=new Promise(ok=>{gone=ok}),server=await device.gatt.connect();let flow
-        for(const [s,c] of UART){try{flow=await (await server.getPrimaryService(s)).getCharacteristic(c);break}catch{}}
+        const off=new Promise(ok=>{gone=ok}),server=await device.gatt.connect();let flow,out
+        for(const [s,c,w] of UART){try{const service=await server.getPrimaryService(s);flow=await service.getCharacteristic(c);out=w?await service.getCharacteristic(w).catch(()=>null):flow;break}catch{}}
         if(!flow){const e=Error('Ce récepteur n’offre pas de service série Bluetooth reconnu. Associez-le à l’ordinateur puis utilisez « Port série ».');e.final=true;throw e}
         if(link!==l)return device.gatt.disconnect()
-        flow.addEventListener('characteristicvaluechanged',hear);await flow.startNotifications();l.set('attente')
+        flow.addEventListener('characteristicvaluechanged',hear);await flow.startNotifications()
+        // Paquets de 20 octets : la plus petite taille garantie par la norme Bluetooth.
+        l.send=!out||out.properties&&!out.properties.write&&!out.properties.writeWithoutResponse?null:async bytes=>{const quick=out.properties?.writeWithoutResponse;for(let i=0;i<bytes.length;i+=20){const part=bytes.slice(i,i+20);await(quick?out.writeValueWithoutResponse(part):out.writeValueWithResponse(part))}}
+        l.set('attente')
         await off;flow.removeEventListener('characteristicvaluechanged',hear)
       }catch(e){if(e.final||first){await close();throw e.final?e:Error('Connexion Bluetooth impossible. Rapprochez-vous du récepteur et réessayez.')}}
       if(link!==l)return
       l.set('reprise');await wait(2500)
     }
   }
+
+  // --- Corrections par Internet (NTRIP) -------------------------------------------------------------
+  // Le serveur relaie la station, l’appareil contrôle chaque trame puis l’écrit dans le récepteur.
+  const server=()=>String(globalThis.LOGIS_API_BASE||localStorage.getItem('logis_api_base')||'').replace(/\/+$/,'')
+  const target=()=>({host:m.form.hote.trim(),port:Number(m.form.porthote),tls:!!m.form.tls,user:m.ntrip.user.trim(),password:m.ntrip.password})
+  async function ask(data,signal){
+    let r;try{r=await fetch(server()+'/api/land-ntrip',{method:'POST',credentials:'include',signal,headers:{'Content-Type':'application/json','X-User-Id':sessionUser.id},body:JSON.stringify(data)})}catch(e){throw e.name==='AbortError'?e:Object.assign(Error('Connexion au serveur interrompue.'),{again:true})}
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw Object.assign(Error(d.error||'Erreur serveur ('+r.status+')'),{again:r.status>=500||r.status===429})}
+    return r
+  }
+  function cutFixes(){const f=fixes;if(!f)return;fixes=null;f.stop.abort();ntripBox()}
+  const spot=()=>{const p=now(),e=link?.epoch;return p&&e?e:null}
+  const apart=(a,b)=>{const d=G.gap({h:0,...a},{h:0,...b});return Math.hypot(d.e,d.n)}
+  async function stations(){
+    const n=m.ntrip;if(n.busy)return;n.busy=true;n.error='';n.list=null;ntripBox()
+    try{const d=await(await ask(target())).json();n.list=d.stations;if(!n.list?.length)throw Error('Cette station ne publie aucun point de montage.')}catch(e){n.error=e.message}
+    n.busy=false;ntripBox()
+  }
+  async function startFixes(){
+    const n=m.ntrip
+    if(!m.form.montage.trim()){n.error='Indiquez le point de montage ou choisissez-le dans la liste.';return ntripBox()}
+    if(!link?.send){n.error='Connectez d’abord le récepteur. Une liaison Bluetooth qui ne fait que lire ne peut pas recevoir de corrections.';return ntripBox()}
+    cutFixes();n.error=''
+    const f=fixes={stop:new AbortController(),user:sessionUser,link,mount:m.form.montage.trim(),state:'ouverture',cuts:0,sent:0,last:0,read:G.rtcm(),from:null}
+    const conf={...target(),mount:f.mount},live=()=>fixes===f&&link===f.link&&sessionUser===f.user
+    ntripBox()
+    for(let wait_=1000;live();){
+      try{
+        const at=spot();f.from=at?{lat:at.lat,lon:at.lon}:null
+        const one=new AbortController(),off=()=>one.abort();f.stop.signal.addEventListener('abort',off,{once:true});f.renew=off
+        const r=await ask({...conf,...(at?{gga:G.gga(at)}:{})},one.signal)
+        if(/json/.test(r.headers.get('content-type')||'')){const d=await r.json();n.list=d.stations||null;throw Error('Point de montage « '+f.mount+' » absent de la station. Choisissez-le dans la liste.')}
+        const body=r.body.getReader()
+        try{for(;;){
+          const {value,done}=await body.read();if(done||!live())break
+          f.read.feed(value)
+          if(f.read.stats.frames&&f.state!=='reçu'){f.state='reçu';wait_=1000}
+          if(!link.send)throw Object.assign(Error('Récepteur momentanément déconnecté.'),{again:true})
+          await link.send(value).catch(()=>{throw Object.assign(Error('Le récepteur refuse l’écriture.'),{again:true})})
+          f.sent+=value.length;f.last=Date.now()
+        }}finally{body.cancel().catch(()=>{});f.stop.signal.removeEventListener('abort',off)}
+      }catch(e){
+        if(!live())break
+        // Une première liaison manquée s’explique à l’écran ; une liaison perdue en route est reprise.
+        if(e.name!=='AbortError'&&!(e.again&&f.sent)){n.error=e.message;fixes=null;ntripBox();return}
+      }
+      if(!live())break
+      f.state='reprise';f.cuts++;ntripBox();await wait(wait_);wait_=Math.min(wait_*2,20000)
+    }
+    if(fixes===f)cutFixes()
+  }
+  function ntripState(){
+    const box=part('ntripstate'),f=fixes,n=m.ntrip;if(!box)return
+    if(!f){box.innerHTML=n.error?`<p class="ls-warn" role="alert">${icon('alert',16)} ${esc(n.error)}</p>`:'';return}
+    const s=f.read.stats,at=spot(),far=s.base&&at?apart(at,s.base):null,quiet=f.last?Math.round((Date.now()-f.last)/1000):0
+    // Une station virtuelle calcule pour la position envoyée : au-delà de cinq kilomètres, la demande est refaite.
+    if(f.from&&at&&f.state==='reçu'&&apart(at,f.from)>5000){f.from=null;f.renew?.()}
+    const [tone,text]=f.state==='reçu'?quiet>10?['warn','Silence depuis '+quiet+' s']:['ok','Corrections reçues']:f.state==='reprise'?['warn','Reprise de la liaison…']:['info','Connexion à la station…']
+    box.innerHTML=`<p class="gn-state">${tag(tone,text)} <b>${esc(f.mount)}</b> <small>${nf(f.sent/1024,1)} Ko envoyés au récepteur${f.cuts?' · '+accord(f.cuts,'reprise(s)'):''}</small></p>
+      ${s.frames||s.bad?facts([['Messages RTCM',Object.keys(s.types).map(Number).sort((a,b)=>a-b).join(', ')||'—'],['Trames contrôlées',nf(s.frames)+(s.bad?' · '+nf(s.bad)+' abîmée(s)':'')],['Base',s.base?'n° '+s.station+' · '+s.base.lat.toFixed(6)+', '+s.base.lon.toFixed(6):'Position non reçue'],['Distance à la base',far===null?'—':nf(far/1000,1)+' km']]):f.sent>2000?`<p class="ls-warn">${icon('alert',16)} Données reçues, mais aucune trame RTCM 3 reconnue. Vérifiez le format du point de montage.</p>`:''}
+      ${far>30000?`<p class="ls-warn">${icon('alert',16)} Base à plus de 30 km : la solution fixe devient lente et fragile. Contrôlez sur un point connu.</p>`:''}`
+  }
+  function ntripBox(){
+    const box=part('ntrip');if(!box)return
+    const n=m.ntrip,at=spot(),list=n.list&&n.list.map(x=>({...x,d:at&&x.lat!==null&&x.lon!==null?apart(at,x):null})).sort((a,b)=>(a.d??1e12)-(b.d??1e12)||a.mount.localeCompare(b.mount))
+    box.innerHTML=`<div class="ls-exports">${fixes?'<button type="button" class="btn" data-ntripstop>Arrêter les corrections</button>':`<button type="button" class="btn primary" data-ntripgo ${link?.send?'':'disabled'}>Recevoir les corrections</button><button type="button" class="btn" data-ntriplist ${n.busy?'disabled':''}>${n.busy?'Lecture de la liste…':'Voir les points de montage'}</button>`}</div>${!fixes&&!link?.send?'<p class="ls-note">Connectez le récepteur pour lui envoyer des corrections.</p>':''}<div class="gn-fixes" data-ntripstate></div>
+      ${list?.length&&!fixes?`<div class="ld-scroll gn-table" tabindex="0" role="region" aria-label="Points de montage"><table class="ld-table"><thead><tr><th>Point à choisir</th><th>Lieu</th><th>Distance</th><th>Format</th></tr></thead><tbody>${list.slice(0,60).map(x=>`<tr><th><button type="button" class="btn" data-ntrippick="${esc(x.mount)}">${esc(x.mount)}</button></th><td>${esc([x.city,x.country].filter(Boolean).join(' · '))}</td><td>${x.d===null?'—':nf(x.d/1000)+' km'}</td><td>${esc(x.format)}${x.auth?' · compte requis':''}${x.fee?' · payant':''}</td></tr>`).join('')}</tbody></table></div>${list.length>60?`<p class="ls-note">60 points affichés sur ${nf(list.length)}${at?', les plus proches d’abord':''}. Saisissez le nom d’un autre point ci-dessus.</p>`:''}`:''}`
+    ntripState()
+  }
+
+  // --- Enregistrement brut ------------------------------------------------------------------------------
+  // Octets du récepteur, tels que reçus : NMEA et, si le récepteur les envoie, observations RAWX, RTCM ou autre.
+  const TAPE=200*1048576
+  function keepRaw(bytes){
+    if(!tape||tape.end)return
+    if(tape.size+bytes.byteLength>TAPE){tape.end=Date.now();tapeBox();toast('Enregistrement arrêté à 200 Mo. Téléchargez-le.','error');return}
+    tape.parts.push(bytes.slice());tape.size+=bytes.byteLength
+    // UBX : 0xB5 0x62, classe 0x02, message 0x15 (RAWX) · seul indice d’observations utilisables en post-traitement.
+    if(!tape.rawx)for(let i=0;i+3<bytes.length;i++)if(bytes[i]===0xb5&&bytes[i+1]===0x62&&bytes[i+2]===2&&bytes[i+3]===0x15){tape.rawx=true;break}
+    if(tape.parts.length>2000)tape.parts=[new Blob(tape.parts)]
+  }
+  const tapeStart=()=>{tape={parts:[],size:0,start:Date.now(),end:0,rawx:false};tapeBox()},tapeStop=()=>{if(tape)tape.end=Date.now();tapeBox()}
+  function tapeSave(){
+    const a=document.createElement('a'),stamp=new Date(tape.start).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','-');a.href=URL.createObjectURL(new Blob(tape.parts,{type:'application/octet-stream'}));a.download='gnss-'+stamp+(tape.rawx?'.ubx':'.nmea');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);tape.saved=true;tapeBox()
+  }
+  function tapeBox(){
+    const box=part('tape');if(!box)return
+    const t=tape,on=t&&!t.end
+    box.innerHTML=`<div class="ls-exports">${on?'<button type="button" class="btn" data-tapestop>Arrêter l’enregistrement</button>':`<button type="button" class="btn ${t?'':'primary'}" data-tapego ${link&&(!t||t.saved||!t.size)?'':'disabled'}>Enregistrer les données brutes</button>`}${t?.end&&t.size?`<button type="button" class="btn primary" data-tapesave>Télécharger le fichier</button>${t.saved?'':'<button type="button" class="btn" data-tapedrop>Abandonner</button>'}`:''}</div>
+      ${t?`<p class="gn-state" role="status"><span data-tapesize></span></p>`:''}`
+    tapeSize()
+  }
+  function tapeSize(){const s=document.querySelector('.gn [data-tapesize]'),t=tape;if(s&&t)s.textContent=(t.end?'Terminé · ':'En cours · ')+nf(t.size/1024)+' Ko · '+Math.round(((t.end||Date.now())-t.start)/1000)+' s'+(t.rawx?' · observations RAWX présentes':t.size>3000?' · aucune observation RAWX vue':'')+(t.saved?' · téléchargé':'')}
+
   const connect=fn=>fn().catch(e=>toast(e.message,'error'))
 
   // --- Époques et mesure ----------------------------------------------------------------------------
@@ -123,6 +221,7 @@
   const STATES={ouverture:['info','Ouverture…'],attente:['warn','Connecté, en attente de trames'],reçu:['ok','Connecté'],reprise:['danger','Liaison coupée, nouvelle tentative…']}
   function signal(){
     if(!shown('recepteur'))return
+    ntripState();tapeSize()
     const box=part('signal'),l=link;if(!box)return
     if(!l){box.innerHTML='';return}
     const e=l.epoch,q=e&&G.QUALITY[e.quality],old=l.last?Math.round((Date.now()-l.last)/1000):0,s=l.read.stats,[tone,text]=STATES[l.state]
@@ -144,6 +243,7 @@
     if(!shown('recepteur'))return
     const a=part('link'),b=part('shot'),live=link?.state==='reçu',c=support();if(!a||!b)return
     a.innerHTML=link?'<button type="button" class="btn" data-close>Déconnecter</button>':`${c.serial?'<button type="button" class="btn primary" data-serial>Choisir un port série</button>':''}${c.ble?'<button type="button" class="btn" data-ble>Chercher en Bluetooth</button>':''}`
+    ntripBox();tapeBox()
     if(!can('points','write')){b.innerHTML='<p class="ls-note">Votre compte ne peut pas écrire au carnet de points.</p>';return}
     if(!shot){b.innerHTML=`<button type="button" class="btn primary" data-measure ${live?'':'disabled'}>Mesurer le point</button>`;return}
     if(!shot.done){b.innerHTML=`<div data-progress><progress max="${shot.need}" value="${shot.list.length}" aria-label="Époques retenues"></progress><span></span></div><button type="button" class="btn" data-abort>Arrêter la mesure</button>`;return}
@@ -157,7 +257,10 @@
     const c=support(),f=m.form
     return `<section class="ls-panel"><header><h2>Liaison</h2></header>${!c.secure?`<p class="ls-warn">${icon('alert',16)} Ouvrez l’application en HTTPS pour utiliser un récepteur.</p>`:!c.serial&&!c.ble?`<p class="ls-warn">${icon('alert',16)} Ce navigateur ne peut pas lire un récepteur. Utilisez Chrome ou Edge à jour sur ordinateur, ou Chrome sur Android. Safari, Firefox et l’iPhone ne le permettent pas. L’onglet « Fichier NMEA » fonctionne partout.</p>`:`<div class="ls-fields">${c.serial?`<label>Vitesse du port série<select name="debit">${options([4800,9600,19200,38400,57600,115200,230400,460800,921600].map(v=>[v,nf(v)+' bauds']),f.debit)}</select></label>`:''}</div>${!c.serial?'<p class="ls-note">Port série indisponible ici : seuls les récepteurs Bluetooth basse consommation sont lisibles.</p>':!c.ble?'<p class="ls-note">Bluetooth basse consommation indisponible ici. Un récepteur associé à l’ordinateur apparaît parmi les ports série.</p>':''}`}<div class="ls-exports" data-link></div><div data-signal></div></section>
       <section class="ls-panel"><header><h2>Point à mesurer</h2></header><div class="ls-fields"><label>Nom du point<input name="nom" maxlength="100" value="${esc(f.nom)}"></label><label>Code<input name="code" maxlength="60" value="${esc(f.code)}" placeholder="BD, CL, AR…"></label><label>Levé<select name="leve">${leves()}</select></label><label>Hauteur d’antenne (m)<input name="antenne" inputmode="decimal" value="${esc(f.antenne)}"></label><label>Époques à moyenner<input name="epoques" inputmode="numeric" value="${esc(f.epoques)}"></label><label>Altitude enregistrée<select name="hauteur">${options([['mer','Du récepteur, au-dessus du géoïde'],['ellipsoide','Au-dessus de l’ellipsoïde']],f.hauteur)}</select></label></div><div class="gn-shot" data-shot></div></section>
-      ${thresholds()}<p class="ls-note">La hauteur d’antenne va du sol au centre de phase. Les corrections RTK sont reçues par le récepteur ou son application, pas par cet écran. Récepteurs lus : sortie NMEA 0183 par port série, Bluetooth série ou services Bluetooth Nordic UART, HM-10, Microchip et u-blox. Aucun matériel n’a encore été essayé par l’éditeur : comparez vos premiers points à un repère connu.</p>`
+      ${can('points','write')?`<section class="ls-panel"><header><h2>Corrections RTK par Internet</h2><small>NTRIP</small></header><div class="ls-fields"><label>Adresse de la station<input name="hote" maxlength="253" autocapitalize="off" spellcheck="false" value="${esc(f.hote)}" placeholder="Adresse donnée par le réseau"></label><label>Port<input name="porthote" inputmode="numeric" value="${esc(f.porthote)}"></label><label>Point de montage<input name="montage" maxlength="100" autocapitalize="off" spellcheck="false" value="${esc(f.montage)}"></label><label>Identifiant<input name="user" data-ntripkey maxlength="200" autocomplete="off" autocapitalize="off" value="${esc(m.ntrip.user)}"></label><label>Mot de passe<input name="password" data-ntripkey type="password" maxlength="200" autocomplete="off" value="${esc(m.ntrip.password)}"></label><label class="wide lx-check"><input type="checkbox" name="tls" ${f.tls?'checked':''}> Connexion sécurisée (TLS), si la station la propose</label></div><div data-ntrip></div>
+      <p class="ls-note">Demandez l’adresse et le compte à l’exploitant du réseau de stations. La précision dépend de la distance à la base et de ses coordonnées. L’identifiant et le mot de passe ne sont gardés ni sur l’appareil ni sur le serveur. Sans TLS, ils passent en clair entre le serveur et la station. Votre position est envoyée à la station si le récepteur en a une. Hébergé sur Vercel, le relais se coupe toutes les 30 secondes puis reprend : un serveur permanent convient mieux.</p></section>`:''}
+      <section class="ls-panel"><header><h2>Données brutes</h2></header><div data-tape></div><p class="ls-note">Le fichier garde tout ce que le récepteur envoie, 200 Mo au maximum, en mémoire jusqu’au téléchargement : fermer la page le perd. Pour un post-traitement, activez les messages RAWX et SFRBX sur le récepteur, puis convertissez le fichier en RINEX avec RTKCONV.</p></section>
+      ${thresholds()}<p class="ls-note">La hauteur d’antenne va du sol au centre de phase. Récepteurs lus : sortie NMEA 0183 par port série, Bluetooth série ou services Bluetooth Nordic UART, HM-10, Microchip et u-blox. Aucun matériel n’a encore été essayé par l’éditeur : comparez vos premiers points à un repère connu.</p>`
   }
 
   // --- Résultats communs aux fichiers ------------------------------------------------------------------
@@ -284,13 +387,14 @@
 
   // --- Page ------------------------------------------------------------------------------------------------------
   function render(){
-    if(owner!==sessionUser){if(owner){close();stop();shot=null;m=fresh()}owner=sessionUser}
+    if(owner!==sessionUser){if(owner){close();stop();shot=null;tape=null;m=fresh()}owner=sessionUser}
     const root=mount(`<div class="ls-tabs" role="tablist" aria-label="Récepteur GNSS">${TABS.map(([k,n])=>`<button type="button" role="tab" data-tab="${k}" aria-selected="${k===m.tab}">${n}</button>`).join('')}</div><div class="gn">${{recepteur,fichier,rinex}[m.tab]()}</div><div class="lpi-bar">${register('points','Carnet de points')}${can('leves','write')?'<button type="button" class="btn" data-survey>Créer un levé</button>':''}</div>`,{
-      tab:k=>{m.tab=k;render()},serial:()=>connect(serial),ble:()=>connect(bluetooth),close,measure,abort:()=>{shot=null;controls()},keep,average:computeNmea,store,compute:run,cancel:()=>{stop();render()},
+      tab:k=>{m.tab=k;render()},serial:()=>connect(serial),ble:()=>connect(bluetooth),close,measure,ntripgo:()=>{startFixes()},ntripstop:cutFixes,ntriplist:()=>{stations()},ntrippick:v=>{m.form.montage=v;m.ntrip.list=null;render()},tapego:tapeStart,tapestop:tapeStop,tapesave:tapeSave,tapedrop:()=>{tape=null;tapeBox()},abort:()=>{shot=null;controls()},keep,average:computeNmea,store,compute:run,cancel:()=>{stop();render()},
       survey:()=>create('leves',{methode:m.tab==='rinex'?'GNSS statique':'GNSS RTK',date:today(),etat:'Sur le terrain'}),pos:()=>landGrid.download('trajectoire-'+today()+'.pos',m.out.pos,'text/plain')})
     root.oninput=root.onchange=e=>{
       const t=e.target,n=t.name
       if(t.type==='file'){if(e.type!=='change'||!t.files.length)return;return t.dataset.nmea!==undefined?pickNmea(t.files[0]):pickRinex(t.dataset.rinex,[...t.files])}
+      if(t.dataset.ntripkey!==undefined){m.ntrip[n]=t.value;return}
       if(t.dataset.sys){if(e.type==='change')m.rx.systems=[...root.querySelectorAll('[data-sys]:checked')].map(x=>x.dataset.sys);return}
       if(t.dataset.rx!==undefined){m.rx[n]=t.value;if(e.type==='change'&&['origine','format','mode'].includes(n)){m.out=null;render()}return}
       if(n==='windows'){m.windows=t.value;return}
@@ -301,5 +405,5 @@
     controls();signal()
   }
   landPilot.add({'foncier-gnss':render})
-  globalThis.landGnss={now,tab(k){m.tab=k;go('foncier-gnss')},close,reset(){close();stop();shot=null;m=fresh();owner=null}}
+  globalThis.landGnss={now,tab(k){m.tab=k;go('foncier-gnss')},close,reset(){close();stop();shot=null;tape=null;m=fresh();owner=null}}
 })()

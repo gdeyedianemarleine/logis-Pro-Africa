@@ -3,6 +3,7 @@ import test from 'node:test'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {application} from './server.mjs'
+import {pierce} from './land-ogc.mjs'
 import './public/land-qgis.js'
 
 const DEVICE='a1'.repeat(16),UTM='http://www.opengis.net/def/crs/EPSG/0/32630'
@@ -56,7 +57,7 @@ test('écriture · création, version, conflit, contrôle du tracé et décimale
   const now=await q(items+'/'+id),tag=now.headers.get('etag');await put({quartier:'D'},{body:same,headers:{'If-Match':'"autre"'},status:412});await put({quartier:'D'},{body:{geometry:ring(396000,593600,40,20)},headers:{'If-Match':tag}});c=await cells();assert.deepEqual([c.quartier,c.levee,c.note],['D',800,'Vu au bureau'])
   // Refus identiques à ceux du tableur, sans rien enregistrer.
   const count=(await rows('parcelles')).length,add=(properties,geometry,status=422,headers=inUtm)=>q(items,{method:'POST',data:{type:'Feature',properties,geometry},headers,status})
-  await add({designation:'X'},{type:'Polygon',coordinates:[[[396000,593600],[396030,593620],[396030,593600],[396000,593620],[396000,593600]]]});await add({designation:'X'},{type:'Polygon',coordinates:[ring(396000,593600,30,20).coordinates[0],ring(396005,593605,3,3).coordinates[0]]});await add({designation:'X'},{type:'MultiPolygon',coordinates:[ring(396000,593600,9,9).coordinates,ring(396004,593600,9,9).coordinates]})
+  await add({designation:'X'},{type:'Polygon',coordinates:[[[396000,593600],[396030,593620],[396030,593600],[396000,593620],[396000,593600]]]});await add({designation:'X'},{type:'Polygon',coordinates:[ring(396000,593600,30,20).coordinates[0],ring(396025,593605,9,3).coordinates[0]]});await add({designation:'X'},{type:'MultiPolygon',coordinates:[ring(396000,593600,9,9).coordinates,ring(396004,593600,9,9).coordinates]})
   await add({designation:'X'},ring(2,48,.001,.001),422,{});await add({commune:'Cocody'},ring(396000,593600,3,3));await add({designation:'X',titre:'Inventé'},ring(396000,593600,3,3));await add({designation:'X',colonne:1},ring(396000,593600,3,3));await add({designation:'X'},{type:'Point',coordinates:[396000,593600]});await add({designation:'X'},ring(396000,593600,3,3),400,{'Content-Crs':'<http://www.opengis.net/def/crs/EPSG/0/4326>'})
   assert.equal((await rows('parcelles')).length,count);await put({version:(await q(items+'/'+id)).data.properties.version},{body:{geometry:null},status:422})
   const audit=(await lead('land-rows')).find(r=>r.id===id);assert.match(audit.editor,/^API · QGIS/)
@@ -71,9 +72,27 @@ test('contour multiple · une fiche par partie, reliées, sans doublon ni surfac
   await q(items+'/'+a.data.id,{method:'PUT',data:{type:'Feature',properties:{version:a.data.properties.version,quartier:'Nord'},geometry:ring(396000,593600,30,20)},headers:inUtm})
   const all=(await rows('parcelles')).map(r=>({...r.cells,id:r.id})),ctx=landSheets.context((await rows('parcelles')),'2026-01-01'),own=ctx.rows('parcelles').find(r=>r.id===a.data.id);assert.ok(all.length);assert.ok(!ctx.risk(own).flags.some(f=>/déjà enregistrés/.test(f)))
   // Refus clairs : surface de l’ensemble, vide, trop de parties, fiche existante.
-  for(const [p,g,why] of [[{designation:'X',surface:800},two(396500),/Surface déclarée/],[{designation:'X'},{type:'MultiPolygon',coordinates:[[...ring(396500,593600,30,20).coordinates,ring(396505,593605,3,3).coordinates[0]],ring(396600,593600,9,9).coordinates]},/trou/],[{designation:'X'},{type:'MultiPolygon',coordinates:Array.from({length:51},(_,i)=>ring(396500+i*10,593600,5,5).coordinates)},/50 parties/]])assert.match((await send(p,g,422)).data.description,why)
+  for(const [p,g,why] of [[{designation:'X',surface:800},two(396500),/Surface déclarée/],[{designation:'X'},{type:'MultiPolygon',coordinates:Array.from({length:51},(_,i)=>ring(396500+i*10,593600,5,5).coordinates)},/50 parties/]])assert.match((await send(p,g,422)).data.description,why)
   const v=(await q(items+'/'+a.data.id)).data.properties.version;assert.match((await q(items+'/'+a.data.id,{method:'PUT',data:{type:'Feature',properties:{version:v},geometry:two()},headers:inUtm,status:422})).data.description,/fiche existante/);assert.equal((await rows('parcelles')).length,count+2)
   const line=await send({nom:'Réseau',nature:'Canalisation'},{type:'MultiLineString',coordinates:[[[395700,593640],[395800,593700]],[[395900,593640],[395950,593700]]]},201,{},'/collections/zones-lignes/items');assert.equal(line.data.parties.length,2);assert.equal((await rows('zones')).filter(r=>r.cells.ensemble).length,2)
+})
+test('contour avec trou · coupé en parties simples, surface exacte, sommets d’origine seulement',()=>{
+  const {area,defects}=landCore,sq=(x,y,w,h=w)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]],round=(x,y,r,n)=>Array.from({length:n},(_,i)=>[x+r*Math.cos(i/n*2*Math.PI),y+r*Math.sin(i/n*2*Math.PI)])
+  const ell=[[0,0],[60,0],[60,60],[40,60],[40,20],[0,20]],cases=[[sq(0,0,30,20),[sq(5,5,3)]],[sq(0,0,30).reverse(),[sq(5,5,20)]],[sq(0,0,30),[sq(3,3,4),sq(12,12,4),sq(22,5,4),sq(5,22,3)]],[ell,[sq(45,30,10),sq(5,5,8)]],[round(0,0,50,60),[round(5,3,20,40)]],[sq(0,0,40),[[[10,10],[30,10],[30,30],[10,30],[10,25],[25,25],[25,15],[10,15]]]]]
+  for(const [outer,holes] of cases){
+    const parts=pierce(outer,holes),known=new Set([outer,...holes].flat().map(String)),want=area(outer)-holes.reduce((n,h)=>n+area(h),0)
+    assert.equal(parts.length,holes.length+1);assert.ok(Math.abs(parts.reduce((n,p)=>n+area(p),0)-want)<1e-6)
+    for(const p of parts){assert.deepEqual(defects(p),[]);assert.ok(p.every(v=>known.has(String(v))));for(const h of holes)assert.ok(landGeo.overlap(p,h)<1e-6,'le vide reste vide')}
+    parts.forEach((p,i)=>parts.slice(i+1).forEach(q=>assert.ok(landGeo.overlap(p,q)<1e-6)))
+  }
+})
+test('parcelle trouée dessinée dans QGIS · deux fiches qui entourent le vide, fiche existante intacte',async t=>{
+  const {key,ogc,rows}=await open(t),q=ogc(await key(['parcelles'],true)),items='/collections/parcelles/items',holed={type:'Polygon',coordinates:[ring(396000,593600,30,20).coordinates[0],ring(396010,593606,5,4).coordinates[0]]},count=(await rows('parcelles')).length
+  const a=(await q(items,{method:'POST',data:{type:'Feature',properties:{designation:'Domaine troué'},geometry:holed},headers:inUtm,status:201})).data,own=(await rows('parcelles')).filter(r=>a.parties.includes(r.id)).map(r=>r.cells)
+  assert.equal(a.parties.length,2);assert.equal(own.reduce((n,c)=>n+c.levee,0),580);assert.ok(own[0].ensemble&&own[0].ensemble===own[1].ensemble)
+  const multi=(await q(items,{method:'POST',data:{type:'Feature',properties:{designation:'Mixte'},geometry:{type:'MultiPolygon',coordinates:[holed.coordinates,ring(396100,593600,9,9).coordinates]}},headers:inUtm,status:201})).data;assert.equal(multi.parties.length,3);assert.equal((await rows('parcelles')).length,count+5)
+  const two={type:'Polygon',coordinates:[...holed.coordinates,ring(396012,593607,6,2).coordinates[0]]};assert.match((await q(items,{method:'POST',data:{type:'Feature',properties:{designation:'X'},geometry:two},headers:inUtm,status:422})).data.description,/se recouvrent/)
+  assert.match((await q(items+'/'+a.id,{method:'PUT',data:{type:'Feature',properties:{version:a.properties.version},geometry:holed},headers:inUtm,status:422})).data.description,/fiche existante/)
 })
 test('suppression · droit distinct, objet lié ou dépassé refusé, trace au journal',async t=>{
   const {base,lead,key,ogc,edit,rows}=await open(t),scope=['parcelles','zones','points'],items='/collections/parcelles/items/',secret=async more=>(await lead('open',{action:'key',label:'QGIS',scope,days:30,...more})).secret

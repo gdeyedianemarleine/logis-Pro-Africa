@@ -4,9 +4,9 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 
 | État | Exigences | Signification |
 | --- | ---: | --- |
-| Disponible | 320 | Utilisable dans le tableur ou l’atelier |
+| Disponible | 321 | Utilisable dans le tableur ou l’atelier |
 | Déjà présent | 26 | Couvert par un module antérieur |
-| Partiel | 124 | Une partie fonctionne, la limite est indiquée |
+| Partiel | 123 | Une partie fonctionne, la limite est indiquée |
 | Service externe requis | 28 | Convention, matériel ou contrat à obtenir |
 | Non réalisé | 2 | Aucun développement livré |
 
@@ -21,7 +21,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 5 | Module de vérification des numéros de Titre Foncier (TF) auprès des référentiels de la Conservation Foncière. | Service externe requis | Numéro et contrôle du titre saisis, sans interrogation officielle. |
 | 6 | Vérification croisée des Certificats de Propriété Foncière (CPF) et Certificats de Mutation. | Service externe requis | Vérification consignée à la main. |
 | 7 | Connecteur dédié au FONCIER RURAL (AFOR) : suivi des dossiers de Certificats Fonciers (CF) individuels et collectifs. | Partiel | Suivi des certificats, sans connexion à l’AFOR. |
-| 8 | Import automatisé des référentiels administratifs (Districts, Régions, Départements, Sous-préfectures, Communes, Villages). | Partiel | Districts, régions, sous-préfectures et villages importés. Départements et liste officielle des communes absents des sources. |
+| 8 | Import automatisé des référentiels administratifs (Districts, Régions, Départements, Sous-préfectures, Communes, Villages). | Partiel | Districts, régions, départements, sous-préfectures et villages importés. Départements d’une source ouverte, non officielle. Liste officielle des communes absente. |
 | 9 | Parser intelligent de fichiers XML/JSON/PDF issus du e-Cadastre de la Direction Générale des Impôts (DGI). | Partiel | GeoJSON, KML et texte des PDF lus. Aucun export e-Cadastre réel disponible pour l’essai. |
 | 10 | Récupération automatisée des avis d'imposition foncière liés à un numéro de parcelle (Impôt Foncier). | Service externe requis | Avis enregistré à la main. |
 | 11 | Vérification en ligne de la validité des Quitus fiscaux et Attestations de régularité fiscale. | Service externe requis | Quitus et échéance suivis, sans contrôle en ligne. |
@@ -97,7 +97,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 71 | Calcul automatique de la distance linéaire entre le lot et la route bitumée ou le réseau électrique le plus proche. | Disponible | Distance à vol d’oiseau. Revêtement et lignes selon la source. |
 | 72 | Historique satellitaire (Time-lapse) pour vérifier si le terrain était déjà occupé ou bâti à une date antérieure. | Disponible | Images de 10 m par pixel depuis 2017. Une petite maison ne se voit pas. |
 | 73 | Génération d'une fiche de localisation GPS imprimable avec QR Code Google Maps et vue satellite cadrée. | Disponible | Fiche avec QR Google Maps et image à 10 m. |
-| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Partiel | Lecture, ajout, modification et suppression avec un droit distinct. Contour multiple en une fiche par partie. Ni trou ni PostGIS. |
+| 74 | Synchronisation bidirectionnelle avec QGIS (via plugin PostGIS intégré). | Partiel | Lecture, ajout, modification et suppression avec un droit distinct. Contour multiple ou troué enregistré en une fiche par partie. Pas de PostGIS. |
 | 75 | Mode boussole / réalité augmentée (AR) sur mobile pour visualiser virtuellement les limites du lot à travers la caméra du téléphone. | Disponible | Plusieurs mètres d’erreur avec un téléphone. À essayer sur votre appareil. |
 
 ## 4. Topographie
@@ -106,7 +106,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | ---: | --- | --- | --- |
 | 76 | Import natif des carnets de terrain GPS/GNSS RTK (CSV, TXT, RINEX, RW5, JOB, DC). | Partiel | CSV, TXT, RW5, JobXML et Nikon RAW dans le carnet, RINEX dans Récepteur GNSS. JOB et DC non lus. |
 | 77 | Import natif des levés de Stations Totales (Leica GSI, Trimble SDR, Topcon RAW, Sokkia). | Partiel | Leica GSI, Sokkia SDR, Topcon GTS et Nikon RAW. Formats binaires et autres variantes Topcon absents. |
-| 78 | Connexion Bluetooth directe aux récepteurs GNSS/RTK pour enregistrer les points sans fichier intermédiaire. | Partiel | Récepteurs NMEA 0183 dans Chrome ou Edge, non essayé avec un matériel réel. Ni réglage ni NTRIP. |
+| 78 | Connexion Bluetooth directe aux récepteurs GNSS/RTK pour enregistrer les points sans fichier intermédiaire. | Partiel | Récepteurs NMEA 0183 dans Chrome ou Edge, corrections NTRIP comprises. Non essayé avec un matériel ni un réseau réels. Pas de réglage du récepteur. |
 | 79 | Traitement des données Post-Processing (PPK) et correction différentielle (compatibilité stations permanentes). | Disponible | Fichiers RINEX 2 et 3 à fournir. Aucun téléchargement de stations. |
 | 80 | Import des relevés Photogrammétrie Drone (nuages de points LAS/LAZ, orthomosaïques, modèles 3D OBJ). | Partiel | LAS, LAZ et OBJ lus, faces OBJ affichées en 3D sans texture. Orthomosaïques non affichées. |
 | 81 | Gestion automatique des tolérances de précision (HRMS, VRMS, PDOP, statut Fix/Float) avec rejet des points imprécis. | Disponible |  |
@@ -323,7 +323,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 257 | Authentification multi-facteurs (2FA / MFA par SMS, email ou application Authenticator) obligatoire pour les comptes sensibles. | Disponible | Application d’authentification seulement, ni SMS ni courriel. |
 | 258 | Gestion granulaire des accès (RBAC) : permissions au niveau de la création, lecture, modification, suppression, export et validation. | Déjà présent |  |
 | 259 | Verrouillage géographique / IP (possibilité de restreindre l'accès au back-office aux adresses IP du cabinet). | Disponible |  |
-| 260 | Journal d'audit (Audit Log) immuable : trace de toute action (qui a vu, modifié, supprimé ou téléchargé quel fichier, quand et depuis quel appareil). | Partiel | Registres et fiches tracés si la règle est active, hors ligne compris, avec l’heure de l’appareil. Journal non remis en base après restauration. |
+| 260 | Journal d'audit (Audit Log) immuable : trace de toute action (qui a vu, modifié, supprimé ou téléchargé quel fichier, quand et depuis quel appareil). | Disponible | Ouvertures de registres et de fiches notées si la direction active la règle. Hors ligne, heure de l’appareil. |
 | 261 | Protection contre le vol de base de données : filigrane dynamique invisible/visible comportant l'ID de l'utilisateur qui exporte un plan. | Partiel | Marque dans les plans, CSV, XLSX, PPTX, PNG et TIFF. Fichiers Sage et Odoo retrouvés par leur empreinte s’ils n’ont pas changé. |
 | 262 | Alerte de sécurité en temps réel en cas de téléchargement massif ou de tentatives de connexion suspectes. | Partiel | Alertes par règles fixes. |
 | 263 | Système de validation à double clé (Four-Eyes Principle) avant la suppression d'un dossier ou l'émission d'un document officiel. | Disponible | Deux comptes tenus par une même personne ne sont pas détectables. |
@@ -390,7 +390,7 @@ Relevé établi par lecture du code et des essais automatiques. Il ne vaut pas h
 | 314 | Signalement instantané d'incidents terrain (opposition d'un tiers, menace, terrain inaccessible, borne détruite). | Disponible |  |
 | 315 | Bouton SOS / Alerte sécurité envoyant immédiatement la position GPS de la brigade au cabinet en cas de litige tendu. | Partiel | Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours. |
 | 316 | Mode d'économie d'énergie et d'écran lisible en plein soleil (contraste élevé pour usage extérieur). | Disponible | Lisibilité non essayée dehors. |
-| 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Partiel | Points mesurés envoyés au carnet, sans données brutes. Non essayé avec un matériel réel. |
+| 317 | Synchronisation directe des coordonnées brutes collectées depuis le carnet Bluetooth RTK vers le dossier du cloud. | Partiel | Points envoyés au carnet, données brutes enregistrées en fichier sur l’appareil. Non essayé avec un matériel réel. |
 | 318 | Affichage des plans de lotissement et superposition de la position actuelle de l'opérateur pour implanter les piquets. | Disponible | Centimètres avec un récepteur RTK. Le téléphone seul sert à retrouver l’endroit. |
 | 319 | Outil rapide de mesure de distance et surface par marche GPS (pour une première estimation de visite). | Disponible | Surface et erreur probable affichées, points à plus de 25 m écartés. |
 | 320 | Messagerie terrain intégrée liée au dossier (permet au chef de brigade d'envoyer une photo au bureau pour avis immédiat). | Disponible | Connexion nécessaire pour joindre la photo. |

@@ -1,4 +1,5 @@
 import {attachLaws,restoreLaws} from './assistant.mjs'
+import {attachJournal,restoreJournal} from './audit-chain.mjs'
 import {attachCourier,restoreCourier} from './courier.mjs'
 import {attachVote,restoreVote} from './land-vote.mjs'
 import {attachTrade,restoreTrade} from './land-trade.mjs'
@@ -706,6 +707,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
     attachTrade(db,data)
     attachLaws(db,data)
     attachFaces(db,data)
+    attachJournal(db,data)
     const counts = computeDataCounts(data, allowedKinds)
     const checksum = sha256Hex(JSON.stringify(data))
     const envelope = {
@@ -884,6 +886,7 @@ export function createBackupService(db, optsOrStore = {}, maybeAgencyId) {
         const restored=db.prepare("SELECT data FROM records WHERE kind='lots'").all().map(r=>JSON.parse(r.data))
         check(JSON.stringify(witnessGeo(geoRows(db),restored))===JSON.stringify(control),'Restauration des contours, surfaces ou pièces incomplète.')
       }
+      restoreJournal(db,envelope.data,actor)
       db.prepare('INSERT INTO audit(action, kind, id, actor) VALUES(?,?,?,?)')
         .run('restore', 'agency', String(agencyId), actor || 'Système')
 

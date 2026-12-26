@@ -97,7 +97,7 @@
     return `<dl class="ls-facts">${facts.map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
       ${c?`<p class="lar-check">${tag(c.tone==='off'?'mute':c.tone,c.tone==='ok'?'Concorde':c.tone==='warn'?'À vérifier':'Non comparable')} ${esc(c.detail)}</p>`:'<p class="lar-check">Aucune commune sur la fiche à comparer.</p>'}
       <h3>Lieux les plus proches</h3><ul class="lpi-mini">${landRef.around(lon,lat,4).map(v=>`<li><span><b>${esc(v.nom)}</b><small>${esc(v.type)}</small></span><strong>${far(v.d)}</strong></li>`).join('')}</ul>
-      <p class="ls-note">${esc(l.limites.attribution)}. Tracés simplifiés à ${l.limites.tolerance} m. Lieux : ${esc(l.source.attribution)}, ODbL 1.0, version ${esc(l.source.version)}.</p>`
+      <p class="ls-note">${esc(l.limites.attribution)}. ${l.limites.departements?esc(l.limites.departements.attribution)+'. ':''}Tracés simplifiés à ${l.limites.tolerance} m. Lieux : ${esc(l.source.attribution)}, ODbL 1.0, version ${esc(l.source.version)}.</p>`
   }
   function pick(out,g){
     const list=out.items.map((x,i)=>({x,i})).filter(({x})=>x.groupe===g)

@@ -5,7 +5,7 @@
 5 X parcelles Numéro et contrôle du titre saisis, sans interrogation officielle.
 6 X pieces Vérification consignée à la main.
 7 P ruraux Suivi des certificats, sans connexion à l’AFOR.
-8 P r:foncier-environnement Districts, régions, sous-préfectures et villages importés. Départements et liste officielle des communes absents des sources.
+8 P r:foncier-environnement Districts, régions, départements, sous-préfectures et villages importés. Départements d’une source ouverte, non officielle. Liste officielle des communes absente.
 9 P r:foncier-procedures GeoJSON, KML et texte des PDF lus. Aucun export e-Cadastre réel disponible pour l’essai.
 10 X pieces Avis enregistré à la main.
 11 X pieces Quitus et échéance suivis, sans contrôle en ligne.
@@ -71,11 +71,11 @@
 71 L r:foncier-environnement Distance à vol d’oiseau. Revêtement et lignes selon la source.
 72 L r:foncier-imagerie Images de 10 m par pixel depuis 2017. Une petite maison ne se voit pas.
 73 L r:foncier-carte Fiche avec QR Google Maps et image à 10 m.
-74 P r:foncier-acces Lecture, ajout, modification et suppression avec un droit distinct. Contour multiple en une fiche par partie. Ni trou ni PostGIS.
+74 P r:foncier-acces Lecture, ajout, modification et suppression avec un droit distinct. Contour multiple ou troué enregistré en une fiche par partie. Pas de PostGIS.
 75 L r:foncier-preuves Plusieurs mètres d’erreur avec un téléphone. À essayer sur votre appareil.
 76 P t:carnet CSV, TXT, RW5, JobXML et Nikon RAW dans le carnet, RINEX dans Récepteur GNSS. JOB et DC non lus.
 77 P t:carnet Leica GSI, Sokkia SDR, Topcon GTS et Nikon RAW. Formats binaires et autres variantes Topcon absents.
-78 P r:foncier-gnss Récepteurs NMEA 0183 dans Chrome ou Edge, non essayé avec un matériel réel. Ni réglage ni NTRIP.
+78 P r:foncier-gnss Récepteurs NMEA 0183 dans Chrome ou Edge, corrections NTRIP comprises. Non essayé avec un matériel ni un réseau réels. Pas de réglage du récepteur.
 79 L r:foncier-gnss Fichiers RINEX 2 et 3 à fournir. Aucun téléchargement de stations.
 80 P t:nuage LAS, LAZ et OBJ lus, faces OBJ affichées en 3D sans texture. Orthomosaïques non affichées.
 81 L points
@@ -257,7 +257,7 @@
 257 L r:foncier-acces Application d’authentification seulement, ni SMS ni courriel.
 258 E r:admin
 259 L r:foncier-acces
-260 P r:foncier-acces Registres et fiches tracés si la règle est active, hors ligne compris, avec l’heure de l’appareil. Journal non remis en base après restauration.
+260 L r:foncier-acces Ouvertures de registres et de fiches notées si la direction active la règle. Hors ligne, heure de l’appareil.
 261 P r:foncier-acces Marque dans les plans, CSV, XLSX, PPTX, PNG et TIFF. Fichiers Sage et Odoo retrouvés par leur empreinte s’ils n’ont pas changé.
 262 P r:foncier-acces Alertes par règles fixes.
 263 L r:foncier-acces Deux comptes tenus par une même personne ne sont pas détectables.
@@ -314,7 +314,7 @@
 314 L missions
 315 P alertes Bandeau sur les écrans ouverts de l’agence. Ni SMS, ni appel des secours.
 316 L r:foncier-terrain Lisibilité non essayée dehors.
-317 P r:foncier-gnss Points mesurés envoyés au carnet, sans données brutes. Non essayé avec un matériel réel.
+317 P r:foncier-gnss Points envoyés au carnet, données brutes enregistrées en fichier sur l’appareil. Non essayé avec un matériel réel.
 318 L r:foncier-carte Centimètres avec un récepteur RTK. Le téléphone seul sert à retrouver l’endroit.
 319 L r:foncier-carte Surface et erreur probable affichées, points à plus de 25 m écartés.
 320 L r:foncier-terrain Connexion nécessaire pour joindre la photo.

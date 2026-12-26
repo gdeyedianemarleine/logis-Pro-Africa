@@ -24,7 +24,7 @@ test('référentiels · contenu réel, source, licence et manques écrits',()=>{
   assert.equal(limites.sousPrefectures.length,510);assert.equal(limites.regions.length,33);assert.equal(limites.districts.length,14)
   assert.ok(lieux.lieux.length>9000&&lieux.comptes.Village>6000);assert.equal(lieux.communes.length,13);assert.equal(lieux.departements.length,9)
   for(const f of [limites,lieux,json('./public/ref-ci/milieu.json')]){assert.ok(f.source&&f.attribution&&f.licence&&f.modifications&&f.prepare);assert.ok(f.manques.length)}
-  assert.match(limites.manques.join(' '),/Départements : absents/);assert.equal(lieux.version,live.release)
+  assert.match(limites.manques.join(' '),/sans contour propre ni valeur officielle/);assert.equal(limites.departements.noms.length,108);assert.equal(limites.departements.sousPrefectures.length,510);assert.equal(lieux.version,live.release)
   assert.ok(!JSON.stringify(limites).includes('Ã'),'encodage réparé')
   const size=p=>statSync(new URL(p,import.meta.url)).size
   assert.ok(size('./public/ref-ci/limites.json')+size('./public/ref-ci/lieux.json')<700*1024)
@@ -40,6 +40,7 @@ test('situation · avant chargement rien n’est affirmé, puis commune et sous-
   const at=(x,y)=>R.locate(x,y)
   assert.deepEqual([at(-3.98,5.36).commune,at(-3.98,5.36).sousPrefecture],['Cocody','Abidjan'])
   assert.deepEqual([at(-5.03,7.69).sousPrefecture,at(-5.03,7.69).region,at(-5.03,7.69).district],['Bouaké','Gbêkê','Vallée du Bandama'])
+  assert.deepEqual([at(-5.03,7.69).departement,at(-3.98,5.36).departement],['Bouaké','Abidjan'])
   assert.equal(at(-4,4.5),null)
   assert.equal(R.check('Cocody',-3.98,5.36).tone,'ok');assert.equal(R.check('Abidjan',-3.98,5.36).tone,'ok');assert.equal(R.check('Assinie',-3.29,5.13).tone,'ok')
   const bad=R.check('Bouaké',-3.98,5.36);assert.equal(bad.tone,'warn');assert.match(bad.detail,/Cocody.*mais la fiche indique Bouaké/)

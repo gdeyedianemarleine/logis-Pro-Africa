@@ -40,7 +40,7 @@
   function adopt(limites,lieux){
     const arcs=limites.arcs.map(a=>decode(a))
     const join=list=>list.flatMap((n,i)=>{const a=n<0?[...arcs[~n]].reverse():arcs[n];return i?a.slice(1):a})
-    const sp=limites.sousPrefectures.map(([nom,region,rings],i)=>{const r=rings.map(join);return {i,nom,region,rings:r,box:box(r[0])}})
+    const sp=limites.sousPrefectures.map(([nom,region,rings],i)=>{const r=rings.map(join),d=limites.departements;return {i,nom,region,departement:d?.noms[d.sousPrefectures[i]]||'',rings:r,box:box(r[0])}})
     const area=([nom,rings])=>{const r=rings.map(p=>p.map(x=>decode(x)));return {nom,polys:r,box:box(r.flatMap(p=>p[0]))}}
     data={limites,source:lieux,arcs,sp,regions:limites.regions.map(([nom,district],i)=>({nom:lieux.noms.regions[i]||nom,district})),
       districts:limites.districts.map((nom,i)=>lieux.noms.districts[i]||nom),
@@ -68,7 +68,7 @@
     const p=[lon,lat],s=hits(data.sp,p)
     if(!s)return null
     const region=data.regions[s.region],c=hits(data.communes,p),d=hits(data.departements,p)
-    return {sousPrefecture:s.nom,sp:s.i,region:region.nom,district:data.districts[region.district],commune:c?.nom||'',departement:d?.nom||'',
+    return {sousPrefecture:s.nom,sp:s.i,region:region.nom,district:data.districts[region.district],commune:c?.nom||'',departement:s.departement||d?.nom||'',
       limite:Math.min(...s.rings.map(r=>toLine(p,r))),limiteCommune:c?Math.min(...c.polys.flat().map(r=>toLine(p,r))):null}
   }
   // Un nom composé reste reconnu : « Assinie » et « Assinie-Mafia », « Commune de Man » et « Man ».
@@ -113,8 +113,8 @@
     search??={}
     if(!search[kind]){
       const seen=new Set(),out=[],put=(nom,hint,key=nom)=>{if(!seen.has(key)){seen.add(key);out.push({v:nom,label:nom,hint,ref:true})}}
-      const of=l=>data.sp[l.sp]?'S/P '+data.sp[l.sp].nom+' · '+data.regions[data.sp[l.sp].region].nom:''
-      if(kind!=='village')for(const s of [...data.sp].sort((a,b)=>a.nom.localeCompare(b.nom,'fr')))put(s.nom,'Sous-préfecture · '+data.regions[s.region].nom,kind==='sp'?s.nom+s.region:plain(s.nom))
+      const up=s=>(s.departement?'dépt '+s.departement+' · ':'')+data.regions[s.region].nom,of=l=>data.sp[l.sp]?'S/P '+data.sp[l.sp].nom+' · '+up(data.sp[l.sp]):''
+      if(kind!=='village')for(const s of [...data.sp].sort((a,b)=>a.nom.localeCompare(b.nom,'fr')))put(s.nom,'Sous-préfecture · '+up(s),kind==='sp'?s.nom+s.region:plain(s.nom))
       if(kind==='commune')for(const l of data.lieux)if(['Ville','Petite ville'].includes(l.type))put(l.nom,l.type+' · '+of(l),plain(l.nom))
       if(kind==='village')for(const l of [...data.lieux].filter(l=>l.type!=='Quartier').sort((a,b)=>a.nom.localeCompare(b.nom,'fr')))put(l.nom,l.type+' · '+of(l),l.nom+l.sp)
       search[kind]=out

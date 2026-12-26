@@ -11,6 +11,7 @@ import {landOpen} from './land-open.mjs'
 import {landVote} from './land-vote.mjs'
 import {landTrade} from './land-trade.mjs'
 import {landEarth} from './land-earth.mjs'
+import {ntripRelay} from './land-ntrip.mjs'
 import {landWatches} from './land-watch.mjs'
 import {landOgc} from './land-ogc.mjs'
 import {landFiles} from './land-files.mjs'
@@ -1633,6 +1634,8 @@ for(const {agencyId} of auth.unbound()){
   else auth.unused(agencyId)
 }
 const peers=new Map()
+// Relais NTRIP · la session et le droit d’écrire au carnet sont relus pendant toute la liaison.
+const ntrip=ntripRelay()
 const publicHits=new Map(),earth=landEarth(),health=landHealth(),surroundings=landAround(overtureIndex)
 scannerSessions=createScannerSessionManager(storeFor({agencyId:1}).db)
 const terminal=desktop&&!cloud?createScannerNetwork((req,res)=>respond(req,res,true)):null
@@ -2928,11 +2931,11 @@ async function respond(req,res,localTerminal=false){
     if(data&&showcaseOpens(data))needs('portails')
     if(!data)return json({...store.open.overview(lead),anchors:store.anchors.list(),tsa:store.stamps.state(),stamps:store.stamps.list(),form:store.contact.state(),showcase:store.showcase.overview(lead),...(lead?{jobs:store.jobs.list().filter(j=>j.state==='abandon')}:{}),...(lead?auth.devices.list(current,req):{})})
     // Le journal se contrôle en entier ; son export suffit à un tiers pour refaire le calcul.
-    if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),stamped:store.stamps.heads(store.chain.holds)})}
+    if(data.action==='audit-verify'){check(lead,'Journal réservé à la direction habilitée.',403);return json({...store.chain.verify(),past:store.chain.past(),stamped:store.stamps.heads(store.chain.holds)})}
     if(data.action==='audit-export'){
       check(lead,'Journal réservé à la direction habilitée.',403)
       store.db.prepare("INSERT INTO audit(action,kind,id,actor) VALUES('export','audit','journal',?)").run(current.login)
-      return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse()})
+      return json({agence:store.get('agency',1)?.name||'',exporte:new Date().toISOString(),methode:'SHA-256 de l’empreinte précédente, d’un retour à la ligne, puis du tableau JSON [seq,at,action,kind,id,actor,device] en textes ; première empreinte précédente : 64 zéros.',controle:store.chain.verify(),lignes:store.chain.list(1e9).reverse(),reprises:{lots:store.chain.past(),lignes:store.chain.pastLines()}})
     }
     // Preuves d’antériorité : seule une empreinte brouillée sort, après confirmation à l’écran. Voir land-ots.mjs.
     if(data.action==='tsa-give')return json(store.stamps.give(data.id))
@@ -3179,6 +3182,14 @@ async function respond(req,res,localTerminal=false){
     return json(saved)
   }
   // Relief et images publiques · lecture seule. Aucun nom ni contour n’est reçu, aucune adresse libre n’est acceptée.
+  if(pathname==='/api/land-ntrip'){
+    check(method==='POST','Méthode non autorisée.',405)
+    const data=await body(req,kind),allowed=()=>{const now=auth.session(req);return now?.id===user.id&&now.agencyId===user.agencyId&&serviceOf(now)!=='rental'&&globalThis.landSheets.right('points',now,'write')}
+    check(allowed(),'Corrections réservées aux comptes qui écrivent au carnet de points.',403)
+    hitLimit(req,'land-ntrip',40)
+    const out=await ntrip.handle(res,user,data,allowed)
+    return out?json(out.json):undefined
+  }
   if(pathname==='/api/land-earth'){
     check(method==='GET','Méthode non autorisée.',405)
     check(serviceOf(user)!=='rental','Le service foncier n’est pas activé pour cette agence.',403)
@@ -3336,6 +3347,7 @@ async function measured(req,res){
 }
 return {respond:measured,close(){
   closed=true
+  ntrip.close()
   terminal?.close()
   clearInterval(scanTimer)
   clearInterval(heartbeat)

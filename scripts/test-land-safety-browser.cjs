@@ -90,6 +90,10 @@ async function run(width){
     // 6 · Coffre : ajout, affichage d’une clé, contrôle des documents.
     await page.evaluate(()=>landShare.tab('coffre'));await page.waitForSelector('[data-vaultadd]');await page.selectOption('[data-vaultadd] [name=kind]','cle');await page.fill('[data-vaultadd] [name=label]','Service d’essai');await page.fill('[data-vaultadd] [name=secret]','valeur-secrete');await page.click('[data-vaultadd] button.primary')
     await page.click('[data-vaultopen]');assert.equal(await page.inputValue(box+'[data-secret]'),'valeur-secrete');await page.evaluate(()=>closeModal());await page.click('[data-watchnow]');await page.getByText('Aucune altération trouvée').waitFor();await look(page,'coffre')
+    // 7 · Sauvegarde d’une autre installation restaurée ici : son journal reste lisible, à part.
+    const {open:agence}=await import('../fixtures/agence-essai.mjs'),ends=[],old=await agence({after:f=>ends.push(f)});for(let i=1;i<4;i++)await old.add(old.staff,'parcelles',{designation:'Terrain ancien '+i});const snapshot=(await old.root('backup/export')).data;for(const f of ends)await f()
+    const admin=(await open()).context().request;assert.equal((await admin.post(base+'/api/auth/login',{data:{login:'admin',code:'IMMO-DEMO-2026',password:'ImmoVia!2026',space:'land'}})).status(),200);const put=await admin.post(base+'/api/backup/restore',{data:{mode:'replace',snapshot}});assert.equal(put.status(),200,await put.text())
+    const after=await open();await after.goto(base);await after.click('#demoLand');await after.waitForSelector('[data-pilot]');await after.evaluate(()=>landShare.tab('securite'));await after.click('[data-journalcheck]');await after.getByText('Journaux repris de sauvegardes').waitFor();await after.getByText('chaîne d’origine intacte').waitFor();await after.getByText('Intact',{exact:true}).waitFor();await look(after,'journal-repris')
     assert.deepEqual(errors,[])
   }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
 }

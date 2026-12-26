@@ -1,7 +1,7 @@
 // Prépare les référentiels géographiques ouverts de Côte d’Ivoire à partir des sources publiques.
 //   node scripts/referentiels-ci.mjs                    tout préparer avec la dernière version d’Overture Maps
 //   node scripts/referentiels-ci.mjs --release=AAAA-MM-JJ.N   version précise
-//   node scripts/referentiels-ci.mjs --only=index       limites | lieux | milieu | index
+//   node scripts/referentiels-ci.mjs --only=index       limites | lieux | departements | milieu | index
 // Rien n’est complété de mémoire : ce qui manque dans les sources est écrit dans le champ « manques ».
 import {writeFile,readFile,mkdir,rm} from 'node:fs/promises'
 import {createRequire} from 'node:module'
@@ -276,6 +276,26 @@ async function index(release,source){
   log('land-around-index.mjs',ko(text.length))
 }
 
+// --- 5. Départements · rattachement de chaque sous-préfecture, sans contour propre ------------------------------------------
+const OAD='c735b9f2965c8ca6476ffa6c84856165b80231b0'
+async function departments(){
+  const limites=JSON.parse(await readFile(new URL('limites.json',out),'utf8')),lieux=JSON.parse(await readFile(new URL('lieux.json',out),'utf8'))
+  const rows=await(await get(`https://raw.githubusercontent.com/open-admin-data/ivory-coast-administrative-divisions/${OAD}/data/all-sub_prefecture.json`)).json()
+  const ref=globalThis.landRef.adopt(limites,lieux),bare=v=>plain(v).replace(/[^A-Z0-9]+/g,' ').trim(),index=new Map()
+  for(const r of rows){const k=bare(r.ancestors[0].name.local)+'|'+bare(r.name.local);index.set(k,[...index.get(k)||[],r])}
+  // Nom et région identiques, puis position du point de la source dans le contour. Un doute arrête la préparation.
+  const spell=n=>lieux.departements.find(d=>bare(d[0])===bare(n))?.[0]||n
+  const of=ref.sp.map((s,i)=>{
+    const [nom,region]=limites.sousPrefectures[i],hits=(index.get(bare(limites.regions[region][0])+'|'+bare(nom))||[]).filter(r=>s.rings.length&&inPoly([+r.geo.lon,+r.geo.lat],s.rings))
+    if(hits.length!==1)throw Error('Sous-préfecture sans rattachement sûr : '+nom)
+    return spell(hits[0].parent.name.local)
+  })
+  const names=[...new Set(of)].sort((a,b)=>a.localeCompare(b,'fr'))
+  limites.departements={noms:names,sousPrefectures:of.map(n=>names.indexOf(n)),source:'Open Admin Data, Ivory Coast Administrative Divisions',revision:OAD,licence:'CC BY 4.0',attribution:'Départements : Open Admin Data (jakkrapongt), CC BY 4.0'}
+  limites.manques=['Départements : rattachement de chaque sous-préfecture d’après une source ouverte, sans contour propre ni valeur officielle.',...limites.manques.filter(m=>!m.startsWith('Départements'))]
+  log('limites.json',ko(await save('limites.json',limites)),'·',names.length,'départements')
+}
+
 const releases=await latest(),release=arg('release')||releases.at(-1)
 log('Versions publiées par Overture :',releases.join(', '),'· utilisée :',release)
 if(!releases.includes(release))throw Error('Version non publiée : '+release)
@@ -283,5 +303,6 @@ await mkdir(out,{recursive:true})
 const source=await boundaries()
 if(wants('limites'))await limits(source)
 if(wants('lieux'))await places(release,source)
+if(wants('departements')||wants('limites'))await departments()
 if(wants('milieu'))await milieu(release,source)
 if(wants('index'))await index(release,source)

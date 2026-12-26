@@ -6,6 +6,15 @@ const {join}=require('node:path')
 const {chromium}=require('playwright')
 const {createServer}=require('node:http')
 const {once}=require('node:events')
+// Station d’essai locale · trame 1005 publiée en exemple dans la norme RTCM 10403.
+const FRAME=Buffer.from('D300133ED7D30202980EDEEF34B4BD62AC0941986F33360B98','hex')
+async function caster(){
+  const seen=[],open=new Set(),server=require('node:net').createServer(s=>{open.add(s);let text='',done=false;s.on('error',()=>{});s.on('close',()=>open.delete(s));s.on('data',c=>{text+=c;if(done||!text.includes('\r\n\r\n'))return;done=true;seen.push(text)
+    if(!text.startsWith('GET /ABJ1 '))return s.end('SOURCETABLE 200 OK\r\n\r\nSTR;ABJ1;Abidjan;RTCM 3.2;1005(10);2;GPS;Essai;CIV;5.36;356.05;1;0;T;none;B;N;9600;\r\nSTR;LOIN;Ailleurs;RTCM 3.2;;2;GPS;Essai;CIV;9.4;-5.6;0;0;T;none;N;N;9600;\r\nENDSOURCETABLE\r\n')
+    if(!text.includes(Buffer.from('geo:mot-de-passe').toString('base64')))return s.end('HTTP/1.0 401 Unauthorized\r\n\r\n')
+    s.write('ICY 200 OK\r\n\r\n');const beat=setInterval(()=>s.write(FRAME),100);s.on('close',()=>clearInterval(beat))})})
+  server.listen(0,'127.0.0.1');await once(server,'listening');return {port:server.address().port,seen,open,cut(){for(const s of open)s.destroy()},close(){this.cut();server.close()}}
+}
 const fixture=n=>join(__dirname,'../fixtures/gnss',n)
 const real=readFileSync(fixture('f9p-autonome.nmea'),'latin1').split('\n').filter(l=>l.startsWith('$')).slice(0,70).join('\r\n')+'\r\n'
 
@@ -14,16 +23,16 @@ function doubles(){
   class Port extends EventTarget{
     constructor(){super();this.opens=0;this.readable=null}
     getInfo(){return {usbVendorId:0x1546,usbProductId:0x01a9}}
-    async open(o){if(this.absent)throw new DOMException('absent','NetworkError');this.baud=o.baudRate;this.opens++;this.readable=new ReadableStream({start:c=>{this.c=c}})}
+    async open(o){if(this.absent)throw new DOMException('absent','NetworkError');this.baud=o.baudRate;this.opens++;this.wrote=[];this.writable=new WritableStream({write:c=>{this.wrote.push(...c)}});this.readable=new ReadableStream({start:c=>{this.c=c}})}
     async close(){this.readable=null}
     send(t){this.c.enqueue(enc.encode(t))}
     cut(){this.absent=true;const c=this.c;this.readable=null;c.error(new DOMException('perdu','NetworkError'))}
   }
   const port=globalThis.fakePort=new Port()
   Object.defineProperty(navigator,'serial',{configurable:true,value:{requestPort:async o=>{port.asked=o;return port},getPorts:async()=>port.absent?[]:[port]}})
-  const flow=new EventTarget();flow.startNotifications=async()=>{globalThis.fakeBle.on=true}
+  const flow=new EventTarget();const inlet={properties:{writeWithoutResponse:true},writeValueWithoutResponse:async b=>{(globalThis.fakeBle.wrote??=[]).push([...b])}};flow.startNotifications=async()=>{globalThis.fakeBle.on=true}
   const device=new EventTarget();device.name='Récepteur BLE'
-  device.gatt={connect:async()=>({getPrimaryService:async s=>{if(!String(s).startsWith('6e400001'))throw Error();return {getCharacteristic:async()=>flow}}}),disconnect(){device.ongattserverdisconnected?.()}}
+  device.gatt={connect:async()=>({getPrimaryService:async s=>{if(!String(s).startsWith('6e400001'))throw Error();return {getCharacteristic:async c=>c.startsWith('6e400002')?inlet:flow}}}),disconnect(){device.ongattserverdisconnected?.()}}
   globalThis.fakeBle={send(t){for(let i=0;i<t.length;i+=20){flow.value=new DataView(enc.encode(t.slice(i,i+20)).buffer);flow.dispatchEvent(new Event('characteristicvaluechanged'))}}}
   Object.defineProperty(navigator,'bluetooth',{configurable:true,value:{requestDevice:async()=>device}})
 }
@@ -32,6 +41,7 @@ async function run(width){
   const {application}=await import('../server.mjs')
   const app=await application(':memory:')
   const http=createServer((req,res)=>app.respond(req,res).catch(e=>res.writeHead(e.status||500,{'Content-Type':'application/json'}).end(JSON.stringify({error:e.message}))))
+  const station=await caster();process.env.LOGIS_PRIVATE_HOSTS='127.0.0.1:'+station.port
   let browser
   try{
     http.listen(0,'127.0.0.1');await once(http,'listening')
@@ -60,6 +70,14 @@ async function run(width){
     await page.evaluate(t=>fakePort.send(t),real);await page.locator('.gn-now strong',{hasText:'Autonome'}).waitFor();await page.locator('.gn-why',{hasText:'solution fixe RTK exigée'}).waitFor();await page.locator('dd',{hasText:'hors des fuseaux'}).or(page.getByText('Position hors des fuseaux')).first().waitFor();await look(page,'autonome')
     const send=(from,n,q=4,h='0.008',via='fakePort')=>page.evaluate(([from,n,q,h,via])=>{for(let i=0;i<n;i++){const t='1010'+String(from+i).padStart(2,'0')+'.00',s=b=>'$'+b+'*'+gnssCore.checksum(b)+'\r\n';globalThis[via].send(s(`GNRMC,${t},A,0521.5960000,N,00357.0720000,W,0.0,,231226,,,R`)+s(`GNGGA,${t},0521.59600${i%3}0,N,00357.0720000,W,${q},14,0.70,12.34${i%3},M,25.100,M,1.0,0001`)+s('GNGSA,A,3,01,02,03,04,05,,,,,,,,1.20,0.70,1.00')+s(`GNGST,${t},,,,,${h},${h},0.015`))}},[from,n,q,h,via])
     await send(0,2);await page.locator('.gn-now strong',{hasText:'Fixe RTK'}).waitFor();await page.getByText('Le signal respecte vos seuils.').waitFor()
+    // Corrections par Internet : liste, mauvais mot de passe, flux écrit dans le récepteur, coupure, arrêt.
+    await page.fill('[name=hote]','127.0.0.1');await page.fill('[name=porthote]',String(station.port));await page.click('[data-ntriplist]');await page.locator('[data-ntrippick="LOIN"]').waitFor();assert.equal(await page.locator('[data-ntrippick]').first().getAttribute('data-ntrippick'),'ABJ1','le plus proche d’abord');await look(page,'points-montage')
+    await page.click('[data-ntrippick="ABJ1"]');assert.equal(await page.inputValue('[name=montage]'),'ABJ1');await page.fill('.gn [name=user]','geo');await page.fill('.gn [name=password]','faux');await page.click('[data-ntripgo]');await page.locator('[data-ntripstate]',{hasText:'refuse l’identifiant'}).waitFor()
+    await page.fill('.gn [name=password]','mot-de-passe');await page.click('[data-ntripgo]');await page.getByText('Corrections reçues').waitFor();await page.locator('[data-ntripstate]',{hasText:'n° 2003'}).waitFor();await page.locator('[data-ntripstate]',{hasText:'plus de 30 km'}).waitFor()
+    assert.equal(Buffer.from(await page.evaluate(()=>fakePort.wrote.slice(0,25))).toString('hex'),FRAME.toString('hex'));assert.match(station.seen.at(-1),/Authorization: Basic/);assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes('mot-de-passe'))
+    await look(page,'corrections');station.cut();await page.locator('[data-ntripstate]',{hasText:'1 reprise'}).waitFor();await page.getByText('Corrections reçues').waitFor();await page.click('[data-ntripstop]');await page.locator('[data-ntripgo]').waitFor();for(let i=0;i<100&&station.open.size;i++)await page.waitForTimeout(20);assert.equal(station.open.size,0)
+    // Enregistrement brut : les octets reçus, tels quels.
+    await page.click('[data-tapego]');await page.evaluate(()=>fakePort.c.enqueue(new Uint8Array([0xb5,0x62,2,0x15,0,1,255])));await send(2,1);await page.locator('[data-tapesize]',{hasText:'RAWX présentes'}).waitFor();await page.click('[data-tapestop]');const [raw]=await Promise.all([page.waitForEvent('download'),page.click('[data-tapesave]')]);assert.match(raw.suggestedFilename(),/^gnss-\d{8}-\d{6}\.ubx$/);const bytes=readFileSync(await raw.path());assert.equal(bytes.subarray(0,7).toString('hex'),'b56202150001ff');assert.match(bytes.toString('latin1'),/GNGGA,101002\.00/);await look(page,'brut')
     await page.fill('[name=nom]','GN-009');await page.fill('[name=code]','BD');await page.fill('[name=epoques]','5')
     await page.click('[data-measure]');await send(3,2);await send(5,2,5);await page.locator('[data-progress]',{hasText:'refusée'}).waitFor();await look(page,'mesure')
     // Un rafraîchissement ne perd ni la liaison, ni la mesure, ni la saisie.
@@ -75,7 +93,7 @@ async function run(width){
     await page.click('[data-close]');await page.locator('[data-ble]').waitFor()
 
     // 4 · Bluetooth basse consommation, par paquets de 20 octets.
-    await page.click('[data-ble]');await page.waitForFunction(()=>globalThis.fakeBle.on);await send(40,2,5,'0.200','fakeBle');await page.locator('.gn-now strong',{hasText:'Flottant RTK'}).waitFor();await page.click('[data-close]')
+    await page.click('[data-ble]');await page.waitForFunction(()=>globalThis.fakeBle.on);await send(40,2,5,'0.200','fakeBle');await page.locator('.gn-now strong',{hasText:'Flottant RTK'}).waitFor();await page.click('[data-ntripgo]');await page.waitForFunction(()=>globalThis.fakeBle.wrote?.length>3);assert.deepEqual(await page.evaluate(()=>[fakeBle.wrote[0].length,fakeBle.wrote[1].length]),[20,5]);await page.click('[data-close]')
 
     // 5 · Fichier NMEA réel : tout est refusé avec les seuils stricts.
     await page.evaluate(()=>landGnss.tab('fichier'));await page.setInputFiles('[data-nmea]',fixture('f9p-autonome.nmea'));await page.getByText('Autonome · 29').waitFor();await page.click('[data-average]');await page.locator('[data-results]',{hasText:'Refusé'}).waitFor();assert.equal(await page.locator('[data-store]').count(),0);await look(page,'fichier')
@@ -107,7 +125,7 @@ async function run(width){
     await page.evaluate(()=>new Promise(ok=>{const r=indexedDB.deleteDatabase('logis_visites');r.onsuccess=r.onerror=ok}));await page.reload();await page.waitForSelector('.pv');await page.getByText('Cette image n’est pas sur cet appareil.').waitFor()
     await page.setInputFiles('[data-restore]',{name:'autre.jpg',mimeType:'image/jpeg',buffer:Buffer.from('faux')});await page.getByText('Ce n’est pas le fichier d’origine').first().waitFor();await page.setInputFiles('[data-restore]',fixture('panorama.jpg'));await page.locator('.pv-pin',{hasText:'Mur du fond'}).waitFor({state:'attached'})
     assert.deepEqual(errors,[])
-  }finally{await browser?.close();http.closeAllConnections();http.close();app.close()}
+  }finally{await browser?.close();station.close();http.closeAllConnections();http.close();app.close()}
 }
 const only=Number(process.env.WIDTH)||0
 ;(async()=>{for(const w of [1366,390].filter(w=>!only||w===only))await run(w)})().then(()=>console.log('GNSS, post-traitement et visite 360° : ok')).catch(e=>{console.error(e);process.exit(1)})
