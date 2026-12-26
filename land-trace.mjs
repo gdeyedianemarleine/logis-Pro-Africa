@@ -35,6 +35,6 @@ export function receiveOffline(db,items,user,{on,visible,may,warn=()=>{}}){
   }catch(e){if(db.isTransaction)db.exec('ROLLBACK');throw e}
 }
 // Qui a sorti ce fichier exact ? Réservé à la direction.
-export const exporters=(db,digest)=>DIGEST.test(digest)?db.prepare("SELECT at,id,actor FROM audit WHERE action='export' AND kind='landFiles' AND id LIKE ? ORDER BY seq DESC LIMIT 20").all('% · sha256:'+digest+'%').map(r=>{
+export const exporters=(db,digest)=>DIGEST.test(digest)?db.prepare("SELECT at,id,actor FROM (SELECT seq,at,id,actor,action,kind FROM audit UNION ALL SELECT seq,at,id,actor,action,kind FROM audit_past) WHERE action='export' AND kind='landFiles' AND id LIKE ? ORDER BY at DESC,seq DESC LIMIT 20").all('% · sha256:'+digest+'%').map(r=>{
   const m=/hors ligne, heure de l’appareil (\S+)/.exec(r.id);return {type:'Sorti par '+r.actor+(m?' hors ligne, heure de l’appareil':''),nom:r.id.split(' · sha256:')[0],date:m?m[1]:r.at.replace(' ','T')+'Z',compte:r.actor}
 }):[]

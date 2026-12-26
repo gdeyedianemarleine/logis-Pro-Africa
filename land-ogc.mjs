@@ -98,7 +98,7 @@ function readGeometry(g,type,crs){
   let {type:kind,coordinates:c}=g
   if(kind==='Multi'+type){check(Array.isArray(c)&&c.length===1,'Une seule partie par fiche existante : ajoutez les autres morceaux comme un nouvel objet.',422);kind=type;c=c[0]}
   check(kind===type&&Array.isArray(c),'Géométrie « '+type+' » attendue.',422)
-  if(type==='Polygon'){check(c.length===1,'Un contour avec trou n’est pas pris en charge : la surface serait fausse. Coupez-le en deux parties qui entourent le vide.',422);c=c[0]}
+  if(type==='Polygon'){check(c.length===1,'Une fiche existante garde un seul contour sans trou. Ajoutez la parcelle trouée comme un nouvel objet : elle sera coupée en deux parties qui entourent le vide.',422);c=c[0]}
   if(type==='Point')c=[c]
   check(Array.isArray(c)&&c.length<=5001&&c.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])),'Coordonnées illisibles.',422)
   let pts=c.map(p=>[p[0],p[1]])
@@ -111,12 +111,63 @@ function readGeometry(g,type,crs){
   return pts
 }
 
+// Parcelle avec un vide : elle est coupée en deux par deux traits qui vont du bord au vide, entre sommets existants.
+// Aucun sommet n’est ajouté ni déplacé, donc la surface est exactement celle du contour moins le vide.
+const side=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))
+const signed=r=>r.reduce((n,p,i)=>{const q=r[(i+1)%r.length];return n+(p[0]-r[0][0])*(q[1]-r[0][1])-(q[0]-r[0][0])*(p[1]-r[0][1])},0)/2
+export function pierce(outer,holes){
+  if(!holes.length)return [outer]
+  const turn=(r,way)=>Math.sign(signed(r))===way?r:[...r].reverse(),o=turn(outer,1),all=holes.map(h=>turn(h,-1)),edges=[o,...all].flatMap(r=>r.map((p,i)=>[p,r[(i+1)%r.length]]))
+  const eq=(p,q)=>p[0]===q[0]&&p[1]===q[1],on=(a,b,p)=>side(a,b,p)===0&&p[0]>=Math.min(a[0],b[0])&&p[0]<=Math.max(a[0],b[0])&&p[1]>=Math.min(a[1],b[1])&&p[1]<=Math.max(a[1],b[1])
+  let tries=0
+  // Le trait ne doit ni croiser ni toucher un autre côté, et rester entre le bord et les vides.
+  const clear=(a,b,extra=[])=>{
+    if(++tries>20000)check(false,'Contour avec trou trop détaillé : simplifiez-le ou coupez-le en deux parties.',422)
+    for(const [c,d] of [...edges,...extra]){
+      const ends=[c,d].map(p=>eq(p,a)||eq(p,b))
+      if(ends[0]&&ends[1])return false
+      if(ends[0]||ends[1]){const far=ends[0]?d:c;if(on(a,b,far)||on(c,d,eq(a,c)||eq(a,d)?b:a))return false;continue}
+      if(side(a,b,c)*side(a,b,d)<=0&&side(c,d,a)*side(c,d,b)<=0&&!(side(a,b,c)===0&&side(a,b,d)===0&&!on(a,b,c)&&!on(a,b,d)&&!on(c,d,a)))return false
+    }
+    const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];return geo.inside(m,o)&&!all.some(h=>geo.inside(m,h))
+  }
+  const dist=(p,q)=>core.distance(p,q)
+  for(const h of all){
+    const near=h.flatMap((q,j)=>o.map((p,i)=>[i,j,dist(p,q)]));check(near.length<=250000,'Contour avec trou trop détaillé : simplifiez-le ou coupez-le en deux parties.',422)
+    near.sort((a,b)=>a[2]-b[2])
+    for(const [i1,j1] of near.slice(0,40)){
+      if(!clear(o[i1],h[j1]))continue
+      const half=h.length/2,back=j=>Math.abs((j-j1+h.length)%h.length-half),rest=near.filter(([i,j])=>i!==i1&&j!==j1).sort((a,b)=>back(a[1])-back(b[1])||a[2]-b[2])
+      const second=rest.slice(0,600).find(([i,j])=>clear(o[i],h[j],[[o[i1],h[j1]]]));if(!second)continue
+      const [i2,j2]=second,walk=(r,a,b)=>{const out=[];for(let k=a;;k=(k+1)%r.length){out.push(r[k]);if(k===b)return out}}
+      const parts=[[...walk(o,i1,i2),...walk(h,j2,j1)],[...walk(o,i2,i1),...walk(h,j1,j2)]],others=all.filter(x=>x!==h)
+      return parts.flatMap(p=>pierce(p,others.filter(x=>geo.inside(x[0],p))))
+    }
+  }
+  check(false,'Ce contour avec trou ne peut pas être coupé automatiquement. Coupez-le en deux parties qui entourent le vide.',422)
+}
+function readHoles(rings,crs){
+  check(Array.isArray(rings)&&rings.length<=PARTS,PARTS-1+' trous au maximum par contour.',422)
+  const [outer,...holes]=rings.map(r=>readGeometry({type:'Polygon',coordinates:[r]},'Polygon',crs)),flat=r=>r.map(p=>core.toUtm(p[0],p[1],30)),o=flat(outer),h=holes.map(flat)
+  h.forEach((a,i)=>{
+    check(Math.abs(geo.overlap(a,o)-core.area(a))<=Math.max(.05,core.area(a)*.001),'Le trou '+(i+1)+' sort du contour.',422)
+    for(let j=i+1;j<h.length;j++)check(geo.overlap(a,h[j])<=.05,'Les trous '+(i+1)+' et '+(j+1)+' se recouvrent.',422)
+  })
+  const parts=pierce(outer,holes),left=core.area(o)-h.reduce((n,a)=>n+core.area(a),0),got=parts.reduce((n,p)=>n+core.area(flat(p)),0)
+  check(Math.abs(left-got)<=Math.max(.05,left*1e-6)&&parts.every(p=>!core.defects(flat(p)).length),'Ce contour avec trou ne peut pas être coupé automatiquement. Coupez-le en deux parties qui entourent le vide.',422)
+  return parts
+}
+
 // Contour multiple à la création : une fiche par partie, reliées par « ensemble ». Le registre garde un seul contour par fiche.
 const PARTS=50
 function readParts(g,type,crs){
+  // Un trou, seul ou dans une des parties, coupe son contour en deux avant l’enregistrement.
+  if(type==='Polygon'&&g?.type==='Polygon'&&g.coordinates?.length>1)return readHoles(g.coordinates,crs)
+  if(type==='Polygon'&&g?.type==='MultiPolygon'&&Array.isArray(g.coordinates)&&g.coordinates.length===1&&g.coordinates[0]?.length>1)return readHoles(g.coordinates[0],crs)
   if(!['Polygon','LineString'].includes(type)||g?.type!=='Multi'+type||!Array.isArray(g.coordinates)||g.coordinates.length<2)return [readGeometry(g,type,crs)]
   check(g.coordinates.length<=PARTS,PARTS+' parties au maximum par objet.',422)
-  const parts=g.coordinates.map(coordinates=>readGeometry({type,coordinates},type,crs))
+  const parts=g.coordinates.flatMap(coordinates=>type==='Polygon'&&coordinates?.length>1?readHoles(coordinates,crs):[readGeometry({type,coordinates},type,crs)])
+  check(parts.length<=PARTS,PARTS+' parties au maximum par objet.',422)
   if(type==='Polygon'){
     const flat=parts.map(p=>p.map(q=>core.toUtm(q[0],q[1],30)))
     flat.forEach((a,i)=>{for(let j=i+1;j<flat.length;j++)check(geo.overlap(a,flat[j])<=Math.max(1,Math.min(core.area(a),core.area(flat[j]))*.005),'Les parties '+(i+1)+' et '+(j+1)+' se recouvrent.',422)})

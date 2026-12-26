@@ -186,5 +186,40 @@
     const best=Math.min(...hit.map(p=>p.q)),used=hit.filter(p=>p.q===best),a=average(used.map(p=>({lat:p.lat,lon:p.lon,alt:p.h,sep:0,quality:RTK[p.q][1],hrms:Math.hypot(p.sn,p.se),vrms:p.su,sats:p.ns})))
     return {...a,pdop:null,name,q:best,dropped:hit.length-used.length,when:used.at(-1).day+' '+used.at(-1).clock.slice(0,8)+' GPST'}
   }
-  globalThis.gnssCore=Object.freeze({QUALITY,RANK,LIMITS,MODES,RTK,checksum,sentence,reader,readNmea,refuse,average,project,cells,next,rinex,geodetic,cartesian,config,positions,gap,point,staticPoint,occupations,occupy})
+  // --- Corrections RTCM 3 -------------------------------------------------------------------
+  // Contrôle CRC-24Q de la norme RTCM 10403 : une trame abîmée est comptée, jamais présentée comme bonne.
+  function crc24q(bytes,from,to){let c=0;for(let i=from;i<to;i++){c^=bytes[i]<<16;for(let k=0;k<8;k++){c<<=1;if(c&0x1000000)c^=0x1864cfb}}return c&0xffffff}
+  function bits(b,at,n){let v=0;for(let i=at;i<at+n;i++)v=v*2+(b[i>>3]>>(7-(i&7))&1);return v}
+  const signed=(b,at,n)=>{const v=bits(b,at,n);return v>=2**(n-1)?v-2**n:v}
+  function rtcm(){
+    const stats={frames:0,bad:0,bytes:0,types:{},base:null,station:null}
+    let rest=new Uint8Array(0)
+    return {stats,feed(chunk){
+      stats.bytes+=chunk.length
+      const b=new Uint8Array(rest.length+chunk.length);b.set(rest);b.set(chunk,rest.length)
+      let i=0
+      while(i<b.length){
+        if(b[i]!==0xd3){i++;continue}
+        if(i+3>b.length)break
+        if(b[i+1]&0xfc){i++;continue}
+        const size=(b[i+1]&3)<<8|b[i+2];if(i+size+6>b.length)break
+        if(crc24q(b,i,i+3+size)!==(b[i+3+size]<<16|b[i+4+size]<<8|b[i+5+size])){stats.bad++;i++;continue}
+        if(size>=2){
+          const m=b.subarray(i+3,i+3+size),type=bits(m,0,12);stats.frames++;stats.types[type]=(stats.types[type]||0)+1
+          // 1005 et 1006 : position du point de référence de l’antenne, au dixième de millimètre.
+          if((type===1005||type===1006)&&size>=19){stats.station=bits(m,12,12);const xyz=[signed(m,34,38),signed(m,74,38),signed(m,114,38)].map(v=>v/1e4);if(Math.abs(Math.hypot(...xyz)-6371000)<40000)stats.base=geodetic(xyz)}
+        }
+        i+=size+6
+      }
+      rest=b.slice(i)
+    }}
+  }
+  // Position de l’appareil au format GGA : les stations virtuelles en ont besoin pour calculer leurs corrections.
+  function gga(e,when=new Date()){
+    const two=n=>String(n).padStart(2,'0'),part=(v,d)=>{const a=Math.abs(v);let deg=Math.floor(a),min=((a-deg)*60).toFixed(5);if(Number(min)>=60){deg++;min='0.00000'}return String(deg).padStart(d,'0')+min.padStart(8,'0')}
+    const body=`GPGGA,${two(when.getUTCHours())}${two(when.getUTCMinutes())}${two(when.getUTCSeconds())}.00,${part(e.lat,2)},${e.lat<0?'S':'N'},${part(e.lon,3)},${e.lon<0?'W':'E'},${e.quality||1},${two(Math.min(e.sats??8,99))},${(e.hdop??1).toFixed(1)},${(e.alt??0).toFixed(1)},M,${(e.sep??0).toFixed(1)},M,,`
+    return '$'+body+'*'+checksum(body)
+  }
+
+  globalThis.gnssCore=Object.freeze({rtcm,gga,QUALITY,RANK,LIMITS,MODES,RTK,checksum,sentence,reader,readNmea,refuse,average,project,cells,next,rinex,geodetic,cartesian,config,positions,gap,point,staticPoint,occupations,occupy})
 })()

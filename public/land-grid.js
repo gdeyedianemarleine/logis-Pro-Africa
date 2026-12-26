@@ -730,7 +730,9 @@
     }
     const show=()=>{
       const q=typed?plain(input.value).split(' ').filter(Boolean):[]
-      hits=list.filter(o=>{const t=plain(o.label+' '+(o.hint||''));return q.every(x=>t.includes(x))}).slice(0,60)
+      // Le nom d’abord, puis ce qui ne correspond que par la précision affichée à côté.
+      const named=[],other=[];for(const o of list){const name=plain(o.label);if(q.every(x=>name.includes(x)))named.push(o);else if(q.every(x=>(name+' '+plain(o.hint||'')).includes(x)))other.push(o);if(named.length>=60)break}
+      hits=[...named,...other].slice(0,60)
       at=typed?0:Math.max(0,hits.findIndex(o=>o.label===input.value))
       box.innerHTML=hits.map((o,i)=>`<div role="option" id="tb-o${i}" data-i="${i}" aria-selected="${i===at}"><span>${esc(o.label)}</span>${o.hint?`<small>${esc(o.hint)}</small>`:''}</div>`).join('')||`<p>${col.open?'Valeur libre · Entrée pour garder':'Aucun choix correspondant'}</p>`
       mark()

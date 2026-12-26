@@ -3,7 +3,7 @@
 .gn .ls-panel,.pv .ls-panel{display:grid;gap:12px;align-content:start}.gn .ls-panel>*,.pv .ls-panel>*{margin-block:0;min-width:0}
 .gn :is(.btn,summary),.pv .btn{min-height:44px}.gn summary{line-height:44px}
 .gn details:not([open]){padding-block:4px}.gn details[open] .ls-fields{margin-bottom:10px}
-.gn-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}.gn-state small{color:var(--logis-muted);font-size:13px}
+.gn-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}.gn-fixes>.gn-state{margin-top:14px}.gn-state small{color:var(--logis-muted);font-size:13px}
 .gn-now{display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;padding:14px 16px;border-radius:12px;background:var(--tone-warn-bg);color:var(--tone-warn)}
 .gn-now.ok{background:var(--tone-ok-bg);color:var(--tone-ok)}.gn-now.danger{background:var(--tone-danger-bg);color:var(--tone-danger)}
 .gn-now strong{font-size:22px;margin-right:auto}.gn-now span{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}.gn-now small{display:block;font-size:12px;font-weight:600}

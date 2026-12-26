@@ -34,7 +34,7 @@ async function run(width){
     const id=(await rows('parcelles')).find(r=>r.designation==='Terrain essai environnement').id
     await page.evaluate(n=>landAround.show(n),id)
     await page.getByText('mais la fiche indique Bouaké').first().waitFor();const facts=await page.locator('[data-group=admin]').innerText()
-    assert.match(facts,/Cocody/);assert.match(facts,/Non fourni par la source/);assert.match(facts,/CNTIG/);assert.match(facts,/Lieux : © contributeurs OpenStreetMap.*version 2026/);assert.equal(await page.locator('[data-plot]').inputValue(),String(id));await look('avant')
+    assert.match(facts,/Cocody/);assert.match(facts,/Département\s+Abidjan/);assert.match(facts,/Open Admin Data/);assert.match(facts,/CNTIG/);assert.match(facts,/Lieux : © contributeurs OpenStreetMap.*version 2026/);assert.equal(await page.locator('[data-plot]').inputValue(),String(id));await look('avant')
 
     // 2 · Recherche, distances, sources et réserve.
     await page.click('[data-search]');await page.waitForSelector('.lar-plan',{timeout:30000})

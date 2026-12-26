@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {auditChain,verifyExport} from './audit-chain.mjs'
+import {auditChain,restoreJournal,verifyExport} from './audit-chain.mjs'
 import {open} from './fixtures/agence-essai.mjs'
 
 const visa=(call,body)=>call('land-visa',body)
@@ -119,4 +119,28 @@ test('double visa : la fusion de deux fiches ne contourne pas la règle sur les 
   assert.equal((await visa(boss,{action:'rule',rule:'delete',active:true})).status,200)
   assert.equal((await join()).status,409)
   const rows=(await boss('state')).data.landRows.map(r=>r.id);assert.ok(rows.includes(keep)&&rows.includes(drop))
+})
+
+test('journal : une restauration garde les lignes de la base d’origine, à part et scellées',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'logis-reprise-')),path=join(dir,'neuve.sqlite'),old=await open(t),next=await open(t,path);t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(let i=1;i<6;i++)await old.add(old.staff,'parcelles',{designation:'Terrain ancien '+i})
+  const snapshot=(await old.root('backup/export')).data,lines=snapshot.data.audit.length;assert.equal(snapshot.data.auditSeal.lines.length,lines)
+  // Sur la même base, tout est déjà là : rien n’est doublé.
+  assert.equal((await old.root('backup/restore',{mode:'replace',snapshot})).status,200);assert.deepEqual((await old.boss('open',{action:'audit-verify'})).data.past,[])
+  const put=await next.root('backup/restore',{mode:'replace',snapshot});assert.equal(put.status,200,JSON.stringify(put.data))
+  const seen=async()=>(await next.boss('open',{action:'audit-export'})).data
+  let r=await seen();assert.equal(r.controle.ok,true);assert.equal(r.reprises.lots.length,1);const lot=r.reprises.lots[0]
+  assert.deepEqual([lot.ok,lot.state],[true,'chaîne d’origine intacte']);assert.ok(lot.count>2&&lot.count<=lines,lot.count+' / '+lines);assert.ok(r.reprises.lignes.some(l=>l.action==='create'&&l.actor==='terrain'&&/Windows/.test(l.device)))
+  assert.ok(r.lignes.some(l=>l.action==='restore'&&l.kind==='audit'&&l.id.endsWith('sha256:'+lot.lot)))
+  // Deuxième reprise du même fichier : aucun doublon. La sauvegarde suivante emporte le lot.
+  assert.equal((await next.root('backup/restore',{mode:'replace',snapshot})).status,200);assert.equal((await seen()).reprises.lots.length,1)
+  const again=(await next.root('backup/export')).data;assert.equal(again.data.auditPast.length,lot.count)
+  const third=await open(t);assert.equal((await third.root('backup/restore',{mode:'replace',snapshot:again})).status,200);const lots=(await third.boss('open',{action:'audit-verify'})).data.past;assert.equal(lots.length,2);assert.ok(lots.every(x=>x.ok))
+  next.stop()
+  const db=new DatabaseSync(path),bad=sql=>{db.exec('SAVEPOINT s');db.exec(sql);const p=auditChain(db).past();db.exec('ROLLBACK TO s;RELEASE s');assert.ok(p.some(x=>!x.ok),sql)}
+  bad("UPDATE audit_past SET actor='x' WHERE n=2");bad('DELETE FROM audit_past WHERE n=1');bad('DELETE FROM audit_past')
+  // Chaîne altérée dans le fichier, ancien fichier sans sceau, contenu invalide.
+  const take=data=>{db.exec('SAVEPOINT s;DELETE FROM audit_past');restoreJournal(db,data,'essai');const p=auditChain(db).past();db.exec('ROLLBACK TO s;RELEASE s');return p.filter(x=>x.count).map(x=>x.state)}
+  const copy=structuredClone(snapshot.data);copy.audit[1].actor='autre';assert.ok(take(copy).includes('chaîne d’origine altérée'));const bare=structuredClone(snapshot.data);delete bare.auditSeal;assert.ok(take(bare).includes('sans sceau'))
+  assert.throws(()=>restoreJournal(db,{audit:[{seq:'1'}]},'x'),/invalide/);assert.throws(()=>restoreJournal(db,{auditPast:[{seq:1,lot:'x'}]},'x'),/invalide/);db.close()
 })

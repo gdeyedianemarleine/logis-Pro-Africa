@@ -25,6 +25,7 @@ test('dernière copie relue du second stockage, restaurée, redémarrée et comp
 test('un écart est nommé, une copie abîmée est refusée',async t=>{
   const a={data:{records:{lots:[{id:1,n:1},{id:2}],contacts:[]},officeVault:[1,2]}},b={data:{records:{lots:[{id:1,n:2},{id:3}],contacts:[]}}}
   assert.deepEqual(compare(a,b).ecarts,[{partie:'lots',absentes:1,enTrop:1,differentes:1},{partie:'officeVault',attendu:2,trouve:0}])
+  const mark={seq:1,at:'2026-01-01',action:'create',kind:'lots',id:'1',actor:'a'},own={data:{records:{},audit:[mark]}};assert.deepEqual(compare(own,{data:{records:{},audit:[],auditPast:[{...mark,lot:'x',device:''}]}}).ecarts,[]);assert.deepEqual(compare(own,{data:{records:{},audit:[{...mark,actor:'b'}]}}).ecarts,[{partie:'journal',absentes:1}])
   const dir=mkdtempSync(join(tmpdir(),'copie-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const {root}=await open(t),snapshot=(await root('backup/export')).data,file=join(dir,'c.json')
   snapshot.data.records.contacts[0].name='Nom changé';writeFileSync(file,JSON.stringify(snapshot));await assert.rejects(recover(file),/backup\/restore/)
   writeFileSync(file,'{"format":"x"}');await assert.rejects(recover(file),/autre type/)
